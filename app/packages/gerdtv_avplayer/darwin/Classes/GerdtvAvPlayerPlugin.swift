@@ -324,6 +324,17 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
     self.pip = pip
   }
 
+  /// The layer sat hidden behind the Flutter view and showed no picture until the next keyframe once the window
+  /// started (sound on, picture after about the channel's start time). An exact seek to where AVPlayer is decodes from
+  /// the last keyframe at once; the segments are local (gerdtv_core::hls), so nothing reconnects.
+  /// Debugging: "GerdtvAvPlayer: PiP refresh" with the position; a picture still late means the wait is elsewhere.
+  public func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
+    guard let player, player.timeControlStatus != .paused else { return }
+    let now = player.currentTime()
+    NSLog("GerdtvAvPlayer: PiP refresh at \(now.seconds) s")
+    player.seek(to: now, toleranceBefore: .zero, toleranceAfter: .zero)
+  }
+
   public func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
     sendState()
   }

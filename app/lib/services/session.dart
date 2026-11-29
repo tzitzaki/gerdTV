@@ -54,6 +54,10 @@ class Session extends ChangeNotifier {
     nowPlaying.addListener(
       () => userPaused.value = false,
     ); // a new stream plays
+    // Paused while the player isn't open (left paused, or paused from the lock screen, a headset or the floating
+    // window): playback ends instead of waiting in the bar (owner rule; the connection is freed too).
+    userPaused.addListener(_stopIfPausedOutside);
+    playerOpen.addListener(_stopIfPausedOutside);
     _card = MediaCard(this);
     platform.pip.addListener(_updatePip);
     platform.onPipRestore = () => onPipRestore?.call();
@@ -1436,6 +1440,12 @@ class Session extends ChangeNotifier {
     // The core marks it from 95 %; the check marks follow.
     if (!watched.contains(it.key) && lib.watchedKeys().contains(it.key)) {
       _reloadWatched();
+    }
+  }
+
+  void _stopIfPausedOutside() {
+    if (userPaused.value && !playerOpen.value && nowPlaying.value != null) {
+      unawaited(stopPlayback());
     }
   }
 

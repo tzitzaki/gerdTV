@@ -40,7 +40,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Setup: the login connects and the catalogue appears; after closing and reopening the app it is still logged in.
 - Updates: on an older release the bar under the app appears within a minute; Download the IPA opens the file itself in Safari.
 - Live TV (also Das Erste HD: MP2 + AC-3 sound) and a movie play with sound; Back keeps the channel running in the bottom bar; Stop ends it.
-- Home: the window's picture moves (channel, movie); paused there, gerdTV opens paused; its X ends playback; swiped to the edge it hides, sound on.
+- Home with Apple's player: the window's picture moves at once (no wait); its X ends playback; Back out of a paused player leaves no bar.
 - Lock: sound plays on 5 min, picture at once after; the lock screen card shows title, programme, logo; its and a headset's pause work.
 - Logo: picking another logo in Settings → Appearance shows iOS's "icon changed" alert and the home screen icon changes.
 - Your data: Export opens the share sheet and "Save to Files" works; Import picks that file and reports the entries taken.
