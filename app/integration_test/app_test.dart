@@ -478,7 +478,8 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('player.nextUp')), findsNothing);
     expect(session.nowPlaying.value!.key, episodes.first.key);
-    await tapStop(tester);
+    // A stop from outside the player (the floating window's X, the menu bar) closes the player as well.
+    await tester.runAsync(session.stopPlayback);
     await waitFor(tester, liveField.hitTestable());
     debugPrint('JOURNEY: an episode ended, the next one was cancelled');
 

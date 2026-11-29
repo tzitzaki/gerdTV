@@ -58,8 +58,11 @@ class AvPlatformPlayer extends PlatformPlayer {
 
   Future<void> stopPip() => _channel.invokeMethod('stopPip');
 
-  /// The PiP window's restore button.
+  /// The PiP window's restore button (or back in the app while it floats).
   void Function()? onPipRestore;
+
+  /// The PiP window's X: playback ends (owner rule).
+  void Function()? onPipClosed;
 
   @override
   Future<void> open(Playable playable, {bool play = true}) async {
@@ -118,6 +121,7 @@ class AvPlatformPlayer extends PlatformPlayer {
 
   Future<void> _onCall(MethodCall call) async {
     if (call.method == 'pipRestore') onPipRestore?.call();
+    if (call.method == 'pipClosed') onPipClosed?.call();
     if (call.method != 'state') return;
     final m = Map<String, Object?>.from(call.arguments as Map);
     Duration secs(String k) =>

@@ -1,7 +1,7 @@
 // Owns: the platform channel: picture mode follows the system's Picture-in-Picture, every start and stop of
 // playback reaches the native side (Android's foreground service and auto-PiP depend on it), setLogo hands it the
 // logo's name plus, on desktop, its PNG, openUrl reaches the phone side, the macOS menu bar
-// gets its setting and calls back, iOS PiP's window buttons come back as commands, and voice search exists only on Android and returns what was heard.
+// gets its setting and calls back, iOS PiP's window buttons (and its X) come back as commands, and voice search exists only on Android and returns what was heard.
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -198,15 +198,20 @@ void main() {
           );
     }
     expect(got, [('pause', 0.0), ('skip', -15.0)]);
-    // The window itself: shown or not (the app shows no second picture), and its restore button.
+    // The window itself: shown or not (the app shows no second picture), its restore button, and its X (ends
+    // playback: Session.stopPlayback).
     final shown = <bool>[];
     bridge.pip.addListener(() => shown.add(bridge.pip.value));
-    var restored = 0;
+    var restored = 0, closed = 0;
     bridge.onPipRestore = () => restored++;
+    bridge.onPipClosed = () => closed++;
     for (final c in const [
       MethodCall('pip', true),
       MethodCall('pipRestore'),
       MethodCall('pip', false),
+      MethodCall('pip', true),
+      MethodCall('pip', false),
+      MethodCall('pipClosed'),
     ]) {
       await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .handlePlatformMessage(
@@ -215,8 +220,9 @@ void main() {
             (_) {},
           );
     }
-    expect(shown, [true, false]);
+    expect(shown, [true, false, true, false]);
     expect(restored, 1);
+    expect(closed, 1);
     await bridge.preparePip(true);
     await bridge.pipState(
       playing: true,

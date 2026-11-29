@@ -13,7 +13,8 @@ import media_kit_video
 //   play in AVPlayer, app/packages/gerdtv_avplayer, with its own PiP): media_kit hands every frame mpv draws to an
 //   AVSampleBufferDisplayLayer behind the Flutter view (TextureHW.pipSink), so PiP shows mpv's own picture: no
 //   hand-over, nothing reconnects. Swiping to Home floats it by itself; in the background mpv renders it in software
-//   at PiP size (TextureHW.useSoftware). The PiP window's play/pause and skip come back to Dart as "pipCommand".
+//   at PiP size (TextureHW.useSoftware). The PiP window's play/pause and skip come back to Dart as "pipCommand", its
+//   X as "pipClosed" (playback ends, owner rule).
 // - The app icon: setLogo(name) picks the alternate icon "AppIcon-<name>" (asset catalog sets rendered by
 //   `just logos`, listed in ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES); the default logo is the primary icon.
 // Code lives in this file because new Swift files would have to be added to the Xcode project by hand.
@@ -46,7 +47,8 @@ import media_kit_video
 /// The "gerdtv/platform" channel on iOS: setPlaying (audio session), nowPlaying(…), clearNowPlaying (→ mediaCommand), preparePip(on), setFloating(on), pipState(playing, position,
 /// duration, live), startPip → Bool, stopPip, setLogo(name), openUrl(url) → Bool, brightness → Double,
 /// setBrightness(value), resetBrightness, takePairLink → String?; → pipCommand(action "play"/"pause"/"skip", secs),
-/// pip(Bool: the window shows), pipRestore, pairLink(String).
+/// pip(Bool: the window shows), pipRestore (its restore button, or back in the app while it floats), pipClosed (the
+/// user closed it: playback ends), pairLink(String).
 final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
   AVPictureInPictureSampleBufferPlaybackDelegate
 {
@@ -63,6 +65,9 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
   private var live = false
   /// Leaving the app floats the picture (Dart decides: lib/player/floating.dart).
   private var floating = false
+  /// Why the window closes, so only the user's X ends playback ("pipClosed"): its restore button, or gerdTV itself.
+  private var restoring = false
+  private var ownStop = false
   /// The screen's brightness before the player's swipe changed it (nil: unchanged).
   private var ownBrightness: CGFloat?
 
@@ -92,10 +97,16 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
     NotificationCenter.default.addObserver(
       forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
     ) { [weak self] _ in self?.restoreBrightness() }
-    // Back in the app the player shows the picture: the window would show it a second time.
+    // Back in the app the player shows the picture (Dart opens it, as for the restore button): the window would show
+    // it a second time.
     NotificationCenter.default.addObserver(
       forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
-    ) { [weak self] _ in self?.pip?.stopPictureInPicture() }
+    ) { [weak self] _ in
+      // Not when iOS restores by itself (restoring): Dart would open the player twice.
+      guard let self, self.pip?.isPictureInPictureActive == true, !self.restoring else { return }
+      self.channel.invokeMethod("pipRestore", arguments: nil)
+      self.stopPip()
+    }
     // The Now Playing card's only control is play/pause (owner decision); a command without a target stays off.
     let commands = MPRemoteCommandCenter.shared()
     commands.playCommand.addTarget { [weak self] _ in self?.media("play") ?? .commandFailed }
@@ -126,7 +137,7 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
         result(nil)
       case "setFloating":
         self.floating = args["on"] as? Bool ?? false
-        self.pip?.canStartPictureInPictureAutomaticallyFromInline = self.floating
+        self.arm(self.pip != nil && self.floating)
         result(nil)
       case "pipState":
         let wasPlaying = self.playing
@@ -169,7 +180,7 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
         }
         UIApplication.shared.open(u) { opened in result(opened) }
       case "stopPip":
-        self.pip?.stopPictureInPicture()
+        self.stopPip()
         result(nil)
       case "castDevices":
         CastBrowser.shared.find(seconds: args["seconds"] as? Double ?? 3) { result($0) }
@@ -232,19 +243,34 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
       pip.delegate = self
       self.pip = pip
     }
-    pip?.canStartPictureInPictureAutomaticallyFromInline = on && floating
+    arm(on && floating)
     TextureHW.pipSink = on ? { [weak self] buffer in self?.enqueue(buffer) } : nil
     if !on {
-      pip?.stopPictureInPicture()
+      stopPip()
       pip = nil
       playing = false
       TextureHW.pipActive = false  // the released controller no longer reports the end
+      ownStop = false  // nor clears this
       channel.invokeMethod("pip", arguments: false)
       display.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
       display.removeFromSuperlayer()
       host?.removeFromSuperview()
       host = nil
     }
+  }
+
+  /// The window closes itself; [ownStop] marks gerdTV's own closing (player opened, back in the app, Stop).
+  private func stopPip() {
+    guard pip?.isPictureInPictureActive == true else { return }
+    ownStop = true
+    pip?.stopPictureInPicture()
+  }
+
+  /// Leaving the app starts the window by itself; media_kit knows it beforehand (TextureHW.pipArmed: the renderer
+  /// switch has to happen at the background notice, which may come before iOS reports the window's start).
+  private func arm(_ on: Bool) {
+    pip?.canStartPictureInPictureAutomaticallyFromInline = on
+    TextureHW.pipArmed = on
   }
 
   /// One of mpv's frames into the PiP layer, shown at once (called on media_kit's render thread).
@@ -320,6 +346,10 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
   func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
     TextureHW.pipActive = false
     channel.invokeMethod("pip", arguments: false)
+    // Neither restore nor gerdTV closed it: the user's X, which ends playback everywhere (Dart stops the stream).
+    if !restoring && !ownStop { channel.invokeMethod("pipClosed", arguments: nil) }
+    restoring = false
+    ownStop = false
   }
 
   func pictureInPictureController(
@@ -334,6 +364,7 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
     _ controller: AVPictureInPictureController,
     restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
   ) {
+    restoring = true
     channel.invokeMethod("pipRestore", arguments: nil)
     completionHandler(true)
   }

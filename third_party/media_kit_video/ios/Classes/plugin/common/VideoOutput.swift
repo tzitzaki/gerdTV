@@ -78,8 +78,10 @@ public class VideoOutput: NSObject {
         observers.append(
           NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
-            NSLog("VideoOutput: background \(background), PiP \(TextureHW.pipActive)")
-            if background && TextureHW.pipActive {
+            NSLog(
+              "VideoOutput: background \(background), PiP \(TextureHW.pipActive), armed \(TextureHW.pipArmed)")
+            // Armed counts: iOS's start of the window can come after this notice (TextureHW.pipArmed).
+            if background && TextureHW.pipWanted {
               self.worker.sync { self.texture?.useSoftware(true) }
             } else if background {
               self.worker.enqueue { self.texture?.skipRendering = true }

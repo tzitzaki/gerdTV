@@ -158,10 +158,16 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
 
   // gerdTV patch: iOS Picture-in-Picture of mpv's picture (app/ios/Runner/AppDelegate.swift). Every drawn frame also
   // goes to [pipSink]. In the background with PiP showing ([pipActive]) GL is not allowed, so mpv renders in software
-  // at PiP size instead ([useSoftware]); switching renderers rebuilds mpv's video output from its cache (a short
+  // at PiP size instead ([useSoftware], also while only [pipArmed]); switching renderers rebuilds mpv's video output from its cache (a short
   // picture hiccup, no network work). Debugging: "TextureHW: software" in the log on each switch.
   public static var pipSink: ((CVPixelBuffer) -> Void)?
   public static var pipActive = false
+  /// Leaving the app will start PiP by itself (the app armed it). iOS may report the start only after the background
+  /// notice, when the GL renderer can no longer be freed: armed counts as PiP, so the switch happens in time and the
+  /// window gets moving frames (a picture frozen with sound on was the symptom).
+  public static var pipArmed = false
+  /// PiP shows or is about to: mpv renders for it in the background.
+  public static var pipWanted: Bool { pipActive || pipArmed }
   private var software = false
   /// Set from a renderer switch until the first picture after it ([hasPicture]).
   private var switchedAt: Date?
@@ -225,7 +231,7 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
 
   /// One software frame for PiP: the picture's aspect within 640×360 (CPU work for every frame).
   private func renderSoftware(_ size: CGSize) -> Bool {
-    guard TextureHW.pipActive, let sink = TextureHW.pipSink,
+    guard TextureHW.pipWanted, let sink = TextureHW.pipSink,
       MPV.renderContextUpdate(renderContext) & UInt64(MPV_RENDER_UPDATE_FRAME.rawValue) != 0,
       hasPicture()
     else { return false }
