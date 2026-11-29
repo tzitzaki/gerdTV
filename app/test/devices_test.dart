@@ -5,7 +5,8 @@
 // the first run's welcome screen listens at once (QR and code), folds the phone files (computer only) and fades the
 // nearby list until it has the focus, and Skip opens
 // the app without a provider; extended: a sync on the welcome screen stores the login that came for a profile left
-// here without one and opens it (never over a stored one it can't read), or says the other device has no provider;
+// here without one and opens it (never over a stored one it can't read), or says the other device has no provider
+// and keeps it listed;
 // extended: a profile that came but can't open is a failed sync on the Devices screen, every time; extended: a
 // secure-storage write that fails keeps the rest of the sync (the peer, the login); extended: auto-sync with the paired
 // host (at once, then only for a settled change, and a pull every 2 minutes with nothing changed here; app settings
@@ -459,6 +460,9 @@ void main() {
       find.text('Synced with Living room TV, but it has no provider yet.'),
       findsOneWidget,
     );
+    // Now paired, the TV still stays in the welcome list (it has no Paired devices section): once the TV has a
+    // provider, this device picks it again (before, the paired TV dropped out and couldn't be reached from here).
+    expect(find.byKey(const Key('devices.found.tv1')), findsOneWidget);
     await tester.pumpWidget(const SizedBox()); // stops pairing
   });
 

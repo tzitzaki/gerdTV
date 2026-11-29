@@ -160,6 +160,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
           SectionLabel(l10n.devicesNearby),
           NearbyDevices(
             session: widget.session,
+            hidePaired: true,
             onStatus: (m) => setState(() => _status = m),
           ),
           // Remembered apps (the host has its card), each with its last sync's result.
@@ -542,8 +543,8 @@ class CodeCard extends StatelessWidget {
   }
 }
 
-/// The gerdTV devices this one finds on the network (searched on open; those already paired are left out, they sync
-/// from their row), the Mac's webcam scan, and for a picked device its code field; Next connects and opens
+/// The gerdTV devices this one finds on the network (searched on open; with [hidePaired] those already paired are
+/// left out, they sync from their row), the Mac's webcam scan, and for a picked device its code field; Next connects and opens
 /// [PairConfirmScreen], which shows who answered before anything is sent. Errors go to [onStatus] (the page shows
 /// them on top).
 class NearbyDevices extends StatefulWidget {
@@ -551,9 +552,15 @@ class NearbyDevices extends StatefulWidget {
     super.key,
     required this.session,
     required this.onStatus,
+    this.hidePaired = false,
   });
   final Session session;
   final ValueChanged<String?> onStatus;
+
+  /// Devices & sync hides paired devices here (they have their rows there). The welcome screen has no such rows, so
+  /// it keeps them: a device paired by a sync that brought no provider (or a profile that couldn't open) must stay
+  /// reachable from it for another try.
+  final bool hidePaired;
 
   @override
   State<NearbyDevices> createState() => _NearbyDevicesState();
@@ -637,9 +644,11 @@ class _NearbyDevicesState extends State<NearbyDevices> {
   }
 
   Widget _list(AppLocalizations l10n) {
-    // A paired device drops out (owner decision); forgotten, it shows again (the search keeps what answered).
+    // With [hidePaired] a paired device drops out (owner decision); forgotten, it shows again (the search keeps what
+    // answered).
     final paired = {
-      for (final p in widget.session.devices.peers.value) p.device.id,
+      if (widget.hidePaired)
+        for (final p in widget.session.devices.peers.value) p.device.id,
     };
     final found = _search.found.value
         ?.where((f) => !paired.contains(f.device.id))
