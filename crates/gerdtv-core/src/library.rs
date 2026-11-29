@@ -1827,12 +1827,19 @@ impl Library {
         Ok(crate::userdata::export(&self.conn.lock().unwrap())?)
     }
 
-    /// Merges an exported file into this profile (newer rows win, nothing is deleted).
+    /// Merges an exported file into this profile (newer rows win, a newer recorded removal removes a row). A guide
+    /// mapping that came or went rebuilds the guide's matches (item_epg, what the guide, the player and the host's web
+    /// API read), as map_channel does; else the old match showed until the next guide refresh.
     pub fn import_user_data(
         &self,
         json: &str,
     ) -> std::result::Result<crate::userdata::ImportCounts, crate::userdata::UserDataError> {
-        crate::userdata::import(&mut self.conn.lock().unwrap(), json)
+        let mut conn = self.conn.lock().unwrap();
+        let n = crate::userdata::import(&mut conn, json)?;
+        if n.guide_map > 0 || n.guide_map_removed > 0 {
+            epg::rebuild_matches(&mut conn, now())?;
+        }
+        Ok(n)
     }
 
     /// A profile setting, or None when never set.
@@ -2347,7 +2354,18 @@ mod tests {
             assert!(!own().status.is_empty(), "{what}");
             assert_eq!(show().last().unwrap().title, "Own show", "{what}");
         }
-        lib.map_channel(key, None).unwrap();
+        // Bug: the mapping removed on another device left the guide on the removed mapping's programmes (item_epg
+        // was only rebuilt by map_channel) until the next guide refresh. Its removal coming with a sync rebuilds it.
+        let mut theirs: serde_json::Value =
+            serde_json::from_str(&lib.export_user_data().unwrap()).unwrap();
+        theirs["guide_map"] = serde_json::json!([]);
+        theirs["removed"] =
+            serde_json::json!([{"table": "epg_map", "key": key, "updated_at": now() + 10}]);
+        lib.import_user_data(&theirs.to_string()).unwrap();
+        assert!(
+            show().iter().all(|p| p.title != "Own show"),
+            "the removed mapping's guide is gone"
+        );
         lib.remove_guide_source(own().id).unwrap();
     }
 

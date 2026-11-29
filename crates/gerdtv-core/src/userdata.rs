@@ -210,6 +210,8 @@ pub struct ImportCounts {
     pub own_names: usize,
     /// Rows removed here because the other side removed them later.
     pub removed: usize,
+    /// Of those, guide mappings (with `guide_map`: the derived matches need a rebuild, Library::import_user_data).
+    pub guide_map_removed: usize,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -636,7 +638,11 @@ pub fn import(conn: &mut Connection, json: &str) -> Result<ImportCounts, UserDat
     }
     // After the rows: a removal newer than a row the file itself brought takes it away again.
     for r in &file.removed {
-        n.removed += take_removal(&tx, r)?;
+        let taken = take_removal(&tx, r)?;
+        n.removed += taken;
+        if r.table == "epg_map" {
+            n.guide_map_removed += taken;
+        }
     }
     crate::groups::apply(&tx)?; // imported names and order show at once (an undone name with the next sync)
     // The app keeps the newest 20 searches per section (db::record_search); an import must not grow past that.
@@ -709,6 +715,7 @@ mod tests {
             own_groups: 3,
             own_names: 2,
             removed: 0, // a removal of a row b never had takes nothing (but is kept)
+            guide_map_removed: 0,
         };
         assert_eq!(n, want);
         assert_eq!(export(&b).unwrap(), json, "a round trip is lossless");
