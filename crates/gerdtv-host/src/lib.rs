@@ -163,7 +163,15 @@ impl HostFile {
                     if let Some(login) = &p.login {
                         mine.login = login.clone();
                     }
-                    mine.services.extend(p.services.clone());
+                    // Newer-wins per service (pairing.rs merge_services): "" is an unlink there later.
+                    for (k, v) in &p.services {
+                        match v.is_empty() {
+                            true => mine.services.remove(k),
+                            false => mine.services.insert(k.clone(), v.clone()),
+                        };
+                    }
+                    mine.services_updated_at
+                        .extend(p.services_updated_at.clone());
                 }
                 // Another profile: the one that came replaces it, with the login that came (an app only stores a
                 // login for a newer or new profile, but the host has no other for this one).
@@ -171,7 +179,13 @@ impl HostFile {
                     self.secrets.profile = Some(ProfileSecrets {
                         id: p.profile.id.clone(),
                         login: p.login.clone().unwrap_or_else(|| p.incoming_login.clone()),
-                        services: p.services.clone(),
+                        services: p
+                            .services
+                            .clone()
+                            .into_iter()
+                            .filter(|(_, v)| !v.is_empty())
+                            .collect(),
+                        services_updated_at: p.services_updated_at.clone(),
                     })
                 }
             }

@@ -6175,6 +6175,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Map<String, PlatformInt64> dco_decode_Map_String_i_64_None(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return Map.fromEntries(
+      dco_decode_list_record_string_i_64(raw).map((e) => MapEntry(e.$1, e.$2)),
+    );
+  }
+
+  @protected
   Map<String, List<String>> dco_decode_Map_String_list_String_None(
     dynamic raw,
   ) {
@@ -6267,15 +6275,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AppliedProfileInfo dco_decode_applied_profile_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return AppliedProfileInfo(
       profile: dco_decode_profile_info(arr[0]),
       login: dco_decode_opt_list_String(arr[1]),
       incomingLogin: dco_decode_list_String(arr[2]),
       services: dco_decode_Map_String_String_None(arr[3]),
-      added: dco_decode_bool(arr[4]),
-      folded: dco_decode_opt_String(arr[5]),
+      servicesUpdatedAt: dco_decode_Map_String_i_64_None(arr[4]),
+      added: dco_decode_bool(arr[5]),
+      folded: dco_decode_opt_String(arr[6]),
     );
   }
 
@@ -6812,6 +6821,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<(String, PlatformInt64)> dco_decode_list_record_string_i_64(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_record_string_i_64).toList();
+  }
+
+  @protected
   List<(String, List<String>)> dco_decode_list_record_string_list_string(
     dynamic raw,
   ) {
@@ -7175,12 +7192,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ProfileSecretsInfo dco_decode_profile_secrets_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return ProfileSecretsInfo(
       id: dco_decode_String(arr[0]),
       login: dco_decode_list_String(arr[1]),
       services: dco_decode_Map_String_String_None(arr[2]),
+      servicesUpdatedAt: dco_decode_Map_String_i_64_None(arr[3]),
     );
   }
 
@@ -7231,6 +7249,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       width: dco_decode_u_32(arr[0]),
       modules: dco_decode_list_bool(arr[1]),
     );
+  }
+
+  @protected
+  (String, PlatformInt64) dco_decode_record_string_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (dco_decode_String(arr[0]), dco_decode_i_64(arr[1]));
   }
 
   @protected
@@ -7659,6 +7687,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Map<String, PlatformInt64> sse_decode_Map_String_i_64_None(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_list_record_string_i_64(deserializer);
+    return Map.fromEntries(inner.map((e) => MapEntry(e.$1, e.$2)));
+  }
+
+  @protected
   Map<String, List<String>> sse_decode_Map_String_list_String_None(
     SseDeserializer deserializer,
   ) {
@@ -7780,6 +7817,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_login = sse_decode_opt_list_String(deserializer);
     var var_incomingLogin = sse_decode_list_String(deserializer);
     var var_services = sse_decode_Map_String_String_None(deserializer);
+    var var_servicesUpdatedAt = sse_decode_Map_String_i_64_None(deserializer);
     var var_added = sse_decode_bool(deserializer);
     var var_folded = sse_decode_opt_String(deserializer);
     return AppliedProfileInfo(
@@ -7787,6 +7825,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       login: var_login,
       incomingLogin: var_incomingLogin,
       services: var_services,
+      servicesUpdatedAt: var_servicesUpdatedAt,
       added: var_added,
       folded: var_folded,
     );
@@ -8491,6 +8530,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<(String, PlatformInt64)> sse_decode_list_record_string_i_64(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <(String, PlatformInt64)>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_record_string_i_64(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<(String, List<String>)> sse_decode_list_record_string_list_string(
     SseDeserializer deserializer,
   ) {
@@ -9030,10 +9083,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_id = sse_decode_String(deserializer);
     var var_login = sse_decode_list_String(deserializer);
     var var_services = sse_decode_Map_String_String_None(deserializer);
+    var var_servicesUpdatedAt = sse_decode_Map_String_i_64_None(deserializer);
     return ProfileSecretsInfo(
       id: var_id,
       login: var_login,
       services: var_services,
+      servicesUpdatedAt: var_servicesUpdatedAt,
     );
   }
 
@@ -9083,6 +9138,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_width = sse_decode_u_32(deserializer);
     var var_modules = sse_decode_list_bool(deserializer);
     return QrInfo(width: var_width, modules: var_modules);
+  }
+
+  @protected
+  (String, PlatformInt64) sse_decode_record_string_i_64(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_String(deserializer);
+    var var_field1 = sse_decode_i_64(deserializer);
+    return (var_field0, var_field1);
   }
 
   @protected
@@ -9551,6 +9616,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_Map_String_i_64_None(
+    Map<String, PlatformInt64> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_record_string_i_64(
+      self.entries.map((e) => (e.key, e.value)).toList(),
+      serializer,
+    );
+  }
+
+  @protected
   void sse_encode_Map_String_list_String_None(
     Map<String, List<String>> self,
     SseSerializer serializer,
@@ -9669,6 +9746,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_list_String(self.login, serializer);
     sse_encode_list_String(self.incomingLogin, serializer);
     sse_encode_Map_String_String_None(self.services, serializer);
+    sse_encode_Map_String_i_64_None(self.servicesUpdatedAt, serializer);
     sse_encode_bool(self.added, serializer);
     sse_encode_opt_String(self.folded, serializer);
   }
@@ -10332,6 +10410,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_record_string_i_64(
+    List<(String, PlatformInt64)> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_record_string_i_64(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_record_string_list_string(
     List<(String, List<String>)> self,
     SseSerializer serializer,
@@ -10792,6 +10882,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.id, serializer);
     sse_encode_list_String(self.login, serializer);
     sse_encode_Map_String_String_None(self.services, serializer);
+    sse_encode_Map_String_i_64_None(self.servicesUpdatedAt, serializer);
   }
 
   @protected
@@ -10826,6 +10917,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self.width, serializer);
     sse_encode_list_bool(self.modules, serializer);
+  }
+
+  @protected
+  void sse_encode_record_string_i_64(
+    (String, PlatformInt64) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.$1, serializer);
+    sse_encode_i_64(self.$2, serializer);
   }
 
   @protected

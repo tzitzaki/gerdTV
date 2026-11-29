@@ -206,8 +206,11 @@ class AppliedProfileInfo {
   /// profile left on disk without its secrets), the same fallback as the host's (gerdtv-host HostFile::store).
   final List<String> incomingLogin;
 
-  /// Linked services' tokens that were missing here.
+  /// Linked services' tokens to store: changed later there or missing here; "" = unlinked there later (delete).
   final Map<String, String> services;
+
+  /// Their change times, to store with them.
+  final Map<String, PlatformInt64> servicesUpdatedAt;
   final bool added;
 
   /// This device's profile of the same account that gave way to `profile`: the app moves its secrets over and
@@ -219,6 +222,7 @@ class AppliedProfileInfo {
     this.login,
     required this.incomingLogin,
     required this.services,
+    required this.servicesUpdatedAt,
     required this.added,
     this.folded,
   });
@@ -229,6 +233,7 @@ class AppliedProfileInfo {
       login.hashCode ^
       incomingLogin.hashCode ^
       services.hashCode ^
+      servicesUpdatedAt.hashCode ^
       added.hashCode ^
       folded.hashCode;
 
@@ -241,6 +246,7 @@ class AppliedProfileInfo {
           login == other.login &&
           incomingLogin == other.incomingLogin &&
           services == other.services &&
+          servicesUpdatedAt == other.servicesUpdatedAt &&
           added == other.added &&
           folded == other.folded;
 }
@@ -429,14 +435,22 @@ class ProfileSecretsInfo {
   final List<String> login;
   final Map<String, String> services;
 
+  /// When each service was last linked or unlinked here (unix seconds; the app keeps them in app.json).
+  final Map<String, PlatformInt64> servicesUpdatedAt;
+
   const ProfileSecretsInfo({
     required this.id,
     required this.login,
     required this.services,
+    required this.servicesUpdatedAt,
   });
 
   @override
-  int get hashCode => id.hashCode ^ login.hashCode ^ services.hashCode;
+  int get hashCode =>
+      id.hashCode ^
+      login.hashCode ^
+      services.hashCode ^
+      servicesUpdatedAt.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -445,7 +459,8 @@ class ProfileSecretsInfo {
           runtimeType == other.runtimeType &&
           id == other.id &&
           login == other.login &&
-          services == other.services;
+          services == other.services &&
+          servicesUpdatedAt == other.servicesUpdatedAt;
 }
 
 class QrInfo {

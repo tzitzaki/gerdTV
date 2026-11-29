@@ -317,6 +317,12 @@ void main() {
     await secrets.writeService('p1', 'premiumize', 'pm');
     await Future<void>.delayed(Duration.zero);
     expect(core.listener.updates, greaterThan(after));
+    // With its time (newer wins per service in a sync), which the open profile's bundle carries.
+    final at = int.parse(core.appSettings['service_at.p1.premiumize']!);
+    expect(at, greaterThan(0));
+    session.profile = _p1;
+    final local = await session.devices.local();
+    expect(local.profile!.servicesUpdatedAt, {'premiumize': at});
     session.devices.stopPairing();
   });
 
@@ -454,6 +460,7 @@ void main() {
         profile: _p1,
         incomingLogin: ['u', 'p'],
         services: {},
+        servicesUpdatedAt: {},
         added: false,
       );
     await session.devices.exchange(c, addr: '');
@@ -498,13 +505,18 @@ void main() {
       ..profile = const AppliedProfileInfo(
         profile: _p1,
         incomingLogin: ['u', 'p'],
-        services: {},
+        // Newer there: simkl linked, trakt unlinked (after the move from p2 it goes again).
+        services: {'simkl': 's', 'trakt': ''},
+        servicesUpdatedAt: {'simkl': 7, 'trakt': 8},
         added: false,
         folded: 'p2',
       );
     await session.devices.exchange(c, addr: '');
     expect(storage.items['gerdtv.profile.p1'], '["u","p"]');
-    expect(storage.items['gerdtv.trakt.p1'], 't');
+    expect(storage.items['gerdtv.simkl.p1'], 's');
+    expect(storage.items['gerdtv.trakt.p1'], isNull);
+    expect(core.appSettings['service_at.p1.simkl'], '7');
+    expect(core.appSettings['service_at.p1.trakt'], '8');
     expect(storage.items.keys.where((k) => k.endsWith('.p2')), isEmpty);
     expect(session.profile?.id, 'p1');
     // Removed on the other device later: its secrets go here too, and the app falls back to setup.
@@ -532,6 +544,7 @@ void main() {
           login: ['u', 'p'],
           incomingLogin: ['u', 'p'],
           services: {},
+          servicesUpdatedAt: {},
           added: true,
         );
       // The login can't be stored: the sync fails with that reason, but the device is remembered (its new key is
@@ -578,6 +591,7 @@ void main() {
             profile: _p1,
             incomingLogin: [],
             services: {},
+            servicesUpdatedAt: {},
             added: false,
           ),
         ),

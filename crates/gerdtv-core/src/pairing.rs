@@ -126,6 +126,10 @@ pub struct ProfileSecrets {
     pub id: String,
     pub login: Vec<String>,
     pub services: BTreeMap<String, String>,
+    /// When each linked service was last linked or unlinked here (unix seconds; missing = before services had a
+    /// time): the newer side wins per service, like the app keys' `keys_updated_at`.
+    #[serde(default)]
+    pub services_updated_at: BTreeMap<String, i64>,
 }
 
 /// What travels (sealed).
@@ -152,6 +156,9 @@ pub struct ProfileBundle {
     pub profile: Profile,
     pub login: Vec<String>,
     pub services: BTreeMap<String, String>,
+    /// Their change times ([ProfileSecrets::services_updated_at]; a time without a token: unlinked then).
+    #[serde(default)]
+    pub services_updated_at: BTreeMap<String, i64>,
     /// userdata.rs's export.
     pub user_data: String,
 }
@@ -182,8 +189,10 @@ pub struct AppliedProfile {
     /// The login that came, whatever its age: for a side that keeps one profile and has none stored for this one
     /// (the host switching back to a profile it held before, HostFile::store).
     pub incoming_login: Vec<String>,
-    /// The services' tokens to store (only ones that were missing here).
+    /// The services' tokens to store: the ones changed later there or missing here; "" = unlinked there later.
     pub services: BTreeMap<String, String>,
+    /// The change times to store with them.
+    pub services_updated_at: BTreeMap<String, i64>,
     pub added: bool,
     /// This side's profile of the same account that gave way to `profile` (a larger id): its user data is in
     /// `profile` now; its login and tokens are the owner's to move over, and an open one is reopened as `profile`.
@@ -910,6 +919,7 @@ pub fn snapshot(local: &Local) -> Result<Bundle> {
                         profile,
                         login: p.login.clone(),
                         services: p.services.clone(),
+                        services_updated_at: p.services_updated_at.clone(),
                     })
                 }
                 _ => None,
@@ -1079,12 +1089,7 @@ fn apply_profile(local: &Local, mut b: ProfileBundle) -> Result<Option<AppliedPr
     if let Some(old) = &folded {
         library::fold_profile(dir, old, &keep)?;
     }
-    let services = b
-        .services
-        .iter()
-        .filter(|(k, _)| known.is_none_or(|p| !p.services.contains_key(*k)))
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
+    let (services, services_updated_at) = merge_services(known, &b);
     // Its user data merges row by row either way (the database doesn't check the login).
     let login = if newer {
         b.login.clone()
@@ -1102,9 +1107,52 @@ fn apply_profile(local: &Local, mut b: ProfileBundle) -> Result<Option<AppliedPr
             .then_some(b.login.clone()),
         incoming_login: b.login,
         services,
+        services_updated_at,
         added,
         folded,
     }))
+}
+
+/// The linked services' tokens to store here, and their times: per service the side that changed it later wins (an
+/// unlink as "", to delete); where either side has no time (an older gerdTV, or set before services had one), a
+/// token only fills a gap. `here`: this side's secrets for the account when it is open; else what came is taken (an
+/// app keeps the tokens of profiles that aren't open, and can't compare them here).
+fn merge_services(
+    here: Option<&ProfileSecrets>,
+    b: &ProfileBundle,
+) -> (BTreeMap<String, String>, BTreeMap<String, i64>) {
+    let (mut tokens, mut times) = (BTreeMap::new(), BTreeMap::new());
+    let names: std::collections::BTreeSet<&String> = b
+        .services
+        .keys()
+        .chain(b.services_updated_at.keys())
+        .collect();
+    for k in names {
+        let theirs = b.services.get(k);
+        let their_at = b.services_updated_at.get(k).copied().unwrap_or(0);
+        let (mine, my_at) = match here {
+            Some(p) => (
+                p.services.get(k),
+                p.services_updated_at.get(k).copied().unwrap_or(0),
+            ),
+            None => (None, 0),
+        };
+        let take = if here.is_some() && their_at > 0 && my_at > 0 {
+            their_at > my_at
+        } else {
+            mine.is_none() && theirs.is_some()
+        };
+        if !take {
+            continue;
+        }
+        if theirs != mine {
+            tokens.insert(k.clone(), theirs.cloned().unwrap_or_default());
+        }
+        if their_at > 0 {
+            times.insert(k.clone(), their_at);
+        }
+    }
+    (tokens, times)
 }
 
 // ---- a paired app talking to a host (web player links and sessions) ----
@@ -1395,6 +1443,7 @@ mod tests {
                 id: pid.into(),
                 login,
                 services: BTreeMap::from([(format!("svc-{name}"), "t".to_string())]),
+                ..Default::default()
             });
         }
         Local {
@@ -1582,7 +1631,7 @@ mod tests {
             profile: Some(ProfileSecrets {
                 id: "p1".into(),
                 login: vec!["user-phone".into(), "pass-phone".into()],
-                services: BTreeMap::new(),
+                ..Default::default()
             }),
             ..Default::default()
         };
@@ -1955,6 +2004,46 @@ mod tests {
         assert_eq!(
             p.incoming_login,
             vec!["user-there".to_string(), "pass-there".to_string()]
+        );
+        // Linked services with their change times: the newer side wins per service, an unlink too (an empty token to
+        // store means delete); unstamped ones (an older gerdTV, or set before services had a time) only fill gaps.
+        let stamped = |l: &Local, tokens: &[(&str, &str)], at: &[(&str, i64)]| {
+            let mut l = l.clone();
+            let p = l.secrets.profile.as_mut().unwrap();
+            p.services = tokens
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            p.services_updated_at = at.iter().map(|(k, v)| (k.to_string(), *v)).collect();
+            l
+        };
+        let here2 = stamped(
+            &here,
+            &[
+                ("trakt", "old"),
+                ("simkl", "s"),
+                ("premiumize", "p"),
+                ("plain", "x"),
+            ],
+            &[("trakt", 10), ("simkl", 30), ("premiumize", 10)],
+        );
+        let there2 = stamped(
+            &there,
+            &[("trakt", "new"), ("plain", "y"), ("fresh", "f")],
+            &[("trakt", 20), ("simkl", 20), ("premiumize", 20)],
+        );
+        let p = apply(&here2, &there.me, None, snapshot(&there2).unwrap())
+            .unwrap()
+            .profile
+            .unwrap();
+        let want: BTreeMap<String, String> = [("fresh", "f"), ("premiumize", ""), ("trakt", "new")]
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        assert_eq!(p.services, want);
+        assert_eq!(
+            p.services_updated_at,
+            BTreeMap::from([("premiumize".to_string(), 20), ("trakt".to_string(), 20)])
         );
         // Equal times and nothing open here: the profile is on disk but its login isn't (a sync left half-applied,
         // a profiles.json restored without secure storage). Neither newer nor added, so `login` stays None and the

@@ -28,6 +28,8 @@ pub struct ProfileSecretsInfo {
     pub id: String,
     pub login: Vec<String>,
     pub services: HashMap<String, String>,
+    /// When each service was last linked or unlinked here (unix seconds; the app keeps them in app.json).
+    pub services_updated_at: HashMap<String, i64>,
 }
 
 /// This device as a sync sees it: where the profiles are, who it is, its secrets and remembered devices.
@@ -66,8 +68,10 @@ pub struct AppliedProfileInfo {
     /// The login that came, whatever its age: the app stores it when it has no login for this profile at all (a
     /// profile left on disk without its secrets), the same fallback as the host's (gerdtv-host HostFile::store).
     pub incoming_login: Vec<String>,
-    /// Linked services' tokens that were missing here.
+    /// Linked services' tokens to store: changed later there or missing here; "" = unlinked there later (delete).
     pub services: HashMap<String, String>,
+    /// Their change times, to store with them.
+    pub services_updated_at: HashMap<String, i64>,
     pub added: bool,
     /// This device's profile of the same account that gave way to `profile`: the app moves its secrets over and
     /// reopens `profile` when it was open.
@@ -162,6 +166,7 @@ impl From<LocalInfo> for core::Local {
                     id: p.id,
                     login: p.login,
                     services: btree(p.services),
+                    services_updated_at: p.services_updated_at.into_iter().collect(),
                 }),
             },
             peers: l.peers.into_iter().map(Into::into).collect(),
@@ -189,6 +194,7 @@ impl From<core::Applied> for AppliedInfo {
                 login: p.login,
                 incoming_login: p.incoming_login,
                 services: p.services.into_iter().collect(),
+                services_updated_at: p.services_updated_at.into_iter().collect(),
                 added: p.added,
                 folded: p.folded,
             }),

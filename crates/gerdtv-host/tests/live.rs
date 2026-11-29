@@ -49,7 +49,7 @@ async fn live_host_serves_without_the_login() {
     file.secrets.profile = Some(ProfileSecrets {
         id: p.id,
         login,
-        services: Default::default(),
+        ..Default::default()
     });
     let cfg = Config {
         dir: dir.clone(),

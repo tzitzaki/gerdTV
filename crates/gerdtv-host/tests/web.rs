@@ -367,6 +367,7 @@ fn what_a_sync_brings_is_kept_with_one_profile_per_account() {
             login: login.map(|l| vec![l.to_string()]),
             incoming_login: vec![format!("came-{id}")],
             services: [("trakt".to_string(), "x".to_string())].into(),
+            services_updated_at: [("trakt".to_string(), 5)].into(),
             added: true,
             folded: None,
         }),
@@ -401,6 +402,15 @@ fn what_a_sync_brings_is_kept_with_one_profile_per_account() {
     f.store(&p0);
     let p = f.secrets.profile.clone().unwrap();
     assert_eq!((p.id.as_str(), p.login[0].as_str()), ("p0", "came-p1"));
+    // A service unlinked there later goes here too, with its time.
+    let mut unlinked = applied("p0", None, None);
+    let up = unlinked.profile.as_mut().unwrap();
+    up.services = [("trakt".to_string(), String::new())].into();
+    up.services_updated_at = [("trakt".to_string(), 9)].into();
+    f.store(&unlinked);
+    let p = f.secrets.profile.clone().unwrap();
+    assert!(p.services.is_empty());
+    assert_eq!(p.services_updated_at.get("trakt"), Some(&9));
     // Removed on the app later: the host has no profile left to serve.
     let gone = Applied {
         profile: None,

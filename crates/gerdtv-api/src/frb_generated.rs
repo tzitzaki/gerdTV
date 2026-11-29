@@ -7107,6 +7107,14 @@ impl SseDecode for std::collections::HashMap<String, String> {
     }
 }
 
+impl SseDecode for std::collections::HashMap<String, i64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <Vec<(String, i64)>>::sse_decode(deserializer);
+        return inner.into_iter().collect();
+    }
+}
+
 impl SseDecode for std::collections::HashMap<String, Vec<String>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -7215,6 +7223,8 @@ impl SseDecode for crate::api::pairing::AppliedProfileInfo {
         let mut var_incomingLogin = <Vec<String>>::sse_decode(deserializer);
         let mut var_services =
             <std::collections::HashMap<String, String>>::sse_decode(deserializer);
+        let mut var_servicesUpdatedAt =
+            <std::collections::HashMap<String, i64>>::sse_decode(deserializer);
         let mut var_added = <bool>::sse_decode(deserializer);
         let mut var_folded = <Option<String>>::sse_decode(deserializer);
         return crate::api::pairing::AppliedProfileInfo {
@@ -7222,6 +7232,7 @@ impl SseDecode for crate::api::pairing::AppliedProfileInfo {
             login: var_login,
             incoming_login: var_incomingLogin,
             services: var_services,
+            services_updated_at: var_servicesUpdatedAt,
             added: var_added,
             folded: var_folded,
         };
@@ -7859,6 +7870,18 @@ impl SseDecode for Vec<crate::api::library::ProgrammeInfo> {
     }
 }
 
+impl SseDecode for Vec<(String, i64)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<(String, i64)>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<(String, Vec<String>)> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -8408,10 +8431,13 @@ impl SseDecode for crate::api::pairing::ProfileSecretsInfo {
         let mut var_login = <Vec<String>>::sse_decode(deserializer);
         let mut var_services =
             <std::collections::HashMap<String, String>>::sse_decode(deserializer);
+        let mut var_servicesUpdatedAt =
+            <std::collections::HashMap<String, i64>>::sse_decode(deserializer);
         return crate::api::pairing::ProfileSecretsInfo {
             id: var_id,
             login: var_login,
             services: var_services,
+            services_updated_at: var_servicesUpdatedAt,
         };
     }
 }
@@ -8476,6 +8502,15 @@ impl SseDecode for crate::api::pairing::QrInfo {
             width: var_width,
             modules: var_modules,
         };
+    }
+}
+
+impl SseDecode for (String, i64) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 = <String>::sse_decode(deserializer);
+        let mut var_field1 = <i64>::sse_decode(deserializer);
+        return (var_field0, var_field1);
     }
 }
 
@@ -9255,6 +9290,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::pairing::AppliedProfileInfo {
             self.login.into_into_dart().into_dart(),
             self.incoming_login.into_into_dart().into_dart(),
             self.services.into_into_dart().into_dart(),
+            self.services_updated_at.into_into_dart().into_dart(),
             self.added.into_into_dart().into_dart(),
             self.folded.into_into_dart().into_dart(),
         ]
@@ -9976,6 +10012,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::pairing::ProfileSecretsInfo {
             self.id.into_into_dart().into_dart(),
             self.login.into_into_dart().into_dart(),
             self.services.into_into_dart().into_dart(),
+            self.services_updated_at.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -10489,6 +10526,13 @@ impl SseEncode for std::collections::HashMap<String, String> {
     }
 }
 
+impl SseEncode for std::collections::HashMap<String, i64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<(String, i64)>>::sse_encode(self.into_iter().collect(), serializer);
+    }
+}
+
 impl SseEncode for std::collections::HashMap<String, Vec<String>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -10588,6 +10632,7 @@ impl SseEncode for crate::api::pairing::AppliedProfileInfo {
         <Option<Vec<String>>>::sse_encode(self.login, serializer);
         <Vec<String>>::sse_encode(self.incoming_login, serializer);
         <std::collections::HashMap<String, String>>::sse_encode(self.services, serializer);
+        <std::collections::HashMap<String, i64>>::sse_encode(self.services_updated_at, serializer);
         <bool>::sse_encode(self.added, serializer);
         <Option<String>>::sse_encode(self.folded, serializer);
     }
@@ -11079,6 +11124,16 @@ impl SseEncode for Vec<crate::api::library::ProgrammeInfo> {
     }
 }
 
+impl SseEncode for Vec<(String, i64)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <(String, i64)>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<(String, Vec<String>)> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -11489,6 +11544,7 @@ impl SseEncode for crate::api::pairing::ProfileSecretsInfo {
         <String>::sse_encode(self.id, serializer);
         <Vec<String>>::sse_encode(self.login, serializer);
         <std::collections::HashMap<String, String>>::sse_encode(self.services, serializer);
+        <std::collections::HashMap<String, i64>>::sse_encode(self.services_updated_at, serializer);
     }
 }
 
@@ -11537,6 +11593,14 @@ impl SseEncode for crate::api::pairing::QrInfo {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u32>::sse_encode(self.width, serializer);
         <Vec<bool>>::sse_encode(self.modules, serializer);
+    }
+}
+
+impl SseEncode for (String, i64) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.0, serializer);
+        <i64>::sse_encode(self.1, serializer);
     }
 }
 

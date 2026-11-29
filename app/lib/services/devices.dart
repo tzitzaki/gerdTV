@@ -48,6 +48,11 @@ class Devices {
   /// App setting: when the app keys (TMDB, OpenSubtitles) were last changed here (unix seconds).
   static const settingKeysUpdatedAt = 'keys_updated_at';
 
+  /// app.json: when a profile's linked service was last linked or unlinked here (unix seconds), per profile and
+  /// service; a sync compares them (newer wins, core pairing.rs merge_services).
+  static String serviceUpdatedAt(String profileId, String service) =>
+      'service_at.$profileId.$service';
+
   /// App setting: the relay address typed in; empty = found automatically ([relay]).
   static const settingRelay = 'relay_web';
 
@@ -157,6 +162,16 @@ class Devices {
       if (!_applying) _secretsChanged = true;
       unawaited(refresh());
     };
+    // A token linked or unlinked here gets its time; one a sync stores keeps the other device's (in _store).
+    _session.secrets.onServiceChange = (id, service) {
+      if (_applying || id == _app) return;
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      setAppSetting(
+        dir: _session.appDir!,
+        key: serviceUpdatedAt(id, service),
+        value: '$now',
+      );
+    };
     PlatformBridge.onPairLink = _onLink;
     final first = await PlatformBridge.takePairLink();
     if (first != null) _onLink(first);
@@ -254,14 +269,21 @@ class Devices {
     ProfileSecretsInfo? profile;
     if (p != null && s.hasProvider) {
       final services = <String, String>{};
+      final times = <String, int>{};
       for (final name in serviceNames) {
         final v = await s.secrets.readService(p.id, name);
         if (v != null) services[name] = v;
+        final at = appSetting(
+          dir: s.appDir!,
+          key: serviceUpdatedAt(p.id, name),
+        );
+        if (at != null) times[name] = int.tryParse(at) ?? 0;
       }
       profile = ProfileSecretsInfo(
         id: p.id,
         login: await s.secrets.read(p.id) ?? const [],
         services: services,
+        servicesUpdatedAt: times,
       );
     }
     return LocalInfo(
@@ -542,7 +564,19 @@ class Devices {
         login = p.login ?? (await _noLogin(id, p) ? p.incomingLogin : null);
         if (login != null) await s.secrets.write(id, login);
         for (final e in p.services.entries) {
-          await s.secrets.writeService(id, e.key, e.value);
+          // "" = unlinked there later; only an existing token is deleted (the Linux keyring rule, removeProfile).
+          if (e.value.isNotEmpty) {
+            await s.secrets.writeService(id, e.key, e.value);
+          } else if (await s.secrets.readService(id, e.key) != null) {
+            await s.secrets.writeService(id, e.key, null);
+          }
+        }
+        for (final e in p.servicesUpdatedAt.entries) {
+          setAppSetting(
+            dir: s.appDir!,
+            key: serviceUpdatedAt(id, e.key),
+            value: '${e.value}',
+          );
         }
       } catch (e, st) {
         login = null; // not stored: nothing to reopen with
