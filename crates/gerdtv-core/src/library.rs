@@ -209,14 +209,17 @@ fn normal_url(u: &str) -> String {
 // ---- app settings ----
 // App-wide (not per-profile) settings, e.g. `app_logo`: a flat string map in `<app-support>/app.json`, changed under
 // a lock like profiles.json ([edit_json]). They exist before any profile does (the logo shows on the setup screen).
-// Some travel with a sync (owner decision: everything syncs but the device's own): [SYNCED_APP_SETTINGS], with one
-// change time like the app keys' `keys_updated_at`, so the set changed last wins whole (pairing.rs merge_keys).
+// Some travel with a sync (owner decision: everything syncs but the device's own): [SYNCED_APP_SETTINGS], each with
+// its own change time (`settings_at.<key>`, like the services' `service_at.<id>.<service>`), so the newer value wins
+// per setting ([merge_synced_app_settings]). Not one time for the whole set: a device that only opened a profile
+// (writing `last_profile`) would then hand over its older look too, and wipe the theme, logo and relay everywhere.
 
 /// The app settings that travel, by their app.json name (their owners: app/lib/services/session.dart for the look,
 /// the logo, the banner, the last and the always-opened profile; platform/menu_bar.dart, services/casting.dart's
-/// cast notice, services/devices.dart's typed relay). Everything else stays on its device: its id, the pairing list,
-/// the recordings folder (a local path), the window sizes, the keys' and services' times. The list modes and the
-/// other per-profile settings travel with the profile's user data instead (userdata.rs).
+/// cast notice, services/devices.dart's typed relay; the test `synced_app_settings_have_their_dart_owner` checks
+/// each name is still spelled there). Everything else stays on its device: its id, the pairing list, the recordings
+/// folder (a local path), the window sizes, the keys' and services' times. The list modes and the other per-profile
+/// settings travel with the profile's user data instead (userdata.rs).
 pub const SYNCED_APP_SETTINGS: &[&str] = &[
     "always_profile",
     "app_logo",
@@ -231,9 +234,15 @@ pub const SYNCED_APP_SETTINGS: &[&str] = &[
     "theme_tinted",
 ];
 
-/// When one of [SYNCED_APP_SETTINGS] last changed here, or came newer from another device (unix seconds; missing =
-/// never: the other side's set fills gaps then, merge_keys).
+/// The newest change time of any of [SYNCED_APP_SETTINGS] here (unix seconds). Not used to merge: the app's
+/// auto-sync fingerprints it (devices.dart `settingSettingsUpdatedAt`), so a changed look is sent soon.
 const SETTINGS_UPDATED_AT: &str = "settings_updated_at";
+
+/// The app.json key holding a synced setting's change time (missing = never: set before settings had times; such a
+/// value only fills a gap on the other side and loses to any timed one).
+fn setting_at_key(key: &str) -> String {
+    format!("settings_at.{key}")
+}
 
 /// An app-wide setting, or None when never set.
 pub fn app_setting(dir: &Path, key: &str) -> Result<Option<String>> {
@@ -245,37 +254,70 @@ pub fn set_app_setting(dir: &Path, key: &str, value: &str) -> Result<()> {
     edit_json(dir, "app.json", |all: &mut BTreeMap<String, String>| {
         let old = all.insert(key.to_string(), value.to_string());
         if SYNCED_APP_SETTINGS.contains(&key) && old.as_deref() != Some(value) {
-            all.insert(SETTINGS_UPDATED_AT.into(), now().to_string());
+            let t = now().to_string();
+            all.insert(setting_at_key(key), t.clone());
+            all.insert(SETTINGS_UPDATED_AT.into(), t);
         }
     })
 }
 
-/// The app settings that travel ([SYNCED_APP_SETTINGS]) as set here, and their time (0: never stamped).
-pub fn synced_app_settings(dir: &Path) -> Result<(BTreeMap<String, String>, i64)> {
-    let mut all: BTreeMap<String, String> = load_json(dir, "app.json")?;
-    let at = all
-        .remove(SETTINGS_UPDATED_AT)
-        .and_then(|t| t.parse().ok())
-        .unwrap_or(0);
-    all.retain(|k, _| SYNCED_APP_SETTINGS.contains(&k.as_str()));
-    Ok((all, at))
+/// The app settings that travel ([SYNCED_APP_SETTINGS]) as set here, and the change time of each that has one.
+pub fn synced_app_settings(
+    dir: &Path,
+) -> Result<(BTreeMap<String, String>, BTreeMap<String, i64>)> {
+    let all: BTreeMap<String, String> = load_json(dir, "app.json")?;
+    let mut set = BTreeMap::new();
+    let mut at = BTreeMap::new();
+    for key in SYNCED_APP_SETTINGS {
+        if let Some(v) = all.get(*key) {
+            set.insert(key.to_string(), v.clone());
+        }
+        if let Some(t) = all.get(&setting_at_key(key)).and_then(|t| t.parse().ok()) {
+            at.insert(key.to_string(), t);
+        }
+    }
+    Ok((set, at))
 }
 
-/// Stores a set of app settings that came newer (pairing.rs apply): it replaces the set here whole (one missing there
-/// is removed here), with its time; this device's own settings stay, and nothing else that came is taken.
-pub fn store_synced_app_settings(
+/// Merges the other side's synced app settings into app.json (pairing.rs apply): per setting, theirs is taken when
+/// this side has none, or theirs changed later; at the same (known) time the larger value wins, so both sides of one
+/// exchange end alike. This device's own settings and anything else that came stay as they are. The read, the merge
+/// and the write happen under app.json's one lock ([edit_json]): a setting the app changes meanwhile (Dart's thread)
+/// can't be overwritten with an older one. True when something changed here.
+pub fn merge_synced_app_settings(
     dir: &Path,
-    set: &BTreeMap<String, String>,
-    at: i64,
-) -> Result<()> {
+    theirs: &BTreeMap<String, String>,
+    their_at: &BTreeMap<String, i64>,
+) -> Result<bool> {
     edit_json(dir, "app.json", |all: &mut BTreeMap<String, String>| {
-        all.retain(|k, _| !SYNCED_APP_SETTINGS.contains(&k.as_str()));
-        for (k, v) in set {
-            if SYNCED_APP_SETTINGS.contains(&k.as_str()) {
-                all.insert(k.clone(), v.clone());
+        let mut changed = false;
+        for (k, v) in theirs {
+            if !SYNCED_APP_SETTINGS.contains(&k.as_str()) {
+                continue;
             }
+            let t = their_at.get(k).copied().unwrap_or(0);
+            let at_key = setting_at_key(k);
+            let mine = all.get(k);
+            let m: i64 = all.get(&at_key).and_then(|t| t.parse().ok()).unwrap_or(0);
+            let take = match mine {
+                None => true,
+                Some(mine) => t > m || (t == m && t > 0 && v > mine),
+            };
+            if !take || (mine == Some(v) && t == m) {
+                continue;
+            }
+            all.insert(k.clone(), v.clone());
+            if t > 0 {
+                all.insert(at_key, t.to_string());
+                let newest = all
+                    .get(SETTINGS_UPDATED_AT)
+                    .and_then(|t| t.parse().ok())
+                    .unwrap_or(0);
+                all.insert(SETTINGS_UPDATED_AT.into(), newest.max(t).to_string());
+            }
+            changed = true;
         }
-        all.insert(SETTINGS_UPDATED_AT.into(), at.to_string());
+        changed
     })
 }
 
@@ -2102,34 +2144,70 @@ mod tests {
                 .exists()
         );
         // The settings that travel (SYNCED_APP_SETTINGS) get a time when one changes here; others don't.
-        let at = || synced_app_settings(&dir).unwrap().1;
-        assert!(at() >= now() - 5, "app_logo changed above");
-        store_synced_app_settings(
-            &dir,
-            &BTreeMap::from([("theme_mode".to_string(), "dark".to_string())]),
-            7,
-        )
-        .unwrap();
-        assert_eq!(
-            synced_app_settings(&dir).unwrap(),
-            (BTreeMap::from([("theme_mode".into(), "dark".into())]), 7),
-            "a set that came replaces the set whole (app_logo removed there) and keeps its time"
+        let at = |k: &str| synced_app_settings(&dir).unwrap().1.get(k).copied();
+        assert!(
+            at("app_logo").unwrap() >= now() - 5,
+            "app_logo changed above"
         );
+        assert_eq!(at("other"), None);
+        let merge = |k: &str, v: &str, t| {
+            merge_synced_app_settings(
+                &dir,
+                &BTreeMap::from([(k.to_string(), v.to_string())]),
+                &BTreeMap::from([(k.to_string(), t)]),
+            )
+            .unwrap()
+        };
+        assert!(!merge("app_logo", "signal", 7), "older than the one here");
+        assert!(merge("theme_mode", "dark", 7), "none here");
+        assert!(!merge("device_id", "x", 9), "this device's own never comes");
         assert_eq!(
-            app_setting(&dir, "other").unwrap().as_deref(),
-            Some("1"),
-            "this device's own"
+            synced_app_settings(&dir).unwrap().0,
+            BTreeMap::from([
+                ("app_logo".into(), "frame".into()),
+                ("theme_mode".into(), "dark".into())
+            ]),
         );
+        assert_eq!(at("theme_mode"), Some(7), "with its time");
+        assert_eq!(app_setting(&dir, "other").unwrap().as_deref(), Some("1"));
         set_app_setting(&dir, "other", "2").unwrap();
         set_app_setting(&dir, "theme_mode", "dark").unwrap();
         assert_eq!(
-            at(),
-            7,
+            at("theme_mode"),
+            Some(7),
             "an unchanged value or a setting that stays here is no change"
         );
         set_app_setting(&dir, "theme_mode", "light").unwrap();
-        assert!(at() >= now() - 5);
+        assert!(at("theme_mode").unwrap() >= now() - 5);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The synced settings are named twice: in [SYNCED_APP_SETTINGS] and as the Dart constant of the setting's owner
+    /// (Session.settingThemeMode, Devices.settingRelay, …). A Dart constant renamed alone would silently stop that
+    /// setting from travelling, so each name must still be spelled as a quoted string somewhere in the app's code.
+    #[test]
+    fn synced_app_settings_have_their_dart_owner() {
+        fn dart(dir: &Path, out: &mut String) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() && !p.ends_with("src/rust") && !p.ends_with("l10n") {
+                    dart(&p, out);
+                } else if p.extension().is_some_and(|x| x == "dart") {
+                    out.push_str(&std::fs::read_to_string(&p).unwrap());
+                }
+            }
+        }
+        let mut code = String::new();
+        dart(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/lib"),
+            &mut code,
+        );
+        for key in SYNCED_APP_SETTINGS {
+            assert!(
+                code.contains(&format!("'{key}'")),
+                "no Dart constant spells '{key}'"
+            );
+        }
     }
 
     /// A tiny server for one guide file: answers each request with the next response, remembering what was asked.

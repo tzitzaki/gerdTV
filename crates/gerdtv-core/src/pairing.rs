@@ -26,9 +26,9 @@
 //! is matched by id, else by its account (library.rs `account_key`: server and username, or the M3U URL); two ids of
 //! one account become the smaller one on both sides (so every device and the host converge on it), the other id's
 //! data folded in. The profile and its login are taken when the other's `updated_at` is newer (an unknown account is
-//! added); linked services' tokens fill only what is missing here; the app-wide keys (TMDB, OpenSubtitles) and the
-//! app settings that travel (library.rs SYNCED_APP_SETTINGS: the look, the logo, the relay, …) are taken whole when
-//! the other side changed them later, else only fill gaps; user data goes through the export/import merge
+//! added); linked services' tokens fill only what is missing here; the app-wide keys (TMDB, OpenSubtitles) are taken
+//! whole when the other side changed them later, else only fill gaps; the app settings that travel (library.rs
+//! SYNCED_APP_SETTINGS: the look, the logo, the relay, …) each by its own change time; user data goes through the export/import merge
 //! (userdata.rs: newer rows win, removals included). Removed profiles travel as marks (`Bundle::removed`): a mark
 //! newer than a profile here (same id or account) removes it, and a profile that came older than a mark here is not
 //! taken.
@@ -142,12 +142,12 @@ pub struct Bundle {
     /// The removal marks of this side's profiles.json (missing from an older gerdTV: nothing removed).
     #[serde(default)]
     pub removed: Vec<RemovedProfile>,
-    /// The app settings that travel (library.rs SYNCED_APP_SETTINGS) and their change time; an older gerdTV sends
-    /// none (0: it fills gaps only, merge_keys).
+    /// The app settings that travel (library.rs SYNCED_APP_SETTINGS) and each one's change time (missing: never
+    /// timed, it only fills a gap); an older gerdTV sends none.
     #[serde(default)]
     pub app_settings: BTreeMap<String, String>,
     #[serde(default)]
-    pub settings_updated_at: i64,
+    pub settings_at: BTreeMap<String, i64>,
 }
 
 /// A profile removed on some device: its id, account and when.
@@ -944,14 +944,14 @@ pub fn snapshot(local: &Local) -> Result<Bundle> {
             removed_at: p.removed_at,
         })
         .collect();
-    let (app_settings, settings_updated_at) = library::synced_app_settings(&local.dir)?;
+    let (app_settings, settings_at) = library::synced_app_settings(&local.dir)?;
     Ok(Bundle {
         app_keys: s.app_keys.clone(),
         keys_updated_at: s.keys_updated_at,
         profile,
         removed,
         app_settings,
-        settings_updated_at,
+        settings_at,
     })
 }
 
@@ -960,7 +960,7 @@ fn same_account(mark_id: &str, mark_account: &str, p: &Profile) -> bool {
     mark_id == p.id || (!mark_account.is_empty() && mark_account == p.account)
 }
 
-/// The app keys (and the app settings that travel) after a sync, the same on both sides from one exchange: the set
+/// The app keys after a sync, the same on both sides from one exchange: the set
 /// changed last wins whole (a key removed there is removed here); at the same time the two sets fill each other's
 /// gaps. None: nothing changes here.
 pub fn merge_keys(
@@ -1040,17 +1040,9 @@ pub fn apply(
         None => None,
         Some(b) => apply_profile(local, b)?,
     };
-    // The app settings by the app keys' rule; stored here (app.json is the core's), so a host passes them on as is.
-    let (mine, my_at) = library::synced_app_settings(&local.dir)?;
-    let settings = merge_keys(
-        &mine,
-        my_at,
-        &theirs.app_settings,
-        theirs.settings_updated_at,
-    );
-    if let Some((set, at)) = &settings {
-        library::store_synced_app_settings(&local.dir, set, *at)?;
-    }
+    // The app settings, newer per setting; stored here (app.json is the core's), so a host passes them on as is.
+    let app_settings =
+        library::merge_synced_app_settings(&local.dir, &theirs.app_settings, &theirs.settings_at)?;
     Ok(Applied {
         peer: peer.clone(),
         peer_addr: None,
@@ -1059,7 +1051,7 @@ pub fn apply(
         app_keys,
         profile,
         removed,
-        app_settings: settings.is_some(),
+        app_settings,
     })
 }
 
@@ -1594,54 +1586,62 @@ mod tests {
         }
     }
 
-    /// The app-wide settings that travel (library.rs SYNCED_APP_SETTINGS: theme, logo, …) follow the app keys' rule
-    /// (merge_keys): the set changed later wins whole, on both sides from one exchange; this device's own settings
-    /// (its id, the recordings folder) never travel. A host stores the set and passes it on (it keeps app.json too).
+    /// The app-wide settings that travel (library.rs SYNCED_APP_SETTINGS: theme, logo, …) win per setting by their own
+    /// change time, the same on both sides from one exchange; this device's own settings (its id, the recordings
+    /// folder) never travel. A host stores them and passes them on (it keeps app.json too). Before, one time for the
+    /// whole set: a device that had only opened a profile (Skip on the welcome screen, its first provider, a switch)
+    /// handed over its older look with it, and the host's theme, logo and relay were gone everywhere.
     #[test]
     fn app_settings_travel_newer_wins() {
         let (a, b) = (side("a", None, None, 0), side("b", None, None, 0));
-        library::set_app_setting(&a.dir, "theme_mode", "dark").unwrap();
-        library::set_app_setting(&a.dir, "device_id", "aaaa").unwrap();
-        library::set_app_setting(&b.dir, "theme_mode", "light").unwrap();
-        library::set_app_setting(&b.dir, "app_logo", "frame").unwrap();
-        library::set_app_setting(&b.dir, "recordings_folder", "/b/rec").unwrap();
-        library::set_app_setting(&b.dir, "device_id", "bbbb").unwrap();
-        // b changed its set later.
-        let set_b = library::synced_app_settings(&b.dir).unwrap().0;
-        library::store_synced_app_settings(
-            &a.dir,
-            &library::synced_app_settings(&a.dir).unwrap().0,
-            10,
-        )
-        .unwrap();
-        library::store_synced_app_settings(&b.dir, &set_b, 20).unwrap();
+        let set =
+            |d: &std::path::Path, k: &str, v: &str| library::set_app_setting(d, k, v).unwrap();
+        // a: its look set long ago (the times moved back by hand), and its own id.
+        set(&a.dir, "theme_mode", "dark");
+        set(&a.dir, "relay_web", "https://tv.example.invalid");
+        set(&a.dir, "theme_accent", "blue");
+        set(&a.dir, "device_id", "aaaa");
+        for (k, t) in [
+            ("theme_mode", "10"),
+            ("relay_web", "10"),
+            ("theme_accent", "30"),
+        ] {
+            set(&a.dir, &format!("settings_at.{k}"), t);
+        }
+        // b: a newer theme, the same accent time (the larger value wins), a logo without a time (from before
+        // settings had times: it only fills a gap), its own folder, and just now its last profile (a Skip).
+        set(&b.dir, "theme_mode", "light");
+        set(&b.dir, "theme_accent", "red");
+        set(&b.dir, "settings_at.theme_mode", "20");
+        set(&b.dir, "settings_at.theme_accent", "30");
+        let logo = BTreeMap::from([("app_logo".to_string(), "frame".to_string())]);
+        library::merge_synced_app_settings(&b.dir, &logo, &BTreeMap::new()).unwrap();
+        set(&b.dir, "recordings_folder", "/b/rec");
+        set(&b.dir, "device_id", "bbbb");
+        set(&b.dir, "last_profile", "p1");
         let (from_a, from_b) = (snapshot(&a).unwrap(), snapshot(&b).unwrap());
         assert!(!from_b.app_settings.contains_key("device_id"));
         assert!(apply(&a, &b.me, None, from_b).unwrap().app_settings);
-        assert!(
-            !apply(&b, &a.me, None, from_a).unwrap().app_settings,
-            "older: nothing changes at b"
-        );
+        assert!(apply(&b, &a.me, None, from_a).unwrap().app_settings);
+        let want = BTreeMap::from([
+            ("app_logo".to_string(), "frame".to_string()),
+            ("last_profile".into(), "p1".into()),
+            ("relay_web".into(), "https://tv.example.invalid".into()),
+            ("theme_accent".into(), "red".into()),
+            ("theme_mode".into(), "light".into()),
+        ]);
         for d in [&a.dir, &b.dir] {
-            assert_eq!(
-                library::synced_app_settings(d).unwrap(),
-                (
-                    BTreeMap::from([
-                        ("app_logo".into(), "frame".into()),
-                        ("theme_mode".into(), "light".into())
-                    ]),
-                    20
-                )
-            );
+            assert_eq!(library::synced_app_settings(d).unwrap().0, want, "{d:?}");
         }
         let own = |d, k| library::app_setting(d, k).unwrap();
         assert_eq!(own(&a.dir, "device_id").as_deref(), Some("aaaa"));
         assert_eq!(own(&a.dir, "recordings_folder"), None);
-        // An older gerdTV sends no settings: nothing changes.
-        let mut old = snapshot(&a).unwrap();
-        (old.app_settings, old.settings_updated_at) = (BTreeMap::new(), 0);
-        assert!(!apply(&b, &a.me, None, old).unwrap().app_settings);
-        assert_eq!(own(&b.dir, "theme_mode").as_deref(), Some("light"));
+        // Once alike, a sync changes nothing; an older gerdTV sends no settings: nothing changes either.
+        let (from_a, mut old) = (snapshot(&a).unwrap(), snapshot(&b).unwrap());
+        assert!(!apply(&b, &a.me, None, from_a).unwrap().app_settings);
+        (old.app_settings, old.settings_at) = (BTreeMap::new(), BTreeMap::new());
+        assert!(!apply(&a, &b.me, None, old).unwrap().app_settings);
+        assert_eq!(own(&a.dir, "theme_mode").as_deref(), Some("light"));
         for d in [&a.dir, &b.dir] {
             std::fs::remove_dir_all(d).unwrap();
         }

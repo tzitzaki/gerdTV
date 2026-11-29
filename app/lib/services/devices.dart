@@ -24,7 +24,8 @@
 //   doesn't count as a change, so two apps never sync back and forth. A failed round waits [autoSyncRetry] (or the
 //   next return to the front); every sync's result shows per device in Devices & sync ([lastSync], [lastError]).
 // - App settings (the look, the logo, the relay, …; core library.rs SYNCED_APP_SETTINGS) travel with every sync,
-//   newer set wins whole; the core stores them in app.json and AppliedInfo.appSettings says so (Session reloads).
+//   each newer one wins on its own time; the core stores them in app.json and AppliedInfo.appSettings says so
+//   (Session reloads).
 //
 // Debugging: "wrong or used code" = the code was typed wrong once (it is used up then; a new one shows). A device that
 // never appears in the list: other network, guest Wi-Fi or client isolation; the QR still works (it has the address,
@@ -58,7 +59,7 @@ class Devices {
   static String serviceUpdatedAt(String profileId, String service) =>
       'service_at.$profileId.$service';
 
-  /// App setting (the core's): when one of the app settings that travel last changed here or came newer.
+  /// App setting (the core's): the newest change time of the app settings that travel (auto-sync's fingerprint).
   static const settingSettingsUpdatedAt = 'settings_updated_at';
 
   /// App setting: the relay address typed in; empty = found automatically ([relay]).
