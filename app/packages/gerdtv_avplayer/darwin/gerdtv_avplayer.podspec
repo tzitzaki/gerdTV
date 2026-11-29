@@ -2,7 +2,7 @@
 Pod::Spec.new do |s|
   s.name             = 'gerdtv_avplayer'
   s.version          = '0.0.1'
-  s.summary          = 'gerdTV: AVPlayer with a Flutter texture and Picture-in-Picture.'
+  s.summary          = 'gerdTV: AVPlayer with a native picture view and Picture-in-Picture.'
   s.homepage         = 'https://github.com/tzitzaki/gerdTV'
   s.license          = { :type => 'GPL-3.0' }
   s.author           = 'gerdTV'
