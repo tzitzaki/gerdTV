@@ -59,6 +59,8 @@ pub struct AppliedInfo {
     pub profile: Option<AppliedProfileInfo>,
     /// Profiles removed here because the other device removed them later: the app deletes their secrets.
     pub removed: Vec<String>,
+    /// The app settings that travel (theme, logo, relay, …) came newer and are in app.json now: the app reloads them.
+    pub app_settings: bool,
 }
 
 pub struct AppliedProfileInfo {
@@ -199,6 +201,7 @@ impl From<core::Applied> for AppliedInfo {
                 folded: p.folded,
             }),
             removed: a.removed,
+            app_settings: a.app_settings,
         }
     }
 }

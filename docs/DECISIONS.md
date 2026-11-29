@@ -47,7 +47,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - Host updates: the host updates itself (`gerdtv-host update`, nightly by a root timer the owner enables) from the signed `latest.json`, keeping the old binary for an automatic rollback; a VM snapshot is the owner's `--before` command, not code in the repo.
 - First run is a welcome screen that pairs with another device (QR, code, nearby devices), with no provider form; Skip opens the app without a provider: all of Settings works and only initialised sections show; the provider's login is added or edited in Settings → Streaming and replaces the old one only once it works.
 - Pairing and sync across networks go through the user's own gerdTV host (a relay that can't read the frames), never a third-party service; the LAN is always tried first and stays the normal way.
-- Auto-sync: the paired host is the hub; apps sync with it at the start, on return to the front and after a settled change, quietly.
+- Auto-sync: the paired host is the hub, at home and away (it answers its own doorbell on the relay); apps sync with it at the start, on return to the front, after a settled change and every 2 minutes at the front, and show each device's last sync or error in Devices & sync.
 - Updates: checked by gerdTV itself, fetched in the background where it can install, macOS installs on quit; a bar tells, never a dialog.
 - D-pad Up/Down leave a text field for the control above or below, in every form (one shortcut map around the navigator).
 - Typed keys and addresses save with their own Save button (Enter too), shared by every such field; nearby searches (pairing, Cast) run in rounds while their list is open.

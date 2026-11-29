@@ -449,10 +449,9 @@ class Session extends ChangeNotifier {
     await applyMenuBar(on);
   }
 
-  /// Opens the first profile whose secrets are readable; otherwise asks for setup.
-  Future<void> start() async {
-    final dir = await _dir();
-    runningPlayers; // captured now, before Settings can change them
+  /// Reads the app-wide look from app.json: the logo, the theme, the banner's translucency, the menu bar mode. At
+  /// the start, and again after a sync brought newer ones (they travel, core library.rs SYNCED_APP_SETTINGS).
+  void _loadLook(String dir) {
     logo = parseAppLogo(appSetting(dir: dir, key: settingAppLogo));
     theme.value = ThemePrefs.parse(
       mode: appSetting(dir: dir, key: settingThemeMode),
@@ -464,6 +463,13 @@ class Session extends ChangeNotifier {
       appSetting(dir: dir, key: settingOverlayTranslucency),
     );
     menuBar = menuBarOn(appSetting(dir: dir, key: settingMenuBar));
+  }
+
+  /// Opens the first profile whose secrets are readable; otherwise asks for setup.
+  Future<void> start() async {
+    final dir = await _dir();
+    runningPlayers; // captured now, before Settings can change them
+    _loadLook(dir);
     unawaited(applyMenuBar(menuBar));
     platform.onMenuBar = (action) async {
       if (action == 'stop') return stopPlayback();
@@ -978,7 +984,17 @@ class Session extends ChangeNotifier {
     required bool loginChanged,
     String? folded,
     List<String> removed = const [],
+    bool appSettings = false,
   }) async {
+    if (appSettings) {
+      // The other device's look (already in app.json, the core stored it): shown at once, the icons switched like
+      // Settings → Appearance does. The cast notice, the last/always profile and the relay are read where used.
+      final logoBefore = logo, menuBarBefore = menuBar;
+      _loadLook(await _dir());
+      if (logo != logoBefore) unawaited(platform.setLogo(logo));
+      if (menuBar != menuBarBefore) unawaited(applyMenuBar(menuBar));
+      notifyListeners();
+    }
     if (keysChanged) {
       tmdbKey = await secrets.readService(_appSecrets, 'tmdb');
       subtitlesKey = await secrets.readService(_appSecrets, 'opensubtitles');

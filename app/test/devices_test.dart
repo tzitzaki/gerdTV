@@ -7,7 +7,9 @@
 // the app without a provider; extended: a sync on the welcome screen stores the login that came for a profile left
 // here without one and opens it (never over a stored one it can't read), or says the other device has no provider;
 // extended: a profile that came but can't open is a failed sync on the Devices screen, every time; extended: a
-// secure-storage write that fails keeps the rest of the sync (the peer, the login); extended: auto-sync with the paired host (at once, then only for a settled change);
+// secure-storage write that fails keeps the rest of the sync (the peer, the login); extended: auto-sync with the paired
+// host (at once, then only for a settled change, and a pull every 2 minutes with nothing changed here; app settings
+// that came are applied; each result per device);
 // extended: the relay (a host found nearby, named in the QR, a typed one wins); extended: the nearby search runs in
 // rounds and keeps what answered (nearby_search.dart, shared with the Cast picker). Extended: the relay field's Save button
 // (save_text_field.dart, shared by the typed keys and addresses). The protocol and the
@@ -22,6 +24,7 @@ import 'package:gerdtv/platform/platform_bridge.dart';
 import 'package:gerdtv/screens/devices_screen.dart';
 import 'package:gerdtv/screens/web_player_screen.dart';
 import 'package:gerdtv/screens/welcome_screen.dart';
+import 'package:gerdtv/services/devices.dart';
 import 'package:gerdtv/services/secrets.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
@@ -136,6 +139,9 @@ class _Connection extends Fake implements PairConnection {
   /// Profiles the other side removed later (the core removed them here).
   List<String> removed = const [];
 
+  /// The other side's app settings came newer (the core stored them in app.json).
+  bool appSettings = false;
+
   @override
   DeviceInfo peer() => _tv;
 
@@ -149,6 +155,7 @@ class _Connection extends Fake implements PairConnection {
       keysUpdatedAt: 0,
       profile: profile,
       removed: removed,
+      appSettings: appSettings,
     );
   }
 }
@@ -171,6 +178,10 @@ class _PairingCore extends FakeCore {
   /// Remembered-device syncs started (auto-sync's rounds).
   int peerSyncs = 0;
 
+  /// The next remembered-device syncs bring newer app settings; [peerFails]: they fail with it.
+  bool peerAppSettings = false;
+  String? peerFails;
+
   @override
   Future<PairConnection> crateApiPairingPairConnectPeer({
     required String addr,
@@ -180,7 +191,9 @@ class _PairingCore extends FakeCore {
     String? relayWeb,
   }) async {
     peerSyncs++;
-    return _Connection();
+    final fails = peerFails;
+    if (fails != null) throw fails;
+    return _Connection()..appSettings = peerAppSettings;
   }
 
   String? typedCode;
@@ -587,6 +600,7 @@ void main() {
           peer: _tv,
           keysUpdatedAt: 0,
           removed: [],
+          appSettings: false,
           profile: AppliedProfileInfo(
             profile: _p1,
             incomingLogin: [],
@@ -604,7 +618,12 @@ void main() {
       expect(reason, findsOneWidget);
       l.send(
         const PairEvent(
-          applied: AppliedInfo(peer: _tv, keysUpdatedAt: 0, removed: []),
+          applied: AppliedInfo(
+            peer: _tv,
+            keysUpdatedAt: 0,
+            removed: [],
+            appSettings: false,
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -689,6 +708,35 @@ void main() {
       d.keysChanged();
       await d.checkAutoSync();
       expect(syncs(), 3, reason: 'a changed key goes at once');
+      // Nothing changed here, but another device's changes wait at the host: a pull every 2 minutes at the front
+      // (before, an idle device never got them). The clock moves instead of a wait.
+      final t0 = DateTime.now();
+      d.clock = () => t0.add(Devices.autoPullEvery);
+      await d.checkAutoSync();
+      expect(syncs(), 4, reason: 'pulled');
+      expect(d.lastSync.value['h1'], t0.add(Devices.autoPullEvery));
+      await d.checkAutoSync();
+      expect(syncs(), 4, reason: 'just pulled');
+      // A changed look came with the sync (the core stored it in app.json): shown at once.
+      core
+        ..appSettings[Session.settingThemeMode] = 'light'
+        ..peerAppSettings = true;
+      addTearDown(() {
+        core
+          ..appSettings.clear()
+          ..peerAppSettings = false
+          ..peerFails = null;
+      });
+      d.clock = () => t0.add(Devices.autoPullEvery * 2);
+      await d.checkAutoSync();
+      expect(syncs(), 5);
+      expect(session.theme.value.mode, ThemeMode.light);
+      // A failed round says why per device (before: the log only), and keeps the last good time.
+      core.peerFails = 'the other device took too long';
+      d.clock = () => t0.add(Devices.autoPullEvery * 3);
+      await d.checkAutoSync();
+      expect(d.lastError.value['h1'], 'the other device took too long');
+      expect(d.lastSync.value['h1'], t0.add(Devices.autoPullEvery * 2));
     },
   );
 

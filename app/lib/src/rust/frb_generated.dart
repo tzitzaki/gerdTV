@@ -6257,8 +6257,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AppliedInfo dco_decode_applied_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return AppliedInfo(
       peer: dco_decode_device_info(arr[0]),
       peerAddr: dco_decode_opt_String(arr[1]),
@@ -6268,6 +6268,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       keysUpdatedAt: dco_decode_i_64(arr[5]),
       profile: dco_decode_opt_box_autoadd_applied_profile_info(arr[6]),
       removed: dco_decode_list_String(arr[7]),
+      appSettings: dco_decode_bool(arr[8]),
     );
   }
 
@@ -7797,6 +7798,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       deserializer,
     );
     var var_removed = sse_decode_list_String(deserializer);
+    var var_appSettings = sse_decode_bool(deserializer);
     return AppliedInfo(
       peer: var_peer,
       peerAddr: var_peerAddr,
@@ -7806,6 +7808,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       keysUpdatedAt: var_keysUpdatedAt,
       profile: var_profile,
       removed: var_removed,
+      appSettings: var_appSettings,
     );
   }
 
@@ -9736,6 +9739,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_64(self.keysUpdatedAt, serializer);
     sse_encode_opt_box_autoadd_applied_profile_info(self.profile, serializer);
     sse_encode_list_String(self.removed, serializer);
+    sse_encode_bool(self.appSettings, serializer);
   }
 
   @protected

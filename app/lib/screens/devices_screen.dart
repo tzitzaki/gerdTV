@@ -11,6 +11,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
@@ -151,19 +152,29 @@ class _DevicesScreenState extends State<DevicesScreen> {
             session: widget.session,
             onStatus: (m) => setState(() => _status = m),
           ),
-          // Remembered devices.
-          ValueListenableBuilder<List<PeerInfo>>(
-            valueListenable: d.peers,
-            builder: (context, peers, _) => Column(
+          // Remembered devices, each with its last sync's result (auto-sync's too, Devices.lastSync/lastError).
+          ListenableBuilder(
+            listenable: Listenable.merge([d.peers, d.lastSync, d.lastError]),
+            builder: (context, _) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (peers.isNotEmpty) SectionLabel(l10n.devicesPaired),
-                for (final p in peers)
+                if (d.peers.value.isNotEmpty) SectionLabel(l10n.devicesPaired),
+                for (final p in d.peers.value)
                   ListTile(
                     key: Key('devices.peer.${p.device.id}'),
                     leading: const Icon(Icons.sync),
                     title: Text(p.device.name),
-                    subtitle: Text(p.device.platform),
+                    subtitle: Text(
+                      [
+                        p.device.platform,
+                        if (d.lastError.value[p.device.id] case final e?)
+                          l10n.devicesFailed(e)
+                        else if (d.lastSync.value[p.device.id] case final t?)
+                          l10n.devicesLastSync(
+                            DateFormat.Hm(l10n.localeName).format(t),
+                          ),
+                      ].join(' · '),
+                    ),
                     onTap: () => _syncNow(p),
                     // Forget is rare: in the row's ⋮ (owner decision), beside Sync, which a tap does too.
                     trailing: PopupMenuButton<VoidCallback>(

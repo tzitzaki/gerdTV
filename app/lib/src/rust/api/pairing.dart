@@ -159,6 +159,9 @@ class AppliedInfo {
   /// Profiles removed here because the other device removed them later: the app deletes their secrets.
   final List<String> removed;
 
+  /// The app settings that travel (theme, logo, relay, …) came newer and are in app.json now: the app reloads them.
+  final bool appSettings;
+
   const AppliedInfo({
     required this.peer,
     this.peerAddr,
@@ -168,6 +171,7 @@ class AppliedInfo {
     required this.keysUpdatedAt,
     this.profile,
     required this.removed,
+    required this.appSettings,
   });
 
   @override
@@ -179,7 +183,8 @@ class AppliedInfo {
       appKeys.hashCode ^
       keysUpdatedAt.hashCode ^
       profile.hashCode ^
-      removed.hashCode;
+      removed.hashCode ^
+      appSettings.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -193,7 +198,8 @@ class AppliedInfo {
           appKeys == other.appKeys &&
           keysUpdatedAt == other.keysUpdatedAt &&
           profile == other.profile &&
-          removed == other.removed;
+          removed == other.removed &&
+          appSettings == other.appSettings;
 }
 
 class AppliedProfileInfo {

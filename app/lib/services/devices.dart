@@ -19,8 +19,12 @@
 // - Auto-sync (owner decision: the apps keep themselves in step, at home and away): the paired host is the hub, so
 //   every app syncs with it by itself ([autoSync]): when gerdTV starts or comes back to the front, and once a change
 //   here has settled (the user data's export unchanged for one check, [autoSyncEvery], so playback's progress waits
-//   until it stops; changed keys, logins and tokens count too). What a sync brings doesn't count as a change, so two
-//   apps never sync back and forth. A failure is quiet and waits [autoSyncRetry] (or the next return to the front).
+//   until it stops; changed keys, logins, tokens and the app settings that travel count too), and every
+//   [autoPullEvery] while gerdTV is at the front, so an idle device gets the others' changes too. What a sync brings
+//   doesn't count as a change, so two apps never sync back and forth. A failed round waits [autoSyncRetry] (or the
+//   next return to the front); every sync's result shows per device in Devices & sync ([lastSync], [lastError]).
+// - App settings (the look, the logo, the relay, …; core library.rs SYNCED_APP_SETTINGS) travel with every sync,
+//   newer set wins whole; the core stores them in app.json and AppliedInfo.appSettings says so (Session reloads).
 //
 // Debugging: "wrong or used code" = the code was typed wrong once (it is used up then; a new one shows). A device that
 // never appears in the list: other network, guest Wi-Fi or client isolation; the QR still works (it has the address,
@@ -31,7 +35,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleListener;
+import 'package:flutter/widgets.dart'
+    show AppLifecycleListener, AppLifecycleState;
 
 import '../platform/platform_bridge.dart';
 import '../src/rust/api/library.dart';
@@ -52,6 +57,9 @@ class Devices {
   /// service; a sync compares them (newer wins, core pairing.rs merge_services).
   static String serviceUpdatedAt(String profileId, String service) =>
       'service_at.$profileId.$service';
+
+  /// App setting (the core's): when one of the app settings that travel last changed here or came newer.
+  static const settingSettingsUpdatedAt = 'settings_updated_at';
 
   /// App setting: the relay address typed in; empty = found automatically ([relay]).
   static const settingRelay = 'relay_web';
@@ -95,6 +103,25 @@ class Devices {
     failed.value = why;
   }
 
+  /// Per remembered device (by id): when a sync with it last worked, and why the last one failed (removed once one
+  /// works again), whoever started it (auto-sync, Sync now, the other device). For this run only.
+  final lastSync = ValueNotifier<Map<String, DateTime>>(const {});
+  final lastError = ValueNotifier<Map<String, String>>(const {});
+
+  /// Records a sync's result with [peerId] for [lastSync] and [lastError].
+  void _synced(String peerId, {Object? error}) {
+    if (error == null) {
+      lastSync.value = {...lastSync.value, peerId: clock()};
+      lastError.value = {...lastError.value}..remove(peerId);
+    } else {
+      lastError.value = {...lastError.value, peerId: '$error'};
+    }
+  }
+
+  /// The time source for auto-sync's waits and [lastSync]; tests move it instead of waiting.
+  @visibleForTesting
+  DateTime Function() clock = DateTime.now;
+
   /// A pairing link from the camera, waiting for the user's yes.
   final link = ValueNotifier<PairLink?>(null);
 
@@ -107,9 +134,11 @@ class Devices {
   PairListener? _listener;
   Future<PairListener>? _starting;
 
-  /// How often auto-sync looks for a settled change, and how long it waits after a failed round.
+  /// How often auto-sync looks for a settled change, how long it waits after a failed round, and how often it pulls
+  /// with nothing changed here while gerdTV is at the front (a round costs the host one export and import).
   static const autoSyncEvery = Duration(seconds: 30);
   static const autoSyncRetry = Duration(minutes: 5);
+  static const autoPullEvery = Duration(minutes: 2);
   Timer? _autoTimer;
   AppLifecycleListener? _lifecycle;
 
@@ -122,7 +151,11 @@ class Devices {
   /// What a sync brought is being stored: those writes aren't changes to send back.
   bool _applying = false;
   bool _autoRunning = false;
-  DateTime? _autoFailed;
+  DateTime? _autoFailed, _autoDone;
+
+  /// gerdTV is at the front (or visible but not focused, a desktop window): the timer's pull runs only then. Phones
+  /// suspend the app behind others anyway; this keeps a hidden desktop window from pulling all day.
+  bool _foreground = true;
 
   /// The paired hosts (a remembered peer with a web address).
   Iterable<PeerInfo> get _hosts => peers.value.where((p) => p.web.isNotEmpty);
@@ -315,6 +348,9 @@ class Devices {
       (_) => unawaited(checkAutoSync()),
     );
     _lifecycle ??= AppLifecycleListener(
+      onStateChange: (state) => _foreground =
+          state == AppLifecycleState.resumed ||
+          state == AppLifecycleState.inactive,
       onResume: () {
         _autoFailed = null; // back at the front: try at once
         unawaited(autoSync());
@@ -322,17 +358,28 @@ class Devices {
     );
   }
 
-  /// The user data's fingerprint (its export, as Settings → Your data writes it), or null without a profile.
-  Future<int?> _stamp() async =>
-      (await _session.library?.exportUserData())?.hashCode;
+  /// What auto-sync sends, as a fingerprint: the user data's export (as Settings → Your data writes it) and the time
+  /// of the app settings that travel (any change to them here moves it).
+  Future<int?> _stamp() async => Object.hash(
+    await _session.library?.exportUserData(),
+    appSetting(dir: _session.appDir!, key: settingSettingsUpdatedAt),
+  );
 
-  /// One check: syncs when something changed here and has settled since the last check.
+  /// One check: syncs when something changed here and has settled since the last check, or when the last round is
+  /// [autoPullEvery] old and gerdTV is at the front (the others' changes come in then).
   @visibleForTesting
   Future<void> checkAutoSync() async {
     final stamp = await _stamp();
     final settled = stamp == _seenStamp;
     _seenStamp = stamp;
-    if ((settled && stamp != _syncedStamp) || _secretsChanged) await autoSync();
+    final done = _autoDone;
+    // No round worked yet (the start's failed): as due as an old one; autoSync's retry wait still applies.
+    final pull =
+        _foreground &&
+        (done == null || clock().difference(done) >= autoPullEvery);
+    if ((settled && stamp != _syncedStamp) || _secretsChanged || pull) {
+      await autoSync();
+    }
   }
 
   /// Syncs with every paired host now (LAN first, then the relay), quietly; skipped while one runs or shortly after
@@ -341,7 +388,7 @@ class Devices {
     final failed = _autoFailed;
     if (_autoRunning ||
         _hosts.isEmpty ||
-        (failed != null && DateTime.now().difference(failed) < autoSyncRetry)) {
+        (failed != null && clock().difference(failed) < autoSyncRetry)) {
       return;
     }
     _autoRunning = true;
@@ -351,12 +398,13 @@ class Devices {
         try {
           await syncNow(h);
         } catch (e) {
-          ok = false;
+          ok = false; // shown in Devices & sync (lastError, set by syncNow); the log has it too
           debugPrint('auto-sync with ${h.device.name}: $e');
         }
       }
-      _autoFailed = ok ? null : DateTime.now();
+      _autoFailed = ok ? null : clock();
       if (ok) {
+        _autoDone = clock();
         _secretsChanged = false;
         // What came is part of the state now: only later changes start the next round.
         _syncedStamp = _seenStamp = await _stamp();
@@ -414,6 +462,7 @@ class Devices {
           // A profile that came but can't open throws here (Session.afterDeviceSync), so it's reported as failed and
           // never as applied ("Synced with …").
           await _apply(e.applied!);
+          _synced(e.applied!.peer.id);
           applied.value = e.applied;
         }
       } catch (err) {
@@ -505,22 +554,30 @@ class Devices {
   /// Syncs with a remembered device: found by mDNS where it announces itself, else where it was reached last, else
   /// at its doorbell on the relay (another network).
   Future<AppliedInfo> syncNow(PeerInfo peer) async {
-    final found = await discover();
-    final addr =
-        found.where((f) => f.device.id == peer.device.id).firstOrNull?.addr ??
-        peer.addr;
-    if (addr.isEmpty && relay.value == null) throw 'not found on this network';
-    final c = await pairConnectPeer(
-      addr: addr,
-      me: me,
-      port: _listener?.port(),
-      peer: peer,
-      relayWeb: relay.value,
-    );
-    final a = await c.exchange(local: await local());
-    // Through the relay the LAN address stays what it was.
-    await _apply(a, addr: a.peerAddr ?? (addr.isEmpty ? null : addr));
-    return a;
+    try {
+      final found = await discover();
+      final addr =
+          found.where((f) => f.device.id == peer.device.id).firstOrNull?.addr ??
+          peer.addr;
+      if (addr.isEmpty && relay.value == null) {
+        throw 'not found on this network';
+      }
+      final c = await pairConnectPeer(
+        addr: addr,
+        me: me,
+        port: _listener?.port(),
+        peer: peer,
+        relayWeb: relay.value,
+      );
+      final a = await c.exchange(local: await local());
+      // Through the relay the LAN address stays what it was.
+      await _apply(a, addr: a.peerAddr ?? (addr.isEmpty ? null : addr));
+      _synced(peer.device.id);
+      return a;
+    } catch (e) {
+      _synced(peer.device.id, error: e);
+      rethrow;
+    }
   }
 
   Future<void> forget(PeerInfo peer) async {
@@ -626,7 +683,10 @@ class Devices {
     if (secretsFailed != null) {
       Error.throwWithStackTrace(secretsFailed.$1, secretsFailed.$2);
     }
+    // The app settings that travel came newer (the core stored them): the relay may be another one now.
+    if (a.appSettings) _updateRelay();
     await s.afterDeviceSync(
+      appSettings: a.appSettings,
       keysChanged: keys != null,
       profile: p?.profile,
       loginChanged: login != null,

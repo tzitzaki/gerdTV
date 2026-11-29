@@ -7202,6 +7202,7 @@ impl SseDecode for crate::api::pairing::AppliedInfo {
         let mut var_profile =
             <Option<crate::api::pairing::AppliedProfileInfo>>::sse_decode(deserializer);
         let mut var_removed = <Vec<String>>::sse_decode(deserializer);
+        let mut var_appSettings = <bool>::sse_decode(deserializer);
         return crate::api::pairing::AppliedInfo {
             peer: var_peer,
             peer_addr: var_peerAddr,
@@ -7211,6 +7212,7 @@ impl SseDecode for crate::api::pairing::AppliedInfo {
             keys_updated_at: var_keysUpdatedAt,
             profile: var_profile,
             removed: var_removed,
+            app_settings: var_appSettings,
         };
     }
 }
@@ -9269,6 +9271,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::pairing::AppliedInfo {
             self.keys_updated_at.into_into_dart().into_dart(),
             self.profile.into_into_dart().into_dart(),
             self.removed.into_into_dart().into_dart(),
+            self.app_settings.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -10625,6 +10628,7 @@ impl SseEncode for crate::api::pairing::AppliedInfo {
         <i64>::sse_encode(self.keys_updated_at, serializer);
         <Option<crate::api::pairing::AppliedProfileInfo>>::sse_encode(self.profile, serializer);
         <Vec<String>>::sse_encode(self.removed, serializer);
+        <bool>::sse_encode(self.app_settings, serializer);
     }
 }
 

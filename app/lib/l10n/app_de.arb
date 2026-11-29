@@ -60,6 +60,7 @@
   "devicesFailed": "Abgleich fehlgeschlagen: {message}",
   "devicesForget": "Vergessen",
   "devicesForgetConfirm": "{name} vergessen? Es kann sich erst wieder abgleichen, wenn ihr sie neu verbindet.",
+  "devicesLastSync": "Zuletzt abgeglichen {time}",
   "devicesNearby": "gerdTV-Geräte in diesem Netz",
   "devicesNext": "Weiter",
   "devicesNoneFound": "Keine gefunden. Öffne Geräte & Abgleich auf dem anderen Gerät; beide müssen im selben Netz sein.",

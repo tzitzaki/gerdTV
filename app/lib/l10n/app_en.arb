@@ -136,6 +136,14 @@
       }
     }
   },
+  "devicesLastSync": "Last sync {time}",
+  "@devicesLastSync": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "devicesNearby": "gerdTV devices on this network",
   "devicesNext": "Next",
   "devicesNoneFound": "None found. Open Devices & sync on the other device; both must be on the same network.",
