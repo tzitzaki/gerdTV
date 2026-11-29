@@ -10,12 +10,12 @@
 //!   gerdtv-host --version                                 the installed binary's version
 //!
 //! `serve` keeps the profile in sync (at start, then every 12 h; the guide hourly when due), listens for paired apps'
-//! syncs (Sync now) and serves the web player. Logs go to stderr (the journal under systemd).
+//! syncs (on the LAN, and at its own doorbell on the relay for apps away from home) and serves the web player. Logs go to stderr (the journal under systemd).
 
 use gerdtv_core::pairing::{self, Event, Listener};
 use gerdtv_host::{Config, Host, HostFile};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// This binary's version (the workspace's, 0.YYMMDD.<PR#>; the same as the release tag without the v).
@@ -76,25 +76,23 @@ async fn main() {
     }
 }
 
-/// A listener for pairing events that stores what came; `code` also accepts a code (pairing) instead of only peers.
+/// A listener for pairing events that stores what came (gerdtv_host::listen; `serve` also answers its doorbell on
+/// the relay); `code` also accepts a code (pairing) instead of only peers.
 async fn listen(
     host: &Arc<Host>,
     code: bool,
     port: u16,
 ) -> (Listener, tokio::sync::mpsc::UnboundedReceiver<Event>) {
-    let local = Arc::new(Mutex::new(host.local(None)));
-    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    let l = Listener::start_on(local.clone(), tx, port)
+    let (l, rx) = gerdtv_host::listen(host, port, !code)
         .await
         .unwrap_or_else(|e| {
             eprintln!("host: can't listen for devices: {e}");
             std::process::exit(1)
         });
-    *local.lock().unwrap() = host.local(Some(l.port));
     if code {
         let c = l.new_code();
         let ip = pairing::local_ip().unwrap_or_else(|| "127.0.0.1".into());
-        // The host pairs on its own network only (it is the relay; it does not ring itself).
+        // The host pairs on its own network only (the QR names no relay; once paired, apps reach it there too).
         let link = pairing::qr_text(&format!("{ip}:{}", l.port), &c, None);
         println!("{}", qr_text_art(&link));
         println!(
@@ -102,15 +100,6 @@ async fn listen(
             pairing::format_code(&c)
         );
     }
-    // Kept up to date for the next connection.
-    let h = host.clone();
-    let port = l.port;
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(Duration::from_secs(5)).await;
-            *local.lock().unwrap() = h.local(Some(port));
-        }
-    });
     (l, rx)
 }
 

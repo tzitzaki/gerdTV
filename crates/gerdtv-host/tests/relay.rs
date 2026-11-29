@@ -1,6 +1,8 @@
 //! New, because nothing owns pairing across networks: two devices that can't reach each other on the LAN pair by
 //! code and later sync as remembered peers through the host's relay (real HTTP, the host's own server), and what the
-//! host stores never opens without the code. The handshake and merge rules themselves are pairing.rs's tests.
+//! host stores never opens without the code. Extended: an app away from home syncs with the host itself through the
+//! relay (the host answers its own doorbell, gerdtv_host::listen). The handshake and merge rules themselves are
+//! pairing.rs's tests.
 
 use gerdtv_core::pairing::{
     self, Device, Event, Listener, Local, LocalSecrets, Peer, connect_code, connect_peer,
@@ -34,7 +36,7 @@ fn side(id: &str, tmdb: Option<&str>) -> Local {
 }
 
 /// The host's web server on a free local port; its front address is what the devices use as the relay.
-async fn relay_host() -> String {
+async fn relay_host(file: HostFile) -> (String, Arc<Host>) {
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -48,8 +50,8 @@ async fn relay_host() -> String {
         listen: format!("127.0.0.1:{port}"),
         proxy: None,
     };
-    let host = Host::new(cfg, HostFile::default());
-    tokio::spawn(serve(host));
+    let host = Host::new(cfg, file);
+    tokio::spawn(serve(host.clone()));
     // Until it accepts.
     for _ in 0..50 {
         if tokio::net::TcpStream::connect(("127.0.0.1", port))
@@ -60,7 +62,7 @@ async fn relay_host() -> String {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    front
+    (front, host)
 }
 
 async fn applied(rx: &mut tokio::sync::mpsc::UnboundedReceiver<Event>) -> Box<pairing::Applied> {
@@ -79,7 +81,7 @@ async fn applied(rx: &mut tokio::sync::mpsc::UnboundedReceiver<Event>) -> Box<pa
 
 #[tokio::test(flavor = "multi_thread")]
 async fn pair_by_code_then_sync_through_the_relay() {
-    let web = relay_host().await;
+    let (web, _) = relay_host(HostFile::default()).await;
     let tv = side("tv", None);
     let tv_me = tv.me.clone();
     let tv_local = Arc::new(Mutex::new(tv));
@@ -154,5 +156,63 @@ async fn pair_by_code_then_sync_through_the_relay() {
         connect_peer("", &other.me, None, &stranger, Some(&relay))
             .await
             .is_err()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_away_from_home_syncs_with_the_host_through_its_relay() {
+    // The phone, paired with the host before (at home), is now on another network: no LAN address, only the relay.
+    let phone = side("phone", Some("tmdb-key"));
+    let key = "ab".repeat(32);
+    let host_me = Device {
+        id: pairing::new_device_id(),
+        name: "gerdTV host".into(),
+        platform: "host".into(),
+    };
+    let file = HostFile {
+        device: Some(host_me.clone()),
+        peers: vec![Peer {
+            device: phone.me.clone(),
+            key: key.clone(),
+            addr: String::new(),
+            web: String::new(),
+        }],
+        ..HostFile::default()
+    };
+    let (web, host) = relay_host(file).await;
+    // What `gerdtv-host serve` runs: the pairing listener, waiting at the host's own doorbell on its front. Before,
+    // nothing waited there, and the ring below timed out after 2 minutes.
+    let (_l, mut rx) = gerdtv_host::listen(&host, 0, true).await.unwrap();
+    let host_peer = Peer {
+        device: host_me.clone(),
+        key,
+        addr: String::new(),
+        web: web.clone(),
+    };
+    // The bell the app rings: the host's id at its front (gerdtv-api's relay for a peer).
+    let relay = Relay {
+        web: web.clone(),
+        bell: host_me.id.clone(),
+    };
+    let conn = tokio::time::timeout(
+        Duration::from_secs(20),
+        connect_peer("", &phone.me, None, &host_peer, Some(&relay)),
+    )
+    .await
+    .expect("the host answered its doorbell")
+    .unwrap();
+    let mine = conn.exchange(&phone).await.unwrap();
+    assert_eq!(mine.peer, host_me);
+    assert_eq!(
+        mine.peer_web.as_deref(),
+        Some(web.as_str()),
+        "a host says so"
+    );
+    let theirs = applied(&mut rx).await;
+    assert_eq!(theirs.peer, phone.me);
+    assert_eq!(
+        theirs.app_keys.map(|(k, _)| k["tmdb"].clone()).as_deref(),
+        Some("tmdb-key"),
+        "the phone's key reached the host"
     );
 }

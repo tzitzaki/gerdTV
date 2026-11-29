@@ -6,8 +6,9 @@
 //! - the **front door** (`front`, HTTPS at the tunnel): `/l/<code>` (or the code typed on its page, `/go?c=`) turns a
 //!   one-time login link (8 characters, 10 minutes) into a session and hands the browser over to the player; `/app`
 //!   answers a paired app's sealed requests (a new link, the sessions, ending one; pairing.rs `app_request`);
-//!   `/relay/<key>` holds the mailboxes two devices on different networks pair and sync through (relay.rs: `POST`
-//!   drops a sealed frame, `GET` waits up to 25 s for one; the host can't open them).
+//!   `/relay/<key>` holds the mailboxes devices on different networks pair and sync through, the host's own doorbell
+//!   included ([listen]; relay.rs: `POST` drops a sealed frame, `GET` waits up to 25 s for one; the host can't open
+//!   them).
 //! - the **player** (`player`, plain HTTP, so the page may play the provider's http:// streams directly): `/h/<code>`
 //!   sets the session cookie, the page itself (web/), `/api/*` for the catalogue, and `/s/<key>`, which redirects to
 //!   the stream: to the provider's own redirect target where there is one (it carries a token, not the login).
@@ -371,6 +372,44 @@ impl Host {
             web: Some(self.cfg.front.clone()),
         }
     }
+}
+
+/// Listens for paired apps' syncs on `port` (0: any): a pairing listener over [Host::local], refreshed every 5 s from
+/// host.json (what a sync stored reaches the next device). `doorbell`: also waits at its own doorbell on its relay
+/// (`{front}/relay/bell/<host id>`, relay.rs), so an app on another network reaches it there; `serve` does, `pair`
+/// pairs on its own network only. The polls go out through the front (the tunnel) like any device's, because the
+/// front door is routed by its `Host` name.
+/// Debugging an app that syncs at home but not away: the journal shows no "synced with" for it; check that the
+/// front answers from outside (`curl {front}/`) and that the app knows the front (Devices & sync → relay).
+pub async fn listen(
+    host: &Arc<Host>,
+    port: u16,
+    doorbell: bool,
+) -> pairing::Result<(
+    pairing::Listener,
+    tokio::sync::mpsc::UnboundedReceiver<pairing::Event>,
+)> {
+    let local = Arc::new(Mutex::new(host.local(None)));
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let l = pairing::Listener::start_on(local.clone(), tx, port).await?;
+    *local.lock().unwrap() = host.local(Some(l.port));
+    if doorbell {
+        // The same bell an app rings for this host (gerdtv-api builds it from the peer's id and its relay address).
+        l.set_relay(Some(gerdtv_core::relay::Relay {
+            web: host.cfg.front.clone(),
+            bell: host.local(None).me.id,
+        }));
+    }
+    // Kept up to date for the next connection.
+    let h = host.clone();
+    let port = l.port;
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            *local.lock().unwrap() = h.local(Some(port));
+        }
+    });
+    Ok((l, rx))
 }
 
 // ---- HTTP ----
