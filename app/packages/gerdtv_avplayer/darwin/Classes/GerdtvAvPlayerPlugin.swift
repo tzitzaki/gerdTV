@@ -324,18 +324,21 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
     self.pip = pip
   }
 
-  /// The layer sat hidden behind the Flutter view and showed no picture until the next keyframe once the window
-  /// started (sound on, picture after about the channel's start time). An exact seek to where AVPlayer is decodes from
-  /// the last keyframe at once; the segments are local (gerdtv_core::hls), so nothing reconnects.
-  /// Debugging: "GerdtvAvPlayer: PiP refresh" with the position; a picture still late means the wait is elsewhere.
-  public func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
+  /// After the picture moved (into the window, back into the app): AVPlayer's new video output gets only samples it
+  /// hadn't buffered yet, so the picture stood still for the whole forward buffer (12-15 s on a device recording)
+  /// while the sound played on. An exact seek to where AVPlayer is refills every output from the buffer at once; the
+  /// segments are local (gerdtv_core::hls), so nothing reconnects. Must come after the move: before it, the output
+  /// started over again (a refresh in willStart didn't help).
+  /// Debugging: "GerdtvAvPlayer: refresh (why) at X s"; a picture still late after it means the wait is elsewhere.
+  private func refresh(_ why: String) {
     guard let player, player.timeControlStatus != .paused else { return }
     let now = player.currentTime()
-    NSLog("GerdtvAvPlayer: PiP refresh at \(now.seconds) s")
+    NSLog("GerdtvAvPlayer: refresh (\(why)) at \(now.seconds) s")
     player.seek(to: now, toleranceBefore: .zero, toleranceAfter: .zero)
   }
 
   public func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
+    refresh("window shows")
     sendState()
   }
 
@@ -351,6 +354,7 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
     if !restoring && !ownStop { channel.invokeMethod("pipClosed", arguments: nil) }
     restoring = false
     ownStop = false
+    refresh("window closed")  // the picture is back in the app (after an X, Dart stops the stream right away)
     sendState()
   }
 
