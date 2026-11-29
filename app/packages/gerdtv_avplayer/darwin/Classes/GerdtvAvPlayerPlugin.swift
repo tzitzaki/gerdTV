@@ -9,12 +9,13 @@
 //   canStartPictureInPictureAutomaticallyFromInline, so swiping to Home floats the channel by itself. macOS: below
 //   the Flutter view at its size too, started from the player's PiP button.
 // - Background (iOS): with PiP not active, the layer lets go of the player, or iOS would pause it (QA1668); sound
-//   plays on. Closing the PiP window keeps the sound too (owner rule: playback ends only by Stop).
+//   plays on. The PiP window's X ends playback ("pipClosed", owner rule); returning to the app reopens the player.
 //
 // Channel "gerdtv/avplayer": open(url, bufferSecs) → texture id, play, pause, seek(secs), setVolume(volume 0…1),
 // setRate(rate), setBuffer(secs), setFloating(on), selectTrack(kind "audio"/"subtitle", index, -1 = off), startPip → Bool, stopPip,
 // stop. → "state" every 0.25 s (position, duration, seekStart, seekEnd, playing, buffering, width, height, pip,
-// audio, audioIndex, subtitles, subtitleIndex, error); "pipRestore" (the window's restore button).
+// audio, audioIndex, subtitles, subtitleIndex, error); "pipRestore" (the window's restore button, or back in the
+// app while it floats); "pipClosed" (the user closed the window).
 // Debugging: "GerdtvAvPlayer:" lines in the device log; item errors arrive in Dart as the player's error.
 
 #if os(iOS)
@@ -45,6 +46,9 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
   private var subtitles: AVMediaSelectionGroup?
   private var groupsLoading = false
   private var inBackground = false
+  /// Why the window closes, so only the user's X ends playback ("pipClosed"): its restore button, or gerdTV itself.
+  private var restoring = false
+  private var ownStop = false
   private var observers: [NSObjectProtocol] = []
 
   public static func register(with registrar: FlutterPluginRegistrar) {
@@ -131,7 +135,7 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
       pip.startPictureInPicture()
       result(true)
     case "stopPip":
-      pip?.stopPictureInPicture()
+      stopPip()
       result(nil)
     case "stop":
       stop()
@@ -178,9 +182,7 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
     stateTimer?.invalidate()
     frameTimer = nil
     stateTimer = nil
-    if pip?.isPictureInPictureActive == true {
-      pip?.stopPictureInPicture()
-    }
+    stopPip()
     #if os(iOS)
       pip?.canStartPictureInPictureAutomaticallyFromInline = false
     #endif
@@ -321,14 +323,18 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
     sendState()
   }
 
+  /// The window closes itself; [ownStop] marks gerdTV's own closing (player opened, back in the app, Stop).
+  private func stopPip() {
+    guard pip?.isPictureInPictureActive == true else { return }
+    ownStop = true
+    pip?.stopPictureInPicture()
+  }
+
   public func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
-    #if os(iOS)
-      // Closed while gerdTV is in the background: the sound goes on (AVKit paused it).
-      if inBackground, let player {
-        layer?.player = nil
-        player.play()
-      }
-    #endif
+    // Neither restore nor gerdTV closed it: the user's X, which ends playback everywhere (Dart stops the stream).
+    if !restoring && !ownStop { channel.invokeMethod("pipClosed", arguments: nil) }
+    restoring = false
+    ownStop = false
     sendState()
   }
 
@@ -343,6 +349,7 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
     _ controller: AVPictureInPictureController,
     restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
   ) {
+    restoring = true
     channel.invokeMethod("pipRestore", arguments: nil)
     completionHandler(true)
   }
@@ -362,7 +369,12 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
     if let player {
       layer?.player = player
     }
-    // Back in the app the player shows the picture: the window would show it a second time.
-    pip?.stopPictureInPicture()
+    // Back in the app the player shows the picture (Dart opens it, as for the restore button): the window would
+    // show it a second time.
+    // Not when iOS restores by itself (restoring): Dart would open the player twice.
+    if pip?.isPictureInPictureActive == true, !restoring {
+      channel.invokeMethod("pipRestore", arguments: nil)
+      stopPip()
+    }
   }
 }

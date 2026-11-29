@@ -1,7 +1,7 @@
 // The Dart end of the "gerdtv/platform" channel (Android: MainActivity.kt, iOS: AppDelegate.swift). Tells the platform
 // whether something plays (background playback, Android Picture-in-Picture) and hears back when PiP starts or ends.
 // iOS PiP of mpv shows mpv's own frames (preparePip, pipState, startApplePip); the floating window's buttons come back
-// as `onPipCommand`. Live channels in AVPlayer have their own PiP (lib/player/av_player.dart). setLogo switches
+// as `onPipCommand`, its X as `onPipClosed`. Live channels in AVPlayer have their own PiP (lib/player/av_player.dart). setLogo switches
 // the app icon (macOS: MainFlutterWindow.swift, Linux: my_application.cc). Android only: voice search through the
 // system's speech recognizer (voiceAvailable, listen); iOS and macOS have dictation on their keyboards.
 // brightness/setBrightness/resetBrightness serve the player's left-half swipe; openUrl opens a web page (Android, iOS; desktop runs the system's opener). Platforms without a native side ignore
@@ -26,9 +26,11 @@ class PlatformBridge {
   /// macOS menu bar: its menu's "toggle" (play/pause) or "stop" (platform/menu_bar.dart).
   void Function(String action)? onMenuBar;
 
-  /// iOS: set while the PiP window shows mpv's picture; [onPipRestore]: its restore button.
+  /// iOS: set while the PiP window shows mpv's picture; [onPipRestore]: its restore button (or back in the app while
+  /// it floats); [onPipClosed]: its X, which ends playback (owner rule).
   final ValueNotifier<bool> pip = ValueNotifier(false);
   void Function()? onPipRestore;
+  void Function()? onPipClosed;
 
   /// Android and iOS: play/pause on the Now Playing card or a headset ("play" or "pause").
   void Function(String action)? onMediaCommand;
@@ -51,6 +53,8 @@ class PlatformBridge {
         pip.value = call.arguments == true;
       } else if (call.method == 'pipRestore') {
         onPipRestore?.call();
+      } else if (call.method == 'pipClosed') {
+        onPipClosed?.call();
       } else if (call.method == 'openItem') {
         final m = call.arguments as Map;
         onOpenItem?.call(m['profile'] as String, m['key'] as String);

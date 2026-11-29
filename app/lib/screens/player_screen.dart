@@ -179,6 +179,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     session.floating.addListener(_onFloating);
     session.userPaused.addListener(_onPaused);
     session.nextUp.addListener(_onNextUp);
+    session.nowPlaying.addListener(_onStopped);
     PlatformBridge.brightness().then((b) {
       if (b != null && mounted) setState(() => _brightness = b);
     });
@@ -210,6 +211,27 @@ class _PlayerScreenState extends State<PlayerScreen> {
         if (widget.session.pipFailure.value != null) _pipAsked = false;
       }),
     );
+  }
+
+  /// Playback ended from outside (the floating window's X, the macOS menu bar, a recording or a cast taking the
+  /// connection): the player closes too, so nothing is left to close by hand. Once only: [_stop] calls it as well.
+  /// Routes above this one (media_kit's fullscreen, a sheet) go first, each by maybePop so media_kit leaves its
+  /// native fullscreen too.
+  bool _closing = false;
+  Future<void> _onStopped() async {
+    if (widget.session.nowPlaying.value != null || _closing || !mounted) return;
+    _closing = true;
+    final route = ModalRoute.of(context);
+    final nav = Navigator.of(context);
+    // At most a few: fullscreen and a sheet (a pop that is held back must not loop).
+    for (
+      var i = 0;
+      i < 3 && mounted && route != null && !route.isCurrent;
+      i++
+    ) {
+      if (!await nav.maybePop()) return;
+    }
+    if (mounted) await nav.maybePop();
   }
 
   void _onFloating() {
@@ -401,6 +423,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     widget.session.floating.removeListener(_onFloating);
     widget.session.userPaused.removeListener(_onPaused);
     widget.session.nextUp.removeListener(_onNextUp);
+    widget.session.nowPlaying.removeListener(_onStopped);
     _rootFocus.dispose();
     _bannerTimer?.cancel();
     _shiftTick?.cancel();
@@ -422,8 +445,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _stop() async {
-    await widget.session.stopPlayback();
-    if (mounted) Navigator.of(context).maybePop();
+    await widget.session.stopPlayback(); // [_onStopped] closes the player
+    await _onStopped(); // nothing was playing: closes it all the same
   }
 
   /// "Buffer for this channel": the channel's own preset (or back to the default), applied to the running stream.

@@ -57,6 +57,8 @@ class Session extends ChangeNotifier {
     _card = MediaCard(this);
     platform.pip.addListener(_updatePip);
     platform.onPipRestore = () => onPipRestore?.call();
+    // The floating window's X ends playback everywhere (owner rule: the bar, the card and the connection go too).
+    platform.onPipClosed = () => unawaited(stopPlayback());
   }
 
   late final MediaCard _card;
@@ -278,6 +280,7 @@ class Session extends ChangeNotifier {
       _avErrors = _av!.stream.error.listen(_onAvError);
       _av!.pip.addListener(_updatePip);
       _av!.onPipRestore = () => onPipRestore?.call();
+      _av!.onPipClosed = () => unawaited(stopPlayback());
     }
     return _av!;
   }

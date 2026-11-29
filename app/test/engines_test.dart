@@ -140,17 +140,19 @@ void main() {
     expect(calls.map((c) => c.method), ['stop', 'open', 'setVolume']);
     expect(calls.last.arguments, {'volume': 0.5});
 
-    var restored = 0;
+    // The floating window's restore button (or back in the app) and its X (ends playback: Session.stopPlayback).
+    var restored = 0, closed = 0;
     av.onPipRestore = () => restored++;
-    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .handlePlatformMessage(
-          avPlayerChannel,
-          const StandardMethodCodec().encodeMethodCall(
-            const MethodCall('pipRestore'),
-          ),
-          (_) {},
-        );
-    expect(restored, 1);
+    av.onPipClosed = () => closed++;
+    for (final c in const [MethodCall('pipRestore'), MethodCall('pipClosed')]) {
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+            avPlayerChannel,
+            const StandardMethodCodec().encodeMethodCall(c),
+            (_) {},
+          );
+    }
+    expect((restored, closed), (1, 1));
 
     await native({'position': 0.0, 'error': 'Cannot decode'});
     await pumpEventQueue();
