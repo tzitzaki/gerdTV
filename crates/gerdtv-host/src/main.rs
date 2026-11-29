@@ -10,7 +10,8 @@
 //!   gerdtv-host --version                                 the installed binary's version
 //!
 //! `serve` keeps the profile in sync (at start, then every 12 h; the guide hourly when due), listens for paired apps'
-//! syncs (on the LAN, and at its own doorbell on the relay for apps away from home) and serves the web player. Logs go to stderr (the journal under systemd).
+//! syncs (on the LAN, and at its own doorbell on the relay for apps away from home) and serves the web player.
+//! Logs go to stderr (the journal under systemd).
 
 use gerdtv_core::pairing::{self, Event, Listener};
 use gerdtv_host::{Config, Host, HostFile};
