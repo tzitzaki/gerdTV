@@ -266,6 +266,10 @@ pub fn open(path: &Path) -> Result<Connection> {
         migrate_step(&conn, current, MIGRATIONS[(current - 1) as usize])?;
         current += 1;
     }
+    conn.execute(
+        "DELETE FROM removed WHERE updated_at < ?1",
+        [unix_now() - REMOVAL_DAYS * 86_400],
+    )?;
     if path != Path::new(":memory:") {
         prune_backups(&conn, path);
         for (at, copy) in fold_copies(path) {
@@ -317,6 +321,11 @@ pub fn backups(path: &Path) -> Vec<PathBuf> {
     found.sort();
     found.into_iter().map(|(_, p)| p).collect()
 }
+
+/// How long a removal mark (`removed`) travels: every finished movie or episode, unfavourite, unhide and unmap leaves
+/// one, and each goes with every sync, so they can't stay for good. A device offline for longer than this may bring
+/// such a row back with its next sync.
+const REMOVAL_DAYS: i64 = 180;
 
 /// How long the copy of a profile folded into another stays ([fold_copies]): long enough to notice a bad merge.
 const FOLD_COPY_DAYS: i64 = 30;
@@ -2110,7 +2119,25 @@ http://h.example.invalid/live/alice/s3cret/404.ts
         ] {
             std::fs::write(dir.join(other), "x").unwrap();
         }
-        drop(open(&path).unwrap());
+        // Removal marks older than REMOVAL_DAYS go at an open (they'd travel with every sync for good); newer stay.
+        let recent = unix_now() - (REMOVAL_DAYS - 1) * 86_400;
+        Connection::open(&path)
+            .unwrap()
+            .execute(
+                "INSERT INTO removed (tbl, k1, k2, updated_at) VALUES ('resume', 'movie:1', '', 5), ('resume', 'movie:2', '', ?1)",
+                [recent],
+            )
+            .unwrap();
+        let c = open(&path).unwrap();
+        let kept: Vec<String> = c
+            .prepare("SELECT k1 FROM removed")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_>>()
+            .unwrap();
+        assert_eq!(kept, ["movie:2"]);
+        drop(c);
         assert!(!dir.join("p.db.bak-100").exists() && !dir.join("p.db.bak-99").exists());
         assert!(dir.join("q.db.bak-100").exists() && dir.join("p.db.bak-mine").exists());
         std::fs::remove_file(dir.join("q.db.bak-100")).unwrap();
