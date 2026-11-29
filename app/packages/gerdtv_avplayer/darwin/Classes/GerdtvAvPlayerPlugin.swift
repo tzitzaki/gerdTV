@@ -108,6 +108,8 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatfor
   private var restoreDone: ((Bool) -> Void)?
   /// Dart reported the player's new view before Flutter put it on screen: finish when the picture lands there.
   private var restoreShown = false
+  /// Counts restores, so a restore's 3 s fallback can't finish a later restore before its player is shown.
+  private var restoreToken = 0
   private var observers: [NSObjectProtocol] = []
 
   public static func register(with registrar: FlutterPluginRegistrar) {
@@ -296,7 +298,8 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatfor
       picture.frame = newest.bounds
       newest.addSubview(picture)  // takes it out of the slot it was in
     }
-    if restoreShown { finishRestore("player shown") }
+    // Only once the picture really is in a window: a slot leaving (the fullscreen route closing) is no restore.
+    if restoreShown, picture.window != nil { finishRestore("player shown") }
   }
 
   // MARK: state
@@ -443,7 +446,13 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatfor
       return
     }
     // Dart not answering (no player opened) must not hold the window: Apple's animation then ends anyway.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.finishRestore("timeout") }
+    // Tied to this restore: a restore that finished early and a new one started within 3 s keeps waiting for its view.
+    restoreToken += 1
+    let token = restoreToken
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+      guard let self, self.restoreToken == token else { return }
+      self.finishRestore("timeout")
+    }
   }
 
   private func finishRestore(_ why: String) {
