@@ -226,6 +226,21 @@ void main() {
         // Laid out at its final size (no scaling, PiP animates from there): 16:9 fitted into 400 × 300.
         expect(tester.getSize(view), const Size(400, 225));
       }
+      // A zero-sized box (a parent mid-animation, a tiny window): no NaN size for the native view (0 / 0).
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox(
+              width: 0,
+              height: 0,
+              child: playerVideo(video, controls: NoVideoControls),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
       debugDefaultTargetPlatformOverride = null;
       expect(
         calls.where((c) => c == 'pipRestored'),

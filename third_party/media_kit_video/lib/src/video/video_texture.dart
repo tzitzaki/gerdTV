@@ -497,10 +497,19 @@ Widget _surface(VideoController controller, VideoViewParameters params) =>
             );
             return LayoutBuilder(
               builder: (context, constraints) {
+                // Unbounded (FittedBox sizes itself to the texture; a native view has no size of its own) or a
+                // zero-sized box (0 / 0 below): nothing, as a NaN frame crashes UIKit (CALayerInvalidGeometry).
+                if (!constraints.hasBoundedWidth ||
+                    !constraints.hasBoundedHeight) {
+                  return const SizedBox.shrink();
+                }
                 // FittedBox's own maths: the part of the input shown (source) fills destination, so the whole
                 // input scales by destination / source, per axis (BoxFit.fill stretches).
                 final fitted =
                     applyBoxFit(params.fit, input, constraints.biggest);
+                if (fitted.source.isEmpty || fitted.destination.isEmpty) {
+                  return const SizedBox.shrink();
+                }
                 final width = input.width *
                     fitted.destination.width /
                     fitted.source.width;
