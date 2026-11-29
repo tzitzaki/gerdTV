@@ -280,10 +280,10 @@ class _DevicesScreenState extends State<DevicesScreen> {
   }
 }
 
-/// The server's pairing command, with placeholders the user fills in (docs/INSTALL.md names the same ones); nothing
-/// of a real setup is in the app.
+/// The server's pairing command, exactly as docs/INSTALL.md writes it (its generic state folder, the front name as a
+/// placeholder the user fills in); nothing of a real setup is in the app.
 const hostPairCommand =
-    'gerdtv-host pair --dir <state folder> --front https://<front name>';
+    'gerdtv-host pair --dir /var/lib/gerdtv --front https://<front name>';
 
 /// The host's setup in order, as the host's card shows it without a paired host: what runs on the server and what
 /// here. Step 2 names the nearby list's heading, where the host shows while its `pair` runs.

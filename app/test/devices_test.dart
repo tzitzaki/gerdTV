@@ -836,7 +836,7 @@ void main() {
     final command = find.byKey(const Key('devices.host.command'));
     expect(
       tester.widget<SelectableText>(command).data,
-      'gerdtv-host pair --dir <state folder> --front https://<front name>',
+      'gerdtv-host pair --dir /var/lib/gerdtv --front https://<front name>',
     );
     expect(find.byKey(const Key('devices.host.steps')), findsOneWidget);
     // The host address lives in the card (before, under the nearby list).
