@@ -1,8 +1,8 @@
 # Handover
 
 ## State
-- Version 0.261129.74: Apple's player floats its picture at once; a pause outside the player ends playback; a readable update bar.
-- Before: the floating window's X stops and return opens the player (.73), a compact look (.72), pairing and auto-sync via the own host (.71).
+- Version 0.261129.75: Apple's player refreshes its picture after it moves into the floating window and back (it stood still for the buffer, sound on).
+- Before: a pause outside the player ends playback (.74), the floating window's X stops and return opens the player (.73), a compact look (.72).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
 
@@ -17,7 +17,7 @@
 - Own client ids into Settings: a Simkl app (simkl.com/settings/developer, TV type), a Trakt app (trakt.tv API Apps, redirect urn:ietf:wg:oauth:2.0:oob).
 - Enter your TMDB key and, if you want subtitles online, an OpenSubtitles key (opensubtitles.com → API consumers) in Settings → Services.
 - Move the signing files from the private config folder into the password manager, then delete them there.
-- Web player host: update it to 0.261129.74 by hand once (relaying needs .71 or newer), then enable the nightly timer (runbook, section 9).
+- Web player host: update it to 0.261129.75 by hand once (relaying needs .71 or newer), then enable the nightly timer (runbook, section 9).
 - Install this release on the Mac (DMG), iPhone and Shield once, then docs/DEVICE_CHECKS.md (new: iPhone floating window); later versions announce themselves.
 
 ## Open work
@@ -55,6 +55,6 @@
 - Web player: an HTTPS relay for Firefox and .ts-only channels; a real offline PWA (needs HTTPS for the player page).
 - Apple Developer ID (99 USD a year): Keychain tied to the team ID, notarized; possible later step (docs/RELEASING.md).
 - The provider's short EPG per channel, an own iptv-org grabber, and seamless reconnect by a second player (costs a second connection).
-- A persistent macOS Finder icon for the chosen logo (changing the app bundle breaks its code signature).
 - Compact, later: an Advanced fold for Setup's User-Agent and the relay field, state summaries in Settings card headers.
-- A Vulkan render path for mpv (mpv 0.42 has no Vulkan render API, mpv#18343; it would be our own mpv patch).
+- A macOS Finder icon for the chosen logo (breaks the code signature); a Vulkan render path for mpv (our own patch, mpv#18343).
+- Apple's player: show its AVPlayerLayer in the app as a native view, so PiP lifts that same layer (no output switch, no refresh needed).
