@@ -174,8 +174,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _followPicture(); // a stream already playing (opened from the bar)
     }
     session.pipFailure.addListener(_showPipFailure);
-    // Opened while it floats (the window's restore, the bar): the picture is here again.
-    if (session.floating.value) unawaited(session.stopApplePip());
+    // Opened while it floats (from the bar): the picture is here again, so the window closes. Not during the window's
+    // own restore (or back in the app): the native side closes it itself, and a second stop raced that closing.
+    if (session.floating.value && !session.pipRestoring) {
+      unawaited(session.stopApplePip());
+    }
     session.floating.addListener(_onFloating);
     session.userPaused.addListener(_onPaused);
     session.nextUp.addListener(_onNextUp);

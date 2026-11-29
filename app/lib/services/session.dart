@@ -1169,6 +1169,9 @@ class Session extends ChangeNotifier {
   /// The floating window's restore button (main: reopens the player).
   void Function()? onPipRestore;
 
+  /// AVPlayer's floating window is being restored and closes itself (AvPlatformPlayer.restoring).
+  bool get pipRestoring => _av?.restoring ?? false;
+
   Future<void> stopApplePip() =>
       onAvPlayer.value ? _avEngine.stopPip() : platform.stopApplePip();
 

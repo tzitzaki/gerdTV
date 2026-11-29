@@ -2,7 +2,7 @@
 # side only, one Swift file shared by both platforms (darwin/); the Dart side is app/lib/player/av_player.dart.
 # A plugin rather than files in the Runner projects, so Flutter registers it and no Xcode project needs editing.
 name: gerdtv_avplayer
-description: "gerdTV: AVPlayer with a Flutter texture and Picture-in-Picture (iOS, macOS)."
+description: "gerdTV: AVPlayer with a native picture view and Picture-in-Picture (iOS, macOS)."
 version: 0.0.1
 publish_to: none
 

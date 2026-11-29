@@ -3,44 +3,96 @@
 // background sound and AirPlay are Apple's own, and nothing reconnects when the app switches between full player,
 // mini bar, floating window and background: it is the same AVPlayer throughout.
 //
-// - Picture: AVPlayerItemVideoOutput hands BGRA pixel buffers to a Flutter texture (pulled 60 times a second while
-//   the app is in the foreground), so the player, the now-playing bar and the Mac's mini window show it like mpv's.
-// - Picture-in-Picture: an AVPlayerLayer on the same AVPlayer. iOS: behind the Flutter view at window size, with
-//   canStartPictureInPictureAutomaticallyFromInline, so swiping to Home floats the channel by itself. macOS: below
-//   the Flutter view at its size too, started from the player's PiP button.
-// - Background (iOS): with PiP not active, the layer lets go of the player, or iOS would pause it (QA1668); sound
-//   plays on. The PiP window's X ends playback ("pipClosed", owner rule); returning to the app reopens the player.
+// - Picture: one view whose backing layer is the AVPlayerLayer ([AvPictureView]), shown in Flutter as a platform
+//   view (viewType "gerdtv/avplayer/view": UiKitView on iOS, AppKitView on macOS). Every Flutter view of it (player,
+//   picture mode, now-playing bar, fullscreen) is an empty [AvSlot]; the picture sits in the newest one on screen.
+// - Picture-in-Picture lifts that same visible layer and gives it back, so the video never changes output on the way
+//   in or out (a second output for the in-app picture, next to a hidden PiP layer, made every move re-route the
+//   video: the picture stood still for the forward buffer, 12-15 s, with sound on). iOS: with
+//   canStartPictureInPictureAutomaticallyFromInline (setFloating), swiping to Home floats the channel by itself.
+// - Restore: Apple's restore waits until Dart's reopened player has its view on screen ("pipRestored"), so the
+//   window animates back onto a picture that is there; after 3 s it finishes anyway.
+// - Background (iOS): with PiP neither active nor armed, the layer lets go of the player, or iOS would pause it
+//   (QA1668); sound plays on. The PiP window's X ends playback ("pipClosed", owner rule); returning to the app
+//   reopens the player.
 //
-// Channel "gerdtv/avplayer": open(url, bufferSecs) → texture id, play, pause, seek(secs), setVolume(volume 0…1),
-// setRate(rate), setBuffer(secs), setFloating(on), selectTrack(kind "audio"/"subtitle", index, -1 = off), startPip → Bool, stopPip,
-// stop. → "state" every 0.25 s (position, duration, seekStart, seekEnd, playing, buffering, width, height, pip,
-// audio, audioIndex, subtitles, subtitleIndex, error); "pipRestore" (the window's restore button, or back in the
-// app while it floats); "pipClosed" (the user closed the window).
-// Debugging: "GerdtvAvPlayer:" lines in the device log; item errors arrive in Dart as the player's error.
+// Channel "gerdtv/avplayer": open(url, bufferSecs, userAgent), play, pause, seek(secs), setVolume(volume 0…1),
+// setRate(rate), setBuffer(secs), setFloating(on), selectTrack(kind "audio"/"subtitle", index, -1 = off),
+// startPip → Bool, stopPip, pipRestored (the player shows its view again), stop. → "state" every 0.25 s (position,
+// duration, seekStart, seekEnd, playing, buffering, width, height, pip, audio, audioIndex, subtitles, subtitleIndex,
+// error); "pipRestore" (the window's restore button, or back in the app while it floats); "pipClosed" (the user
+// closed the window).
+// Debugging: "GerdtvAvPlayer:" lines in the device log. PiP start, stop and restore log AVPlayer's
+// timeControlStatus, rate and reasonForWaitingToPlay, and whether the picture's view is on screen: a still picture
+// with status "playing" at rate 1 points at the layer, "waiting" with a reason at the stream. Item errors arrive in
+// Dart as the player's error.
 
 #if os(iOS)
   import Flutter
   import UIKit
+  typealias NativeView = UIView
 #else
   import FlutterMacOS
   import AppKit
+  typealias NativeView = NSView
 #endif
 import AVFoundation
 import AVKit
 
-public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture,
+/// The one picture: a view whose backing layer is the AVPlayerLayer, so the layer is laid out, shown and hidden with
+/// the view. Flutter sizes its slot to the picture's box (fit, zoom, stretch, forced ratio: media_kit_video's
+/// `_surface`), so the layer stretches the video to its bounds (videoGravity .resize).
+final class AvPictureView: NativeView {
+  #if os(iOS)
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+  #else
+    // AppKit asks for the backing layer when wantsLayer is set (GerdtvAvPlayerPlugin.init).
+    override func makeBackingLayer() -> CALayer { AVPlayerLayer() }
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    // Mouse events go on to Flutter (the controls' hover, double-click and drag), not to the picture.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  #endif
+}
+
+/// One Flutter platform view of the picture: empty until the plugin moves the picture in. Tells the plugin whenever
+/// it enters or leaves a window (Flutter takes a platform view out of the window in every frame it isn't drawn in,
+/// and for good when its widget goes).
+final class AvSlot: NativeView {
+  var moved: ((AvSlot) -> Void)?
+  #if os(iOS)
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      moved?(self)
+    }
+  #else
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      moved?(self)
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  #endif
+}
+
+#if os(iOS)
+  /// Flutter's handle on one slot (an NSObject, as Flutter's own plugins do it, not the UIView itself).
+  final class AvPlatformView: NSObject, FlutterPlatformView {
+    let slot: AvSlot
+    init(_ slot: AvSlot) { self.slot = slot }
+    func view() -> UIView { slot }
+  }
+#endif
+
+public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatformViewFactory,
   AVPictureInPictureControllerDelegate
 {
   private let channel: FlutterMethodChannel
-  private let textures: FlutterTextureRegistry
   private var player: AVPlayer?
-  private var output: AVPlayerItemVideoOutput?
-  private var textureId: Int64 = -1
-  private let lock = NSLock()
-  private var latest: CVPixelBuffer?
-  private var frameTimer: Timer?
   private var stateTimer: Timer?
-  private var layer: AVPlayerLayer?
+  private let picture: AvPictureView
+  /// Slots in a window, oldest first. The picture is in the newest: a new route's view takes it, and a route that
+  /// closes on top (fullscreen, the player over the bar) gives it back to the one below.
+  private var slots: [AvSlot] = []
   private var pip: AVPictureInPictureController?
   private var audio: AVMediaSelectionGroup?
   private var subtitles: AVMediaSelectionGroup?
@@ -52,25 +104,36 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
   /// Why the window closes, so only the user's X ends playback ("pipClosed"): its restore button, or gerdTV itself.
   private var restoring = false
   private var ownStop = false
+  /// Apple's restore, finished once the reopened player shows the picture (finishRestore).
+  private var restoreDone: ((Bool) -> Void)?
+  /// Dart reported the player's new view before Flutter put it on screen: finish when the picture lands there.
+  private var restoreShown = false
   private var observers: [NSObjectProtocol] = []
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     #if os(iOS)
       let messenger = registrar.messenger()
-      let textures = registrar.textures()
     #else
       let messenger = registrar.messenger
-      let textures = registrar.textures
     #endif
     let channel = FlutterMethodChannel(name: "gerdtv/avplayer", binaryMessenger: messenger)
-    let plugin = GerdtvAvPlayerPlugin(channel: channel, textures: textures)
+    let plugin = GerdtvAvPlayerPlugin(channel: channel)
     registrar.addMethodCallDelegate(plugin, channel: channel)
+    registrar.register(plugin, withId: "gerdtv/avplayer/view")  // avPlayerViewType in lib/gerdtv_avplayer.dart
   }
 
-  init(channel: FlutterMethodChannel, textures: FlutterTextureRegistry) {
+  init(channel: FlutterMethodChannel) {
     self.channel = channel
-    self.textures = textures
+    picture = AvPictureView(frame: .zero)
     super.init()
+    #if os(iOS)
+      picture.isUserInteractionEnabled = false
+      picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    #else
+      picture.wantsLayer = true
+      picture.autoresizingMask = [.width, .height]
+    #endif
+    picture.playerLayer.videoGravity = .resize
     #if os(iOS)
       let center = NotificationCenter.default
       observers.append(
@@ -92,8 +155,8 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
         result(FlutterError(code: "url", message: "not a URL", details: nil))
         return
       }
-      result(open(
-        url, buffer: args["bufferSecs"] as? Double ?? 0, userAgent: args["userAgent"] as? String ?? ""))
+      open(url, buffer: args["bufferSecs"] as? Double ?? 0, userAgent: args["userAgent"] as? String ?? "")
+      result(nil)
     case "play":
       player?.play()
       result(nil)
@@ -133,6 +196,7 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
       result(nil)
     case "startPip":
       guard let pip, pip.isPictureInPicturePossible else {
+        log("PiP not possible")
         result(false)
         return
       }
@@ -140,6 +204,14 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
       result(true)
     case "stopPip":
       stopPip()
+      result(nil)
+    case "pipRestored":
+      // The reopened player created its view; Flutter puts it in the window with its next frame (slotMoved).
+      if picture.window != nil {
+        finishRestore("player shown")
+      } else {
+        restoreShown = restoreDone != nil
+      }
       result(nil)
     case "stop":
       stop()
@@ -151,40 +223,25 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
 
   // MARK: playback
 
-  private func open(_ url: URL, buffer: Double, userAgent: String) -> Int64 {
+  private func open(_ url: URL, buffer: Double, userAgent: String) {
     stop()
     // The profile's own User-Agent (Settings → Account) counts when the provider's HLS is played directly.
     let options = userAgent.isEmpty ? nil : [AVURLAssetHTTPUserAgentKey: userAgent]
     let item = AVPlayerItem(asset: AVURLAsset(url: url, options: options))
     item.preferredForwardBufferDuration = buffer
-    let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
-      kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-      kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
-      kCVPixelBufferMetalCompatibilityKey as String: true,
-    ])
-    item.add(output)
     let player = AVPlayer(playerItem: item)
     self.player = player
-    self.output = output
-    if textureId < 0 {
-      textureId = textures.register(self)
-    }
-    attachLayer(player)
-    frameTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
-      self?.pullFrame()
-    }
+    picture.playerLayer.player = player
+    if pip == nil { makePip() }
     stateTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
       self?.sendState()
     }
     player.play()
     NSLog("GerdtvAvPlayer: open (buffer \(buffer) s)")
-    return textureId
   }
 
   private func stop() {
-    frameTimer?.invalidate()
     stateTimer?.invalidate()
-    frameTimer = nil
     stateTimer = nil
     stopPip()
     #if os(iOS)
@@ -194,14 +251,10 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
     player?.pause()
     player?.replaceCurrentItem(with: nil)
     player = nil
-    output = nil
-    layer?.player = nil
+    picture.playerLayer.player = nil
     audio = nil
     subtitles = nil
     groupsLoading = false
-    lock.lock()
-    latest = nil
-    lock.unlock()
   }
 
   private func selectTrack(kind: String, index: Int) {
@@ -210,25 +263,40 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
     item.select(option, in: group)
   }
 
-  // MARK: picture
+  // MARK: picture (platform views)
 
-  private func pullFrame() {
-    guard !inBackground, let output else { return }
-    let time = output.itemTime(forHostTime: CACurrentMediaTime())
-    guard output.hasNewPixelBuffer(forItemTime: time),
-      let buffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil)
-    else { return }
-    lock.lock()
-    latest = buffer
-    lock.unlock()
-    textures.textureFrameAvailable(textureId)
+  #if os(iOS)
+    public func create(withFrame frame: CGRect, viewIdentifier viewId: Int64, arguments args: Any?)
+      -> FlutterPlatformView
+    {
+      AvPlatformView(newSlot(frame))
+    }
+  #else
+    public func create(withViewIdentifier viewId: Int64, arguments args: Any?) -> NSView {
+      newSlot(.zero)
+    }
+  #endif
+
+  private func newSlot(_ frame: CGRect) -> AvSlot {
+    let slot = AvSlot(frame: frame)
+    #if os(iOS)
+      slot.isUserInteractionEnabled = false
+    #endif
+    slot.moved = { [weak self] in self?.slotMoved($0) }
+    return slot
   }
 
-  public func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
-    lock.lock()
-    defer { lock.unlock() }
-    guard let latest else { return nil }
-    return Unmanaged.passRetained(latest)
+  /// A slot entered or left a window: the picture goes to the newest slot on screen. With none on screen (the
+  /// window floats, the bar shows the logo) it stays where it was; PiP shows the video meanwhile.
+  private func slotMoved(_ slot: AvSlot) {
+    slots.removeAll { $0 === slot }
+    if slot.window != nil { slots.append(slot) }
+    guard let newest = slots.last else { return }
+    if picture.superview !== newest {
+      picture.frame = newest.bounds
+      newest.addSubview(picture)  // takes it out of the slot it was in
+    }
+    if restoreShown { finishRestore("player shown") }
   }
 
   // MARK: state
@@ -285,60 +353,43 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
 
   // MARK: Picture-in-Picture
 
-  private func attachLayer(_ player: AVPlayer) {
-    if let layer {
-      layer.player = player
-      return
-    }
-    let layer = AVPlayerLayer(player: player)
-    #if os(iOS)
-      guard
-        let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first
-      else { return }
-      // Behind the Flutter view, at window size: iOS starts PiP on its own only from a layer that counts as shown.
-      let host = UIView(frame: window.bounds)
-      host.isUserInteractionEnabled = false
-      host.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-      window.insertSubview(host, at: 0)
-      layer.frame = host.bounds
-      host.layer.addSublayer(layer)
-    #else
-      // Beside the Flutter view, below it, at its size (a subview of it would draw over Flutter; a 2×2 layer never
-      // made PiP possible).
-      guard let view = NSApp.windows.first?.contentView, let frame = view.superview else { return }
-      let host = NSView(frame: view.frame)
-      host.wantsLayer = true
-      host.autoresizingMask = [.width, .height]
-      frame.addSubview(host, positioned: .below, relativeTo: view)
-      layer.frame = host.bounds
-      host.layer?.addSublayer(layer)
-    #endif
-    self.layer = layer
+  /// PiP on the shown layer, made once at the first open (the layer stays the same for every channel).
+  private func makePip() {
     guard AVPictureInPictureController.isPictureInPictureSupported(),
-      let pip = AVPictureInPictureController(playerLayer: layer)
+      let pip = AVPictureInPictureController(playerLayer: picture.playerLayer)
     else {
       NSLog("GerdtvAvPlayer: Picture-in-Picture not supported")
       return
     }
     pip.delegate = self
+    #if os(iOS)
+      pip.canStartPictureInPictureAutomaticallyFromInline = armed
+    #endif
     self.pip = pip
   }
 
-  /// After the picture moved (into the window, back into the app): AVPlayer's new video output gets only samples it
-  /// hadn't buffered yet, so the picture stood still for the whole forward buffer (12-15 s on a device recording)
-  /// while the sound played on. An exact seek to where AVPlayer is refills every output from the buffer at once; the
-  /// segments are local (gerdtv_core::hls), so nothing reconnects. Must come after the move: before it, the output
-  /// started over again (a refresh in willStart didn't help).
-  /// Debugging: "GerdtvAvPlayer: refresh (why) at X s"; a picture still late after it means the wait is elsewhere.
-  private func refresh(_ why: String) {
-    guard let player, player.timeControlStatus != .paused else { return }
-    let now = player.currentTime()
-    NSLog("GerdtvAvPlayer: refresh (\(why)) at \(now.seconds) s")
-    player.seek(to: now, toleranceBefore: .zero, toleranceAfter: .zero)
+  /// One device-log line with what AVPlayer is doing: a picture that stands still while the status is "playing" at
+  /// rate 1 is the layer's problem; "waiting" names AVPlayer's reason (e.g. the stream's buffer).
+  private func log(_ what: String) {
+    let status: String
+    switch player?.timeControlStatus {
+    case .paused?: status = "paused"
+    case .waitingToPlayAtSpecifiedRate?: status = "waiting"
+    case .playing?: status = "playing"
+    default: status = "no player"
+    }
+    let reason = player?.reasonForWaitingToPlay?.rawValue ?? "-"
+    NSLog(
+      "GerdtvAvPlayer: \(what) (status \(status), rate \(player?.rate ?? 0), waiting \(reason), "
+        + "PiP \(pip?.isPictureInPictureActive == true), view on screen \(picture.window != nil))")
+  }
+
+  public func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
+    log("PiP will start")
   }
 
   public func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
-    refresh("window shows")
+    log("PiP started")
     sendState()
   }
 
@@ -349,12 +400,16 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
     pip?.stopPictureInPicture()
   }
 
+  public func pictureInPictureControllerWillStopPictureInPicture(_ controller: AVPictureInPictureController) {
+    log("PiP will stop")
+  }
+
   public func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
+    log("PiP stopped (restore \(restoring), own \(ownStop))")
     // Neither restore nor gerdTV closed it: the user's X, which ends playback everywhere (Dart stops the stream).
     if !restoring && !ownStop { channel.invokeMethod("pipClosed", arguments: nil) }
     restoring = false
     ownStop = false
-    refresh("window closed")  // the picture is back in the app (after an X, Dart stops the stream right away)
     sendState()
   }
 
@@ -362,23 +417,41 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
     _ controller: AVPictureInPictureController,
     failedToStartPictureInPictureWithError error: Error
   ) {
-    NSLog("GerdtvAvPlayer: PiP failed: \(error.localizedDescription)")
+    log("PiP failed: \(error.localizedDescription)")
     #if os(iOS)
       // Kept for an armed start that didn't come: let go now so iOS doesn't pause the sound (as without PiP).
       if inBackground, let player {
-        layer?.player = nil
+        picture.playerLayer.player = nil
         player.play()
       }
     #endif
   }
 
+  /// The window's restore button. Apple: call the handler once the app shows the player again. Dart reopens it
+  /// ("pipRestore") and reports its new view ("pipRestored"); a player that stayed open already shows the picture.
   public func pictureInPictureController(
     _ controller: AVPictureInPictureController,
     restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
   ) {
     restoring = true
+    restoreDone = completionHandler
+    restoreShown = false
+    log("PiP restore")
     channel.invokeMethod("pipRestore", arguments: nil)
-    completionHandler(true)
+    if picture.window != nil {
+      finishRestore("already shown")
+      return
+    }
+    // Dart not answering (no player opened) must not hold the window: Apple's animation then ends anyway.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.finishRestore("timeout") }
+  }
+
+  private func finishRestore(_ why: String) {
+    restoreShown = false
+    guard let done = restoreDone else { return }
+    restoreDone = nil
+    log("PiP restore done (\(why))")
+    done(true)
   }
 
   // MARK: background (iOS)
@@ -387,16 +460,18 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
     inBackground = true
     // Without PiP, a player still shown by a layer is paused by iOS in the background: let go of it. Not while armed:
     // the window may start just after this notice and needs the player in its layer.
-    NSLog("GerdtvAvPlayer: background, PiP \(pip?.isPictureInPictureActive == true), armed \(armed)")
+    log("background (armed \(armed))")
     if pip?.isPictureInPictureActive != true && !armed {
-      layer?.player = nil
+      picture.playerLayer.player = nil
     }
   }
 
   private func enteringForeground() {
     inBackground = false
-    if let player {
-      layer?.player = player
+    log("foreground")
+    // Only when it was let go: setting the player again would re-route the video for nothing.
+    if let player, picture.playerLayer.player !== player {
+      picture.playerLayer.player = player
     }
     // Back in the app the player shows the picture (Dart opens it, as for the restore button): the window would
     // show it a second time.

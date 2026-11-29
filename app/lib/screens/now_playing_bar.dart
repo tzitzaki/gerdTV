@@ -53,7 +53,9 @@ class NowPlayingBar extends StatelessWidget {
               child: Row(
                 children: [
                   // The same video controller renders here and in the player: one stream, two views. Not while the
-                  // floating window shows it.
+                  // floating window shows it. Apple's player: the bar's native view gets the one AVPlayerLayer
+                  // (the plugin moves it into the newest view on screen), not a second layer on the same AVPlayer,
+                  // so PiP always lifts the layer that is shown and iOS's background rule covers a single layer.
                   SizedBox(
                     width: 128,
                     child: session.floating.value
