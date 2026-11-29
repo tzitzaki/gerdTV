@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
 import '../services/session.dart';
+import 'save_text_field.dart';
 import '../theme.dart';
 
 class SubtitlesSettings extends StatefulWidget {
@@ -54,19 +55,19 @@ class _SubtitlesSettingsState extends State<SubtitlesSettings> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextFormField(
-            key: const Key('settings.subtitlesKey'),
-            initialValue: s.subtitlesKey ?? '',
+          SaveTextField(
+            id: 'settings.subtitlesKey',
+            saved: s.subtitlesKey ?? '',
             obscureText: true,
-            autocorrect: false,
             decoration: InputDecoration(
               labelText: l10n.subtitlesKey,
               helperText: l10n.subtitlesKeyHint,
               helperMaxLines: 4,
             ),
-            onFieldSubmitted: (v) async {
+            onSave: (v) async {
               await s.setSubtitlesKey(v);
-              setState(() {});
+              setState(() {}); // the login rows show once a key is stored
+              return null;
             },
           ),
           if (s.subtitlesKey != null && s.hasSubtitlesLogin)

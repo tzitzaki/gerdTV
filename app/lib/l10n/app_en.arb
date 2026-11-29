@@ -428,6 +428,7 @@
   "restore": "Full size",
   "retry": "Retry",
   "save": "Save",
+  "saved": "Saved",
   "searchAllGroups": "All groups {count}",
   "@searchAllGroups": {
     "placeholders": {

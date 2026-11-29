@@ -19,6 +19,7 @@ import '../services/nearby_search.dart';
 import '../services/session.dart';
 import '../src/rust/api/pairing.dart';
 import '../theme.dart';
+import 'save_text_field.dart';
 import 'setup_screen.dart' show checkUrl;
 
 class DevicesScreen extends StatefulWidget {
@@ -570,46 +571,28 @@ class _NearbyDevicesState extends State<NearbyDevices> {
 
 /// The relay address (the user's gerdTV host's front address) for pairing and syncing with devices on other
 /// networks. Usually found by itself (a paired host, or a host announcing itself at home), so the field shows the
-/// one in use; a typed one wins, empty goes back to the automatic one. Saved on Enter.
-class RelayField extends StatefulWidget {
+/// one in use; a typed one wins, empty goes back to the automatic one. Saved with its Save button or Enter.
+class RelayField extends StatelessWidget {
   const RelayField({super.key, required this.session});
   final Session session;
 
-  @override
-  State<RelayField> createState() => _RelayFieldState();
-}
-
-class _RelayFieldState extends State<RelayField> {
-  late final _text = TextEditingController(
-    text: widget.session.devices.typedRelay,
-  );
-  String? _error;
-
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
-  }
-
-  void _save(AppLocalizations l10n) {
-    final v = _text.text.trim();
+  String? _save(String v, AppLocalizations l10n) {
     // The same check as the provider's server address (setup_screen.dart); empty is allowed here.
     final error = v.isEmpty ? null : checkUrl(v, l10n);
-    setState(() => _error = error);
-    if (error == null) widget.session.devices.setTypedRelay(v);
+    if (error == null) session.devices.setTypedRelay(v);
+    return error;
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final d = widget.session.devices;
+    final d = session.devices;
     return ValueListenableBuilder<String?>(
       valueListenable: d.relay,
-      builder: (context, relay, _) => TextField(
-        key: const Key('devices.relay'),
-        controller: _text,
+      builder: (context, relay, _) => SaveTextField(
+        id: 'devices.relay',
+        saved: d.typedRelay,
         keyboardType: TextInputType.url,
-        autocorrect: false,
         decoration: InputDecoration(
           labelText: l10n.relayAddress,
           hintText: 'https://tv.example.org',
@@ -617,9 +600,8 @@ class _RelayFieldState extends State<RelayField> {
               ? l10n.relayFound(relay)
               : l10n.relayHint,
           helperMaxLines: 3,
-          errorText: _error,
         ),
-        onSubmitted: (_) => _save(l10n),
+        onSave: (v) => _save(v, l10n),
       ),
     );
   }

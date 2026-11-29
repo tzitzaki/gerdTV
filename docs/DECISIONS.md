@@ -50,6 +50,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - Auto-sync: the paired host is the hub; apps sync with it at the start, on return to the front and after a settled change, quietly.
 - Updates: checked by gerdTV itself, fetched in the background where it can install, macOS installs on quit; a bar tells, never a dialog.
 - D-pad Up/Down leave a text field for the control above or below, in every form (one shortcut map around the navigator).
+- Typed keys and addresses save with their own Save button (Enter too), shared by every such field; nearby searches (pairing, Cast) run in rounds while their list is open.
 - Shared logic and values live once, in a named function, widget or constant; reuse before writing, and merge copies when touching them.
 - User data export: the open profile only, no secrets; import merges row by row (newer `updated_at` wins, nothing is deleted).
 - Benchmarks compare A/B in one run (origin/main's core, then the branch's), not against a stored baseline.
