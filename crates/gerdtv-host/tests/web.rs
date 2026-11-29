@@ -433,7 +433,10 @@ fn what_a_sync_brings_is_kept_with_one_profile_per_account() {
         app_settings: false,
     };
     let mut f = gerdtv_host::HostFile::default();
-    f.store(&applied("p1", Some("one"), Some("k")));
+    assert!(
+        f.store(&applied("p1", Some("one"), Some("k"))),
+        "a new profile opens"
+    );
     assert_eq!(f.peers.len(), 1);
     assert_eq!(f.peers[0].addr, "192.0.2.4:4100");
     assert_eq!(
@@ -442,7 +445,7 @@ fn what_a_sync_brings_is_kept_with_one_profile_per_account() {
     );
     assert_eq!(f.secrets.keys_updated_at, 7);
     // The same profile again without a new login keeps it; a remembered peer isn't duplicated.
-    f.store(&applied("p1", None, None));
+    assert!(!f.store(&applied("p1", None, None)), "nothing to reopen");
     let p = f.secrets.profile.clone().unwrap();
     assert_eq!((p.id.as_str(), p.login[0].as_str()), ("p1", "one"));
     assert_eq!(f.peers.len(), 1);
@@ -458,7 +461,7 @@ fn what_a_sync_brings_is_kept_with_one_profile_per_account() {
     // one the sync chose (pairing.rs folded the host's p1 into p0), and its own login, not a flip to whatever came last.
     let mut p0 = applied("p0", None, None);
     p0.profile.as_mut().unwrap().folded = vec!["p1".into()];
-    f.store(&p0);
+    assert!(f.store(&p0), "another id");
     let p = f.secrets.profile.clone().unwrap();
     assert_eq!((p.id.as_str(), p.login[0].as_str()), ("p0", "came-p1"));
     // A service unlinked there later goes here too, with its time.
@@ -466,7 +469,7 @@ fn what_a_sync_brings_is_kept_with_one_profile_per_account() {
     let up = unlinked.profile.as_mut().unwrap();
     up.services = [("trakt".to_string(), String::new())].into();
     up.services_updated_at = [("trakt".to_string(), 9)].into();
-    f.store(&unlinked);
+    assert!(!f.store(&unlinked), "a service changed, not the profile");
     let p = f.secrets.profile.clone().unwrap();
     assert!(p.services.is_empty());
     assert_eq!(p.services_updated_at.get("trakt"), Some(&9));
@@ -476,8 +479,56 @@ fn what_a_sync_brings_is_kept_with_one_profile_per_account() {
         removed: vec!["p0".into()],
         ..applied("p0", None, None)
     };
-    f.store(&gone);
+    assert!(f.store(&gone));
     assert!(f.secrets.profile.is_none());
+    // A provider added again on an app reaches the host with that app's next sync.
+    assert!(f.store(&applied("p5", Some("five"), None)));
+    assert_eq!(f.secrets.profile.clone().unwrap().id, "p5");
+}
+
+/// Bug: a removal that reached the host left it without a profile, and `serve` refused to start without one, so the
+/// next restart (the nightly update, a reboot) became a crash loop and a provider added again never reached the host.
+/// With a paired app it waits for that app's next sync instead; without any it still says to pair first.
+#[test]
+fn serve_without_a_profile_waits_for_a_paired_app() {
+    use std::io::BufRead;
+    let dir = std::env::temp_dir().join(format!("gerdtv-host-wait-{}", pairing::new_device_id()));
+    let mut f = gerdtv_host::HostFile::default();
+    f.peers.push(pairing::Peer {
+        device: pairing::Device {
+            id: "phone".into(),
+            name: "Phone".into(),
+            platform: "android".into(),
+        },
+        key: "00".repeat(32),
+        addr: String::new(),
+        web: String::new(),
+    });
+    std::fs::create_dir_all(&dir).unwrap();
+    f.save(&dir).unwrap();
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_gerdtv-host"))
+        .args(["serve", "--dir", dir.to_str().unwrap(), "--pair-port", "0"])
+        .args([
+            "--listen",
+            "127.0.0.1:0",
+            "--front",
+            "http://front.example.invalid",
+        ])
+        .args(["--player", "http://player.example.invalid"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Read its log until it says it waits, or until it exits (the bug: "run `gerdtv-host pair` first", exit 1).
+    let log = std::io::BufReader::new(child.stderr.take().unwrap());
+    let waits = log
+        .lines()
+        .map_while(Result::ok)
+        .any(|l| l.contains("waiting for a paired app"));
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(waits, "serve exited without a profile");
 }
 
 /// Bug: `pair` without `--front` paired with an empty web address, so the app hid its Web player entry until a later

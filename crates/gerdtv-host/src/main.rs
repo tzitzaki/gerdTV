@@ -104,17 +104,19 @@ async fn listen(
     (l, rx)
 }
 
-/// Stores a finished sync and reopens the profile when its login or the profile changed.
+/// Stores a finished sync and reopens the profile when it or its login changed (HostFile::store), or when it didn't
+/// open before (a retry): not after every sync, which with each app's 2-minute pull would reopen it every minute.
 fn stored(host: &Host, e: Event) -> bool {
     match e {
         Event::Applied(a) => {
             let mut f = host.file.lock().unwrap();
-            f.store(&a);
+            let changed = f.store(&a);
             if let Err(e) = f.save(&host.cfg.dir) {
                 eprintln!("host: can't write host.json: {e}");
             }
+            let retry = f.secrets.profile.is_some() && host.lib().is_none();
             drop(f);
-            if a.profile.is_some() || !a.removed.is_empty() {
+            if changed || retry {
                 host.reopen();
             }
             eprintln!("host: synced with {}", a.peer.name);
@@ -150,8 +152,14 @@ async fn serve(cfg: Config, mut file: HostFile, port: u16) {
     file.device();
     let host = Host::new(cfg, file);
     if host.lib().is_none() {
-        eprintln!("host: no profile yet: run `gerdtv-host pair` first");
-        std::process::exit(1);
+        // Without a profile (a removal on an app took it, or it doesn't open) the host still listens: the next sync
+        // of a paired app with a provider brings one (stored() reopens it). Exiting would make every restart a crash
+        // loop. Only a host nobody paired with has nothing to wait for.
+        if host.file.lock().unwrap().peers.is_empty() {
+            eprintln!("host: no paired app yet: run `gerdtv-host pair` first");
+            std::process::exit(1);
+        }
+        eprintln!("host: no profile yet: waiting for a paired app to sync one");
     }
     let (l, mut rx) = listen(&host, false, port).await;
     let _ad = pairing::advertise(&host.local(None).me, l.port, Some(&host.cfg.front)).ok();
