@@ -370,6 +370,15 @@ pub fn remove_profile_at(dir: &Path, id: &str, at: i64) -> Result<()> {
     Ok(())
 }
 
+/// Removes a profile that never reached another device (its first sync failed, so it never synced: the app's add
+/// form), its database and backups, without a removal mark. A mark would carry the account to every device and remove
+/// its copies there (the same login under a typo'd password still has the same account key), data and all.
+pub fn discard_profile(dir: &Path, id: &str) -> Result<()> {
+    edit_profiles(dir, |all| all.retain(|p| p.id != id))?;
+    remove_db_files(dir, id);
+    Ok(())
+}
+
 /// Keeps a removal mark that came from another device (and has nothing here to remove), so it travels on.
 pub fn note_removed(dir: &Path, mark: &Profile) -> Result<()> {
     edit_profiles(dir, |all| match all.iter_mut().find(|x| x.id == mark.id) {
@@ -420,9 +429,7 @@ pub fn fold_profile(dir: &Path, from: &str, into: &str) -> Result<()> {
             src.execute("VACUUM INTO ?1", [dst_path.to_string_lossy()])?;
         }
     }
-    edit_profiles(dir, |all| all.retain(|p| p.id != from))?;
-    remove_db_files(dir, from);
-    Ok(())
+    discard_profile(dir, from)
 }
 
 /// Self-heal at start: profiles of one account under several ids (made before accounts were matched, or two set up on
@@ -2112,6 +2119,18 @@ mod tests {
         let none = save_profile(&dir, profile(SourceKind::None, "")).unwrap();
         delete_profile(&dir, &none.id).unwrap();
         assert_eq!(removed_profiles(&dir).unwrap().len(), 1);
+        // A profile whose first sync failed goes without a mark: it opened (so its account is known) but never
+        // reached another device, where a mark would remove that account's copies.
+        let failed = save_profile(
+            &dir,
+            profile(SourceKind::Xtream, "http://new.example.invalid"), // another id than a's
+        )
+        .unwrap();
+        drop(Library::open(&dir, &failed.id, vec!["bob".into(), "typo".into()]).unwrap());
+        discard_profile(&dir, &failed.id).unwrap();
+        assert_eq!(removed_profiles(&dir).unwrap().len(), 1, "no new mark");
+        assert_eq!(load_profiles(&dir).unwrap().len(), 1);
+        assert!(!dir.join(format!("profiles/{}.db", failed.id)).exists());
         assert!(
             !std::fs::read_to_string(dir.join("profiles.json"))
                 .unwrap()

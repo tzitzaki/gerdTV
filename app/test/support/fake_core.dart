@@ -73,6 +73,15 @@ class FakeCore implements RustLibApi {
     required String id,
   }) async => deleted.add(id);
 
+  /// Profiles removed without a removal mark (a failed first sync).
+  final discarded = <String>[];
+
+  @override
+  Future<void> crateApiLibraryDiscardProfile({
+    required String dir,
+    required String id,
+  }) async => discarded.add(id);
+
   /// Login checks: [loginError] is thrown (null: every login works); [saved] collects every saved profile.
   String? loginError;
   final saved = <ProfileInfo>[];

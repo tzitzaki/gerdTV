@@ -159,6 +159,12 @@ pub fn delete_profile(dir: String, id: String) -> Result<(), String> {
     core::delete_profile(&PathBuf::from(dir), &id).map_err(err)
 }
 
+/// Removes a profile whose first sync failed, without a removal mark (core `discard_profile`): it never reached
+/// another device, and a mark would remove its account's copies there.
+pub fn discard_profile(dir: String, id: String) -> Result<(), String> {
+    core::discard_profile(&PathBuf::from(dir), &id).map_err(err)
+}
+
 pub struct CategoryInfo {
     pub id: String,
     pub name: String,

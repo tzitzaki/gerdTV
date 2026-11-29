@@ -21,6 +21,12 @@ class _Library extends Fake implements Library {
   Future<bool> guideDue() async => false;
 }
 
+/// A login refused at the first sync (the add form's typo'd password).
+class _FailingSync extends _Library {
+  @override
+  Future<SyncSummary> sync_() async => throw 'the server rejected the login';
+}
+
 /// Secrets in memory: nothing stored at first (so the fallbacks fail to open), a login once [write] stored it (what
 /// Devices._store does before a sync opens the profile that came).
 class NoSecrets extends Secrets {
@@ -82,6 +88,7 @@ void main() {
   setUp(() {
     core.appSettings.clear();
     core.deleted.clear();
+    core.discarded.clear();
   });
 
   Future<Session> start(List<ProfileInfo> profiles) async {
@@ -113,6 +120,22 @@ void main() {
     expect((s.secrets as NoSecrets).written, isEmpty);
     core.loginError = null;
   });
+
+  test(
+    'add: a failed first sync discards the profile, without a removal mark',
+    () async {
+      final s = await start([]);
+      core.openLibrary = _FailingSync.new;
+      final error = await s.addProfile(profile('n'), ['bob', 'typo']);
+      core.openLibrary = null;
+      expect(error, contains('the server rejected the login'));
+      // deleteProfile would leave a mark for the account (the same as with the right password), and that mark
+      // would remove the account's copies, user data and all, on every other device.
+      expect(core.discarded, ['n']);
+      expect(core.deleted, isEmpty);
+      expect((s.secrets as NoSecrets).written, isEmpty);
+    },
+  );
 
   test('skip: a profile without provider opens, only Settings shows', () async {
     final s = await start([]);

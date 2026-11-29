@@ -776,7 +776,8 @@ class Session extends ChangeNotifier {
   }
 
   /// Saves a new profile and its secrets, opens it and runs the first sync. Returns an error message or null.
-  /// A failed first sync (wrong login, unreachable server) removes the profile again, so the form can be retried.
+  /// A failed first sync (wrong login, unreachable server) removes the profile again, so the form can be retried:
+  /// discarded, not deleted, as it never reached another device and a removal mark would remove its account there.
   Future<String?> addProfile(
     ProfileInfo info,
     List<String> profileSecrets,
@@ -792,7 +793,7 @@ class Session extends ChangeNotifier {
     try {
       lastSync = await lib.sync_();
     } catch (e) {
-      await deleteProfile(dir: dir, id: saved.id);
+      await discardProfile(dir: dir, id: saved.id);
       await secrets.delete(saved.id);
       return '$e';
     }

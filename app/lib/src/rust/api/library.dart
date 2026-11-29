@@ -62,6 +62,11 @@ Future<List<FoldedProfile>> foldDuplicates({
 Future<void> deleteProfile({required String dir, required String id}) =>
     RustLib.instance.api.crateApiLibraryDeleteProfile(dir: dir, id: id);
 
+/// Removes a profile whose first sync failed, without a removal mark (core `discard_profile`): it never reached
+/// another device, and a mark would remove its account's copies there.
+Future<void> discardProfile({required String dir, required String id}) =>
+    RustLib.instance.api.crateApiLibraryDiscardProfile(dir: dir, id: id);
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Library>>
 abstract class Library implements RustOpaqueInterface {
   Future<void> addGuideUrl({required String url});
