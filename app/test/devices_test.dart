@@ -209,7 +209,7 @@ class _PairingCore extends FakeCore {
   Future<String> crateApiPairingHostLink({
     required String meId,
     required PeerInfo peer,
-  }) async => '${peer.web}/l/abc';
+  }) async => '${peer.web}/l/123456';
 
   @override
   Future<List<WebSessionInfo>> crateApiPairingHostSessions({
@@ -913,12 +913,12 @@ void main() {
     expect(find.byKey(const Key('web.session.s1')), findsOneWidget);
     await tester.tap(find.byKey(const Key('web.makeLink')));
     await tester.pumpAndSettle();
-    expect(find.text('https://tv.example.invalid/l/abc'), findsOneWidget);
+    expect(find.text('https://tv.example.invalid/l/123456'), findsOneWidget);
     expect(find.byKey(const Key('devices.qr')), findsOneWidget);
-    // The code is the big text (typed on the front door's page); Copy takes the whole link.
+    // The code is the big text (typed on the front door's page), in two groups of three; Copy takes the whole link.
     expect(
       tester.widget<SelectableText>(find.byKey(const Key('web.code'))).data,
-      'abc',
+      '123 456',
     );
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -931,7 +931,7 @@ void main() {
       },
     );
     await tester.tap(find.byKey(const Key('code.copy')));
-    expect(copied, 'https://tv.example.invalid/l/abc');
+    expect(copied, 'https://tv.example.invalid/l/123456');
     // Below the code card (the page's list is the first scrollable; selectable texts have their own).
     await tester.scrollUntilVisible(
       find.text('End'),

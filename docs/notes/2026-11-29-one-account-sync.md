@@ -26,6 +26,9 @@ Progress:
 - Step 4 started 22:57, committed 23:06 (the host's card with benefits, steps and the copyable pair command, then the host's row; paired devices out of the nearby list; rows informational, Sync now and Forget in the ⋮).
 - Step 4 decisions: the host's Sync now sits in its row's ⋮ like every row (one row widget for host and apps), not as a separate button; the host shows only in its card, no longer under Paired devices; the steps repeat per device because `serve` accepts only paired devices (pairing needs `gerdtv-host pair` with the service stopped); the welcome screen keeps the host address field under its nearby list (a first run away from home); the widget tests use a tall window since the card pushes the rest below the fold.
 - Step 4 PR body: the nearby-list and ⋮ assertions and the new host-card test failed on the old code (the paired TV still listed, no host card).
+- Step 5 started 23:13, committed 23:17 (6-digit web login code, shown 123 456; 5 wrong codes in a row drop every open code, logged).
+- Step 5 decisions: the count is global, not per address (many addresses could otherwise share the million codes); used, unknown and too-old codes all count as wrong; the link stays `/l/123456` and the app groups the digits for display; the front page's field asks for a number pad.
+- Step 5 PR body: extended web.rs (the 6-digit code typed with a space logs in) and a new test there for the lock; both failed on the old code (an 8-character code, no lock); extended devices_test's web player test (the code shows as 123 456), failed on the old code.
 - Wrap-up DEVICE_CHECKS: [DEVICE] iPhone gets a new logo from a sync: the icon switches (with iOS's alert) only once gerdTV is at the front.
 - Step 2 left open: a removed extra guide URL still comes back with a sync (its `updated_at` is its last fetch, so a removal can't be ordered against it); a channel's buffer reset to the profile's isn't exported.
 

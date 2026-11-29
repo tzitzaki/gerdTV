@@ -1,7 +1,8 @@
-//! New, because nothing owns the web player's server: login links (or their typed code) work once and for 10
-//! minutes, sessions last 3 h and extend by 3 h while valid, the API needs a session, nothing it sends carries the provider login, the stream
-//! redirect hands over the provider's own target, and only paired apps' fresh requests are answered. Against the
-//! testkit's mock panel; requests go straight to `handle` (the socket layer is the Playwright smoke's, `just test-web`).
+//! New, because nothing owns the web player's server: login links (or their typed 6-digit code) work once and for 10
+//! minutes, 5 wrong codes in a row drop the open ones, sessions last 3 h and extend by 3 h while valid, the API needs
+//! a session, nothing it sends carries the provider login, the stream redirect hands over the provider's own target,
+//! and only paired apps' fresh requests are answered. Against the testkit's mock panel; requests go straight to
+//! `handle` (the socket layer is the Playwright smoke's, `just test-web`).
 
 mod common;
 
@@ -83,10 +84,14 @@ async fn a_link_logs_in_once_and_the_session_serves_the_catalogue_without_the_lo
     let url = link["url"].as_str().unwrap();
     assert!(url.starts_with(&format!("{FRONT}/l/")));
     let path = &url[FRONT.len()..];
-    // Short enough to type: /l/XXXX-XXXX; typed on the front page, case and dash don't matter.
+    // Short enough to type: /l/ and 6 digits; typed on the front page as the app shows it ("123 456", which the
+    // form sends as "123+456"), the space (or a dash) doesn't matter.
     let code = &path[3..];
-    assert!(code.len() == 9 && code.as_bytes()[4] == b'-', "{code}");
-    let typed = code.replace('-', "").to_lowercase();
+    assert!(
+        code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()),
+        "{code}"
+    );
+    let typed = format!("{}+{}", &code[..3], &code[3..]);
     let opened = handle(
         &h,
         req(
@@ -334,6 +339,41 @@ fn links_run_out_after_10_minutes_and_sessions_after_3_hours_unless_extended() {
     assert!(a.session(&sid, 1000 + 2 * SESSION_TTL).is_none());
     // Over: no extension.
     assert_eq!(a.extend(&sid, 1000 + 2 * SESSION_TTL), None);
+}
+
+#[test]
+fn five_wrong_codes_in_a_row_drop_the_open_ones() {
+    // 6 digits are a million codes: a guesser gets 5 tries at the open ones, then they are gone (the app makes a
+    // new one). A right code in between starts the count again, so a typo now and then never locks anyone out.
+    // Wrong tries that can never be an open code (letters), so the test can't hit one by chance.
+    let wrong = |a: &mut Auth| {
+        for t in 1..=4 {
+            assert!(a.open_link(&format!("{t}wrong"), "ua", 1000).is_none());
+        }
+    };
+    let mut a = Auth::default();
+    let first = a.new_link(1000);
+    wrong(&mut a);
+    assert!(
+        a.open_link(&first, "ua", 1000).is_some(),
+        "4 wrong tries keep it"
+    );
+    let kept = a.new_link(1000);
+    let dropped = a.new_link(1000);
+    wrong(&mut a);
+    assert!(
+        a.open_link(&kept, "ua", 1000).is_some(),
+        "the count started again"
+    );
+    wrong(&mut a);
+    assert!(a.open_link("5wrong", "ua", 1000).is_none(), "the fifth");
+    assert!(
+        a.open_link(&dropped, "ua", 1000).is_none(),
+        "dropped after 5 in a row"
+    );
+    // A new one works again.
+    let fresh = a.new_link(1000);
+    assert!(a.open_link(&fresh, "ua", 1000).is_some());
 }
 
 #[test]

@@ -4,8 +4,9 @@
 //!
 //! Two names, one port (the tunnel sends both here; routing is by the `Host` header):
 //! - the **front door** (`front`, HTTPS at the tunnel): `/l/<code>` (or the code typed on its page, `/go?c=`) turns a
-//!   one-time login link (8 characters, 10 minutes) into a session and hands the browser over to the player; `/app`
-//!   answers a paired app's sealed requests (a new link, the sessions, ending one; pairing.rs `app_request`);
+//!   one-time login link (6 digits, 10 minutes, all dropped after 5 wrong codes in a row) into a session and hands
+//!   the browser over to the player; `/app` answers a paired app's sealed requests (a new link, the sessions, ending
+//!   one; pairing.rs `app_request`);
 //!   `/relay/<key>` holds the mailboxes devices on different networks pair and sync through, the host's own doorbell
 //!   included ([listen]; relay.rs: `POST` drops a sealed frame, `GET` waits up to 25 s for one; the host can't open
 //!   them).
@@ -44,6 +45,9 @@ pub const HANDOFF_TTL: i64 = 60;
 pub const SESSION_TTL: i64 = 3 * 3600;
 /// Failed link or app attempts per address within [FAIL_WINDOW] before it is refused for the rest of the window.
 const MAX_FAILS: u32 = 10;
+/// Wrong login codes in a row, from anywhere, before every open code is dropped (the per-address limit alone would let
+/// many addresses share the million 6-digit codes between them).
+const MAX_WRONG_CODES: u32 = 5;
 const FAIL_WINDOW: i64 = 10 * 60;
 /// Requests are small: the API only takes a key and a few numbers.
 const MAX_BODY: usize = 64 << 10;
@@ -207,6 +211,8 @@ pub struct Session {
 #[derive(Default)]
 pub struct Auth {
     links: HashMap<String, i64>,
+    /// Wrong codes since the last right one ([MAX_WRONG_CODES]).
+    wrong_codes: u32,
     handoffs: HashMap<String, (String, i64)>,
     pub sessions: HashMap<String, Session>,
     fails: HashMap<IpAddr, (u32, i64)>,
@@ -218,37 +224,48 @@ fn token() -> String {
     pairing::hex(&pairing::random::<16>())
 }
 
-/// A login link's code alphabet: 32 characters without the look-alikes 0/O and 1/I, so a byte's low 5 bits pick one
-/// evenly. 8 of them are 40 bits: with one use, 10 minutes and [MAX_FAILS] tries per address, guessing is hopeless.
-const CODE_ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-
-/// A typed code as stored: upper case, letters and digits only ("k7qm 4xpa" and "K7QM-4XPA" are the same code).
+/// A typed code as stored: digits only ("123 456", "123-456" and "123456" are the same code; a browser's form sends
+/// the space as "+").
 fn normalize_code(typed: &str) -> String {
-    typed
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|c| c.to_ascii_uppercase())
-        .collect()
+    typed.chars().filter(char::is_ascii_digit).collect()
 }
 
 impl Auth {
-    /// A new login link's code, "XXXX-XXXX" (short enough to type: the link, or the code on the front page).
+    /// A new login link's code: 6 digits, shown by the app as "123 456" (easy to type, also on a TV remote's number
+    /// pad). A million codes are few, so they last: one use, 10 minutes, and [MAX_WRONG_CODES] wrong tries in a row
+    /// drop them all (open_link).
     pub fn new_link(&mut self, now: i64) -> String {
         self.links.retain(|_, made| now - *made <= LINK_TTL);
-        let code: String = pairing::random::<8>()
-            .iter()
-            .map(|b| CODE_ALPHABET[(b & 31) as usize] as char)
-            .collect();
+        // 8 random bytes modulo a million: the bias is below 1e-13, nothing a guesser can use.
+        let n = u64::from_le_bytes(pairing::random::<8>()) % 1_000_000;
+        let code = format!("{n:06}");
         self.links.insert(code.clone(), now);
-        format!("{}-{}", &code[..4], &code[4..])
+        code
     }
 
     /// A link opened (its code as typed): a new session and its hand-over code; None when used, unknown or too old.
+    /// Wrong codes count; the [MAX_WRONG_CODES]th in a row drops every open one (the app's Web player makes a new one),
+    /// a right one starts the count again.
     pub fn open_link(&mut self, typed: &str, agent: &str, now: i64) -> Option<String> {
-        let made = self.links.remove(&normalize_code(typed))?;
-        if now - made > LINK_TTL {
+        // Used, unknown or too old: all the same to a guesser, so each counts as wrong.
+        let right = self
+            .links
+            .remove(&normalize_code(typed))
+            .is_some_and(|made| now - made <= LINK_TTL);
+        if !right {
+            self.wrong_codes += 1;
+            if self.wrong_codes >= MAX_WRONG_CODES {
+                // In the host's log (journalctl -u gerdtv-host), so a code that stopped working can be explained.
+                eprintln!(
+                    "host: {MAX_WRONG_CODES} wrong login codes in a row, {} open code(s) dropped",
+                    self.links.len()
+                );
+                self.links.clear();
+                self.wrong_codes = 0;
+            }
             return None;
         }
+        self.wrong_codes = 0;
         let id = token();
         self.sessions.insert(
             id.clone(),
@@ -680,8 +697,8 @@ async fn front(host: &Host, req: Request) -> Response {
         ("GET", "/") => Response::page(
             200,
             "Open a login link from the gerdTV app (Settings → Devices → Web player), or type its code:</p>\
-             <form action=/go><input name=c required autocomplete=off autocapitalize=characters spellcheck=false \
-             placeholder=XXXX-XXXX style='font:inherit;padding:.4em;width:9em'> <button style='font:inherit;padding:.4em'>\
+             <form action=/go><input name=c required autocomplete=off inputmode=numeric spellcheck=false \
+             placeholder='123 456' style='font:inherit;padding:.4em;width:9em'> <button style='font:inherit;padding:.4em'>\
              Log in</button></form><p>",
         ),
         ("GET", p) if p.starts_with("/l/") || p == "/go" => {

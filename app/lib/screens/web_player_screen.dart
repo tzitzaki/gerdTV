@@ -88,12 +88,17 @@ class _WebPlayerScreenState extends State<WebPlayerScreen> {
           const SizedBox(height: Tokens.space),
           Text(l10n.webLinkHint),
           // The code is what gets typed on the front door's page, so it's the big text; Copy takes the whole link
-          // (to paste in a browser), shown small under it.
+          // (to paste in a browser), shown small under it. The host's link ends in 6 digits (gerdtv-host
+          // `Auth::new_link`), shown as "123 456" to read and type; the page takes it with or without the space.
           if (_link case final link?) ...[
             const SizedBox(height: Tokens.space * 2),
             CodeCard(
               qr: link,
-              code: Uri.tryParse(link)?.pathSegments.lastOrNull,
+              code: Uri.tryParse(link)?.pathSegments.lastOrNull
+                  ?.replaceFirstMapped(
+                    RegExp(r'^(\d{3})(\d{3})$'),
+                    (m) => '${m[1]} ${m[2]}',
+                  ),
               codeKey: const Key('web.code'),
               copyText: link,
               caption: link,
