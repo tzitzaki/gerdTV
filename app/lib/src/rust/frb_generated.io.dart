@@ -131,6 +131,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Map<String, String> dco_decode_Map_String_String_None(dynamic raw);
 
   @protected
+  Map<String, List<String>> dco_decode_Map_String_list_String_None(dynamic raw);
+
+  @protected
   CastHandle
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCastHandle(
     dynamic raw,
@@ -269,6 +272,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double dco_decode_f_64(dynamic raw);
 
   @protected
+  FoldedProfile dco_decode_folded_profile(dynamic raw);
+
+  @protected
   FoundDevice dco_decode_found_device(dynamic raw);
 
   @protected
@@ -318,6 +324,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ChannelRef> dco_decode_list_channel_ref(dynamic raw);
+
+  @protected
+  List<FoldedProfile> dco_decode_list_folded_profile(dynamic raw);
 
   @protected
   List<FoundDevice> dco_decode_list_found_device(dynamic raw);
@@ -375,6 +384,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ProgrammeInfo> dco_decode_list_programme_info(dynamic raw);
+
+  @protected
+  List<(String, List<String>)> dco_decode_list_record_string_list_string(
+    dynamic raw,
+  );
 
   @protected
   List<(String, String)> dco_decode_list_record_string_string(dynamic raw);
@@ -511,6 +525,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   QrInfo dco_decode_qr_info(dynamic raw);
+
+  @protected
+  (String, List<String>) dco_decode_record_string_list_string(dynamic raw);
 
   @protected
   (String, String) dco_decode_record_string_string(dynamic raw);
@@ -652,6 +669,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Map<String, String> sse_decode_Map_String_String_None(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Map<String, List<String>> sse_decode_Map_String_list_String_None(
     SseDeserializer deserializer,
   );
 
@@ -808,6 +830,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
+  FoldedProfile sse_decode_folded_profile(SseDeserializer deserializer);
+
+  @protected
   FoundDevice sse_decode_found_device(SseDeserializer deserializer);
 
   @protected
@@ -861,6 +886,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ChannelRef> sse_decode_list_channel_ref(SseDeserializer deserializer);
+
+  @protected
+  List<FoldedProfile> sse_decode_list_folded_profile(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<FoundDevice> sse_decode_list_found_device(SseDeserializer deserializer);
@@ -926,6 +956,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ProgrammeInfo> sse_decode_list_programme_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<(String, List<String>)> sse_decode_list_record_string_list_string(
     SseDeserializer deserializer,
   );
 
@@ -1098,6 +1133,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   QrInfo sse_decode_qr_info(SseDeserializer deserializer);
 
   @protected
+  (String, List<String>) sse_decode_record_string_list_string(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   (String, String) sse_decode_record_string_string(
     SseDeserializer deserializer,
   );
@@ -1252,6 +1292,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_Map_String_String_None(
     Map<String, String> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_Map_String_list_String_None(
+    Map<String, List<String>> self,
     SseSerializer serializer,
   );
 
@@ -1460,6 +1506,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
+  void sse_encode_folded_profile(FoldedProfile self, SseSerializer serializer);
+
+  @protected
   void sse_encode_found_device(FoundDevice self, SseSerializer serializer);
 
   @protected
@@ -1522,6 +1571,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_channel_ref(
     List<ChannelRef> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_folded_profile(
+    List<FoldedProfile> self,
     SseSerializer serializer,
   );
 
@@ -1615,6 +1670,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_programme_info(
     List<ProgrammeInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_record_string_list_string(
+    List<(String, List<String>)> self,
     SseSerializer serializer,
   );
 
@@ -1815,6 +1876,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_qr_info(QrInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_record_string_list_string(
+    (String, List<String>) self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_record_string_string(

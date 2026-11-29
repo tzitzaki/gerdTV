@@ -124,7 +124,7 @@ fn stored(host: &Host, e: Event) -> bool {
                 eprintln!("host: can't write host.json: {e}");
             }
             drop(f);
-            if a.profile.is_some() {
+            if a.profile.is_some() || !a.removed.is_empty() {
                 host.reopen();
             }
             eprintln!("host: synced with {}", a.peer.name);

@@ -133,6 +133,9 @@ class _Connection extends Fake implements PairConnection {
   /// The profile the other side hands over (null: it has none).
   AppliedProfileInfo? profile;
 
+  /// Profiles the other side removed later (the core removed them here).
+  List<String> removed = const [];
+
   @override
   DeviceInfo peer() => _tv;
 
@@ -145,6 +148,7 @@ class _Connection extends Fake implements PairConnection {
       newKey: 'k',
       keysUpdatedAt: 0,
       profile: profile,
+      removed: removed,
     );
   }
 }
@@ -465,6 +469,55 @@ void main() {
     expect(await session.secrets.read('p1'), ['u', 'new']);
   });
 
+  // A plain test, as above.
+  test('a sync that folded this device\'s id of the account moves its secrets; one removed there goes here', () async {
+    final storage = _MemoryStorage()
+      ..items.addAll({
+        'gerdtv.profile.p2': '["u","p"]',
+        'gerdtv.trakt.p2': 't',
+      });
+    final session = Session(secrets: Secrets(storage), appDir: '/nonexistent')
+      ..state = SessionState.ready
+      ..profile = ProfileInfo(
+        id: 'p2',
+        name: 'Provider p1',
+        source: SourceKind.xtream,
+        server: 'http://p1.example.invalid',
+        userAgent: '',
+      );
+    core
+      ..profiles = [_p1]
+      ..openLibrary = _Library.new;
+    addTearDown(() {
+      core
+        ..profiles = []
+        ..openLibrary = null;
+    });
+    // p2 is this device's id of p1's account: the core folded it into p1 (the smaller id), equal times, no login.
+    final c = _Connection()
+      ..profile = const AppliedProfileInfo(
+        profile: _p1,
+        incomingLogin: ['u', 'p'],
+        services: {},
+        added: false,
+        folded: 'p2',
+      );
+    await session.devices.exchange(c, addr: '');
+    expect(storage.items['gerdtv.profile.p1'], '["u","p"]');
+    expect(storage.items['gerdtv.trakt.p1'], 't');
+    expect(storage.items.keys.where((k) => k.endsWith('.p2')), isEmpty);
+    expect(session.profile?.id, 'p1');
+    // Removed on the other device later: its secrets go here too, and the app falls back to setup.
+    core.profiles = [];
+    session.library = null; // nothing plays (stopPlayback would start mpv)
+    c
+      ..profile = null
+      ..removed = ['p1'];
+    await session.devices.exchange(c, addr: '');
+    expect(storage.items.keys.where((k) => k.endsWith('.p1')), isEmpty);
+    expect(session.state, SessionState.needsSetup);
+  });
+
   test(
     'a secure-storage write that fails keeps the rest of the sync',
     () async {
@@ -520,6 +573,7 @@ void main() {
         applied: AppliedInfo(
           peer: _tv,
           keysUpdatedAt: 0,
+          removed: [],
           profile: AppliedProfileInfo(
             profile: _p1,
             incomingLogin: [],
@@ -535,7 +589,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(reason, findsOneWidget);
       l.send(
-        const PairEvent(applied: AppliedInfo(peer: _tv, keysUpdatedAt: 0)),
+        const PairEvent(
+          applied: AppliedInfo(peer: _tv, keysUpdatedAt: 0, removed: []),
+        ),
       );
       await tester.pumpAndSettle();
       expect(find.text('Synced with Living room TV'), findsOneWidget);

@@ -131,7 +131,8 @@ impl HostFile {
     }
 
     /// Stores what a sync brought (the same rules as the app's services/devices.dart): the peer, the app keys, the
-    /// profile's login and services. The host keeps one profile: one that came under another id replaces it.
+    /// profile's login and services. The host keeps one profile: the same account under the id the sync chose
+    /// (`folded`: the host's id gave way, pairing.rs), another account replaces it, and one removed on the app goes.
     pub fn store(&mut self, a: &Applied) {
         let known = self.peers.iter().position(|p| p.device.id == a.peer.id);
         if let Some(key) = &a.new_key {
@@ -151,9 +152,14 @@ impl HostFile {
             self.secrets.app_keys = keys.clone();
             self.secrets.keys_updated_at = *at;
         }
+        let mine = self.secrets.profile.as_ref().map(|p| p.id.clone());
+        if mine.is_some_and(|id| a.removed.contains(&id)) {
+            self.secrets.profile = None;
+        }
         if let Some(p) = &a.profile {
             match &mut self.secrets.profile {
-                Some(mine) if mine.id == p.profile.id => {
+                Some(mine) if mine.id == p.profile.id || p.folded.as_ref() == Some(&mine.id) => {
+                    mine.id = p.profile.id.clone();
                     if let Some(login) = &p.login {
                         mine.login = login.clone();
                     }

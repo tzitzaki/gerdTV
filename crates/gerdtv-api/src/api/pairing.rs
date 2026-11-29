@@ -55,6 +55,8 @@ pub struct AppliedInfo {
     pub app_keys: Option<HashMap<String, String>>,
     pub keys_updated_at: i64,
     pub profile: Option<AppliedProfileInfo>,
+    /// Profiles removed here because the other device removed them later: the app deletes their secrets.
+    pub removed: Vec<String>,
 }
 
 pub struct AppliedProfileInfo {
@@ -67,6 +69,9 @@ pub struct AppliedProfileInfo {
     /// Linked services' tokens that were missing here.
     pub services: HashMap<String, String>,
     pub added: bool,
+    /// This device's profile of the same account that gave way to `profile`: the app moves its secrets over and
+    /// reopens `profile` when it was open.
+    pub folded: Option<String>,
 }
 
 /// Something the listener reports: a struct, not an enum with data (that would need the freezed package in Dart).
@@ -185,7 +190,9 @@ impl From<core::Applied> for AppliedInfo {
                 incoming_login: p.incoming_login,
                 services: p.services.into_iter().collect(),
                 added: p.added,
+                folded: p.folded,
             }),
+            removed: a.removed,
         }
     }
 }

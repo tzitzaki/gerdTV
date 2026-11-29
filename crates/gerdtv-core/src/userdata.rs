@@ -444,29 +444,30 @@ fn not_removed(tx: &Connection, tbl: &str, k1: &str, k2: &str, at: i64) -> rusql
     }
 }
 
-/// Applies a removal from the file: our row goes when it is older, and the removal is kept (the newer time), so it
+/// Applies a removal from the file: our row goes when it is older or as old (a tie goes to the removal on both sides,
+/// see [not_removed], so two devices never end up different), and the removal is kept (the newer time), so it
 /// travels on to the next side. Returns how many rows went; a table this version doesn't know is skipped.
 fn take_removal(tx: &Connection, r: &Removed) -> rusqlite::Result<usize> {
     let (k1, k2, at) = (&r.key, &r.key2, r.updated_at);
     let deleted = match r.table.as_str() {
         "favourites" => tx.execute(
-            "DELETE FROM favourites WHERE key = ?1 AND updated_at < ?2",
+            "DELETE FROM favourites WHERE key = ?1 AND updated_at <= ?2",
             params![k1, at],
         )?,
         "resume" => tx.execute(
-            "DELETE FROM resume WHERE key = ?1 AND updated_at < ?2",
+            "DELETE FROM resume WHERE key = ?1 AND updated_at <= ?2",
             params![k1, at],
         )?,
         "epg_map" => tx.execute(
-            "DELETE FROM epg_map WHERE item_key = ?1 AND updated_at < ?2",
+            "DELETE FROM epg_map WHERE item_key = ?1 AND updated_at <= ?2",
             params![k1, at],
         )?,
         "hidden_groups" => tx.execute(
-            "DELETE FROM hidden_groups WHERE kind = CAST(?1 AS INTEGER) AND category = ?2 AND updated_at < ?3",
+            "DELETE FROM hidden_groups WHERE kind = CAST(?1 AS INTEGER) AND category = ?2 AND updated_at <= ?3",
             params![k1, k2, at],
         )?,
         "reminders" => tx.execute(
-            "DELETE FROM reminders WHERE item_key = ?1 AND start = CAST(?2 AS INTEGER) AND updated_at < ?3",
+            "DELETE FROM reminders WHERE item_key = ?1 AND start = CAST(?2 AS INTEGER) AND updated_at <= ?3",
             params![k1, k2, at],
         )?,
         _ => return Ok(0),

@@ -44,7 +44,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2033140069;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 295429453;
 
 // Section: executor
 
@@ -5692,6 +5692,41 @@ fn wire__crate__api__update__download_update_impl(
         },
     )
 }
+fn wire__crate__api__library__fold_duplicates_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "fold_duplicates",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_dir = <String>::sse_decode(&mut deserializer);
+            let api_logins =
+                <std::collections::HashMap<String, Vec<String>>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::library::fold_duplicates(api_dir, api_logins)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__simple__greet_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -7072,6 +7107,14 @@ impl SseDecode for std::collections::HashMap<String, String> {
     }
 }
 
+impl SseDecode for std::collections::HashMap<String, Vec<String>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <Vec<(String, Vec<String>)>>::sse_decode(deserializer);
+        return inner.into_iter().collect();
+    }
+}
+
 impl SseDecode
     for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CastHandle>>
 {
@@ -7150,6 +7193,7 @@ impl SseDecode for crate::api::pairing::AppliedInfo {
         let mut var_keysUpdatedAt = <i64>::sse_decode(deserializer);
         let mut var_profile =
             <Option<crate::api::pairing::AppliedProfileInfo>>::sse_decode(deserializer);
+        let mut var_removed = <Vec<String>>::sse_decode(deserializer);
         return crate::api::pairing::AppliedInfo {
             peer: var_peer,
             peer_addr: var_peerAddr,
@@ -7158,6 +7202,7 @@ impl SseDecode for crate::api::pairing::AppliedInfo {
             app_keys: var_appKeys,
             keys_updated_at: var_keysUpdatedAt,
             profile: var_profile,
+            removed: var_removed,
         };
     }
 }
@@ -7171,12 +7216,14 @@ impl SseDecode for crate::api::pairing::AppliedProfileInfo {
         let mut var_services =
             <std::collections::HashMap<String, String>>::sse_decode(deserializer);
         let mut var_added = <bool>::sse_decode(deserializer);
+        let mut var_folded = <Option<String>>::sse_decode(deserializer);
         return crate::api::pairing::AppliedProfileInfo {
             profile: var_profile,
             login: var_login,
             incoming_login: var_incomingLogin,
             services: var_services,
             added: var_added,
+            folded: var_folded,
         };
     }
 }
@@ -7290,6 +7337,18 @@ impl SseDecode for f64 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         deserializer.cursor.read_f64::<NativeEndian>().unwrap()
+    }
+}
+
+impl SseDecode for crate::api::library::FoldedProfile {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_from = <String>::sse_decode(deserializer);
+        let mut var_into = <String>::sse_decode(deserializer);
+        return crate::api::library::FoldedProfile {
+            from: var_from,
+            into: var_into,
+        };
     }
 }
 
@@ -7546,6 +7605,20 @@ impl SseDecode for Vec<crate::api::library::ChannelRef> {
     }
 }
 
+impl SseDecode for Vec<crate::api::library::FoldedProfile> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::library::FoldedProfile>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::pairing::FoundDevice> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -7781,6 +7854,18 @@ impl SseDecode for Vec<crate::api::library::ProgrammeInfo> {
             ans_.push(<crate::api::library::ProgrammeInfo>::sse_decode(
                 deserializer,
             ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<(String, Vec<String>)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<(String, Vec<String>)>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -8394,6 +8479,15 @@ impl SseDecode for crate::api::pairing::QrInfo {
     }
 }
 
+impl SseDecode for (String, Vec<String>) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 = <String>::sse_decode(deserializer);
+        let mut var_field1 = <Vec<String>>::sse_decode(deserializer);
+        return (var_field0, var_field1);
+    }
+}
+
 impl SseDecode for (String, String) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -8916,34 +9010,35 @@ fn pde_ffi_dispatcher_primary_impl(
         107 => wire__crate__api__update__check_update_impl(port, ptr, rust_vec_len, data_len),
         110 => wire__crate__api__library__delete_profile_impl(port, ptr, rust_vec_len, data_len),
         111 => wire__crate__api__update__download_update_impl(port, ptr, rust_vec_len, data_len),
-        113 => wire__crate__api__pairing__host_end_session_impl(port, ptr, rust_vec_len, data_len),
-        114 => wire__crate__api__pairing__host_link_impl(port, ptr, rust_vec_len, data_len),
-        115 => wire__crate__api__pairing__host_sessions_impl(port, ptr, rust_vec_len, data_len),
-        116 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
-        118 => wire__crate__api__library__list_profiles_impl(port, ptr, rust_vec_len, data_len),
-        119 => wire__crate__api__logos__logo_file_impl(port, ptr, rust_vec_len, data_len),
-        120 => wire__crate__api__pairing__pair_connect_code_impl(port, ptr, rust_vec_len, data_len),
-        121 => wire__crate__api__pairing__pair_connect_peer_impl(port, ptr, rust_vec_len, data_len),
-        122 => wire__crate__api__pairing__pair_discover_impl(port, ptr, rust_vec_len, data_len),
-        130 => wire__crate__api__premiumize__pm_check_impl(port, ptr, rust_vec_len, data_len),
-        131 => wire__crate__api__premiumize__pm_device_poll_impl(port, ptr, rust_vec_len, data_len),
-        132 => {
+        112 => wire__crate__api__library__fold_duplicates_impl(port, ptr, rust_vec_len, data_len),
+        114 => wire__crate__api__pairing__host_end_session_impl(port, ptr, rust_vec_len, data_len),
+        115 => wire__crate__api__pairing__host_link_impl(port, ptr, rust_vec_len, data_len),
+        116 => wire__crate__api__pairing__host_sessions_impl(port, ptr, rust_vec_len, data_len),
+        117 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+        119 => wire__crate__api__library__list_profiles_impl(port, ptr, rust_vec_len, data_len),
+        120 => wire__crate__api__logos__logo_file_impl(port, ptr, rust_vec_len, data_len),
+        121 => wire__crate__api__pairing__pair_connect_code_impl(port, ptr, rust_vec_len, data_len),
+        122 => wire__crate__api__pairing__pair_connect_peer_impl(port, ptr, rust_vec_len, data_len),
+        123 => wire__crate__api__pairing__pair_discover_impl(port, ptr, rust_vec_len, data_len),
+        131 => wire__crate__api__premiumize__pm_check_impl(port, ptr, rust_vec_len, data_len),
+        132 => wire__crate__api__premiumize__pm_device_poll_impl(port, ptr, rust_vec_len, data_len),
+        133 => {
             wire__crate__api__premiumize__pm_device_start_impl(port, ptr, rust_vec_len, data_len)
         }
-        133 => wire__crate__api__premiumize__pm_folder_impl(port, ptr, rust_vec_len, data_len),
-        134 => wire__crate__api__premiumize__pm_transfers_impl(port, ptr, rust_vec_len, data_len),
-        136 => wire__crate__api__library__save_profile_impl(port, ptr, rust_vec_len, data_len),
-        138 => wire__crate__api__tracking__simkl_history_impl(port, ptr, rust_vec_len, data_len),
-        139 => wire__crate__api__subtitles__subs_download_impl(port, ptr, rust_vec_len, data_len),
-        140 => wire__crate__api__subtitles__subs_login_impl(port, ptr, rust_vec_len, data_len),
-        141 => wire__crate__api__subtitles__subs_search_impl(port, ptr, rust_vec_len, data_len),
-        143 => {
+        134 => wire__crate__api__premiumize__pm_folder_impl(port, ptr, rust_vec_len, data_len),
+        135 => wire__crate__api__premiumize__pm_transfers_impl(port, ptr, rust_vec_len, data_len),
+        137 => wire__crate__api__library__save_profile_impl(port, ptr, rust_vec_len, data_len),
+        139 => wire__crate__api__tracking__simkl_history_impl(port, ptr, rust_vec_len, data_len),
+        140 => wire__crate__api__subtitles__subs_download_impl(port, ptr, rust_vec_len, data_len),
+        141 => wire__crate__api__subtitles__subs_login_impl(port, ptr, rust_vec_len, data_len),
+        142 => wire__crate__api__subtitles__subs_search_impl(port, ptr, rust_vec_len, data_len),
+        144 => {
             wire__crate__api__tracking__track_device_poll_impl(port, ptr, rust_vec_len, data_len)
         }
-        144 => {
+        145 => {
             wire__crate__api__tracking__track_device_start_impl(port, ptr, rust_vec_len, data_len)
         }
-        145 => wire__crate__api__tracking__track_scrobble_impl(port, ptr, rust_vec_len, data_len),
+        146 => wire__crate__api__tracking__track_scrobble_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -9017,18 +9112,18 @@ fn pde_ffi_dispatcher_sync_impl(
         109 => {
             wire__crate__api__playback__default_timeshift_seconds_impl(ptr, rust_vec_len, data_len)
         }
-        112 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
-        117 => wire__crate__api__logos__init_logo_cache_impl(ptr, rust_vec_len, data_len),
-        123 => wire__crate__api__pairing__pair_link_text_impl(ptr, rust_vec_len, data_len),
-        124 => wire__crate__api__pairing__pair_local_ip_impl(ptr, rust_vec_len, data_len),
-        125 => wire__crate__api__pairing__pair_new_device_id_impl(ptr, rust_vec_len, data_len),
-        126 => wire__crate__api__pairing__pair_parse_link_impl(ptr, rust_vec_len, data_len),
-        127 => wire__crate__api__pairing__pair_qr_impl(ptr, rust_vec_len, data_len),
-        128 => wire__crate__api__playback__parse_buffer_impl(ptr, rust_vec_len, data_len),
-        129 => wire__crate__api__update__phone_file_impl(ptr, rust_vec_len, data_len),
-        135 => wire__crate__api__update__release_page_impl(ptr, rust_vec_len, data_len),
-        137 => wire__crate__api__library__set_app_setting_impl(ptr, rust_vec_len, data_len),
-        142 => wire__crate__api__playback__timeshift_options_impl(ptr, rust_vec_len, data_len),
+        113 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
+        118 => wire__crate__api__logos__init_logo_cache_impl(ptr, rust_vec_len, data_len),
+        124 => wire__crate__api__pairing__pair_link_text_impl(ptr, rust_vec_len, data_len),
+        125 => wire__crate__api__pairing__pair_local_ip_impl(ptr, rust_vec_len, data_len),
+        126 => wire__crate__api__pairing__pair_new_device_id_impl(ptr, rust_vec_len, data_len),
+        127 => wire__crate__api__pairing__pair_parse_link_impl(ptr, rust_vec_len, data_len),
+        128 => wire__crate__api__pairing__pair_qr_impl(ptr, rust_vec_len, data_len),
+        129 => wire__crate__api__playback__parse_buffer_impl(ptr, rust_vec_len, data_len),
+        130 => wire__crate__api__update__phone_file_impl(ptr, rust_vec_len, data_len),
+        136 => wire__crate__api__update__release_page_impl(ptr, rust_vec_len, data_len),
+        138 => wire__crate__api__library__set_app_setting_impl(ptr, rust_vec_len, data_len),
+        143 => wire__crate__api__playback__timeshift_options_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -9136,6 +9231,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::pairing::AppliedInfo {
             self.app_keys.into_into_dart().into_dart(),
             self.keys_updated_at.into_into_dart().into_dart(),
             self.profile.into_into_dart().into_dart(),
+            self.removed.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -9160,6 +9256,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::pairing::AppliedProfileInfo {
             self.incoming_login.into_into_dart().into_dart(),
             self.services.into_into_dart().into_dart(),
             self.added.into_into_dart().into_dart(),
+            self.folded.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -9330,6 +9427,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::pairing::DeviceInfo>
     for crate::api::pairing::DeviceInfo
 {
     fn into_into_dart(self) -> crate::api::pairing::DeviceInfo {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::library::FoldedProfile {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.from.into_into_dart().into_dart(),
+            self.into.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::library::FoldedProfile
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::library::FoldedProfile>
+    for crate::api::library::FoldedProfile
+{
+    fn into_into_dart(self) -> crate::api::library::FoldedProfile {
         self
     }
 }
@@ -10371,6 +10489,13 @@ impl SseEncode for std::collections::HashMap<String, String> {
     }
 }
 
+impl SseEncode for std::collections::HashMap<String, Vec<String>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<(String, Vec<String>)>>::sse_encode(self.into_iter().collect(), serializer);
+    }
+}
+
 impl SseEncode
     for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CastHandle>>
 {
@@ -10452,6 +10577,7 @@ impl SseEncode for crate::api::pairing::AppliedInfo {
         <Option<std::collections::HashMap<String, String>>>::sse_encode(self.app_keys, serializer);
         <i64>::sse_encode(self.keys_updated_at, serializer);
         <Option<crate::api::pairing::AppliedProfileInfo>>::sse_encode(self.profile, serializer);
+        <Vec<String>>::sse_encode(self.removed, serializer);
     }
 }
 
@@ -10463,6 +10589,7 @@ impl SseEncode for crate::api::pairing::AppliedProfileInfo {
         <Vec<String>>::sse_encode(self.incoming_login, serializer);
         <std::collections::HashMap<String, String>>::sse_encode(self.services, serializer);
         <bool>::sse_encode(self.added, serializer);
+        <Option<String>>::sse_encode(self.folded, serializer);
     }
 }
 
@@ -10560,6 +10687,14 @@ impl SseEncode for f64 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         serializer.cursor.write_f64::<NativeEndian>(self).unwrap();
+    }
+}
+
+impl SseEncode for crate::api::library::FoldedProfile {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.from, serializer);
+        <String>::sse_encode(self.into, serializer);
     }
 }
 
@@ -10740,6 +10875,16 @@ impl SseEncode for Vec<crate::api::library::ChannelRef> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::library::ChannelRef>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::library::FoldedProfile> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::library::FoldedProfile>::sse_encode(item, serializer);
         }
     }
 }
@@ -10930,6 +11075,16 @@ impl SseEncode for Vec<crate::api::library::ProgrammeInfo> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::library::ProgrammeInfo>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<(String, Vec<String>)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <(String, Vec<String>)>::sse_encode(item, serializer);
         }
     }
 }
@@ -11382,6 +11537,14 @@ impl SseEncode for crate::api::pairing::QrInfo {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u32>::sse_encode(self.width, serializer);
         <Vec<bool>>::sse_encode(self.modules, serializer);
+    }
+}
+
+impl SseEncode for (String, Vec<String>) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.0, serializer);
+        <Vec<String>>::sse_encode(self.1, serializer);
     }
 }
 

@@ -156,6 +156,9 @@ class AppliedInfo {
   final PlatformInt64 keysUpdatedAt;
   final AppliedProfileInfo? profile;
 
+  /// Profiles removed here because the other device removed them later: the app deletes their secrets.
+  final List<String> removed;
+
   const AppliedInfo({
     required this.peer,
     this.peerAddr,
@@ -164,6 +167,7 @@ class AppliedInfo {
     this.appKeys,
     required this.keysUpdatedAt,
     this.profile,
+    required this.removed,
   });
 
   @override
@@ -174,7 +178,8 @@ class AppliedInfo {
       newKey.hashCode ^
       appKeys.hashCode ^
       keysUpdatedAt.hashCode ^
-      profile.hashCode;
+      profile.hashCode ^
+      removed.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -187,7 +192,8 @@ class AppliedInfo {
           newKey == other.newKey &&
           appKeys == other.appKeys &&
           keysUpdatedAt == other.keysUpdatedAt &&
-          profile == other.profile;
+          profile == other.profile &&
+          removed == other.removed;
 }
 
 class AppliedProfileInfo {
@@ -204,12 +210,17 @@ class AppliedProfileInfo {
   final Map<String, String> services;
   final bool added;
 
+  /// This device's profile of the same account that gave way to `profile`: the app moves its secrets over and
+  /// reopens `profile` when it was open.
+  final String? folded;
+
   const AppliedProfileInfo({
     required this.profile,
     this.login,
     required this.incomingLogin,
     required this.services,
     required this.added,
+    this.folded,
   });
 
   @override
@@ -218,7 +229,8 @@ class AppliedProfileInfo {
       login.hashCode ^
       incomingLogin.hashCode ^
       services.hashCode ^
-      added.hashCode;
+      added.hashCode ^
+      folded.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -229,7 +241,8 @@ class AppliedProfileInfo {
           login == other.login &&
           incomingLogin == other.incomingLogin &&
           services == other.services &&
-          added == other.added;
+          added == other.added &&
+          folded == other.folded;
 }
 
 class DeviceInfo {

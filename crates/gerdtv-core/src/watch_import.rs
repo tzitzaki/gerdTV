@@ -184,6 +184,8 @@ mod tests {
             user_agent: String::new(),
             max_connections: None,
             updated_at: 0,
+            account: String::new(),
+            removed_at: 0,
         };
         let p = save_profile(&dir, profile).unwrap();
         let lib = Library::open(&dir, &p.id, vec![USER.into(), PASS.into()]).unwrap();

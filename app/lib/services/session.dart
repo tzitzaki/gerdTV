@@ -480,11 +480,62 @@ class Session extends ChangeNotifier {
       );
     }
     profiles = await listProfiles(dir: dir);
+    await _foldDuplicates(dir);
     await _openOrChoose();
     unawaited(
       devices.init(),
     ); // remembered devices, a pairing link from the camera
     updater.startAuto(); // release builds: a check in 30 s, then every 12 h
+  }
+
+  /// Self-heal at start: profiles of one provider account under several ids (made before a sync matched accounts)
+  /// become one (core library.rs fold_duplicates: the smaller id, both databases' user data), their secrets moved
+  /// over ([moveSecrets]). A failure never stops the start: it is logged, and the next start tries again.
+  Future<void> _foldDuplicates(String dir) async {
+    if (profiles.length < 2) return;
+    try {
+      final logins = <String, List<String>>{};
+      for (final p in profiles) {
+        final login = await secrets.read(p.id);
+        if (login != null) logins[p.id] = login;
+      }
+      final folded = await foldDuplicates(dir: dir, logins: logins);
+      for (final f in folded) {
+        await moveSecrets(f.from, f.into);
+      }
+      if (folded.isNotEmpty) profiles = await listProfiles(dir: dir);
+    } catch (e) {
+      debugPrint('start: duplicate profiles not folded: $e');
+    }
+  }
+
+  /// Moves the secrets of a profile folded into another of its account (a sync, or the self-heal at start; core
+  /// library.rs fold_profile): its login where [into] has none, its linked services' tokens where [into] has none;
+  /// then [from]'s are deleted ([deleteSecrets]), and the last-used and always-open choices follow.
+  Future<void> moveSecrets(String from, String into) async {
+    final login = await secrets.read(from);
+    if (login != null && await secrets.read(into) == null) {
+      await secrets.write(into, login);
+    }
+    await _copyServices(from, into);
+    await deleteSecrets(from);
+    final dir = await _dir();
+    for (final key in [settingLastProfile, settingAlwaysProfile]) {
+      if (appSetting(dir: dir, key: key) == from) {
+        setAppSetting(dir: dir, key: key, value: into);
+      }
+    }
+  }
+
+  /// Deletes a profile's login and linked services' tokens; only the ones that exist (deleting a key that was never
+  /// written crashed the app on Linux: libsecret, flutter_secure_storage_linux 3.0.3, see [removeProfile]).
+  Future<void> deleteSecrets(String id) async {
+    if (await secrets.read(id) != null) await secrets.delete(id);
+    for (final service in Devices.serviceNames) {
+      if (await secrets.readService(id, service) != null) {
+        await secrets.writeService(id, service, null);
+      }
+    }
   }
 
   /// One profile, or the one set to open always: open it. Several: the picker. None that opens: setup.
@@ -727,27 +778,30 @@ class Session extends ChangeNotifier {
     }
   }
 
-  /// Removes the current profile, its database and its secrets (the UI confirms first).
+  /// Removes the current profile, its database and its secrets (the UI confirms first). The core keeps a removal
+  /// mark, so the removal reaches the other devices with the next sync instead of that sync bringing it back.
   Future<void> removeProfile() async {
     final p = profile;
     if (p == null) return;
-    await stopPlayback();
+    if (library != null) await stopPlayback();
+    final (hadPremiumize, hadApp) = (
+      premiumizeToken != null,
+      premiumizeApp != null,
+    );
+    // Closed first: every secret deleted below fires Secrets.onChange, which refreshes what a sync answers with and
+    // starts an auto-sync; with the profile still open, that sync sent the profile being removed.
+    library = null;
+    profile = null;
+    premiumizeToken = null;
+    premiumizeApp = null;
     await deleteProfile(dir: await _dir(), id: p.id);
     // A profile without provider never had a login stored: deleting it would hit the Linux keyring crash below.
     if (p.source != SourceKind.none) await secrets.delete(p.id);
     // Only the links that exist: deleting a key that was never written crashed the app on Linux (libsecret,
     // flutter_secure_storage_linux 3.0.3), seen in the journey's "remove" step.
-    if (premiumizeToken != null) {
-      await secrets.writeService(p.id, 'premiumize', null);
-    }
-    premiumizeToken = null;
-    if (premiumizeApp != null) {
-      await secrets.writeService(p.id, 'premiumize-app', null);
-    }
-    premiumizeApp = null;
+    if (hadPremiumize) await secrets.writeService(p.id, 'premiumize', null);
+    if (hadApp) await secrets.writeService(p.id, 'premiumize-app', null);
     await tracking.forget();
-    library = null;
-    profile = null;
     profiles = [...profiles.where((o) => o.id != p.id)];
     await _openOrChoose(); // another profile, the picker, or setup when it was the last
   }
@@ -868,11 +922,15 @@ class Session extends ChangeNotifier {
   /// without a usable profile (first start, setup skipped) opens the profile that came; the open one is reopened when
   /// its login changed, else only its lists refresh (the user data was merged into its database). An open that fails
   /// throws its reason, so every caller reports it as a failed sync (the welcome and Devices screens, the pairing
-  /// confirmation), never as "Synced"; else the welcome screen would just stay.
+  /// confirmation), never as "Synced"; else the welcome screen would just stay. [folded]: this device's id of the
+  /// account that gave way to [profile] (reopened as that when it was open); [removed]: profiles the other device
+  /// removed later (the open one closes: another opens, the picker or setup).
   Future<void> afterDeviceSync({
     required bool keysChanged,
     required ProfileInfo? profile,
     required bool loginChanged,
+    String? folded,
+    List<String> removed = const [],
   }) async {
     if (keysChanged) {
       tmdbKey = await secrets.readService(_appSecrets, 'tmdb');
@@ -882,6 +940,15 @@ class Session extends ChangeNotifier {
         'opensubtitles-login',
       );
       _subtitlesSession = null; // a synced login logs in again at its first use
+    }
+    if (removed.contains(this.profile?.id)) {
+      if (library != null) await stopPlayback();
+      library = null;
+      this.profile = null;
+      if (profile == null) {
+        profiles = await listProfiles(dir: await _dir());
+        return _openOrChoose();
+      }
     }
     if (profile != null) {
       profiles = await listProfiles(dir: await _dir());
@@ -893,15 +960,17 @@ class Session extends ChangeNotifier {
         // copied over where that one has none (before the open reads them), and only once it opened is the
         // placeholder removed (or every start would ask which profile to open); a failed open keeps it as it was.
         final placeholder = open != null && open.id != saved.id ? open : null;
-        if (placeholder != null) await _copyServices(placeholder, saved);
+        if (placeholder != null) await _copyServices(placeholder.id, saved.id);
         await _openSynced(
           saved,
         ); // throws when it can't: the placeholder stays as it was
         if (placeholder != null) await _removePlaceholder(placeholder);
         return;
       }
-      // The open profile changed on the other device (login, server, User-Agent …): reopen it with what is stored.
-      if (open.id == saved.id && (loginChanged || open != saved)) {
+      // The open profile changed on the other device (login, server, User-Agent …) or gave way to another id of its
+      // account: reopen it with what is stored.
+      if (open.id == folded ||
+          (open.id == saved.id && (loginChanged || open != saved))) {
         await _openSynced(saved);
         return;
       }
@@ -925,28 +994,19 @@ class Session extends ChangeNotifier {
         'no login here for ${p.name}: sync again from a device where it opens';
   }
 
-  /// Copies a placeholder profile's linked services' tokens to [target], only where it has none.
-  Future<void> _copyServices(
-    ProfileInfo placeholder,
-    ProfileInfo target,
-  ) async {
+  /// Copies a profile's linked services' tokens to [into], only where it has none.
+  Future<void> _copyServices(String from, String into) async {
     for (final service in Devices.serviceNames) {
-      final token = await secrets.readService(placeholder.id, service);
-      if (token != null &&
-          await secrets.readService(target.id, service) == null) {
-        await secrets.writeService(target.id, service, token);
+      final token = await secrets.readService(from, service);
+      if (token != null && await secrets.readService(into, service) == null) {
+        await secrets.writeService(into, service, token);
       }
     }
   }
 
-  /// Removes a placeholder profile and its tokens (copied over by [_copyServices]). Only existing secrets are deleted
-  /// (Linux keyring rule, see [removeProfile]); a placeholder never had a login stored.
+  /// Removes a placeholder profile and its tokens (copied over by [_copyServices]); a placeholder never had a login.
   Future<void> _removePlaceholder(ProfileInfo placeholder) async {
-    for (final service in Devices.serviceNames) {
-      if (await secrets.readService(placeholder.id, service) != null) {
-        await secrets.writeService(placeholder.id, service, null);
-      }
-    }
+    await deleteSecrets(placeholder.id);
     await deleteProfile(dir: await _dir(), id: placeholder.id);
     profiles = [...profiles.where((p) => p.id != placeholder.id)];
   }

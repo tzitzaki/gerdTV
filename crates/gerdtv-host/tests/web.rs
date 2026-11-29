@@ -337,7 +337,7 @@ fn links_run_out_after_10_minutes_and_sessions_after_3_hours_unless_extended() {
 }
 
 #[test]
-fn what_a_sync_brings_is_kept_with_one_profile() {
+fn what_a_sync_brings_is_kept_with_one_profile_per_account() {
     use gerdtv_core::library::{Profile, SourceKind};
     use gerdtv_core::pairing::{Applied, AppliedProfile, Device};
     let device = Device {
@@ -353,6 +353,8 @@ fn what_a_sync_brings_is_kept_with_one_profile() {
         user_agent: String::new(),
         max_connections: None,
         updated_at: 1,
+        account: String::new(),
+        removed_at: 0,
     };
     let applied = |id: &str, login: Option<&str>, key: Option<&str>| Applied {
         peer: device.clone(),
@@ -366,7 +368,9 @@ fn what_a_sync_brings_is_kept_with_one_profile() {
             incoming_login: vec![format!("came-{id}")],
             services: [("trakt".to_string(), "x".to_string())].into(),
             added: true,
+            folded: None,
         }),
+        removed: vec![],
     };
     let mut f = gerdtv_host::HostFile::default();
     f.store(&applied("p1", Some("one"), Some("k")));
@@ -388,8 +392,23 @@ fn what_a_sync_brings_is_kept_with_one_profile() {
     assert_eq!((p.id.as_str(), p.login[0].as_str()), ("p2", "two"));
     // Back to p1, which came older (no login to store for an app): the host takes the login that came.
     f.store(&applied("p1", None, None));
-    let p = f.secrets.profile.unwrap();
+    let p = f.secrets.profile.clone().unwrap();
     assert_eq!((p.id.as_str(), p.login[0].as_str()), ("p1", "came-p1"));
+    // The same account under another id (an app set it up itself): the host keeps one id per account, the smaller
+    // one the sync chose (pairing.rs folded the host's p1 into p0), and its own login, not a flip to whatever came last.
+    let mut p0 = applied("p0", None, None);
+    p0.profile.as_mut().unwrap().folded = Some("p1".into());
+    f.store(&p0);
+    let p = f.secrets.profile.clone().unwrap();
+    assert_eq!((p.id.as_str(), p.login[0].as_str()), ("p0", "came-p1"));
+    // Removed on the app later: the host has no profile left to serve.
+    let gone = Applied {
+        profile: None,
+        removed: vec!["p0".into()],
+        ..applied("p0", None, None)
+    };
+    f.store(&gone);
+    assert!(f.secrets.profile.is_none());
 }
 
 /// Bug: `pair` without `--front` paired with an empty web address, so the app hid its Web player entry until a later

@@ -22,10 +22,15 @@
 //!   hello (device, new key), listener's hello (device; the connector can ask its user "send to X?" now), connector's
 //!   bundle, listener's bundle. Both then merge the other's bundle (`apply`): a two-way sync, newer wins.
 //!
-//! Merge rules (`merge_keys`, `apply`): the profile and its login are taken when the other's `updated_at` is newer
-//! (an unknown profile is added); linked services' tokens fill only what is missing here; the app-wide keys (TMDB,
-//! OpenSubtitles) are taken whole when the other side changed them later, else only fill gaps; user data goes through
-//! the export/import merge (userdata.rs: newer rows win, nothing is deleted).
+//! Merge rules (`merge_keys`, `apply`): one provider account is one profile (owner decision): the profile that came
+//! is matched by id, else by its account (library.rs `account_key`: server and username, or the M3U URL); two ids of
+//! one account become the smaller one on both sides (so every device and the host converge on it), the other id's
+//! data folded in. The profile and its login are taken when the other's `updated_at` is newer (an unknown account is
+//! added); linked services' tokens fill only what is missing here; the app-wide keys (TMDB, OpenSubtitles) are taken
+//! whole when the other side changed them later, else only fill gaps; user data goes through the export/import merge
+//! (userdata.rs: newer rows win, removals included). Removed profiles travel as marks (`Bundle::removed`): a mark
+//! newer than a profile here (same id or account) removes it, and a profile that came older than a mark here is not
+//! taken.
 //!
 //! Debugging: nothing here logs a bundle (it carries logins). A "wrong or used code" with the right code means the
 //! code was burnt by an earlier attempt or ran out: the listener shows a new one. Two devices that don't find each
@@ -129,6 +134,17 @@ pub struct Bundle {
     pub app_keys: BTreeMap<String, String>,
     pub keys_updated_at: i64,
     pub profile: Option<ProfileBundle>,
+    /// The removal marks of this side's profiles.json (missing from an older gerdTV: nothing removed).
+    #[serde(default)]
+    pub removed: Vec<RemovedProfile>,
+}
+
+/// A profile removed on some device: its id, account and when.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RemovedProfile {
+    pub id: String,
+    pub account: String,
+    pub removed_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -153,6 +169,8 @@ pub struct Applied {
     /// The app keys to store when they changed (with their time).
     pub app_keys: Option<(BTreeMap<String, String>, i64)>,
     pub profile: Option<AppliedProfile>,
+    /// Profiles removed here because the other side removed them later: their secrets go too (the owner's job).
+    pub removed: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -167,6 +185,9 @@ pub struct AppliedProfile {
     /// The services' tokens to store (only ones that were missing here).
     pub services: BTreeMap<String, String>,
     pub added: bool,
+    /// This side's profile of the same account that gave way to `profile` (a larger id): its user data is in
+    /// `profile` now; its login and tokens are the owner's to move over, and an open one is reopened as `profile`.
+    pub folded: Option<String>,
 }
 
 /// Everything a side needs for a sync: where its profiles are, who it is, its secrets.
@@ -896,11 +917,25 @@ pub fn snapshot(local: &Local) -> Result<Bundle> {
         }
         None => None,
     };
+    let removed = library::removed_profiles(&local.dir)?
+        .into_iter()
+        .map(|p| RemovedProfile {
+            id: p.id,
+            account: p.account,
+            removed_at: p.removed_at,
+        })
+        .collect();
     Ok(Bundle {
         app_keys: s.app_keys.clone(),
         keys_updated_at: s.keys_updated_at,
         profile,
+        removed,
     })
+}
+
+/// Whether a removal mark is about this profile: the same id, or the same (known) account.
+fn same_account(mark_id: &str, mark_account: &str, p: &Profile) -> bool {
+    mark_id == p.id || (!mark_account.is_empty() && mark_account == p.account)
 }
 
 /// The app keys after a sync, the same on both sides from one exchange: the set changed last wins whole (a key removed
@@ -940,8 +975,8 @@ pub fn merge_keys(
     (merged.0 != *local || merged.1 != local_at).then_some(merged)
 }
 
-/// Merges the other side's bundle here: the profile (and its user data) into the profile store and database, the
-/// secrets into the returned `Applied` for the owner to store.
+/// Merges the other side's bundle here: its removals, then the profile (and its user data) into the profile store
+/// and database, the secrets into the returned `Applied` for the owner to store.
 pub fn apply(
     local: &Local,
     peer: &Device,
@@ -955,45 +990,32 @@ pub fn apply(
         &theirs.app_keys,
         theirs.keys_updated_at,
     );
+    // Their removals first: a profile here that is older goes (with the mark's time, so it travels on unchanged);
+    // a mark with nothing to remove is kept too, for the next device.
+    let mut removed = Vec::new();
+    for r in theirs.removed.iter().filter(|r| r.removed_at > 0) {
+        for p in library::load_profiles(&local.dir)? {
+            if same_account(&r.id, &r.account, &p) && p.updated_at < r.removed_at {
+                library::remove_profile_at(&local.dir, &p.id, r.removed_at)?;
+                removed.push(p.id);
+            }
+        }
+        let mark = Profile {
+            id: r.id.clone(),
+            name: String::new(),
+            source: SourceKind::Xtream,
+            server: String::new(),
+            user_agent: String::new(),
+            max_connections: None,
+            updated_at: 0,
+            account: r.account.clone(),
+            removed_at: r.removed_at,
+        };
+        library::note_removed(&local.dir, &mark)?;
+    }
     let profile = match theirs.profile {
         None => None,
-        Some(b) => {
-            let here = library::load_profiles(&local.dir)?
-                .into_iter()
-                .find(|p| p.id == b.profile.id);
-            let known = s.profile.as_ref().filter(|p| p.id == b.profile.id);
-            let newer = here.as_ref().is_none_or(|h| {
-                b.profile.updated_at > h.updated_at || h.source == SourceKind::None
-            });
-            if newer {
-                library::put_profile(&local.dir, &b.profile)?;
-            }
-            let services = b
-                .services
-                .iter()
-                .filter(|(k, _)| known.is_none_or(|p| !p.services.contains_key(*k)))
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect();
-            // Its user data merges row by row either way (the database doesn't check the login).
-            let login = if newer {
-                b.login.clone()
-            } else {
-                known.map(|p| p.login.clone()).unwrap_or(b.login.clone())
-            };
-            Library::open(&local.dir, &b.profile.id, login.clone())?
-                .import_user_data(&b.user_data)
-                .map_err(|_| PairError::Protocol)?;
-            let added = here.is_none();
-            Some(AppliedProfile {
-                profile: if newer { b.profile } else { here.unwrap() },
-                // A newer or new profile's login, unless it is the open one's already.
-                login: ((newer || added) && known.is_none_or(|p| p.login != b.login))
-                    .then_some(b.login.clone()),
-                incoming_login: b.login,
-                services,
-                added,
-            })
-        }
+        Some(b) => apply_profile(local, b)?,
     };
     Ok(Applied {
         peer: peer.clone(),
@@ -1002,7 +1024,87 @@ pub fn apply(
         new_key,
         app_keys,
         profile,
+        removed,
     })
+}
+
+/// The profile part of [apply]; None when it was removed here at the same time or later.
+fn apply_profile(local: &Local, mut b: ProfileBundle) -> Result<Option<AppliedProfile>> {
+    let s = &local.secrets;
+    let dir = &local.dir;
+    // The account as this side computes it (the sender's `account` isn't trusted for matching).
+    b.profile.account = library::account_key(&b.profile, &b.login);
+    b.profile.removed_at = 0;
+    let gone = library::removed_profiles(dir)?.into_iter().any(|m| {
+        same_account(&m.id, &m.account, &b.profile) && m.removed_at >= b.profile.updated_at
+    });
+    if gone {
+        return Ok(None);
+    }
+    let profiles = library::load_profiles(dir)?;
+    let here = profiles
+        .iter()
+        .find(|p| p.id == b.profile.id)
+        .or_else(|| {
+            let a = &b.profile.account;
+            profiles.iter().find(|p| !a.is_empty() && p.account == *a)
+        })
+        .cloned();
+    // One id per account on every side: the smaller one (ids carry no age, but every side picks the same).
+    let keep = match &here {
+        Some(h) if h.id < b.profile.id => h.id.clone(),
+        _ => b.profile.id.clone(),
+    };
+    let folded = here.as_ref().map(|h| h.id.clone()).filter(|id| *id != keep);
+    // This side's own secrets for the account, when it is the open profile here.
+    let known = s
+        .profile
+        .as_ref()
+        .filter(|p| here.as_ref().is_some_and(|h| h.id == p.id));
+    let newer = here
+        .as_ref()
+        .is_none_or(|h| b.profile.updated_at > h.updated_at || h.source == SourceKind::None);
+    let mut kept = if newer {
+        b.profile.clone()
+    } else {
+        here.clone().unwrap()
+    };
+    kept.id = keep.clone();
+    if kept.account.is_empty() {
+        kept.account = b.profile.account.clone();
+    }
+    if here.as_ref() != Some(&kept) {
+        library::put_profile(dir, &kept)?;
+    }
+    if let Some(old) = &folded {
+        library::fold_profile(dir, old, &keep)?;
+    }
+    let services = b
+        .services
+        .iter()
+        .filter(|(k, _)| known.is_none_or(|p| !p.services.contains_key(*k)))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    // Its user data merges row by row either way (the database doesn't check the login).
+    let login = if newer {
+        b.login.clone()
+    } else {
+        known.map(|p| p.login.clone()).unwrap_or(b.login.clone())
+    };
+    Library::open(dir, &keep, login)?
+        .import_user_data(&b.user_data)
+        .map_err(|_| PairError::Protocol)?;
+    let added = here.is_none();
+    Ok(Some(AppliedProfile {
+        profile: kept,
+        // A newer or new profile's login, unless it is the open one's already.
+        login: ((newer || added) && known.is_none_or(|p| p.login != b.login))
+            .then_some(b.login.clone()),
+        incoming_login: b.login,
+        services,
+        added,
+        folded,
+    }))
 }
 
 // ---- a paired app talking to a host (web player links and sessions) ----
@@ -1280,6 +1382,8 @@ mod tests {
                 user_agent: String::new(),
                 max_connections: None,
                 updated_at,
+                account: String::new(),
+                removed_at: 0,
             };
             library::put_profile(&dir, &p).unwrap();
             let login = vec![format!("user-{name}"), format!("pass-{name}")];
@@ -1708,6 +1812,120 @@ mod tests {
         assert_eq!(unhex("0A"), None);
         assert_eq!(unhex("+a"), None);
         assert_eq!(unhex("abc"), None);
+    }
+
+    /// `side` with the same provider login as every other `shared` side: one account, whatever the profile's id.
+    fn shared(name: &str, pid: &str, fav: Option<&str>, updated_at: i64) -> Local {
+        let mut l = side(name, Some(pid), fav, updated_at);
+        drop(Library::open(&l.dir, pid, one_login()).unwrap());
+        l.secrets.profile.as_mut().unwrap().login = one_login();
+        l
+    }
+
+    /// The `shared` sides' login (opening with another one would store another account).
+    fn one_login() -> Vec<String> {
+        vec!["user".to_string(), "pass".to_string()]
+    }
+
+    fn ids(l: &Local) -> Vec<String> {
+        library::load_profiles(&l.dir)
+            .unwrap()
+            .into_iter()
+            .map(|p| p.id)
+            .collect()
+    }
+
+    fn has_favourite(l: &Local, id: &str, key: &str) -> bool {
+        let lib = Library::open(&l.dir, id, one_login()).unwrap();
+        let data: serde_json::Value =
+            serde_json::from_str(&lib.export_user_data().unwrap()).unwrap();
+        data["favourites"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["key"] == key)
+    }
+
+    /// One provider set up on two devices has two ids. A sync makes it one account on both (owner decision): the
+    /// smaller id survives everywhere (so devices and the host converge on one), with both sides' user data and the
+    /// newer settings; the other id is gone. Then removals travel: the account removed on one side goes on the other
+    /// (its open profile included) and never comes back, and a favourite removed on one side is removed on a third
+    /// side that only hears of it through the second.
+    #[test]
+    fn the_same_provider_is_one_account_and_removals_travel() {
+        let a = shared("a", "p1", Some("live:1"), 100);
+        let b = shared("b", "p2", Some("live:2"), 200);
+        let (from_a, from_b) = (snapshot(&a).unwrap(), snapshot(&b).unwrap());
+        let at_a = apply(&a, &b.me, None, from_b).unwrap().profile.unwrap();
+        let at_b = apply(&b, &a.me, None, from_a).unwrap().profile.unwrap();
+        for (side, applied) in [(&a, &at_a), (&b, &at_b)] {
+            assert_eq!(ids(side), ["p1"], "{}", side.me.id);
+            assert_eq!(applied.profile.id, "p1");
+            assert_eq!(
+                applied.profile.name, "Provider of b",
+                "b's settings are newer"
+            );
+            assert!(!applied.added);
+            assert!(has_favourite(side, "p1", "live:1") && has_favourite(side, "p1", "live:2"));
+        }
+        // b's own profile gave way: the app moves its login and tokens over (Devices._store) and reopens p1.
+        assert_eq!(at_a.folded, None);
+        assert_eq!(at_b.folded.as_deref(), Some("p2"));
+        assert!(!b.dir.join("profiles/p2.db").exists());
+        assert!(b.dir.join("profiles/p1.db").exists());
+
+        // A favourite removed on a reaches c only through b.
+        Library::open(&a.dir, "p1", one_login())
+            .unwrap()
+            .set_favourite("live:1", false)
+            .unwrap();
+        let mut b1 = b.clone();
+        b1.secrets.profile.as_mut().unwrap().id = "p1".into();
+        apply(&b1, &a.me, None, snapshot(&a).unwrap()).unwrap();
+        let c = shared("c", "p3", None, 50);
+        // c's favourite is older than the removal (set_favourite would stamp it now, the removal's second).
+        Library::open(&c.dir, "p3", one_login())
+            .unwrap()
+            .import_user_data(
+                r#"{"format":"gerdtv-user-data","version":1,"favourites":[{"key":"live:1","updated_at":10}]}"#,
+            )
+            .unwrap();
+        apply(&c, &b1.me, None, snapshot(&b1).unwrap()).unwrap();
+        assert_eq!(ids(&c), ["p1"]);
+        assert!(!has_favourite(&c, "p1", "live:1") && has_favourite(&c, "p1", "live:2"));
+
+        // The account removed on a: b (where it is open) loses it, and b's older copy doesn't bring it back to a.
+        let old_b = snapshot(&b1).unwrap();
+        library::delete_profile(&a.dir, "p1").unwrap();
+        let a0 = Local {
+            secrets: LocalSecrets::default(),
+            ..a.clone()
+        };
+        let removed_at_b = apply(&b1, &a0.me, None, snapshot(&a0).unwrap()).unwrap();
+        assert_eq!(removed_at_b.removed, ["p1"]);
+        assert!(ids(&b1).is_empty());
+        assert!(apply(&a0, &b1.me, None, old_b).unwrap().profile.is_none());
+        assert!(ids(&a0).is_empty());
+        // c hears of it through b, under the account's other id too.
+        let c3 = shared("c3", "p3", None, 50);
+        let b0 = Local {
+            secrets: LocalSecrets::default(),
+            ..b1.clone()
+        };
+        assert_eq!(
+            apply(&c3, &b0.me, None, snapshot(&b0).unwrap())
+                .unwrap()
+                .removed,
+            ["p3"]
+        );
+        // Set up again later (a newer profile): it is a live account again.
+        let again = shared("again", "p9", None, unix_now() + 10);
+        let back = apply(&a0, &again.me, None, snapshot(&again).unwrap()).unwrap();
+        assert!(back.profile.unwrap().added);
+        assert_eq!(ids(&a0), ["p9"]);
+        for d in [&a.dir, &b.dir, &c.dir, &c3.dir, &again.dir] {
+            std::fs::remove_dir_all(d).unwrap();
+        }
     }
 
     #[test]

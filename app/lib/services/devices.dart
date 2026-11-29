@@ -532,6 +532,10 @@ class Devices {
     if (p != null) {
       try {
         final id = p.profile.id;
+        // This device's id of the same account gave way to `id` (core pairing.rs): its login and tokens move over
+        // first, so the rules below see them.
+        final folded = p.folded;
+        if (folded != null) await s.moveSecrets(folded, id);
         // `login` is set only when the profile came newer or new. A profile already here with nothing stored for it
         // (half-applied before, or profiles.json restored without secure storage) takes the login that came, the
         // host's rule (gerdtv-host HostFile::store); else it could never open (Session.afterDeviceSync says so).
@@ -544,6 +548,14 @@ class Devices {
         login = null; // not stored: nothing to reopen with
         secretsFailed = (e, st);
       }
+    }
+    try {
+      // Removed on the other device later (the core removed them here): their secrets go too.
+      for (final id in a.removed) {
+        await s.deleteSecrets(id);
+      }
+    } catch (e, st) {
+      secretsFailed ??= (e, st);
     }
     final known = peers.value.where((p) => p.device.id == a.peer.id);
     final key = a.newKey ?? known.firstOrNull?.key;
@@ -582,6 +594,8 @@ class Devices {
       keysChanged: keys != null,
       profile: p?.profile,
       loginChanged: login != null,
+      folded: p?.folded,
+      removed: a.removed,
     );
     await refresh();
   }

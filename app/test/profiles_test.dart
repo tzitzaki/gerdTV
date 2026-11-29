@@ -3,7 +3,8 @@
 // Also the provider edit (a new login replaces the old one only once it works), Skip (a profile without provider:
 // only Settings shows) and what a device sync does to the open profile (the placeholder gives way, a changed profile
 // reopens, a fresh device opens the one that came, and a profile that came without its login says so instead of
-// leaving the welcome screen up without a word).
+// leaving the welcome screen up without a word), one account under two ids (folded at start or by a sync) and
+// removals (one of two removed here or on another device: the other opens).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/screens/shell.dart';
 import 'package:gerdtv/services/secrets.dart';
@@ -53,6 +54,16 @@ class NoSecrets extends Secrets {
   @override
   Future<void> write(String profileId, List<String> secrets) async =>
       written[profileId] = secrets;
+
+  /// The open profile at each delete (the real Secrets fires onChange there, which starts an auto-sync).
+  final openAtDelete = <String?>[];
+  Session? session;
+
+  @override
+  Future<void> delete(String profileId) async {
+    openAtDelete.add(session?.profile?.id);
+    written.remove(profileId);
+  }
 }
 
 ProfileInfo profile(String id) => ProfileInfo(
@@ -230,6 +241,75 @@ void main() {
       expect(s.syncError, 'catalogue: timed out');
     },
   );
+
+  test(
+    'one account under two ids at start: one profile, the secrets moved over',
+    () async {
+      core.folds = [const FoldedProfile(from: 'b', into: 'a')];
+      addTearDown(() => core.folds = []);
+      core.appSettings[Session.settingLastProfile] = 'b';
+      core.openLibrary = _Library.new;
+      addTearDown(() => core.openLibrary = null);
+      core.profiles = [profile('a'), profile('b')];
+      final secrets = NoSecrets()
+        ..written['b'] = ['u', 'p']
+        ..services['trakt.b'] = 't';
+      final s = Session(secrets: secrets, appDir: '/nonexistent');
+      await s.start();
+      expect(s.profiles.map((p) => p.id), ['a']);
+      expect(secrets.written, {
+        'a': ['u', 'p'],
+      });
+      expect(secrets.services, {'trakt.a': 't'});
+      expect(core.appSettings[Session.settingLastProfile], 'a');
+      expect(s.state, SessionState.ready);
+      expect(s.profile!.id, 'a');
+    },
+  );
+
+  test('removing one of two: the other opens, and nothing sees the removed one open meanwhile', () async {
+    core.openLibrary = _Library.new;
+    addTearDown(() => core.openLibrary = null);
+    final s = await start([profile('a')]);
+    final secrets = s.secrets as NoSecrets..session = s;
+    secrets.written.addAll({
+      'a': ['u', 'p'],
+      'b': ['v', 'q'],
+    });
+    core.profiles = [profile('a'), profile('b')];
+    s.profiles = core.profiles;
+    expect(await s.openProfile(profile('a')), isTrue);
+    s.library = null; // nothing plays (stopPlayback would start mpv)
+    core.profiles = [profile('b')];
+    await s.removeProfile();
+    // A secret delete fires the change hook (an auto-sync); it must not find the removed profile still open.
+    expect(secrets.openAtDelete, [null]);
+    expect(core.deleted, ['a']);
+    expect(s.state, SessionState.ready);
+    expect(s.profile!.id, 'b');
+    // Removed on another device later: its secrets go (Devices._store), and the open one gives way.
+    core.profiles = [profile('a')];
+    secrets.written['a'] = ['u', 'p'];
+    s.library = null;
+    await s.afterDeviceSync(
+      keysChanged: false,
+      profile: null,
+      loginChanged: false,
+      removed: ['b'],
+    );
+    expect(s.profile!.id, 'a');
+    // A sync folded the open profile into another id of its account: that one opens.
+    core.profiles = [profile('c')];
+    secrets.written['c'] = ['u', 'p'];
+    s.library = null;
+    await s.afterDeviceSync(
+      keysChanged: false,
+      profile: profile('c'),
+      loginChanged: false,
+      folded: 'a',
+    );
+    expect(s.profile!.id, 'c');
+  });
 
   test('a single profile that cannot open: setup', () async {
     final s = await start([profile('a')]);

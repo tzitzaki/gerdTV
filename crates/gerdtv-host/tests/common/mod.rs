@@ -19,6 +19,8 @@ pub async fn host(mock: &MockXc, key: &str, front: &str, player: &str, listen: &
             user_agent: String::new(),
             max_connections: None,
             updated_at: 0,
+            account: String::new(),
+            removed_at: 0,
         },
     )
     .unwrap();
