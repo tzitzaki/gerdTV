@@ -51,9 +51,9 @@ void main() {
       expect(find.text('Download'), findsOneWidget);
       // Readable on the bar's colour: the step and the close button use its foreground (the button's default
       // primary-coloured text was nearly invisible on the iPhone).
-      final bar = Theme.of(
-        tester.element(find.byKey(const Key('update.bar'))),
-      ).colorScheme.onPrimaryContainer;
+      final bar = Theme.of(tester.element(find.byKey(const Key('update.bar'))))
+          .colorScheme
+          .onPrimaryContainer;
       final step = tester.renderObject<RenderParagraph>(
         find.descendant(
           of: find.byKey(const Key('update.bar.action')),
