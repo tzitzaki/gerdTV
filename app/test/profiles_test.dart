@@ -7,6 +7,7 @@
 // removals (one of two removed here or on another device: the other opens).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/screens/shell.dart';
+import 'package:gerdtv/services/devices.dart';
 import 'package:gerdtv/services/secrets.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
@@ -245,22 +246,37 @@ void main() {
   test(
     'one account under two ids at start: one profile, the secrets moved over',
     () async {
-      core.folds = [const FoldedProfile(from: 'b', into: 'a')];
+      // b had the newest settings (core fold_duplicates: newest), so its login wins: one account, but the password
+      // was changed on b only, and a's old one would be refused.
+      core.folds = [const FoldedProfile(from: 'b', into: 'a', newest: true)];
       addTearDown(() => core.folds = []);
       core.appSettings[Session.settingLastProfile] = 'b';
+      // The services' change times move with the tokens, the newer per service: b's simkl unlink (a time, no token)
+      // must stay an unlink, or the other device's token fills the gap at the next sync.
+      core.appSettings.addAll({
+        Devices.serviceUpdatedAt('a', 'trakt'): '10',
+        Devices.serviceUpdatedAt('b', 'trakt'): '20',
+        Devices.serviceUpdatedAt('b', 'simkl'): '30',
+      });
       core.openLibrary = _Library.new;
       addTearDown(() => core.openLibrary = null);
       core.profiles = [profile('a'), profile('b')];
       final secrets = NoSecrets()
-        ..written['b'] = ['u', 'p']
+        ..written['a'] = ['u', 'old']
+        ..written['b'] = ['u', 'new']
         ..services['trakt.b'] = 't';
       final s = Session(secrets: secrets, appDir: '/nonexistent');
       await s.start();
       expect(s.profiles.map((p) => p.id), ['a']);
       expect(secrets.written, {
-        'a': ['u', 'p'],
+        'a': ['u', 'new'],
       });
       expect(secrets.services, {'trakt.a': 't'});
+      expect(core.appSettings[Devices.serviceUpdatedAt('a', 'trakt')], '20');
+      expect(core.appSettings[Devices.serviceUpdatedAt('a', 'simkl')], '30');
+      // b's times are cleared ("" reads as no time, Devices.local).
+      expect(core.appSettings[Devices.serviceUpdatedAt('b', 'trakt')], '');
+      expect(core.appSettings[Devices.serviceUpdatedAt('b', 'simkl')], '');
       expect(core.appSettings[Session.settingLastProfile], 'a');
       expect(s.state, SessionState.ready);
       expect(s.profile!.id, 'a');
@@ -281,7 +297,10 @@ void main() {
     expect(await s.openProfile(profile('a')), isTrue);
     s.library = null; // nothing plays (stopPlayback would start mpv)
     core.profiles = [profile('b')];
+    core.appSettings[Devices.serviceUpdatedAt('a', 'trakt')] = '5';
     await s.removeProfile();
+    // Its services' times go with it (each delete there stamps one outside a sync).
+    expect(core.appSettings[Devices.serviceUpdatedAt('a', 'trakt')], '');
     // A secret delete fires the change hook (an auto-sync); it must not find the removed profile still open.
     expect(secrets.openAtDelete, [null]);
     expect(core.deleted, ['a']);

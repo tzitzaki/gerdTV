@@ -501,7 +501,7 @@ class Session extends ChangeNotifier {
       }
       final folded = await foldDuplicates(dir: dir, logins: logins);
       for (final f in folded) {
-        await moveSecrets(f.from, f.into);
+        await moveSecrets(f.from, f.into, newest: f.newest);
       }
       if (folded.isNotEmpty) profiles = await listProfiles(dir: dir);
     } catch (e) {
@@ -510,16 +510,44 @@ class Session extends ChangeNotifier {
   }
 
   /// Moves the secrets of a profile folded into another of its account (a sync, or the self-heal at start; core
-  /// library.rs fold_profile): its login where [into] has none, its linked services' tokens where [into] has none;
-  /// then [from]'s are deleted ([deleteSecrets]), and the last-used and always-open choices follow.
-  Future<void> moveSecrets(String from, String into) async {
+  /// library.rs fold_profile): its login where [into] has none, or always when [newest] ([from] gave the settings
+  /// [into] now has, so its login, maybe with a changed password, goes with them; else the fold opens with a refused
+  /// one); its linked services per service as a sync merges them (core pairing.rs merge_services): the later change
+  /// wins, token and time together, an unlink too, and where neither has a time a token only fills a gap. Then
+  /// [from]'s are deleted ([deleteSecrets]), and the last-used and always-open choices follow.
+  Future<void> moveSecrets(
+    String from,
+    String into, {
+    bool newest = false,
+  }) async {
     final login = await secrets.read(from);
-    if (login != null && await secrets.read(into) == null) {
+    if (login != null && (newest || await secrets.read(into) == null)) {
       await secrets.write(into, login);
     }
-    await _copyServices(from, into);
-    await deleteSecrets(from);
     final dir = await _dir();
+    for (final service in Devices.serviceNames) {
+      final (fromKey, intoKey) = (
+        Devices.serviceUpdatedAt(from, service),
+        Devices.serviceUpdatedAt(into, service),
+      );
+      final fromAt = int.tryParse(appSetting(dir: dir, key: fromKey) ?? '');
+      final intoAt = int.tryParse(appSetting(dir: dir, key: intoKey) ?? '');
+      final token = await secrets.readService(from, service);
+      final mine = await secrets.readService(into, service);
+      final take = fromAt != null || intoAt != null
+          ? (fromAt ?? 0) > (intoAt ?? 0)
+          : token != null && mine == null;
+      if (!take) continue;
+      // Only an existing token is deleted (the Linux keyring rule, [removeProfile]).
+      if (token != mine && (token != null || mine != null)) {
+        await secrets.writeService(into, service, token);
+      }
+      // After the write: outside a sync, a write here stamps "now" (Devices.init); the moved time replaces it.
+      if (fromAt != null) {
+        setAppSetting(dir: dir, key: intoKey, value: '$fromAt');
+      }
+    }
+    await deleteSecrets(from);
     for (final key in [settingLastProfile, settingAlwaysProfile]) {
       if (appSetting(dir: dir, key: key) == from) {
         setAppSetting(dir: dir, key: key, value: into);
@@ -528,12 +556,26 @@ class Session extends ChangeNotifier {
   }
 
   /// Deletes a profile's login and linked services' tokens; only the ones that exist (deleting a key that was never
-  /// written crashed the app on Linux: libsecret, flutter_secure_storage_linux 3.0.3, see [removeProfile]).
+  /// written crashed the app on Linux: libsecret, flutter_secure_storage_linux 3.0.3, see [removeProfile]). Then its
+  /// services' change times ([_clearServiceTimes]).
   Future<void> deleteSecrets(String id) async {
     if (await secrets.read(id) != null) await secrets.delete(id);
     for (final service in Devices.serviceNames) {
       if (await secrets.readService(id, service) != null) {
         await secrets.writeService(id, service, null);
+      }
+    }
+    await _clearServiceTimes(id);
+  }
+
+  /// Clears a gone profile's `service_at.<id>.*` in app.json, after its tokens were deleted (outside a sync each
+  /// delete stamps a time, Devices.init). "" reads as no time (Devices.local); app.json has no delete.
+  Future<void> _clearServiceTimes(String id) async {
+    final dir = await _dir();
+    for (final service in Devices.serviceNames) {
+      final key = Devices.serviceUpdatedAt(id, service);
+      if (appSetting(dir: dir, key: key) != null) {
+        setAppSetting(dir: dir, key: key, value: '');
       }
     }
   }
@@ -802,6 +844,9 @@ class Session extends ChangeNotifier {
     if (hadPremiumize) await secrets.writeService(p.id, 'premiumize', null);
     if (hadApp) await secrets.writeService(p.id, 'premiumize-app', null);
     await tracking.forget();
+    await _clearServiceTimes(
+      p.id,
+    ); // after the deletes above, which stamped times
     profiles = [...profiles.where((o) => o.id != p.id)];
     await _openOrChoose(); // another profile, the picker, or setup when it was the last
   }

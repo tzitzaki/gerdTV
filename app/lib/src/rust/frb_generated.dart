@@ -6511,11 +6511,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   FoldedProfile dco_decode_folded_profile(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return FoldedProfile(
       from: dco_decode_String(arr[0]),
       into: dco_decode_String(arr[1]),
+      newest: dco_decode_bool(arr[2]),
     );
   }
 
@@ -8055,7 +8056,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_from = sse_decode_String(deserializer);
     var var_into = sse_decode_String(deserializer);
-    return FoldedProfile(from: var_from, into: var_into);
+    var var_newest = sse_decode_bool(deserializer);
+    return FoldedProfile(from: var_from, into: var_into, newest: var_newest);
   }
 
   @protected
@@ -10007,6 +10009,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.from, serializer);
     sse_encode_String(self.into, serializer);
+    sse_encode_bool(self.newest, serializer);
   }
 
   @protected

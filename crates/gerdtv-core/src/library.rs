@@ -324,12 +324,14 @@ pub fn fold_profile(dir: &Path, from: &str, into: &str) -> Result<()> {
 /// Self-heal at start: profiles of one account under several ids (made before accounts were matched, or two set up on
 /// one device) become one. `logins` are the app's stored logins by profile id (they give the account of a profile
 /// never opened since). The smallest id survives, as in a sync (pairing.rs `apply`), with the newest settings; the
-/// others are folded into it ([fold_profile]). Returns (from, into) per folded profile, for the app to move its
-/// secrets. Debugging: nothing folds while `account` stays "" (no login stored for that profile).
+/// others are folded into it ([fold_profile]). Returns (from, into, newest) per folded profile, for the app to move
+/// its secrets: `newest` when `from` gave the settings, so its login goes with them (one account, but the password
+/// may have been changed on that copy only; the old one would be refused). Debugging: nothing folds while `account`
+/// stays "" (no login stored for that profile).
 pub fn fold_duplicates(
     dir: &Path,
     logins: &std::collections::BTreeMap<String, Vec<String>>,
-) -> Result<Vec<(String, String)>> {
+) -> Result<Vec<(String, String, bool)>> {
     let mut profiles = load_profiles(dir)?;
     for p in profiles.iter_mut() {
         let account = logins.get(&p.id).map(|l| account_key(p, l));
@@ -353,12 +355,14 @@ pub fn fold_duplicates(
         }
         same.sort_by(|x, y| x.id.cmp(&y.id));
         let into = same[0].id.clone();
-        let mut kept = (*same.iter().max_by_key(|p| p.updated_at).unwrap()).clone();
+        // The newest settings; on a tie `into`'s own (max_by_key takes the last maximum, so search from the end).
+        let newest = (*same.iter().rev().max_by_key(|p| p.updated_at).unwrap()).clone();
+        let mut kept = newest.clone();
         kept.id = into.clone();
         put_profile(dir, &kept)?;
         for p in &same[1..] {
             fold_profile(dir, &p.id, &into)?;
-            folded.push((p.id.clone(), into.clone()));
+            folded.push((p.id.clone(), into.clone(), p.id == newest.id));
         }
     }
     Ok(folded)
@@ -1943,7 +1947,8 @@ mod tests {
             (other.id.clone(), vec!["amy".to_string(), "pw".to_string()]),
         ]);
         let folded = fold_duplicates(&dir, &logins).unwrap();
-        assert_eq!(folded, [("pb".to_string(), "pa".to_string())]);
+        // pb gave the newest settings, so the app takes its login along (Session.moveSecrets).
+        assert_eq!(folded, [("pb".to_string(), "pa".to_string(), true)]);
         let all = load_profiles(&dir).unwrap();
         let pa = all.iter().find(|p| p.id == "pa").unwrap();
         assert_eq!((pa.name.as_str(), pa.updated_at), ("Newer", 20));

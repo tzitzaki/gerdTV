@@ -277,7 +277,9 @@ class Devices {
           dir: s.appDir!,
           key: serviceUpdatedAt(p.id, name),
         );
-        if (at != null) times[name] = int.tryParse(at) ?? 0;
+        // "" = cleared (a gone profile's, Session._clearServiceTimes): no time.
+        final t = int.tryParse(at ?? '');
+        if (t != null) times[name] = t;
       }
       profile = ProfileSecretsInfo(
         id: p.id,

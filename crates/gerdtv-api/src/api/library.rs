@@ -136,6 +136,8 @@ pub async fn check_login(profile: ProfileInfo, secrets: Vec<String>) -> Result<(
 pub struct FoldedProfile {
     pub from: String,
     pub into: String,
+    /// `from` had the newest settings, which `into` now has: its login replaces `into`'s (the password may differ).
+    pub newest: bool,
 }
 
 /// Self-heal at start (core `fold_duplicates`): profiles of one account under several ids become one; `logins` are
@@ -148,7 +150,7 @@ pub fn fold_duplicates(
     Ok(core::fold_duplicates(&PathBuf::from(dir), &logins)
         .map_err(err)?
         .into_iter()
-        .map(|(from, into)| FoldedProfile { from, into })
+        .map(|(from, into, newest)| FoldedProfile { from, into, newest })
         .collect())
 }
 

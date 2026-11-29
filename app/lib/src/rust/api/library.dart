@@ -450,10 +450,17 @@ class FoldedProfile {
   final String from;
   final String into;
 
-  const FoldedProfile({required this.from, required this.into});
+  /// `from` had the newest settings, which `into` now has: its login replaces `into`'s (the password may differ).
+  final bool newest;
+
+  const FoldedProfile({
+    required this.from,
+    required this.into,
+    required this.newest,
+  });
 
   @override
-  int get hashCode => from.hashCode ^ into.hashCode;
+  int get hashCode => from.hashCode ^ into.hashCode ^ newest.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -461,7 +468,8 @@ class FoldedProfile {
       other is FoldedProfile &&
           runtimeType == other.runtimeType &&
           from == other.from &&
-          into == other.into;
+          into == other.into &&
+          newest == other.newest;
 }
 
 /// A group whose name matches a search (opens like a group in the browse list).

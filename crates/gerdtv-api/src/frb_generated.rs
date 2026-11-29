@@ -7356,9 +7356,11 @@ impl SseDecode for crate::api::library::FoldedProfile {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_from = <String>::sse_decode(deserializer);
         let mut var_into = <String>::sse_decode(deserializer);
+        let mut var_newest = <bool>::sse_decode(deserializer);
         return crate::api::library::FoldedProfile {
             from: var_from,
             into: var_into,
+            newest: var_newest,
         };
     }
 }
@@ -9472,6 +9474,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::library::FoldedProfile {
         [
             self.from.into_into_dart().into_dart(),
             self.into.into_into_dart().into_dart(),
+            self.newest.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -10740,6 +10743,7 @@ impl SseEncode for crate::api::library::FoldedProfile {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.from, serializer);
         <String>::sse_encode(self.into, serializer);
+        <bool>::sse_encode(self.newest, serializer);
     }
 }
 
