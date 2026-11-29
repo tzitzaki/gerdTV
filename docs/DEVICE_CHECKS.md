@@ -14,7 +14,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Window minimum: outside the player the window can't be dragged smaller than about 960 × 540 (the rail stays); the player and P still go smaller.
 - Player window: no black bars, resizing keeps the ratio, 4:3 channels re-fit, back returns to the list size (also after a restart); P floats it at that ratio.
 - Catch-up: a past programme on a catch-up channel starts at its first minute (not an hour early or late), and seeking works.
-- Guide: Settings → Guide: each source shows your matched channels; an open-epg guide loads; suggestions map; Stop beside pause.
+- Guide: Settings → Guide: sources show matched channels; community guides come as chip sections; open-epg loads; suggestions map; Stop beside pause.
 - Live (also Apple's player, Settings → Playback): zap, Space then −1:00 and Live, seek bar; Apple's: the tune sheet's picture-in-picture floats it.
 - Guide grid: Now shows the running programmes under the now line; scrolling sideways keeps channel names and the time ruler aligned.
 - Lists: a group shows logos, now with progress and next; the toggle cycles four modes; after a restart logos appear at once, even offline.
@@ -29,7 +29,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Deinterlacing on: an interlaced HD channel shows no combed edges and still plays smoothly; off again: as before.
 - Subtitles online (with your OpenSubtitles key): Find subtitles online lists German ones for a movie; a tap shows them in the picture.
 - Compact look: Settings shows seven categories with one card open; the provider's ⋮ edits it; rows are tighter; the player's top bar fades after 3 s.
-- Web player (host paired): a link from Settings → Devices → Web player opens in Safari and Chrome; a channel and a movie play; +3 h extends.
+- Host: tapping the paired host syncs (no error); Web player's link opens in Safari and Chrome; a channel and a movie play; +3 h extends.
 - Devices & sync (both on this release): Show a code (6 digits); the Shield picks the Mac, takes it on the number pad, names the Mac; Sync moves the login.
 - Pair by webcam: Devices & sync → Scan a code with the camera asks for the camera once; the TV's QR opens the confirmation; closing the window cancels.
 
@@ -69,7 +69,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Movie page: OK on a movie opens its page with the muted trailer; OK plays, Trailer plays it with sound, Back returns.
 - Live TV: a channel plays with picture and sound; hardware decoding keeps HD channels smooth.
 - PiP: Home while a channel plays shows it in a corner window over the launcher; it keeps playing until Stop.
-- Guide: the D-pad reaches every row of Settings → Guide, the offset list and the channels-without-guide screen.
+- Guide: the D-pad reaches every row of Settings → Guide, each community guide chip, the offset list and the channels-without-guide screen.
 - Plain HTTP: with a provider on http://, sync, logos, the guide and playback all still work (the cleartext config is gone).
 - Lists: the D-pad moves through tiles row by row, the mode toggle is reachable; holding OK on a channel adds it to Favourites, a short OK plays.
 - Search: Up reaches the section's search field; typed or spoken (its mic) words find channels of every group.
