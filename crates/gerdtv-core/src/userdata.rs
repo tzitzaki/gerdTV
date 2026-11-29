@@ -723,7 +723,8 @@ mod tests {
         assert_eq!(import(&mut b, &json).unwrap(), ImportCounts::default());
     }
 
-    /// Row by row the newer `updated_at` wins; rows only one side has are kept (nothing is deleted).
+    /// Row by row the newer `updated_at` wins; rows only one side has are kept (unless a newer removal came, see
+    /// removals_travel_newer_wins).
     #[test]
     fn import_merges_by_updated_at() {
         let mut ours = db();

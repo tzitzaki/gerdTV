@@ -1,6 +1,6 @@
 // Settings → Streaming → Your data: export the open profile's user data (favourites, recents, reminders, manual guide mapping,
-// settings; no secrets) as one JSON file, and import such a file (merged: newer entries win, nothing is deleted;
-// gerdtv_core::userdata). Where the file goes: macOS/Linux a save dialog, Android the Downloads folder (phone and
+// settings; no secrets) as one JSON file, and import such a file (merged: newer entries win, a newer removal removes
+// the entry; gerdtv_core::userdata). Where the file goes: macOS/Linux a save dialog, Android the Downloads folder (phone and
 // TV alike; Android TV has no useful share targets), iPhone/iPad the share sheet ("Save to Files"). Import picks
 // a file with the system's file picker everywhere.
 // Debugging: a refused file shows the core's reason; Android's Downloads write is MainActivity.saveToDownloads.

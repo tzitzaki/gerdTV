@@ -765,7 +765,7 @@
     }
   },
   "userDataImport": "Import data",
-  "userDataImportHint": "Merges a gerdTV export into this profile; newer entries win, nothing is deleted",
+  "userDataImportHint": "Merges a gerdTV export into this profile; newer entries win, including removals",
   "userDataImported": "Imported: {count} new or newer entries",
   "@userDataImported": {
     "placeholders": {
