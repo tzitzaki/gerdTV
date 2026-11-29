@@ -227,6 +227,16 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                 session: s,
                 onStatus: (m) => setState(() => _status = m),
               ),
+              // The host address, for a first run away from home (Devices & sync has it in the host's card).
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Tokens.space * 2,
+                  Tokens.space,
+                  Tokens.space * 2,
+                  0,
+                ),
+                child: RelayField(session: s),
+              ),
             ],
           ),
         ),

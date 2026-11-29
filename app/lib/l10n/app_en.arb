@@ -136,6 +136,20 @@
       }
     }
   },
+  "devicesHost": "Your gerdTV host",
+  "devicesHostAuto": "This device syncs with it by itself: at the start, after a change, and every 2 minutes while gerdTV is open. Every other device pairs with it once; its Devices & sync shows how.",
+  "devicesHostBenefits": "A gerdTV host on a server of yours keeps all your devices in step by themselves, at home and away, plays gerdTV in any browser (the web player), and lets devices on other networks pair and sync.",
+  "devicesHostStep1": "On the server: stop the host service, then start pairing:",
+  "devicesHostStep2": "Here: pick “gerdTV host” under “{nearby}” and type the 6-digit code it prints.",
+  "@devicesHostStep2": {
+    "placeholders": {
+      "nearby": {
+        "type": "String"
+      }
+    }
+  },
+  "devicesHostStep3": "On the server: start the host service again.",
+  "devicesHostThen": "Do this once on every device; from then on each one syncs with the host by itself.",
   "devicesLastSync": "Last sync {time}",
   "@devicesLastSync": {
     "placeholders": {
@@ -147,7 +161,7 @@
   "devicesNearby": "gerdTV devices on this network",
   "devicesNext": "Next",
   "devicesNoneFound": "None found. Open Devices & sync on the other device; both must be on the same network.",
-  "devicesPaired": "Paired devices (tap to sync now)",
+  "devicesPaired": "Paired devices",
   "devicesScanCamera": "Scan a code with the camera",
   "devicesScanHint": "A phone can also scan the other device's QR with its camera.",
   "devicesScanNotCode": "That QR code isn't a gerdTV pairing code.",
@@ -155,6 +169,7 @@
   "devicesShowCode": "Show a code on this device",
   "devicesShowCodeHint": "On the other device: Devices & sync, pick this one and type the code, or scan the QR with a phone's camera.",
   "devicesSync": "Sync",
+  "devicesSyncNow": "Sync now",
   "devicesSynced": "Synced with {name}",
   "@devicesSynced": {
     "placeholders": {

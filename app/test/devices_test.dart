@@ -12,7 +12,9 @@
 // that came are applied: the look, the relay, and the logo's icon only at the front; each result per device);
 // extended: the relay (a host found nearby, named in the QR, a typed one wins); extended: the nearby search runs in
 // rounds and keeps what answered (nearby_search.dart, shared with the Cast picker). Extended: the relay field's Save button
-// (save_text_field.dart, shared by the typed keys and addresses). The protocol and the
+// (save_text_field.dart, shared by the typed keys and addresses). Extended: the host's card (its steps and command
+// without a host, its row with one, the host address in it); a paired device leaves the nearby list, and its row only
+// informs (Sync now and Forget in its ⋮). The protocol and the
 // merge rules are the core's tests (pairing.rs).
 import 'dart:async';
 
@@ -292,6 +294,12 @@ void main() {
   setUpAll(() => core = useFakeCore(_PairingCore()) as _PairingCore);
 
   Future<Session> show(WidgetTester tester) async {
+    // A tall window: the host's card on top pushes the rest below a phone's fold, and a ListView builds only what
+    // shows (the screen checks per form factor are the integration tests').
+    tester.view
+      ..physicalSize = const Size(800, 2400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final session = Session(secrets: _Secrets(), appDir: '/nonexistent');
     await tester.pumpWidget(
       MaterialApp(
@@ -790,7 +798,20 @@ void main() {
     // Remembered, with where it listens.
     expect(session.devices.peers.value.single.addr, '192.0.2.5:4100');
     expect(find.byKey(const Key('devices.peer.tv1')), findsOneWidget);
-    // Forget sits in the row's ⋮.
+    // Paired: no longer offered for pairing (before, it stayed in the nearby list beside its own row).
+    expect(find.byKey(const Key('devices.found.tv1')), findsNothing);
+    expect(find.text('Paired devices'), findsOneWidget, reason: 'no "tap to"');
+    // The row only informs; Sync now and Forget sit in its ⋮ (before, a tap on the row synced).
+    final before = core.peerSyncs;
+    await tester.tap(find.byKey(const Key('devices.peer.tv1')));
+    await tester.pumpAndSettle();
+    expect(core.peerSyncs, before, reason: 'a tap on the row does nothing');
+    await tester.tap(find.byKey(const Key('devices.peerMenu.tv1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('devices.syncNow.tv1')));
+    await tester.pumpAndSettle();
+    expect(core.peerSyncs, before + 1);
+    expect(find.text('Synced with Living room TV'), findsOneWidget);
     await tester.tap(find.byKey(const Key('devices.peerMenu.tv1')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('devices.forget.tv1')));
@@ -798,6 +819,71 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Forget')); // confirmed
     await tester.pumpAndSettle();
     expect(session.devices.peers.value, isEmpty);
+    // Forgotten: offered again (the search keeps what answered).
+    expect(find.byKey(const Key('devices.found.tv1')), findsOneWidget);
+  });
+
+  testWidgets('host card: the steps without a host, its status with one', (
+    tester,
+  ) async {
+    final session = await show(tester);
+    // No host: what it gives and the steps in order, with the server's command to copy (placeholders only).
+    expect(find.text('Your gerdTV host'), findsOneWidget);
+    final command = find.byKey(const Key('devices.host.command'));
+    expect(
+      tester.widget<SelectableText>(command).data,
+      'gerdtv-host pair --dir <state folder> --front https://<front name>',
+    );
+    expect(find.byKey(const Key('devices.host.steps')), findsOneWidget);
+    // The host address lives in the card (before, under the nearby list).
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('devices.host')),
+        matching: find.byKey(const Key('devices.relay')),
+      ),
+      findsOneWidget,
+    );
+    // Paired with a host: its status (last sync, else why it failed) in the card instead of the steps, and not
+    // again under Paired devices (before, the host showed twice).
+    final d = session.devices;
+    d.peers.value = [
+      const PeerInfo(
+        device: DeviceInfo(id: 'h1', name: 'gerdTV host', platform: 'host'),
+        key: 'k',
+        addr: '192.0.2.6:8791',
+        web: 'https://tv.example.invalid',
+      ),
+    ];
+    d.lastSync.value = {'h1': DateTime(2026, 1, 2, 14, 5)};
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('devices.host.steps')), findsNothing);
+    final row = find.descendant(
+      of: find.byKey(const Key('devices.host')),
+      matching: find.byKey(const Key('devices.peer.h1')),
+    );
+    expect(row, findsOneWidget);
+    expect(
+      find.descendant(
+        of: row,
+        matching: find.textContaining('Last sync 14:05'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Paired devices'), findsNothing);
+    d.lastError.value = {'h1': 'the host took too long'};
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: row,
+        matching: find.textContaining("Couldn't sync: the host took too long"),
+      ),
+      findsOneWidget,
+    );
+    d
+      ..peers.value = const []
+      ..lastSync.value = const {}
+      ..lastError.value = const {};
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('web player: a login link with its QR; End ends a session', (
