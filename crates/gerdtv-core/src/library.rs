@@ -17,6 +17,7 @@ use crate::tmdb;
 use crate::xtream::{self, Account, XcError, Xtream};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -103,13 +104,46 @@ fn now() -> i64 {
 
 // ---- profile store ----
 
-/// Every entry, the removal marks included.
-fn load_all(dir: &Path) -> Result<Vec<Profile>> {
-    match std::fs::read(dir.join("profiles.json")) {
+/// A JSON file in `dir`, or its default when there is none yet (profiles.json, app.json).
+fn load_json<V: serde::de::DeserializeOwned + Default>(dir: &Path, name: &str) -> Result<V> {
+    match std::fs::read(dir.join(name)) {
         Ok(bytes) => Ok(serde_json::from_slice(&bytes).map_err(std::io::Error::other)?),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(V::default()),
         Err(e) => Err(e.into()),
     }
+}
+
+/// Changes the JSON file `name` in `dir`: `f` gets its contents. The read, the change and the write happen under an
+/// exclusive lock on `<name>.lock` (flock, released when the file closes, also when the process dies): a sync (a Rust
+/// thread) and the app (Dart's thread), or the host's CLI and its service (two processes), may change it at the same
+/// moment, and without the lock one of the two changes was lost. Each opening of the file is its own lock, so threads
+/// of one process wait for each other too. Debugging a hang here: something holds the lock (`fuser <name>.lock`).
+fn edit_json<V, T>(dir: &Path, name: &str, f: impl FnOnce(&mut V) -> T) -> Result<T>
+where
+    V: Serialize + serde::de::DeserializeOwned + Default,
+{
+    std::fs::create_dir_all(dir)?;
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(format!("{name}.lock")))?;
+    lock.lock()?;
+    let mut all = load_json(dir, name)?;
+    let out = f(&mut all);
+    // A name of its own per write: another process (the host's CLI beside its service) never writes into this one.
+    let tmp = dir.join(format!("{name}.tmp-{}", std::process::id()));
+    std::fs::write(
+        &tmp,
+        serde_json::to_vec_pretty(&all).map_err(std::io::Error::other)?,
+    )?;
+    std::fs::rename(tmp, dir.join(name))?; // atomic on the same filesystem
+    Ok(out)
+}
+
+/// Every entry, the removal marks included.
+fn load_all(dir: &Path) -> Result<Vec<Profile>> {
+    load_json(dir, "profiles.json")
 }
 
 /// The profiles (removed ones are left out).
@@ -128,30 +162,9 @@ pub fn removed_profiles(dir: &Path) -> Result<Vec<Profile>> {
         .collect())
 }
 
-/// Changes profiles.json: `f` gets every entry, removal marks included. The read, the change and the write happen
-/// under an exclusive lock on `profiles.json.lock` (flock, released when the file closes, also when the process
-/// dies): a sync (a Rust thread) and the app (Dart's thread), or the host's CLI and its service (two processes), may
-/// change it at the same moment, and without the lock one of the two changes was lost. Each opening of the file is
-/// its own lock, so threads of one process wait for each other too. Debugging a hang here: something holds the lock
-/// (`fuser profiles.json.lock` on Linux).
+/// Changes profiles.json: `f` gets every entry, removal marks included (under its lock, [edit_json]).
 fn edit_profiles<T>(dir: &Path, f: impl FnOnce(&mut Vec<Profile>) -> T) -> Result<T> {
-    std::fs::create_dir_all(dir)?;
-    let lock = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join("profiles.json.lock"))?;
-    lock.lock()?;
-    let mut all = load_all(dir)?;
-    let out = f(&mut all);
-    // A name of its own per write: another process (the host's CLI beside its service) never writes into this one.
-    let tmp = dir.join(format!("profiles.json.tmp-{}", std::process::id()));
-    std::fs::write(
-        &tmp,
-        serde_json::to_vec_pretty(&all).map_err(std::io::Error::other)?,
-    )?;
-    std::fs::rename(tmp, dir.join("profiles.json"))?; // atomic on the same filesystem
-    Ok(out)
+    edit_json(dir, "profiles.json", f)
 }
 
 /// Adds or replaces `p` by id (a removal mark of that id too).
@@ -194,33 +207,76 @@ fn normal_url(u: &str) -> String {
 }
 
 // ---- app settings ----
-// App-wide (not per-profile) settings, e.g. `app_logo`: a flat string map in `<app-support>/app.json`, rewritten
-// atomically like profiles.json. They exist before any profile does (the logo shows on the setup screen).
+// App-wide (not per-profile) settings, e.g. `app_logo`: a flat string map in `<app-support>/app.json`, changed under
+// a lock like profiles.json ([edit_json]). They exist before any profile does (the logo shows on the setup screen).
+// Some travel with a sync (owner decision: everything syncs but the device's own): [SYNCED_APP_SETTINGS], with one
+// change time like the app keys' `keys_updated_at`, so the set changed last wins whole (pairing.rs merge_keys).
 
-fn load_app_settings(dir: &Path) -> Result<std::collections::BTreeMap<String, String>> {
-    match std::fs::read(dir.join("app.json")) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes).map_err(std::io::Error::other)?),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
-        Err(e) => Err(e.into()),
-    }
-}
+/// The app settings that travel, by their app.json name (their owners: app/lib/services/session.dart for the look,
+/// the logo, the banner, the last and the always-opened profile; platform/menu_bar.dart, services/casting.dart's
+/// cast notice, services/devices.dart's typed relay). Everything else stays on its device: its id, the pairing list,
+/// the recordings folder (a local path), the window sizes, the keys' and services' times. The list modes and the
+/// other per-profile settings travel with the profile's user data instead (userdata.rs).
+pub const SYNCED_APP_SETTINGS: &[&str] = &[
+    "always_profile",
+    "app_logo",
+    "cast_noted",
+    "last_profile",
+    "menu_bar",
+    "overlay_translucency",
+    "relay_web",
+    "theme_accent",
+    "theme_black",
+    "theme_mode",
+    "theme_tinted",
+];
+
+/// When one of [SYNCED_APP_SETTINGS] last changed here, or came newer from another device (unix seconds; missing =
+/// never: the other side's set fills gaps then, merge_keys).
+const SETTINGS_UPDATED_AT: &str = "settings_updated_at";
 
 /// An app-wide setting, or None when never set.
 pub fn app_setting(dir: &Path, key: &str) -> Result<Option<String>> {
-    Ok(load_app_settings(dir)?.remove(key))
+    Ok(load_json::<BTreeMap<String, String>>(dir, "app.json")?.remove(key))
 }
 
+/// Stores an app-wide setting; one that travels and changed gets the time, so it wins at the next sync.
 pub fn set_app_setting(dir: &Path, key: &str, value: &str) -> Result<()> {
-    let mut all = load_app_settings(dir)?;
-    all.insert(key.to_string(), value.to_string());
-    std::fs::create_dir_all(dir)?;
-    let tmp = dir.join("app.json.tmp");
-    std::fs::write(
-        &tmp,
-        serde_json::to_vec_pretty(&all).map_err(std::io::Error::other)?,
-    )?;
-    std::fs::rename(tmp, dir.join("app.json"))?; // atomic on the same filesystem
-    Ok(())
+    edit_json(dir, "app.json", |all: &mut BTreeMap<String, String>| {
+        let old = all.insert(key.to_string(), value.to_string());
+        if SYNCED_APP_SETTINGS.contains(&key) && old.as_deref() != Some(value) {
+            all.insert(SETTINGS_UPDATED_AT.into(), now().to_string());
+        }
+    })
+}
+
+/// The app settings that travel ([SYNCED_APP_SETTINGS]) as set here, and their time (0: never stamped).
+pub fn synced_app_settings(dir: &Path) -> Result<(BTreeMap<String, String>, i64)> {
+    let mut all: BTreeMap<String, String> = load_json(dir, "app.json")?;
+    let at = all
+        .remove(SETTINGS_UPDATED_AT)
+        .and_then(|t| t.parse().ok())
+        .unwrap_or(0);
+    all.retain(|k, _| SYNCED_APP_SETTINGS.contains(&k.as_str()));
+    Ok((all, at))
+}
+
+/// Stores a set of app settings that came newer (pairing.rs apply): it replaces the set here whole (one missing there
+/// is removed here), with its time; this device's own settings stay, and nothing else that came is taken.
+pub fn store_synced_app_settings(
+    dir: &Path,
+    set: &BTreeMap<String, String>,
+    at: i64,
+) -> Result<()> {
+    edit_json(dir, "app.json", |all: &mut BTreeMap<String, String>| {
+        all.retain(|k, _| !SYNCED_APP_SETTINGS.contains(&k.as_str()));
+        for (k, v) in set {
+            if SYNCED_APP_SETTINGS.contains(&k.as_str()) {
+                all.insert(k.clone(), v.clone());
+            }
+        }
+        all.insert(SETTINGS_UPDATED_AT.into(), at.to_string());
+    })
 }
 
 /// Adds or replaces a profile (by id); an empty id gets a new one. Returns the stored profile.
@@ -2041,7 +2097,38 @@ mod tests {
             Some("frame")
         );
         assert_eq!(app_setting(&dir, "other").unwrap().as_deref(), Some("1"));
-        assert!(!dir.join("app.json.tmp").exists());
+        assert!(
+            !dir.join(format!("app.json.tmp-{}", std::process::id()))
+                .exists()
+        );
+        // The settings that travel (SYNCED_APP_SETTINGS) get a time when one changes here; others don't.
+        let at = || synced_app_settings(&dir).unwrap().1;
+        assert!(at() >= now() - 5, "app_logo changed above");
+        store_synced_app_settings(
+            &dir,
+            &BTreeMap::from([("theme_mode".to_string(), "dark".to_string())]),
+            7,
+        )
+        .unwrap();
+        assert_eq!(
+            synced_app_settings(&dir).unwrap(),
+            (BTreeMap::from([("theme_mode".into(), "dark".into())]), 7),
+            "a set that came replaces the set whole (app_logo removed there) and keeps its time"
+        );
+        assert_eq!(
+            app_setting(&dir, "other").unwrap().as_deref(),
+            Some("1"),
+            "this device's own"
+        );
+        set_app_setting(&dir, "other", "2").unwrap();
+        set_app_setting(&dir, "theme_mode", "dark").unwrap();
+        assert_eq!(
+            at(),
+            7,
+            "an unchanged value or a setting that stays here is no change"
+        );
+        set_app_setting(&dir, "theme_mode", "light").unwrap();
+        assert!(at() >= now() - 5);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

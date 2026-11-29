@@ -372,6 +372,7 @@ fn what_a_sync_brings_is_kept_with_one_profile_per_account() {
             folded: None,
         }),
         removed: vec![],
+        app_settings: false,
     };
     let mut f = gerdtv_host::HostFile::default();
     f.store(&applied("p1", Some("one"), Some("k")));
