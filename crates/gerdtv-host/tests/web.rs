@@ -343,29 +343,29 @@ fn links_run_out_after_10_minutes_and_sessions_after_3_hours_unless_extended() {
 
 #[test]
 fn five_wrong_codes_in_a_row_drop_the_open_ones() {
-    // 6 digits are a million codes: a guesser gets 5 tries at the open ones, then they are gone (the app makes a
-    // new one). A right code in between starts the count again, so a typo now and then never locks anyone out.
+    // 6 digits are a million codes: a guesser gets 5 tries at the open ones, then they are gone (the owner makes a
+    // new one in the app). A right code in between starts the count again, so a typo now and then never locks anyone out.
     // Wrong tries that can never be an open code (letters), so the test can't hit one by chance.
-    let wrong = |a: &mut Auth| {
+    let wrong = |a: &mut Auth, now: i64| {
         for t in 1..=4 {
-            assert!(a.open_link(&format!("{t}wrong"), "ua", 1000).is_none());
+            assert!(a.open_link(&format!("{t}wrong"), "ua", now).is_none());
         }
     };
     let mut a = Auth::default();
     let first = a.new_link(1000);
-    wrong(&mut a);
+    wrong(&mut a, 1000);
     assert!(
         a.open_link(&first, "ua", 1000).is_some(),
         "4 wrong tries keep it"
     );
     let kept = a.new_link(1000);
     let dropped = a.new_link(1000);
-    wrong(&mut a);
+    wrong(&mut a, 1000);
     assert!(
         a.open_link(&kept, "ua", 1000).is_some(),
         "the count started again"
     );
-    wrong(&mut a);
+    wrong(&mut a, 1000);
     assert!(a.open_link("5wrong", "ua", 1000).is_none(), "the fifth");
     assert!(
         a.open_link(&dropped, "ua", 1000).is_none(),
@@ -374,6 +374,24 @@ fn five_wrong_codes_in_a_row_drop_the_open_ones() {
     // A new one works again.
     let fresh = a.new_link(1000);
     assert!(a.open_link(&fresh, "ua", 1000).is_some());
+    // The 5 tries are per code made: tries at an older code don't eat into a new one's, so stale noise (a crawler,
+    // a used link reopened by Back, a chat app's link preview) can't make the owner's first typo drop a fresh code.
+    a.new_link(2000);
+    wrong(&mut a, 2000);
+    let next = a.new_link(2000);
+    assert!(a.open_link("1wrong", "ua", 2000).is_none());
+    assert!(
+        a.open_link(&next, "ua", 2000).is_some(),
+        "a new code starts its own count"
+    );
+    // With no code open nothing counts (there is nothing to guess): the one left from 2000 is too old by 3000.
+    wrong(&mut a, 3000);
+    let later = a.new_link(3000);
+    assert!(a.open_link("1wrong", "ua", 3000).is_none());
+    assert!(
+        a.open_link(&later, "ua", 3000).is_some(),
+        "tries while none was open don't count"
+    );
 }
 
 #[test]

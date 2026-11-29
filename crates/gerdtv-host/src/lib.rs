@@ -45,8 +45,8 @@ pub const HANDOFF_TTL: i64 = 60;
 pub const SESSION_TTL: i64 = 3 * 3600;
 /// Failed link or app attempts per address within [FAIL_WINDOW] before it is refused for the rest of the window.
 const MAX_FAILS: u32 = 10;
-/// Wrong login codes in a row, from anywhere, before every open code is dropped (the per-address limit alone would let
-/// many addresses share the million 6-digit codes between them).
+/// Wrong login codes in a row, from anywhere, while codes are open, before they are all dropped (the per-address limit
+/// alone would let many addresses share the million 6-digit codes between them). A new code starts the count again.
 const MAX_WRONG_CODES: u32 = 5;
 const FAIL_WINDOW: i64 = 10 * 60;
 /// Requests are small: the API only takes a key and a few numbers.
@@ -211,7 +211,7 @@ pub struct Session {
 #[derive(Default)]
 pub struct Auth {
     links: HashMap<String, i64>,
-    /// Wrong codes since the last right one ([MAX_WRONG_CODES]).
+    /// Wrong codes while one was open, since the last right one or new one ([MAX_WRONG_CODES]).
     wrong_codes: u32,
     handoffs: HashMap<String, (String, i64)>,
     pub sessions: HashMap<String, Session>,
@@ -240,19 +240,27 @@ impl Auth {
         let n = u64::from_le_bytes(pairing::random::<8>()) % 1_000_000;
         let code = format!("{n:06}");
         self.links.insert(code.clone(), now);
+        // Each code made gets its own MAX_WRONG_CODES tries: wrong tries from before it (stale noise such as a crawler,
+        // a used link reopened by Back or a chat app's link preview) would otherwise make the owner's first typo on
+        // a fresh code drop it, and a stranger could keep every code dead with a few addresses.
+        self.wrong_codes = 0;
         code
     }
 
     /// A link opened (its code as typed): a new session and its hand-over code; None when used, unknown or too old.
-    /// Wrong codes count; the [MAX_WRONG_CODES]th in a row drops every open one (the app's Web player makes a new one),
-    /// a right one starts the count again.
+    /// Wrong codes count while a code is open; the [MAX_WRONG_CODES]th in a row drops every open one (the owner makes
+    /// a new one in the app's Web player), a right one or a new code starts the count again.
     pub fn open_link(&mut self, typed: &str, agent: &str, now: i64) -> Option<String> {
-        // Used, unknown or too old: all the same to a guesser, so each counts as wrong.
-        let right = self
-            .links
-            .remove(&normalize_code(typed))
-            .is_some_and(|made| now - made <= LINK_TTL);
+        // Too old ones go first, so "open" below means still usable.
+        self.links.retain(|_, made| now - *made <= LINK_TTL);
+        // Used, unknown or too old: all the same to a guesser, so each is wrong (and None).
+        let right = self.links.remove(&normalize_code(typed)).is_some();
         if !right {
+            // With nothing open there is nothing to guess, so the try doesn't count (the per-address limit still
+            // does, in the handler).
+            if self.links.is_empty() {
+                return None;
+            }
             self.wrong_codes += 1;
             if self.wrong_codes >= MAX_WRONG_CODES {
                 // In the host's log (journalctl -u gerdtv-host), so a code that stopped working can be explained.
