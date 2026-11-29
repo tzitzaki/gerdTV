@@ -712,7 +712,9 @@ void main() {
       ];
       final before = core.peerSyncs;
       int syncs() => core.peerSyncs - before;
-      await d.autoSync(); // the start's round
+      // The start's round, and a Sync now from the host's row meanwhile: it joins that round instead of a second
+      // exchange beside it (two applies racing on the same profile, secrets moved twice).
+      await Future.wait([d.autoSync(), d.syncNow(d.peers.value.single)]);
       expect(syncs(), 1);
       await d.checkAutoSync();
       expect(syncs(), 1, reason: 'nothing changed, and what came is no change');

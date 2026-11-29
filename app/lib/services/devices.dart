@@ -553,8 +553,21 @@ class Devices {
   }
 
   /// Syncs with a remembered device: found by mDNS where it announces itself, else where it was reached last, else
-  /// at its doorbell on the relay (another network).
-  Future<AppliedInfo> syncNow(PeerInfo peer) async {
+  /// at its doorbell on the relay (another network). One round per device at a time: a Sync now while auto-sync's
+  /// pull talks to that device (or a second tap) waits for that round's result instead of starting another exchange
+  /// beside it, whose apply would race the first one's (two folds, secrets moved twice, two opens).
+  Future<AppliedInfo> syncNow(PeerInfo peer) {
+    final id = peer.device.id;
+    // A block, not `=> _syncing.remove(id)`: whenComplete waits for a returned future, which would be this one.
+    return _syncing[id] ??= _syncNow(peer).whenComplete(() {
+      _syncing.remove(id);
+    });
+  }
+
+  /// The rounds running now, by device id ([syncNow]).
+  final _syncing = <String, Future<AppliedInfo>>{};
+
+  Future<AppliedInfo> _syncNow(PeerInfo peer) async {
     try {
       final found = await discover();
       final addr =
