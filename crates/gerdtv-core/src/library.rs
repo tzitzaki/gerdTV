@@ -303,14 +303,16 @@ fn remove_db_files(dir: &Path, id: &str) {
 /// user data of `from` moves into `into`'s database, then `from` goes without a removal mark (that would remove the
 /// account itself on the other devices). When `into` has no database yet, `from`'s is copied whole (catalogue, guide
 /// and user data: nothing to fetch again); else only its user data is merged in, and `from`'s database is first copied
-/// to `profiles/<from>.db.bak-<time>` (data safety: the copy stays for the owner to delete). `into`'s entry in
-/// profiles.json is the caller's to write first.
+/// to `profiles/<into>.db.bak-<time>` (data safety; the same account, so it is `into`'s newest backup, kept like any
+/// other until a newer one exists and `into` opens sound, db.rs prune_backups). Nothing of `from` stays: its own
+/// backups go too, since `from` never opens again to prune them. `into`'s entry in profiles.json is the caller's to
+/// write first.
 pub fn fold_profile(dir: &Path, from: &str, into: &str) -> Result<()> {
     let (src_path, dst_path) = (db_path(dir, from), db_path(dir, into));
     if src_path.exists() {
         let src = db::open(&src_path)?;
         if dst_path.exists() {
-            let backup = src_path.with_extension(format!("db.bak-{}", now()));
+            let backup = dst_path.with_extension(format!("db.bak-{}", now()));
             src.execute("VACUUM INTO ?1", [backup.to_string_lossy()])?;
             let mut dst = db::open(&dst_path)?;
             crate::userdata::import(&mut dst, &crate::userdata::export(&src)?)
@@ -321,9 +323,7 @@ pub fn fold_profile(dir: &Path, from: &str, into: &str) -> Result<()> {
         }
     }
     edit_profiles(dir, |all| all.retain(|p| p.id != from))?;
-    for suffix in ["", "-wal", "-shm"] {
-        let _ = std::fs::remove_file(src_path.with_extension(format!("db{suffix}")));
-    }
+    remove_db_files(dir, from);
     Ok(())
 }
 
@@ -1946,6 +1946,8 @@ mod tests {
             let lib = Library::open(&dir, id, opened_with).unwrap();
             lib.set_favourite(fav, true).unwrap();
         }
+        // pb's migration backup from an older version: pb never opens again, so the fold must not leave it behind.
+        std::fs::copy(dir.join("profiles/pb.db"), dir.join("profiles/pb.db.bak-1")).unwrap();
         let other = save_profile(&dir, profile(SourceKind::Xtream, server)).unwrap();
         let logins = std::collections::BTreeMap::from([
             ("pa".to_string(), login.clone()),
@@ -1969,7 +1971,10 @@ mod tests {
             .unwrap();
         assert!(data.contains("live:1") && data.contains("live:2"));
         assert!(!dir.join("profiles/pb.db").exists());
-        assert_eq!(db::backups(&dir.join("profiles/pb.db")).len(), 1);
+        // pb's copy is kept as pa's newest backup (one per profile, pruned like any once a newer one exists), and
+        // nothing of pb stays.
+        assert!(db::backups(&dir.join("profiles/pb.db")).is_empty());
+        assert_eq!(db::backups(&dir.join("profiles/pa.db")).len(), 1);
         assert!(fold_duplicates(&dir, &logins).unwrap().is_empty(), "once");
         std::fs::remove_dir_all(&dir).unwrap();
     }
