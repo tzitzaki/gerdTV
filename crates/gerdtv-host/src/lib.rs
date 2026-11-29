@@ -394,6 +394,34 @@ impl Host {
         self.library.read().unwrap().clone()
     }
 
+    /// Stores a finished sync ([HostFile::store], host.json) and opens the profile again when it changed: another id
+    /// or login, its settings edited on an app (server, User-Agent, connections: profiles.json, which the open
+    /// [Library] read once), or it didn't open before (a retry). Not after every sync: each app's 2-minute pull would
+    /// reopen it every minute. Returns the library it opened, so `serve` syncs its catalogue at once ([refresh]):
+    /// a profile that reached a host without one holds only user data, and the 12-hourly sync is far away.
+    pub fn store(&self, a: &Applied) -> Option<Arc<Library>> {
+        let mut f = self.file.lock().unwrap();
+        let changed = f.store(a);
+        if let Err(e) = f.save(&self.cfg.dir) {
+            eprintln!("host: can't write host.json: {e}");
+        }
+        let retry = f.secrets.profile.is_some() && self.lib().is_none();
+        drop(f);
+        // The profile as profiles.json holds it after the sync (pairing.rs `kept`) against the open one's copy: its
+        // `updated_at` moves only when a newer edit came, so an unchanged profile never reopens.
+        let edited = match (&a.profile, self.lib()) {
+            (Some(p), Some(lib)) => {
+                lib.profile().id == p.profile.id && lib.profile().updated_at != p.profile.updated_at
+            }
+            _ => false,
+        };
+        if !(changed || retry || edited) {
+            return None;
+        }
+        self.reopen();
+        self.lib()
+    }
+
     /// What a pairing listener needs: who this is, the secrets, the peers, the web address.
     pub fn local(&self, port: Option<u16>) -> pairing::Local {
         let mut f = self.file.lock().unwrap();
@@ -405,6 +433,20 @@ impl Host {
             port,
             web: Some(self.cfg.front.clone()),
         }
+    }
+}
+
+/// The catalogue (when `catalogue`) and the guide's due days, with their log lines (journalctl -u gerdtv-host): the
+/// `serve` loop's work, and a profile's first round right after it opened ([Host::store]).
+pub async fn refresh(lib: &Library, catalogue: bool) {
+    if catalogue {
+        match lib.sync().await {
+            Ok(r) => eprintln!("host: synced {} entries", r.stats.entries),
+            Err(e) => eprintln!("host: sync failed: {e}"),
+        }
+    }
+    if let Err(e) = lib.refresh_guide(7, false).await {
+        eprintln!("host: guide refresh failed: {e}");
     }
 }
 

@@ -486,6 +486,96 @@ fn what_a_sync_brings_is_kept_with_one_profile_per_account() {
     assert_eq!(f.secrets.profile.clone().unwrap().id, "p5");
 }
 
+/// Bug: the host reopened its profile only for another id or login, but the open library keeps the profile's settings
+/// from profiles.json (server, User-Agent), so one edited on an app was ignored until a restart. Bug: a profile that
+/// reached a host waiting without one opened with an empty catalogue until the 12-hourly sync: `store` hands the
+/// library it opened to `serve`, which syncs it at once.
+#[tokio::test]
+async fn a_profile_that_reaches_the_host_opens_with_its_settings_and_catalogue() {
+    use gerdtv_core::db::{Kind, Sort};
+    use gerdtv_core::library::{self, Profile, SourceKind};
+    use gerdtv_core::pairing::{Applied, AppliedProfile, Device};
+    use gerdtv_testkit::mock_xc::USER;
+    let mock = MockXc::start(10, 1).await;
+    let h = host(&mock, "00", FRONT, PLAYER, "127.0.0.1:0").await;
+    let applied = |p: Profile| Applied {
+        peer: Device {
+            id: "phone".into(),
+            name: "Phone".into(),
+            platform: "android".into(),
+        },
+        peer_addr: None,
+        peer_web: None,
+        new_key: None,
+        app_keys: None,
+        profile: Some(AppliedProfile {
+            profile: p,
+            login: None,
+            incoming_login: vec![USER.into(), PASS.into()],
+            services: Default::default(),
+            services_updated_at: Default::default(),
+            added: false,
+            folded: vec![],
+        }),
+        removed: vec![],
+        app_settings: false,
+    };
+    // The same profile again (an app's 2-minute pull): nothing reopens.
+    let open = h.lib().unwrap().profile().clone();
+    assert!(h.store(&applied(open.clone())).is_none());
+    // Edited on an app (pairing.rs wrote the newer one to profiles.json before the host stores the sync).
+    let edited = Profile {
+        user_agent: "Edited/1".into(),
+        updated_at: open.updated_at + 1,
+        ..open.clone()
+    };
+    library::put_profile(&h.cfg.dir, &edited).unwrap();
+    let lib = h
+        .store(&applied(edited))
+        .expect("an edited profile opens again");
+    assert_eq!(lib.profile().user_agent, "Edited/1");
+    // A host waiting without a profile: the one that comes opens and is handed over for its first catalogue sync.
+    let dir = std::env::temp_dir().join(format!("gerdtv-host-new-{}", pairing::new_device_id()));
+    let p = library::save_profile(
+        &dir,
+        Profile {
+            id: String::new(),
+            name: "Mock".into(),
+            source: SourceKind::Xtream,
+            server: mock.base(),
+            user_agent: String::new(),
+            max_connections: None,
+            updated_at: 0,
+            account: String::new(),
+            removed_at: 0,
+        },
+    )
+    .unwrap();
+    let waiting = Host::new(
+        gerdtv_host::Config {
+            dir: dir.clone(),
+            ..h.cfg.clone()
+        },
+        gerdtv_host::HostFile::default(),
+    );
+    assert!(waiting.lib().is_none());
+    let lib = waiting
+        .store(&applied(p))
+        .expect("the profile that came opens");
+    assert!(
+        lib.categories(Kind::Live, Sort::Provider)
+            .unwrap()
+            .is_empty()
+    );
+    gerdtv_host::refresh(&lib, true).await;
+    assert!(
+        !lib.categories(Kind::Live, Sort::Provider)
+            .unwrap()
+            .is_empty()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Bug: a removal that reached the host left it without a profile, and `serve` refused to start without one, so the
 /// next restart (the nightly update, a reboot) became a crash loop and a provider added again never reached the host.
 /// With a paired app it waits for that app's next sync instead; without any it still says to pair first.

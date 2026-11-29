@@ -104,20 +104,13 @@ async fn listen(
     (l, rx)
 }
 
-/// Stores a finished sync and reopens the profile when it or its login changed (HostFile::store), or when it didn't
-/// open before (a retry): not after every sync, which with each app's 2-minute pull would reopen it every minute.
-fn stored(host: &Host, e: Event) -> bool {
+/// Stores a finished sync (Host::store). `first_round`: a profile that opened anew gets its catalogue and guide at
+/// once (`serve`), not only at the loop's next 12-hour mark; `pair` exits right after, so it starts none.
+fn stored(host: &Host, e: Event, first_round: bool) -> bool {
     match e {
         Event::Applied(a) => {
-            let mut f = host.file.lock().unwrap();
-            let changed = f.store(&a);
-            if let Err(e) = f.save(&host.cfg.dir) {
-                eprintln!("host: can't write host.json: {e}");
-            }
-            let retry = f.secrets.profile.is_some() && host.lib().is_none();
-            drop(f);
-            if changed || retry {
-                host.reopen();
+            if let Some(lib) = host.store(&a).filter(|_| first_round) {
+                tokio::spawn(async move { gerdtv_host::refresh(&lib, true).await });
             }
             eprintln!("host: synced with {}", a.peer.name);
             true
@@ -139,7 +132,7 @@ async fn pair(cfg: Config, mut file: HostFile, port: u16) {
     let (_l, mut rx) = listen(&host, true, port).await;
     let _ad = pairing::advertise(&host.local(None).me, _l.port, Some(&host.cfg.front)).ok();
     while let Some(e) = rx.recv().await {
-        if stored(&host, e) {
+        if stored(&host, e, false) {
             println!("Paired. Start the service now.");
             return;
         }
@@ -153,7 +146,7 @@ async fn serve(cfg: Config, mut file: HostFile, port: u16) {
     let host = Host::new(cfg, file);
     if host.lib().is_none() {
         // Without a profile (a removal on an app took it, or it doesn't open) the host still listens: the next sync
-        // of a paired app with a provider brings one (stored() reopens it). Exiting would make every restart a crash
+        // of a paired app with a provider brings one (Host::store opens it, and its catalogue syncs at once). Exiting would make every restart a crash
         // loop. Only a host nobody paired with has nothing to wait for.
         if host.file.lock().unwrap().peers.is_empty() {
             eprintln!("host: no paired app yet: run `gerdtv-host pair` first");
@@ -166,7 +159,7 @@ async fn serve(cfg: Config, mut file: HostFile, port: u16) {
     let h = host.clone();
     tokio::spawn(async move {
         while let Some(e) = rx.recv().await {
-            stored(&h, e);
+            stored(&h, e, true);
         }
     });
     // The catalogue at start and every 12 h; the guide checked hourly (it refreshes only what is due).
@@ -175,15 +168,7 @@ async fn serve(cfg: Config, mut file: HostFile, port: u16) {
         let mut tick = 0u64;
         loop {
             if let Some(lib) = h.lib() {
-                if tick.is_multiple_of(12) {
-                    match lib.sync().await {
-                        Ok(r) => eprintln!("host: synced {} entries", r.stats.entries),
-                        Err(e) => eprintln!("host: sync failed: {e}"),
-                    }
-                }
-                if let Err(e) = lib.refresh_guide(7, false).await {
-                    eprintln!("host: guide refresh failed: {e}");
-                }
+                gerdtv_host::refresh(&lib, tick.is_multiple_of(12)).await;
             }
             tick += 1;
             tokio::time::sleep(Duration::from_secs(3600)).await;
