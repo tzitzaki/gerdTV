@@ -126,7 +126,7 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
         result(nil)
       case "setFloating":
         self.floating = args["on"] as? Bool ?? false
-        self.pip?.canStartPictureInPictureAutomaticallyFromInline = self.floating
+        self.arm(self.pip != nil && self.floating)
         result(nil)
       case "pipState":
         let wasPlaying = self.playing
@@ -232,7 +232,7 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
       pip.delegate = self
       self.pip = pip
     }
-    pip?.canStartPictureInPictureAutomaticallyFromInline = on && floating
+    arm(on && floating)
     TextureHW.pipSink = on ? { [weak self] buffer in self?.enqueue(buffer) } : nil
     if !on {
       pip?.stopPictureInPicture()
@@ -245,6 +245,13 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
       host?.removeFromSuperview()
       host = nil
     }
+  }
+
+  /// Leaving the app starts the window by itself; media_kit knows it beforehand (TextureHW.pipArmed: the renderer
+  /// switch has to happen at the background notice, which may come before iOS reports the window's start).
+  private func arm(_ on: Bool) {
+    pip?.canStartPictureInPictureAutomaticallyFromInline = on
+    TextureHW.pipArmed = on
   }
 
   /// One of mpv's frames into the PiP layer, shown at once (called on media_kit's render thread).

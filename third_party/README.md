@@ -20,7 +20,8 @@ commits of their own, so `git log -p third_party/` shows every change. Its licen
 - `media_kit_video` 2.0.1: `VideoController(create: …)` takes the video output of a player that isn't mpv (gerdTV's
   AVPlayer engine, `app/lib/player/av_player.dart`).
 - `media_kit_video` 2.0.1, iOS Picture-in-Picture of mpv's picture: `TextureHW.pipSink` receives every drawn frame
-  (the app feeds its PiP layer); in the background with PiP showing (`TextureHW.pipActive`) mpv renders in software at
+  (the app feeds its PiP layer); in the background with PiP showing or armed (`TextureHW.pipActive`, `pipArmed`: iOS may report
+  the start after the background notice) mpv renders in software at
   PiP size (`useSoftware`, the track re-selected on the new renderer); `Worker.sync`; `MPV.get/setPropertyString`. After a
   switch nothing is drawn until mpv has a picture (`hasPicture`, `MPV.renderContextGetInfo`): the last one stays.
   While mpv renders in software it also decodes in software (`hwdec`).
