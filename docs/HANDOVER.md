@@ -1,8 +1,8 @@
 # Handover
 
 ## State
-- Version 0.261128.72: a compact look: Settings in seven categories of one-open cards, rare actions behind ⋮, a fading player top bar, big login codes.
-- Before: welcome screen that pairs and auto-sync via the own host (.71), host self-update and 8-character login codes (.70), web player (.65).
+- Version 0.261129.73: iOS floating window without a frozen picture (both players); its X stops, returning opens the player, pause carries on.
+- Before: a compact look (.72), welcome screen pairing and auto-sync via the own host (.71), host self-update and 8-character login codes (.70).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
 
@@ -17,8 +17,8 @@
 - Own client ids into Settings: a Simkl app (simkl.com/settings/developer, TV type), a Trakt app (trakt.tv API Apps, redirect urn:ietf:wg:oauth:2.0:oob).
 - Enter your TMDB key and, if you want subtitles online, an OpenSubtitles key (opensubtitles.com → API consumers) in Settings → Services.
 - Move the signing files from the private config folder into the password manager, then delete them there.
-- Web player host: update it to 0.261128.72 by hand once (relaying needs .71 or newer), then enable the nightly timer (runbook, section 9).
-- Install this release on the Mac (DMG), iPhone and Shield once, then docs/DEVICE_CHECKS.md (new: the compact look); later versions announce themselves.
+- Web player host: update it to 0.261129.73 by hand once (relaying needs .71 or newer), then enable the nightly timer (runbook, section 9).
+- Install this release on the Mac (DMG), iPhone and Shield once, then docs/DEVICE_CHECKS.md (new: iPhone floating window); later versions announce themselves.
 
 ## Open work
 - [MAC] AirPlay: on AVPlayer's external playback, restart live with the local HLS on the network address (back to 127.0.0.1 after); needs a video receiver.
@@ -26,7 +26,7 @@
 - Trakt: import its watch progress like Simkl's (only scrobbling, now with TMDB ids, is built for Trakt).
 - M3U catch-up (catchup-source templates) when an M3U profile needs it.
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
-- [DEVICE] iPhone/iPad/Mac: the AVPlayer and PiP checks in docs/DEVICE_CHECKS.md; black or a long freeze: send the log ("TextureHW: first picture").
+- [DEVICE] iPhone/iPad/Mac: the AVPlayer and PiP checks in docs/DEVICE_CHECKS.md; a frozen window: send the "… background" log lines.
 - The TV-layout focus polish; lazy VOD details; the menu bar's tray on Linux.
 
 ## Things to watch
