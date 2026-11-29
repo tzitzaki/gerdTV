@@ -11,4 +11,8 @@ Steps (each its own commit):
 6. Apple's player: one shared native picture (platform view) for the app and the floating window.
 7. Wrap-up: docs, just ready, PR, merge, release.
 
+Progress:
+- Step 1 started 21:16, committed 21:27; review fixes started 21:31, committed 21:38 (a profile that can't open is a failed sync on every path, secure-storage read and write failures).
+- Step 1 test note for the PR body: the core's equal-times test guards the incoming_login rule; the bridge's drop of the field has no Rust test (gerdtv-api has no tests yet; the Dart test builds AppliedProfileInfo by hand).
+
 Owner decisions: same provider = one account; removals travel; everything syncs except the recordings folder and device identity; 6-digit web code with lock; shared native picture.
