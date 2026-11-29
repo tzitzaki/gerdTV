@@ -5,11 +5,15 @@
 // the first run's welcome screen listens at once (QR and code), folds the phone files (computer only) and fades the
 // nearby list until it has the focus, and Skip opens
 // the app without a provider; extended: a sync on the welcome screen stores the login that came for a profile left
-// here without one and opens it, or says the other device has no provider; extended: auto-sync with the paired host (at once, then only for a settled change);
+// here without one and opens it (never over a stored one it can't read), or says the other device has no provider;
+// extended: a profile that came but can't open is a failed sync on the Devices screen, every time; extended: a
+// secure-storage write that fails keeps the rest of the sync (the peer, the login); extended: auto-sync with the paired host (at once, then only for a settled change);
 // extended: the relay (a host found nearby, named in the QR, a typed one wins); extended: the nearby search runs in
 // rounds and keeps what answered (nearby_search.dart, shared with the Cast picker). Extended: the relay field's Save button
 // (save_text_field.dart, shared by the typed keys and addresses). The protocol and the
 // merge rules are the core's tests (pairing.rs).
+import 'dart:async';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,6 +38,9 @@ class _Secrets extends Secrets {
   Future<List<String>?> read(String profileId) async => null;
 
   @override
+  Future<bool> stored(String profileId) async => false;
+
+  @override
   Future<String?> readService(String profileId, String service) async {
     reads.add('$service.$profileId');
     return null;
@@ -51,9 +58,14 @@ class _Secrets extends Secrets {
 class _MemoryStorage extends Fake implements FlutterSecureStorage {
   final items = <String, String>{};
 
+  /// Keys starting with this can't be read or written (a locked keyring, a Keystore hiccup); null: all work.
+  String? broken;
+
   @override
   dynamic noSuchMethod(Invocation i) {
     final key = i.namedArguments[#key] as String;
+    final b = broken;
+    if (b != null && key.startsWith(b)) throw 'secure storage refused $key';
     switch (i.memberName) {
       case #read:
         return Future<String?>.value(items[key]);
@@ -90,12 +102,30 @@ class _Listener extends Fake implements PairListener {
   @override
   void setRelay({String? web}) => relay = web;
 
-  /// Nothing happens on this side in these tests.
+  /// Set by a test that plays syncs another device started ([send]); else the event loop ends at once.
+  Completer<PairEvent?>? feed;
+
   @override
-  Future<PairEvent?> nextEvent() => Future.value(null);
+  Future<PairEvent?> nextEvent() => feed?.future ?? Future.value(null);
+
+  /// Hands the app's event loop [e]; the loop asks again only after it handled it, by then from a fresh [feed].
+  void send(PairEvent? e) {
+    final f = feed!;
+    feed = Completer();
+    f.complete(e);
+  }
 }
 
 const _tv = DeviceInfo(id: 'tv1', name: 'Living room TV', platform: 'android');
+
+/// A provider profile another device hands over.
+const _p1 = ProfileInfo(
+  id: 'p1',
+  name: 'Provider p1',
+  source: SourceKind.xtream,
+  server: 'http://p1.example.invalid',
+  userAgent: '',
+);
 
 class _Connection extends Fake implements PairConnection {
   int sent = 0;
@@ -402,21 +432,13 @@ void main() {
 
   // A plain test: opening a profile starts the session's timers, which a widget test refuses to leave pending.
   test('a sync stores the login that came for a profile here without one, and opens it', () async {
-    final session = Session(
-      secrets: Secrets(_MemoryStorage()),
-      appDir: '/nonexistent',
-    )..state = SessionState.needsSetup;
+    final storage = _MemoryStorage();
+    final session = Session(secrets: Secrets(storage), appDir: '/nonexistent')
+      ..state = SessionState.needsSetup;
     // A profile already on disk here without its login (a sync left half-applied, a restored backup): equal times,
     // so the core's `login` is None, but `incoming_login` is stored because nothing is stored for it, and it opens.
-    const p1 = ProfileInfo(
-      id: 'p1',
-      name: 'Provider p1',
-      source: SourceKind.xtream,
-      server: 'http://p1.example.invalid',
-      userAgent: '',
-    );
     core
-      ..profiles = [p1]
+      ..profiles = [_p1]
       ..openLibrary = _Library.new;
     addTearDown(() {
       core
@@ -425,7 +447,7 @@ void main() {
     });
     final c = _Connection()
       ..profile = const AppliedProfileInfo(
-        profile: p1,
+        profile: _p1,
         incomingLogin: ['u', 'p'],
         services: {},
         added: false,
@@ -434,7 +456,97 @@ void main() {
     expect(await session.secrets.read('p1'), ['u', 'p']);
     expect(session.state, SessionState.ready);
     expect(session.profile?.id, 'p1');
+    // A newer login is stored here but can't be read right now: "unreadable" isn't "none stored", so the older one
+    // that came must not overwrite it (Secrets.read says null for both; Devices._store asks Secrets.stored).
+    storage.items['gerdtv.profile.p1'] = '["u","new"]';
+    storage.broken = 'gerdtv.profile.';
+    await session.devices.exchange(c, addr: '');
+    storage.broken = null;
+    expect(await session.secrets.read('p1'), ['u', 'new']);
   });
+
+  test(
+    'a secure-storage write that fails keeps the rest of the sync',
+    () async {
+      final storage = _MemoryStorage();
+      final session = Session(secrets: Secrets(storage), appDir: '/nonexistent')
+        ..state = SessionState.needsSetup;
+      core.profiles = [_p1];
+      addTearDown(() => core.profiles = []);
+      final c = _Connection()
+        ..profile = const AppliedProfileInfo(
+          profile: _p1,
+          login: ['u', 'p'],
+          incomingLogin: ['u', 'p'],
+          services: {},
+          added: true,
+        );
+      // The login can't be stored: the sync fails with that reason, but the device is remembered (its new key is
+      // only sent once; without it the pairing would need a new code).
+      storage.broken = 'gerdtv.profile.';
+      await expectLater(
+        session.devices.exchange(c, addr: ''),
+        throwsA(contains('refused gerdtv.profile.p1')),
+      );
+      expect(session.devices.peers.value.map((p) => p.device.id), ['tv1']);
+      expect(storage.items.keys, contains('gerdtv.peers.app'));
+      // The other way round: the peer list can't be stored, the login that came is kept anyway (else the profile
+      // would be on disk without it and could never open).
+      storage
+        ..items.clear()
+        ..broken = 'gerdtv.peers.';
+      await expectLater(
+        session.devices.exchange(c, addr: ''),
+        throwsA(anything),
+      );
+      storage.broken = null;
+      expect(await session.secrets.read('p1'), ['u', 'p']);
+    },
+  );
+
+  testWidgets(
+    'devices screen: a profile that came but cannot open says why, every time',
+    (tester) async {
+      final session = await show(tester);
+      core.profiles = [_p1];
+      final l = core.listener..feed = Completer();
+      addTearDown(() {
+        core.profiles = [];
+        l.feed = null;
+      });
+      await session.devices.startPairing();
+      // No login came and none is stored here: it can't open. Before, "Synced with" replaced the reason at once.
+      const failing = PairEvent(
+        applied: AppliedInfo(
+          peer: _tv,
+          keysUpdatedAt: 0,
+          profile: AppliedProfileInfo(
+            profile: _p1,
+            incomingLogin: [],
+            services: {},
+            added: false,
+          ),
+        ),
+      );
+      final reason = find.textContaining(
+        "Couldn't sync: no login here for Provider p1",
+      );
+      l.send(failing);
+      await tester.pumpAndSettle();
+      expect(reason, findsOneWidget);
+      l.send(
+        const PairEvent(applied: AppliedInfo(peer: _tv, keysUpdatedAt: 0)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Synced with Living room TV'), findsOneWidget);
+      // The same failure again shows again (the same text in a ValueNotifier wouldn't notify).
+      l.send(failing);
+      await tester.pumpAndSettle();
+      expect(reason, findsOneWidget);
+      l.send(null); // ends the event loop
+      session.devices.stopPairing();
+    },
+  );
 
   testWidgets('relay: a host found nearby, named in the QR; a typed one wins', (
     tester,

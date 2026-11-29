@@ -867,7 +867,8 @@ class Session extends ChangeNotifier {
   /// A device sync stored new secrets or changed a profile (services/devices.dart): reloads what it touched. A device
   /// without a usable profile (first start, setup skipped) opens the profile that came; the open one is reopened when
   /// its login changed, else only its lists refresh (the user data was merged into its database). An open that fails
-  /// goes to devices.failed (the welcome and Devices screens show it; else the welcome screen would just stay).
+  /// throws its reason, so every caller reports it as a failed sync (the welcome and Devices screens, the pairing
+  /// confirmation), never as "Synced"; else the welcome screen would just stay.
   Future<void> afterDeviceSync({
     required bool keysChanged,
     required ProfileInfo? profile,
@@ -893,9 +894,10 @@ class Session extends ChangeNotifier {
         // placeholder removed (or every start would ask which profile to open); a failed open keeps it as it was.
         final placeholder = open != null && open.id != saved.id ? open : null;
         if (placeholder != null) await _copyServices(placeholder, saved);
-        if (await _openSynced(saved) && placeholder != null) {
-          await _removePlaceholder(placeholder);
-        }
+        await _openSynced(
+          saved,
+        ); // throws when it can't: the placeholder stays as it was
+        if (placeholder != null) await _removePlaceholder(placeholder);
         return;
       }
       // The open profile changed on the other device (login, server, User-Agent …): reopen it with what is stored.
@@ -908,15 +910,19 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Opens a profile a sync brought; false (and the reason on devices.failed) when it can't. Debugging: "no login
-  /// here" means neither `login` nor `incoming_login` reached secure storage (Devices._store); else the library's error.
-  Future<bool> _openSynced(ProfileInfo p) async {
+  /// Opens a profile a sync brought; throws why when it can't. Debugging: "no login here" means neither `login` nor
+  /// `incoming_login` reached secure storage (Devices._store); else the library's error.
+  Future<void> _openSynced(ProfileInfo p) async {
+    // [_open] puts a failed open's reason into syncError, the shell's catalogue-sync message (with Retry). Only this
+    // open's reason is taken from there; the shell keeps what it showed before, because the profile it shows is
+    // still open.
+    final before = syncError;
     syncError = null;
-    if (await openProfile(p)) return true;
-    devices.failed.value =
-        syncError ??
+    if (await openProfile(p)) return; // its own sync owns syncError from now on
+    final why = syncError;
+    syncError = before;
+    throw why ??
         'no login here for ${p.name}: sync again from a device where it opens';
-    return false;
   }
 
   /// Copies a placeholder profile's linked services' tokens to [target], only where it has none.

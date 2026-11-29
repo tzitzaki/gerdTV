@@ -18,6 +18,9 @@ class MemorySecrets extends Secrets {
   Future<List<String>?> read(String profileId) async => logins[profileId];
 
   @override
+  Future<bool> stored(String profileId) async => logins.containsKey(profileId);
+
+  @override
   Future<void> delete(String profileId) async => logins.remove(profileId);
 
   @override

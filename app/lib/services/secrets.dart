@@ -82,6 +82,11 @@ class Secrets {
     }
   }
 
+  /// Whether a login is stored for the profile; throws when secure storage can't be read (a locked keyring, a
+  /// Keystore hiccup), unlike [read], so "none stored" is never mistaken for "unreadable" (Devices._store).
+  Future<bool> stored(String profileId) async =>
+      await _read(_key(profileId)) != null;
+
   Future<void> delete(String profileId) async {
     await _delete(_key(profileId));
     onChange?.call();

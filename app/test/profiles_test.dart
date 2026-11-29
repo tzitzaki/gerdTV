@@ -131,15 +131,18 @@ void main() {
       secrets.services['premiumize.${placeholder.id}'] = 'pm';
       core.profiles = [placeholder, profile('p1')];
       // p1 came without a login stored here: it can't open, so the placeholder stays (open and on disk) and the
-      // Devices screen hears why, instead of a silent Settings-only app that shows the welcome screen next start.
-      await s.afterDeviceSync(
-        keysChanged: false,
-        profile: profile('p1'),
-        loginChanged: false,
+      // Devices screen hears why (the sync fails with it), instead of a silent Settings-only app that shows the
+      // welcome screen next start.
+      await expectLater(
+        s.afterDeviceSync(
+          keysChanged: false,
+          profile: profile('p1'),
+          loginChanged: false,
+        ),
+        throwsA(contains('Provider p1')),
       );
       expect(s.profile, placeholder);
       expect(core.deleted, isEmpty);
-      expect(s.devices.failed.value, contains('Provider p1'));
       // With its login stored (Devices._store, from `login` or `incoming_login`): it opens, the placeholder goes.
       secrets.written['p1'] = ['u', 'p'];
       // Nothing plays: without this the open's stopPlayback would start mpv, which unit tests can't load.
@@ -167,13 +170,15 @@ void main() {
     // A stale profile: on disk (profiles.json) but no login in secure storage, e.g. a sync left half-applied or a
     // backup restored without the keystore.
     core.profiles = [profile('p1')];
-    await s.afterDeviceSync(
-      keysChanged: false,
-      profile: profile('p1'),
-      loginChanged: false,
+    await expectLater(
+      s.afterDeviceSync(
+        keysChanged: false,
+        profile: profile('p1'),
+        loginChanged: false,
+      ),
+      throwsA(contains('Provider p1')),
     );
     expect(s.state, SessionState.needsSetup);
-    expect(s.devices.failed.value, contains('Provider p1'));
     (s.secrets as NoSecrets).written['p1'] = ['u', 'p'];
     await s.afterDeviceSync(
       keysChanged: false,
@@ -210,12 +215,19 @@ void main() {
         userAgent: '',
       );
       core.profiles = [moved];
-      await s.afterDeviceSync(
-        keysChanged: false,
-        profile: moved,
-        loginChanged: false,
+      // The open profile's catalogue sync failed a moment ago; the shell shows that with Retry.
+      s.syncError = 'catalogue: timed out';
+      // No login stored here (NoSecrets): the reopen fails with its own reason, which isn't the shell's to show.
+      await expectLater(
+        s.afterDeviceSync(
+          keysChanged: false,
+          profile: moved,
+          loginChanged: false,
+        ),
+        throwsA(contains('no login here for Provider p1')),
       );
       expect(secrets.reads, ['p1'], reason: 'a new server: reopened');
+      expect(s.syncError, 'catalogue: timed out');
     },
   );
 

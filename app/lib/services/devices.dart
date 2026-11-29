@@ -78,9 +78,17 @@ class Devices {
   /// The code the pairing screen shows (formatted); null while not pairing.
   final code = ValueNotifier<String?>(null);
 
-  /// The last sync another device started here, or the last failure, for the screens to show.
+  /// The last sync another device started here, or the last failure, for the screens to show. Set [failed] through
+  /// [fail] only: the same reason twice must show twice.
   final applied = ValueNotifier<AppliedInfo?>(null);
   final failed = ValueNotifier<String?>(null);
+
+  /// Reports a failed sync to the screens, also when it's the same reason as last time (a ValueNotifier only
+  /// notifies on a change; else a "Synced" shown in between would stay).
+  void fail(String why) {
+    failed.value = null; // the screens' listeners ignore null
+    failed.value = why;
+  }
 
   /// A pairing link from the camera, waiting for the user's yes.
   final link = ValueNotifier<PairLink?>(null);
@@ -377,13 +385,15 @@ class Devices {
         if (e.newCode != null) {
           if (code.value != null) code.value = e.newCode;
         } else if (e.failed != null) {
-          failed.value = e.failed;
+          fail(e.failed!);
         } else if (e.applied != null) {
+          // A profile that came but can't open throws here (Session.afterDeviceSync), so it's reported as failed and
+          // never as applied ("Synced with …").
           await _apply(e.applied!);
           applied.value = e.applied;
         }
       } catch (err) {
-        failed.value = '$err';
+        fail('$err');
       }
     }
   }
@@ -457,7 +467,8 @@ class Devices {
     bell: bell,
   );
 
-  /// Sends and takes, merges and stores what came; remembers the device. Returns what changed here.
+  /// Sends and takes, merges and stores what came; remembers the device. Returns what changed here; throws when
+  /// storing failed or the profile that came can't open (the device is remembered all the same).
   Future<AppliedInfo> exchange(PairConnection c, {required String addr}) async {
     // A remembered device can sync back to this one from now on: listen before telling it the port.
     await _listen();
@@ -512,22 +523,26 @@ class Devices {
     final s = _session;
     // The profile's secrets first: the core already wrote the profile and merged its user data, so anything that
     // throws later (the peer list, the relay, a key write) must not leave a profile on disk without its login (a set_relay
-    // panic once did exactly that, and no later sync could repair it).
+    // panic once did exactly that, and no later sync could repair it). A secret that can't be written is the other
+    // way round: the peer (with a new key only sent this once) is still remembered below, then the error is thrown,
+    // else the pairing would need a new code.
     final p = a.profile;
     List<String>? login;
+    (Object, StackTrace)? secretsFailed;
     if (p != null) {
-      final id = p.profile.id;
-      // `login` is set only when the profile came newer or new. A profile already here with nothing stored for it
-      // (half-applied before, or profiles.json restored without secure storage) takes the login that came, the
-      // host's rule (gerdtv-host HostFile::store); else it could never open (Session.afterDeviceSync says so).
-      login =
-          p.login ??
-          (p.incomingLogin.isNotEmpty && await s.secrets.read(id) == null
-              ? p.incomingLogin
-              : null);
-      if (login != null) await s.secrets.write(id, login);
-      for (final e in p.services.entries) {
-        await s.secrets.writeService(id, e.key, e.value);
+      try {
+        final id = p.profile.id;
+        // `login` is set only when the profile came newer or new. A profile already here with nothing stored for it
+        // (half-applied before, or profiles.json restored without secure storage) takes the login that came, the
+        // host's rule (gerdtv-host HostFile::store); else it could never open (Session.afterDeviceSync says so).
+        login = p.login ?? (await _noLogin(id, p) ? p.incomingLogin : null);
+        if (login != null) await s.secrets.write(id, login);
+        for (final e in p.services.entries) {
+          await s.secrets.writeService(id, e.key, e.value);
+        }
+      } catch (e, st) {
+        login = null; // not stored: nothing to reopen with
+        secretsFailed = (e, st);
       }
     }
     final known = peers.value.where((p) => p.device.id == a.peer.id);
@@ -560,11 +575,29 @@ class Devices {
         value: '${a.keysUpdatedAt}',
       );
     }
+    if (secretsFailed != null) {
+      Error.throwWithStackTrace(secretsFailed.$1, secretsFailed.$2);
+    }
     await s.afterDeviceSync(
       keysChanged: keys != null,
       profile: p?.profile,
       loginChanged: login != null,
     );
     await refresh();
+  }
+
+  /// Whether [p]'s incoming login should be stored: one came and none is stored here. A read that fails (a locked
+  /// keyring) counts as stored, so a newer login that is there but unreadable right now isn't overwritten by an older
+  /// one (Secrets.read would say null for both).
+  Future<bool> _noLogin(String id, AppliedProfileInfo p) async {
+    if (p.incomingLogin.isEmpty) return false;
+    try {
+      return !await _session.secrets.stored(id);
+    } catch (e) {
+      debugPrint(
+        'sync: login of $id unreadable, the one that came is not stored: $e',
+      );
+      return false;
+    }
   }
 }

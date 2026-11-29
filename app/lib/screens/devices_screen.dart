@@ -625,7 +625,7 @@ Future<void> openPairLink(Session session, PairLink link) async {
       ),
     );
   } catch (e) {
-    session.devices.failed.value = '$e';
+    session.devices.fail('$e');
   }
 }
 
