@@ -440,10 +440,15 @@ void main() {
     await tapReady(tester, programmeHit);
     // The programme's sheet: the top hit is running, Watch plays its channel live.
     await tapReady(tester, find.byKey(const Key('guide.sheet.watch')));
-    // macOS slides the player in from the right: Stop (right edge) is outside the window until it settles.
-    await tapStop(tester);
+    // Paused, then out of the player: a paused stream doesn't wait in the bar, it ends (owner rule).
+    await waitFor(tester, find.byKey(const Key('player.back')));
+    await tester.runAsync(() => session.userPause(true));
+    expect(session.nowPlaying.value, isNotNull, reason: 'paused in the player');
+    await tapControl(tester, find.byKey(const Key('player.back')));
     // Back in search for real (the field also exists underneath an open player).
     await waitFor(tester, liveField.hitTestable());
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byKey(const Key('nowPlaying.bar')), findsNothing);
     expect(session.nowPlaying.value, isNull);
 
     debugPrint('JOURNEY: programme search played its channel');
