@@ -623,6 +623,9 @@ pub struct Listener {
     rotate: tokio::task::JoinHandle<()>,
     /// The doorbell at the relay while one is set ([Listener::set_relay]).
     bell: Mutex<Option<(Relay, tokio::task::JoinHandle<()>)>>,
+    /// The runtime it was started on: [Listener::set_relay] spawns there, since the app calls it from Dart's thread
+    /// (a sync bridge call), where `tokio::spawn` panics ("there is no reactor running").
+    rt: tokio::runtime::Handle,
 }
 
 impl Drop for Listener {
@@ -731,6 +734,7 @@ impl Listener {
             task,
             rotate,
             bell: Mutex::new(None),
+            rt: tokio::runtime::Handle::current(),
         })
     }
 
@@ -747,7 +751,7 @@ impl Listener {
         let Some(relay) = relay else { return };
         let (local, codes, events) = (self.local.clone(), self.codes.clone(), self.events.clone());
         let r = relay.clone();
-        let task = tokio::spawn(async move {
+        let task = self.rt.spawn(async move {
             loop {
                 match crate::relay::wait_bell(&r.web, &r.bell).await {
                     Ok(Some(session)) => match RelayPipe::answer(&r.web, &session) {

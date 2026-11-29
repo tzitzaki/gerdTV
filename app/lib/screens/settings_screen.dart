@@ -39,6 +39,7 @@ import 'devices_screen.dart';
 import 'web_player_screen.dart';
 import 'setup_screen.dart';
 import 'update_settings.dart';
+import 'save_text_field.dart';
 import 'user_data_settings.dart';
 
 /// What the provider says about the account, as the last sync stored it (gerdtv-core, SETTING_ACCOUNT_*): when it ends
@@ -349,17 +350,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 horizontal: Tokens.space * 2,
                 vertical: Tokens.space,
               ),
-              child: TextFormField(
-                key: const Key('settings.tmdbKey'),
-                initialValue: session.tmdbKey ?? '',
+              child: SaveTextField(
+                id: 'settings.tmdbKey',
+                saved: session.tmdbKey ?? '',
                 obscureText: true,
-                autocorrect: false,
                 decoration: InputDecoration(
                   labelText: l10n.tmdbKey,
                   helperText: l10n.tmdbKeyHint,
                   helperMaxLines: 4,
                 ),
-                onFieldSubmitted: session.setTmdbKey,
+                onSave: (v) async {
+                  await session.setTmdbKey(v);
+                  return null;
+                },
               ),
             ),
           ),

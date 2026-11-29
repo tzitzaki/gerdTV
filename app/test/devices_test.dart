@@ -5,7 +5,9 @@
 // the first run's welcome screen listens at once (QR and code), folds the phone files (computer only) and fades the
 // nearby list until it has the focus, and Skip opens
 // the app without a provider; extended: auto-sync with the paired host (at once, then only for a settled change);
-// extended: the relay (a host found nearby, named in the QR, a typed one wins). The protocol and the
+// extended: the relay (a host found nearby, named in the QR, a typed one wins); extended: the nearby search runs in
+// rounds and keeps what answered (nearby_search.dart, shared with the Cast picker). Extended: the relay field's Save button
+// (save_text_field.dart, shared by the typed keys and addresses). The protocol and the
 // merge rules are the core's tests (pairing.rs).
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/services.dart';
@@ -191,12 +193,17 @@ class _PairingCore extends FakeCore {
   /// A host on the network announcing its front address (null: none found).
   String? hostWeb;
 
+  /// Search rounds so far, and the first the TV answers in (a missed mDNS round over Wi-Fi).
+  int rounds = 0;
+  int tvFrom = 1;
+
   @override
   Future<List<FoundDevice>> crateApiPairingPairDiscover({
     required String meId,
     required int waitMs,
   }) async => [
-    const FoundDevice(device: _tv, addr: '192.0.2.5:4100'),
+    if (++rounds >= tvFrom)
+      const FoundDevice(device: _tv, addr: '192.0.2.5:4100'),
     if (hostWeb != null)
       FoundDevice(
         device: const DeviceInfo(
@@ -380,10 +387,20 @@ void main() {
       'https://tv.example.invalid',
       reason: 'refused',
     );
+    // The Save button (save_text_field.dart, shared by every typed key and address): off while nothing changed,
+    // saves, then says Saved until the text changes again.
+    final save = find.byKey(const Key('devices.relay.save'));
+    bool canSave() => tester.widget<ButtonStyleButton>(save).enabled;
+    await tester.enterText(field, '');
+    await tester.pump();
+    expect(canSave(), isFalse, reason: 'unchanged');
     await tester.enterText(field, 'https://other.example.invalid');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    await tester.tap(save);
     await tester.pumpAndSettle();
     expect(core.listener.relay, 'https://other.example.invalid');
+    expect(find.text('Saved'), findsOneWidget);
+    expect(canSave(), isFalse);
     // Empty: back to the one found.
     await tester.enterText(field, '');
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -427,6 +444,11 @@ void main() {
   testWidgets('pair with a found device: who answered first, Sync sends', (
     tester,
   ) async {
+    // The TV misses the first round and answers in the next: the search goes on while the list is open.
+    core
+      ..rounds = 0
+      ..tvFrom = 2;
+    addTearDown(() => core.tvFrom = 1);
     final session = await show(tester);
     await tester.tap(find.byKey(const Key('devices.found.tv1')));
     await tester.pumpAndSettle();

@@ -1,8 +1,8 @@
 # Handover
 
 ## State
-- Version 0.261129.75: Apple's player refreshes its picture after it moves into the floating window and back (it stood still for the buffer, sound on).
-- Before: a pause outside the player ends playback (.74), the floating window's X stops and return opens the player (.73), a compact look (.72).
+- Version 0.261129.76: host sync works again (relay lock panic), nearby and Cast searches run in rounds, Save buttons, grouped community guides.
+- Before: Apple's player refreshes after the floating window (.75), a pause outside the player ends playback (.74), the floating window's X stops (.73).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
 
@@ -17,8 +17,8 @@
 - Own client ids into Settings: a Simkl app (simkl.com/settings/developer, TV type), a Trakt app (trakt.tv API Apps, redirect urn:ietf:wg:oauth:2.0:oob).
 - Enter your TMDB key and, if you want subtitles online, an OpenSubtitles key (opensubtitles.com → API consumers) in Settings → Services.
 - Move the signing files from the private config folder into the password manager, then delete them there.
-- Web player host: update it to 0.261129.75 by hand once (relaying needs .71 or newer), then enable the nightly timer (runbook, section 9).
-- Install this release on the Mac (DMG), iPhone and Shield once, then docs/DEVICE_CHECKS.md (new: iPhone floating window); later versions announce themselves.
+- Web player host: update it by hand once (relaying needs .71+), then enable the nightly timer (runbook, section 9); new apps pair via `gerdtv-host pair`.
+- Install this release on the Mac (DMG), iPhone and Shield once, then docs/DEVICE_CHECKS.md (new: host sync, Cast found every time, guide chips).
 
 ## Open work
 - [MAC] AirPlay: on AVPlayer's external playback, restart live with the local HLS on the network address (back to 127.0.0.1 after); needs a video receiver.

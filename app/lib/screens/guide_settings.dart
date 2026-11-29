@@ -188,41 +188,66 @@ Future<void> pickCommunityGuide(
               child: ValueListenableBuilder<String>(
                 valueListenable: query,
                 builder: (context, q, _) {
-                  final rows = <Widget>[];
+                  // One collapsible section per project (collapsed: the projects at a glance), its files as chips
+                  // (a project's 20 to 80 files fit on one screen instead of a row each). Searching opens every
+                  // project with a match: the key changes with "searching", so ExpansionTile takes the new
+                  // initiallyExpanded instead of keeping its old state.
+                  final sections = <Widget>[];
                   for (final p in guideProjects) {
-                    final open = p.files.where(
-                      (f) =>
-                          !added.contains(p.url(f)) &&
-                          '${GuideProject.label(f)} ${p.name}'
-                              .toLowerCase()
-                              .contains(q),
-                    );
+                    final open = p.files
+                        .where(
+                          (f) =>
+                              !added.contains(p.url(f)) &&
+                              '${GuideProject.label(f)} ${p.name}'
+                                  .toLowerCase()
+                                  .contains(q),
+                        )
+                        .toList();
                     if (open.isEmpty) continue;
-                    rows.add(
-                      ListTile(
-                        title: Text(
-                          p.name,
-                          style: Theme.of(context).textTheme.titleSmall,
+                    final note = _projectNote(p.name, l10n);
+                    sections.add(
+                      ExpansionTile(
+                        key: Key('guide.community.${p.name}.${q.isNotEmpty}'),
+                        initiallyExpanded: q.isNotEmpty,
+                        leading: const Icon(Icons.public),
+                        title: Text(p.name),
+                        subtitle: Text(
+                          [
+                            l10n.guideCommunityCount(open.length),
+                            ?note,
+                          ].join(' · '),
                         ),
+                        childrenPadding: const EdgeInsets.fromLTRB(
+                          Tokens.space * 2,
+                          0,
+                          Tokens.space * 2,
+                          Tokens.space * 2,
+                        ),
+                        expandedAlignment: Alignment.centerLeft,
+                        children: [
+                          Wrap(
+                            spacing: Tokens.space,
+                            runSpacing: Tokens.space,
+                            children: [
+                              for (final f in open)
+                                ActionChip(
+                                  key: Key('guide.community.${p.name}.$f'),
+                                  label: Text(GuideProject.label(f)),
+                                  onPressed: () {
+                                    Navigator.of(context).pop();
+                                    onPick(p.url(f));
+                                  },
+                                ),
+                            ],
+                          ),
+                        ],
                       ),
                     );
-                    for (final f in open) {
-                      rows.add(
-                        ListTile(
-                          key: Key('guide.community.${p.name}.$f'),
-                          title: Text(GuideProject.label(f)),
-                          onTap: () {
-                            Navigator.of(context).pop();
-                            onPick(p.url(f));
-                          },
-                        ),
-                      );
-                    }
                   }
-                  if (rows.isEmpty) {
+                  if (sections.isEmpty) {
                     return Center(child: Text(l10n.guideCommunityNone));
                   }
-                  return ListView(children: rows);
+                  return ListView(children: sections);
                 },
               ),
             ),
@@ -232,6 +257,15 @@ Future<void> pickCommunityGuide(
     },
   ).whenComplete(query.dispose);
 }
+
+/// What sets a project apart, under its name in the picker (null: nothing beyond its country files).
+String? _projectNote(String project, AppLocalizations l10n) =>
+    switch (project) {
+      'Rytec' => l10n.guideNoteRytec,
+      'Pluto TV' || 'Samsung TV Plus' => l10n.guideNoteStreaming,
+      'open-epg' => l10n.guideNoteOpenEpg,
+      _ => null,
+    };
 
 /// The guide sources with their last import, and the field that adds an extra XMLTV URL. Rebuilt by the settings
 /// screen's ListenableBuilder on the session, so a finished refresh shows its new status.

@@ -89,7 +89,13 @@ async fn pair_by_code_then_sync_through_the_relay() {
         web: web.clone(),
         bell: tv_me.id.clone(),
     };
-    listener.set_relay(Some(relay.clone()));
+    // From a plain thread, outside any Tokio runtime: the app calls it like that (a sync bridge call on Dart's
+    // thread), which once panicked with "there is no reactor running".
+    std::thread::scope(|s| {
+        s.spawn(|| listener.set_relay(Some(relay.clone())))
+            .join()
+            .unwrap()
+    });
     let code = listener.new_code();
 
     // The phone has no LAN address for the TV (another network): only the QR's relay.
