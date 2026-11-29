@@ -1114,8 +1114,8 @@ fn apply_profile(local: &Local, mut b: ProfileBundle) -> Result<Option<AppliedPr
 }
 
 /// The linked services' tokens to store here, and their times: per service the side that changed it later wins (an
-/// unlink as "", to delete); where either side has no time (an older gerdTV, or set before services had one), a
-/// token only fills a gap. `here`: this side's secrets for the account when it is open; else what came is taken (an
+/// unlink as "", to delete), a missing time counting as 0; where neither side has a time (an older gerdTV, or set
+/// before services had one), a token only fills a gap. `here`: this side's secrets for the account when it is open; else what came is taken (an
 /// app keeps the tokens of profiles that aren't open, and can't compare them here).
 fn merge_services(
     here: Option<&ProfileSecrets>,
@@ -1137,7 +1137,10 @@ fn merge_services(
             ),
             None => (None, 0),
         };
-        let take = if here.is_some() && their_at > 0 && my_at > 0 {
+        // Either side with a time decides, a missing time counting as 0: every token from before services had times
+        // has none, so an unlink here (a time, no token) must beat an untimed token there, or it comes back on the
+        // next sync, and a timed unlink there must delete an untimed token here, or the sides never agree.
+        let take = if here.is_some() && (their_at > 0 || my_at > 0) {
             their_at > my_at
         } else {
             mine.is_none() && theirs.is_some()
@@ -2006,7 +2009,7 @@ mod tests {
             vec!["user-there".to_string(), "pass-there".to_string()]
         );
         // Linked services with their change times: the newer side wins per service, an unlink too (an empty token to
-        // store means delete); unstamped ones (an older gerdTV, or set before services had a time) only fill gaps.
+        // store means delete); a side without a time counts as 0; only where neither has one does a token just fill a gap.
         let stamped = |l: &Local, tokens: &[(&str, &str)], at: &[(&str, i64)]| {
             let mut l = l.clone();
             let p = l.secrets.profile.as_mut().unwrap();
@@ -2024,26 +2027,53 @@ mod tests {
                 ("simkl", "s"),
                 ("premiumize", "p"),
                 ("plain", "x"),
+                ("untimed", "u"),
             ],
-            &[("trakt", 10), ("simkl", 30), ("premiumize", 10)],
+            // "unlinked": unlinked here at 20 (no token, a time) against an untimed token there (every token from
+            // before services had times): the time wins, the token doesn't come back. "untimed" is the mirror.
+            &[
+                ("trakt", 10),
+                ("simkl", 30),
+                ("premiumize", 10),
+                ("unlinked", 20),
+            ],
         );
         let there2 = stamped(
             &there,
-            &[("trakt", "new"), ("plain", "y"), ("fresh", "f")],
-            &[("trakt", 20), ("simkl", 20), ("premiumize", 20)],
+            &[
+                ("trakt", "new"),
+                ("plain", "y"),
+                ("fresh", "f"),
+                ("unlinked", "t"),
+            ],
+            &[
+                ("trakt", 20),
+                ("simkl", 20),
+                ("premiumize", 20),
+                ("untimed", 20),
+            ],
         );
         let p = apply(&here2, &there.me, None, snapshot(&there2).unwrap())
             .unwrap()
             .profile
             .unwrap();
-        let want: BTreeMap<String, String> = [("fresh", "f"), ("premiumize", ""), ("trakt", "new")]
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
+        let want: BTreeMap<String, String> = [
+            ("fresh", "f"),
+            ("premiumize", ""),
+            ("trakt", "new"),
+            ("untimed", ""),
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
         assert_eq!(p.services, want);
         assert_eq!(
             p.services_updated_at,
-            BTreeMap::from([("premiumize".to_string(), 20), ("trakt".to_string(), 20)])
+            BTreeMap::from([
+                ("premiumize".to_string(), 20),
+                ("trakt".to_string(), 20),
+                ("untimed".to_string(), 20)
+            ])
         );
         // Equal times and nothing open here: the profile is on disk but its login isn't (a sync left half-applied,
         // a profiles.json restored without secure storage). Neither newer nor added, so `login` stays None and the
