@@ -9,7 +9,7 @@
 // extended: a profile that came but can't open is a failed sync on the Devices screen, every time; extended: a
 // secure-storage write that fails keeps the rest of the sync (the peer, the login); extended: auto-sync with the paired
 // host (at once, then only for a settled change, and a pull every 2 minutes with nothing changed here; app settings
-// that came are applied; each result per device);
+// that came are applied: the look, the relay, and the logo's icon only at the front; each result per device);
 // extended: the relay (a host found nearby, named in the QR, a typed one wins); extended: the nearby search runs in
 // rounds and keeps what answered (nearby_search.dart, shared with the Cast picker). Extended: the relay field's Save button
 // (save_text_field.dart, shared by the typed keys and addresses). The protocol and the
@@ -21,6 +21,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/platform/platform_bridge.dart';
+import 'package:gerdtv/screens/app_logo.dart';
 import 'package:gerdtv/screens/devices_screen.dart';
 import 'package:gerdtv/screens/web_player_screen.dart';
 import 'package:gerdtv/screens/welcome_screen.dart';
@@ -717,11 +718,28 @@ void main() {
       expect(d.lastSync.value['h1'], t0.add(Devices.autoPullEvery));
       await d.checkAutoSync();
       expect(syncs(), 4, reason: 'just pulled');
-      // A changed look came with the sync (the core stored it in app.json): shown at once.
+      // A changed look came with the sync (the core stored it in app.json): shown at once, and the relay that came
+      // is the one picked now (the listener waits there). The launcher icon switches only at the front (iOS asks in an alert
+      // and refuses in the background; before, a background pull switched it at once): here at the next resume.
+      final icons = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(PlatformBridge.channel, (call) async {
+            if (call.method == 'setLogo') {
+              icons.add((call.arguments as Map)['name'] as String);
+            }
+            return null;
+          });
+      final binding = TestWidgetsFlutterBinding.instance;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       core
         ..appSettings[Session.settingThemeMode] = 'light'
+        ..appSettings[Devices.settingRelay] = 'https://away.example.invalid'
+        ..appSettings[Session.settingAppLogo] = AppLogo.signal.name
         ..peerAppSettings = true;
       addTearDown(() {
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(PlatformBridge.channel, null);
         core
           ..appSettings.clear()
           ..peerAppSettings = false
@@ -731,12 +749,18 @@ void main() {
       await d.checkAutoSync();
       expect(syncs(), 5);
       expect(session.theme.value.mode, ThemeMode.light);
+      expect(d.relay.value, 'https://away.example.invalid');
+      expect(session.logo, AppLogo.signal);
+      expect(icons, isEmpty, reason: 'not at the front');
       // A failed round says why per device (before: the log only), and keeps the last good time.
       core.peerFails = 'the other device took too long';
       d.clock = () => t0.add(Devices.autoPullEvery * 3);
       await d.checkAutoSync();
       expect(d.lastError.value['h1'], 'the other device took too long');
       expect(d.lastSync.value['h1'], t0.add(Devices.autoPullEvery * 2));
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await pumpEventQueue();
+      expect(icons, [AppLogo.signal.name], reason: 'switched at the front');
     },
   );
 

@@ -386,12 +386,45 @@ class Session extends ChangeNotifier {
   /// The app-wide setting that stores [logo] (gerdtv_core::library::set_app_setting, app.json).
   static const settingAppLogo = 'app_logo';
 
+  /// App setting (this device's own, it never travels): the logo the icon was last switched to. A sync can bring
+  /// another [logo] while the icon can't switch (in the background), so the two are compared, not the old and the
+  /// new [logo]. Debugging an icon that doesn't follow the chosen logo: compare `app_logo` and `app_logo_icon` in
+  /// app.json.
+  static const settingLogoIcon = 'app_logo_icon';
+
   /// Stores the logo and switches the launcher icon (Android, iOS) or the Dock/window icon (macOS, Linux).
   Future<void> setLogo(AppLogo l) async {
-    setAppSetting(dir: await _dir(), key: settingAppLogo, value: l.name);
+    final dir = await _dir();
+    setAppSetting(dir: dir, key: settingAppLogo, value: l.name);
     logo = l;
     notifyListeners();
     await platform.setLogo(l);
+    setAppSetting(dir: dir, key: settingLogoIcon, value: l.name);
+  }
+
+  /// Waits for the app to come to the front when the icon still has to follow [logo] ([_matchIcon]).
+  AppLifecycleListener? _iconAtFront;
+
+  /// Switches the icon to [logo] when it shows another one (a sync brought it), only while the app is at the front:
+  /// iOS confirms the switch in an alert and refuses it in the background (where an incoming sync can land), so
+  /// otherwise the next return to the front does it. A failed switch is tried again then too.
+  Future<void> _matchIcon() async {
+    final dir = await _dir();
+    if (appSetting(dir: dir, key: settingLogoIcon) == logo.name) return;
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      _iconAtFront ??= AppLifecycleListener(
+        onResume: () => unawaited(_matchIcon()),
+      );
+      return;
+    }
+    try {
+      await platform.setLogo(logo);
+      setAppSetting(dir: dir, key: settingLogoIcon, value: logo.name);
+    } catch (e) {
+      debugPrint(
+        'icon not switched to ${logo.name}: $e',
+      ); // again at the next return to the front
+    }
   }
 
   /// The look (app-wide, Settings → Appearance → Theme): the app rebuilds its theme whenever it changes.
@@ -477,6 +510,12 @@ class Session extends ChangeNotifier {
     };
     // The launcher icons of Android and iOS stay switched; the Dock and window icons are set again on every start.
     if (Platform.isMacOS || Platform.isLinux) unawaited(platform.setLogo(logo));
+    // Installed before the icon was remembered: it shows the logo chosen then. Else a logo that came while the icon
+    // couldn't switch (the app closed in the background) switches now.
+    if (appSetting(dir: dir, key: settingLogoIcon) == null) {
+      setAppSetting(dir: dir, key: settingLogoIcon, value: logo.name);
+    }
+    unawaited(_matchIcon());
     // The window exists once the first frame is drawn.
     if (VideoWindow.supported) {
       unawaited(
@@ -987,11 +1026,12 @@ class Session extends ChangeNotifier {
     bool appSettings = false,
   }) async {
     if (appSettings) {
-      // The other device's look (already in app.json, the core stored it): shown at once, the icons switched like
-      // Settings → Appearance does. The cast notice, the last/always profile and the relay are read where used.
-      final logoBefore = logo, menuBarBefore = menuBar;
+      // The other device's look (already in app.json, the core stored it): shown at once, the icon switched like
+      // Settings → Appearance does, but only at the front ([_matchIcon]). The cast notice, the last/always profile
+      // and the relay are read where used.
+      final menuBarBefore = menuBar;
       _loadLook(await _dir());
-      if (logo != logoBefore) unawaited(platform.setLogo(logo));
+      unawaited(_matchIcon());
       if (menuBar != menuBarBefore) unawaited(applyMenuBar(menuBar));
       notifyListeners();
     }
@@ -1627,6 +1667,7 @@ class Session extends ChangeNotifier {
   @override
   void dispose() {
     _card.dispose();
+    _iconAtFront?.dispose();
     _progressTimer?.cancel();
     _pipTimer?.cancel();
     for (final s in _floatSubs ?? const <StreamSubscription<Object?>>[]) {
