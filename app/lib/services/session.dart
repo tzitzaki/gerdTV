@@ -968,8 +968,10 @@ class Session extends ChangeNotifier {
   /// its login changed, else only its lists refresh (the user data was merged into its database). An open that fails
   /// throws its reason, so every caller reports it as a failed sync (the welcome and Devices screens, the pairing
   /// confirmation), never as "Synced"; else the welcome screen would just stay. [folded]: this device's id of the
-  /// account that gave way to [profile] (reopened as that when it was open); [removed]: profiles the other device
-  /// removed later (the open one closes: another opens, the picker or setup).
+  /// account that gave way to [profile] (it closes, and [profile] opens instead); [removed]: profiles the other device
+  /// removed later (the open one closes: another opens, the picker or setup). Either way the core already deleted
+  /// that database, so it never stays open: what is written to it now is lost, and a failed open falls back to the
+  /// start's choice (another profile, the picker or setup) before it throws.
   Future<void> afterDeviceSync({
     required bool keysChanged,
     required ProfileInfo? profile,
@@ -986,17 +988,20 @@ class Session extends ChangeNotifier {
       );
       _subtitlesSession = null; // a synced login logs in again at its first use
     }
-    if (removed.contains(this.profile?.id)) {
+    final openId = this.profile?.id;
+    final gone =
+        openId != null && (removed.contains(openId) || openId == folded);
+    if (gone) {
       if (library != null) await stopPlayback();
       library = null;
       this.profile = null;
-      if (profile == null) {
-        profiles = await listProfiles(dir: await _dir());
-        return _openOrChoose();
-      }
     }
-    if (profile != null) {
+    // Any removal: the picker and the profile switcher must not offer a profile the core no longer lists.
+    if (removed.isNotEmpty || profile != null) {
       profiles = await listProfiles(dir: await _dir());
+    }
+    if (gone && profile == null) return _openOrChoose();
+    if (profile != null) {
       final saved =
           profiles.where((p) => p.id == profile.id).firstOrNull ?? profile;
       final open = this.profile;
@@ -1006,16 +1011,20 @@ class Session extends ChangeNotifier {
         // placeholder removed (or every start would ask which profile to open); a failed open keeps it as it was.
         final placeholder = open != null && open.id != saved.id ? open : null;
         if (placeholder != null) await _copyServices(placeholder.id, saved.id);
-        await _openSynced(
-          saved,
-        ); // throws when it can't: the placeholder stays as it was
+        try {
+          await _openSynced(
+            saved,
+          ); // throws when it can't: the placeholder stays as it was
+        } catch (_) {
+          // The open one is gone: nothing is open now, so the start's choice runs, then the sync reports why.
+          if (gone) await _openOrChoose();
+          rethrow;
+        }
         if (placeholder != null) await _removePlaceholder(placeholder);
         return;
       }
-      // The open profile changed on the other device (login, server, User-Agent …) or gave way to another id of its
-      // account: reopen it with what is stored.
-      if (open.id == folded ||
-          (open.id == saved.id && (loginChanged || open != saved))) {
+      // The open profile changed on the other device (login, server, User-Agent …): reopen it with what is stored.
+      if (open.id == saved.id && (loginChanged || open != saved)) {
         await _openSynced(saved);
         return;
       }

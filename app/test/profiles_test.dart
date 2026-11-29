@@ -328,6 +328,30 @@ void main() {
       folded: 'a',
     );
     expect(s.profile!.id, 'c');
+    // A profile that isn't open removed on another device: the picker's list loses it too (else picking it fails).
+    s.profiles = [profile('c'), profile('x')];
+    await s.afterDeviceSync(
+      keysChanged: false,
+      profile: null,
+      loginChanged: false,
+      removed: ['x'],
+    );
+    expect(s.profiles.map((p) => p.id), ['c']);
+    // The open profile folded away while the one it became can't open here (no login): the folded one doesn't stay
+    // open on its deleted database (the core deleted its files); the start's choice runs instead.
+    core.profiles = [profile('d')];
+    s.library = null;
+    await expectLater(
+      s.afterDeviceSync(
+        keysChanged: false,
+        profile: profile('d'),
+        loginChanged: false,
+        folded: 'c',
+      ),
+      throwsA(contains('no login here')),
+    );
+    expect(s.profile, isNull);
+    expect(s.state, SessionState.needsSetup);
   });
 
   test('a single profile that cannot open: setup', () async {
