@@ -103,10 +103,6 @@ fn now() -> i64 {
 
 // ---- profile store ----
 
-/// Every change to profiles.json is a read, a change and a write under this lock: a sync (a Rust thread) and the app
-/// (Dart's thread) may change it at the same moment, and without the lock one of the two changes was lost.
-static PROFILES: Mutex<()> = Mutex::new(());
-
 /// Every entry, the removal marks included.
 fn load_all(dir: &Path) -> Result<Vec<Profile>> {
     match std::fs::read(dir.join("profiles.json")) {
@@ -132,12 +128,22 @@ pub fn removed_profiles(dir: &Path) -> Result<Vec<Profile>> {
         .collect())
 }
 
-/// Changes profiles.json under [PROFILES]: `f` gets every entry, removal marks included.
+/// Changes profiles.json: `f` gets every entry, removal marks included. The read, the change and the write happen
+/// under an exclusive lock on `profiles.json.lock` (flock, released when the file closes, also when the process
+/// dies): a sync (a Rust thread) and the app (Dart's thread), or the host's CLI and its service (two processes), may
+/// change it at the same moment, and without the lock one of the two changes was lost. Each opening of the file is
+/// its own lock, so threads of one process wait for each other too. Debugging a hang here: something holds the lock
+/// (`fuser profiles.json.lock` on Linux).
 fn edit_profiles<T>(dir: &Path, f: impl FnOnce(&mut Vec<Profile>) -> T) -> Result<T> {
-    let _lock = PROFILES.lock().unwrap_or_else(|e| e.into_inner());
+    std::fs::create_dir_all(dir)?;
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("profiles.json.lock"))?;
+    lock.lock()?;
     let mut all = load_all(dir)?;
     let out = f(&mut all);
-    std::fs::create_dir_all(dir)?;
     // A name of its own per write: another process (the host's CLI beside its service) never writes into this one.
     let tmp = dir.join(format!("profiles.json.tmp-{}", std::process::id()));
     std::fs::write(
@@ -2008,6 +2014,13 @@ mod tests {
                 .unwrap()
                 .contains(PASS)
         );
+        // Every change holds a lock on a file, so another process (the host's CLI beside its service) waits for it
+        // instead of overwriting the change with what it read before.
+        edit_profiles(&dir, |_| {
+            let other = std::fs::File::open(dir.join("profiles.json.lock")).unwrap();
+            assert!(other.try_lock().is_err(), "held while changing");
+        })
+        .unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
