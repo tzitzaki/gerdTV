@@ -170,6 +170,14 @@
   "guideAddUrl": "Extra XMLTV URL",
   "guideCommunity": "Community guides",
   "guideCommunityAdd": "Add a community guide",
+  "guideCommunityCount": "{count, plural, =1{1 guide} other{{count} guides}}",
+  "@guideCommunityCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "guideCommunityHint": "Free XMLTV files from several projects, most rebuilt daily and some days ahead. Where they overlap with your provider's guide, the provider's wins. Guides you added aren't listed.",
   "guideCommunityNone": "No more guides to add.",
   "guideCommunitySearch": "Search country or project",
@@ -187,6 +195,9 @@
   "guideMappedNone": "No channel is mapped by hand.",
   "guideMappedUndo": "Undo",
   "guideNever": "Not loaded yet",
+  "guideNoteOpenEpg": "Two days ahead; at most 20 downloads per guide a day",
+  "guideNoteRytec": "European packages; plain HTTP",
+  "guideNoteStreaming": "Streaming channels, about a day ahead",
   "guideOffset": "Time offset",
   "guideOffsetHint": "For a provider whose guide times are off by whole hours. Added guides have their own: tap one.",
   "guideOffsetHours": "{hours} h",

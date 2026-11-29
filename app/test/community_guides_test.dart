@@ -1,6 +1,6 @@
 // New, because nothing owned the guide presets: every community guide is one distinct country file URL of the
-// expected form, the sheet lists them by country and hands the picked one's URL on; added ones are listed by their
-// short name, with the URL on tap.
+// expected form, the sheet lists them by project (collapsed sections of chips, opened by a search) and hands the picked
+// one's URL on; added ones are listed by their short name, with the URL on tap.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/screens/guide_settings.dart';
@@ -97,6 +97,17 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    // Without a search: one collapsed section per project, its file count under the name; a tap opens it.
+    await open('');
+    expect(find.byKey(de), findsNothing);
+    final count = guideProjects.first.files.length;
+    expect(find.text('$count guides'), findsOneWidget);
+    await tester.tap(find.text('epgshare01'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(de), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    // A search opens the projects with a match.
     await open('de epgshare');
     await tester.tap(find.byKey(de));
     await tester.pumpAndSettle();
