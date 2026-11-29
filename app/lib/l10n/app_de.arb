@@ -414,6 +414,7 @@
   "welcomeGetApp": "gerdTV fürs Handy holen",
   "welcomeIphone": "iPhone (vorher neu signieren)",
   "welcomeNoDevice": "Kein anderes Gerät? Den Login später unter Einstellungen → Streaming eintragen.",
+  "welcomeNoProvider": "Mit {name} abgeglichen, dort ist aber noch kein Anbieter eingerichtet.",
   "welcomeScan": "Auf dem Handy: gerdTV → {path}, dann diesen Code scannen.",
   "welcomeSkip": "Weiter zur App",
   "welcomeTitle": "Willkommen bei gerdTV"

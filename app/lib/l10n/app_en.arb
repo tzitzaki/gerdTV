@@ -774,6 +774,14 @@
   "welcomeGetApp": "Get gerdTV for your phone",
   "welcomeIphone": "iPhone (re-sign it first)",
   "welcomeNoDevice": "No other device? Add your login later in Settings → Streaming.",
+  "welcomeNoProvider": "Synced with {name}, but it has no provider yet.",
+  "@welcomeNoProvider": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "welcomeScan": "On your phone: gerdTV → {path}, then scan this code.",
   "@welcomeScan": {
     "placeholders": {

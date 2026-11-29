@@ -866,7 +866,8 @@ class Session extends ChangeNotifier {
 
   /// A device sync stored new secrets or changed a profile (services/devices.dart): reloads what it touched. A device
   /// without a usable profile (first start, setup skipped) opens the profile that came; the open one is reopened when
-  /// its login changed, else only its lists refresh (the user data was merged into its database).
+  /// its login changed, else only its lists refresh (the user data was merged into its database). An open that fails
+  /// goes to devices.failed (the welcome and Devices screens show it; else the welcome screen would just stay).
   Future<void> afterDeviceSync({
     required bool keysChanged,
     required ProfileInfo? profile,
@@ -887,17 +888,19 @@ class Session extends ChangeNotifier {
           profiles.where((p) => p.id == profile.id).firstOrNull ?? profile;
       final open = this.profile;
       if (open == null || !hasProvider) {
-        // A placeholder without provider (setup skipped) gives way to the profile that came: its linked services move
-        // over where that one has none, then it is removed (or every start would ask which profile to open).
-        if (open != null && open.id != saved.id) {
-          await _foldPlaceholder(open, saved);
+        // A placeholder without provider (setup skipped) gives way to the profile that came: its linked services are
+        // copied over where that one has none (before the open reads them), and only once it opened is the
+        // placeholder removed (or every start would ask which profile to open); a failed open keeps it as it was.
+        final placeholder = open != null && open.id != saved.id ? open : null;
+        if (placeholder != null) await _copyServices(placeholder, saved);
+        if (await _openSynced(saved) && placeholder != null) {
+          await _removePlaceholder(placeholder);
         }
-        await openProfile(saved);
         return;
       }
       // The open profile changed on the other device (login, server, User-Agent …): reopen it with what is stored.
       if (open.id == saved.id && (loginChanged || open != saved)) {
-        await openProfile(saved);
+        await _openSynced(saved);
         return;
       }
     }
@@ -905,20 +908,38 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Moves a placeholder profile's linked services' tokens to [target] (only where it has none) and removes the
-  /// placeholder. Only existing secrets are deleted (Linux keyring rule, see [removeProfile]); a placeholder never had
-  /// a login stored.
-  Future<void> _foldPlaceholder(
+  /// Opens a profile a sync brought; false (and the reason on devices.failed) when it can't. Debugging: "no login
+  /// here" means neither `login` nor `incoming_login` reached secure storage (Devices._store); else the library's error.
+  Future<bool> _openSynced(ProfileInfo p) async {
+    syncError = null;
+    if (await openProfile(p)) return true;
+    devices.failed.value =
+        syncError ??
+        'no login here for ${p.name}: sync again from a device where it opens';
+    return false;
+  }
+
+  /// Copies a placeholder profile's linked services' tokens to [target], only where it has none.
+  Future<void> _copyServices(
     ProfileInfo placeholder,
     ProfileInfo target,
   ) async {
     for (final service in Devices.serviceNames) {
       final token = await secrets.readService(placeholder.id, service);
-      if (token == null) continue;
-      if (await secrets.readService(target.id, service) == null) {
+      if (token != null &&
+          await secrets.readService(target.id, service) == null) {
         await secrets.writeService(target.id, service, token);
       }
-      await secrets.writeService(placeholder.id, service, null);
+    }
+  }
+
+  /// Removes a placeholder profile and its tokens (copied over by [_copyServices]). Only existing secrets are deleted
+  /// (Linux keyring rule, see [removeProfile]); a placeholder never had a login stored.
+  Future<void> _removePlaceholder(ProfileInfo placeholder) async {
+    for (final service in Devices.serviceNames) {
+      if (await secrets.readService(placeholder.id, service) != null) {
+        await secrets.writeService(placeholder.id, service, null);
+      }
     }
     await deleteProfile(dir: await _dir(), id: placeholder.id);
     profiles = [...profiles.where((p) => p.id != placeholder.id)];

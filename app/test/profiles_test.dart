@@ -2,7 +2,8 @@
 // one used first, "Always open this one" skips the picker, and a profile that can't open falls back to the picker.
 // Also the provider edit (a new login replaces the old one only once it works), Skip (a profile without provider:
 // only Settings shows) and what a device sync does to the open profile (the placeholder gives way, a changed profile
-// reopens).
+// reopens, a fresh device opens the one that came, and a profile that came without its login says so instead of
+// leaving the welcome screen up without a word).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/screens/shell.dart';
 import 'package:gerdtv/services/secrets.dart';
@@ -12,8 +13,14 @@ import 'package:gerdtv/src/rust/api/library.dart';
 import 'support/fake_core.dart';
 
 /// No stored secrets: opening any Xtream Codes profile fails, which is what the fallbacks need.
-class _Library extends Fake implements Library {}
+class _Library extends Fake implements Library {
+  /// An open starts a sync in the background (Session.openProfile); its guide part asks this first.
+  @override
+  Future<bool> guideDue() async => false;
+}
 
+/// Secrets in memory: nothing stored at first (so the fallbacks fail to open), a login once [write] stored it (what
+/// Devices._store does before a sync opens the profile that came).
 class NoSecrets extends Secrets {
   /// Every login read, by profile id (openProfile reads it first).
   final reads = <String>[];
@@ -24,7 +31,7 @@ class NoSecrets extends Secrets {
   @override
   Future<List<String>?> read(String profileId) async {
     reads.add(profileId);
-    return null;
+    return written[profileId];
   }
 
   @override
@@ -60,7 +67,10 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized(); // start() sends the logo to the platform channel
   late FakeCore core;
   setUpAll(() => core = useFakeCore());
-  setUp(() => core.appSettings.clear());
+  setUp(() {
+    core.appSettings.clear();
+    core.deleted.clear();
+  });
 
   Future<Session> start(List<ProfileInfo> profiles) async {
     core.profiles = profiles;
@@ -116,26 +126,64 @@ void main() {
       final s = await start([]);
       core.openLibrary = _Library.new;
       await s.skipSetup('No provider yet');
-      core.openLibrary = null;
       final placeholder = s.profile!;
       final secrets = s.secrets as NoSecrets;
       secrets.services['premiumize.${placeholder.id}'] = 'pm';
       core.profiles = [placeholder, profile('p1')];
+      // p1 came without a login stored here: it can't open, so the placeholder stays (open and on disk) and the
+      // Devices screen hears why, instead of a silent Settings-only app that shows the welcome screen next start.
+      await s.afterDeviceSync(
+        keysChanged: false,
+        profile: profile('p1'),
+        loginChanged: false,
+      );
+      expect(s.profile, placeholder);
+      expect(core.deleted, isEmpty);
+      expect(s.devices.failed.value, contains('Provider p1'));
+      // With its login stored (Devices._store, from `login` or `incoming_login`): it opens, the placeholder goes.
+      secrets.written['p1'] = ['u', 'p'];
+      // Nothing plays: without this the open's stopPlayback would start mpv, which unit tests can't load.
+      s.library = null;
       await s.afterDeviceSync(
         keysChanged: false,
         profile: profile('p1'),
         loginChanged: true,
       );
+      core.openLibrary = null;
       expect(secrets.services, {'premiumize.p1': 'pm'});
       expect(core.deleted, [placeholder.id]);
       expect(s.profiles.map((p) => p.id), ['p1']);
-      expect(
-        secrets.reads.last,
-        'p1',
-        reason: 'then it opens the one that came',
-      );
+      expect(s.state, SessionState.ready);
+      expect(s.hasProvider, isTrue);
+      expect(s.profile!.id, 'p1');
     },
   );
+
+  test('sync on a fresh device: the profile that came opens; without its login it says why', () async {
+    final s = await start([]);
+    expect(s.state, SessionState.needsSetup);
+    core.openLibrary = _Library.new;
+    addTearDown(() => core.openLibrary = null);
+    // A stale profile: on disk (profiles.json) but no login in secure storage, e.g. a sync left half-applied or a
+    // backup restored without the keystore.
+    core.profiles = [profile('p1')];
+    await s.afterDeviceSync(
+      keysChanged: false,
+      profile: profile('p1'),
+      loginChanged: false,
+    );
+    expect(s.state, SessionState.needsSetup);
+    expect(s.devices.failed.value, contains('Provider p1'));
+    (s.secrets as NoSecrets).written['p1'] = ['u', 'p'];
+    await s.afterDeviceSync(
+      keysChanged: false,
+      profile: profile('p1'),
+      loginChanged: true,
+    );
+    expect(s.state, SessionState.ready);
+    expect(s.hasProvider, isTrue);
+    expect(s.profile!.id, 'p1');
+  });
 
   test(
     'sync: the open profile reopens when it changed there, not otherwise',

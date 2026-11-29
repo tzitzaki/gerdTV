@@ -463,6 +463,7 @@ class Devices {
     await _listen();
     final a = await c.exchange(local: await local());
     await _apply(a, addr: a.peerAddr ?? (addr.isEmpty ? null : addr));
+    applied.value = a; // as the listener's side reports it: the welcome screen says what came (or that nothing did)
     return a;
   }
 
@@ -509,6 +510,26 @@ class Devices {
 
   Future<void> _store(AppliedInfo a, {String? addr}) async {
     final s = _session;
+    // The profile's secrets first: the core already wrote the profile and merged its user data, so anything that
+    // throws later (the peer list, the relay, a key write) must not leave a profile on disk without its login (a set_relay
+    // panic once did exactly that, and no later sync could repair it).
+    final p = a.profile;
+    List<String>? login;
+    if (p != null) {
+      final id = p.profile.id;
+      // `login` is set only when the profile came newer or new. A profile already here with nothing stored for it
+      // (half-applied before, or profiles.json restored without secure storage) takes the login that came, the
+      // host's rule (gerdtv-host HostFile::store); else it could never open (Session.afterDeviceSync says so).
+      login =
+          p.login ??
+          (p.incomingLogin.isNotEmpty && await s.secrets.read(id) == null
+              ? p.incomingLogin
+              : null);
+      if (login != null) await s.secrets.write(id, login);
+      for (final e in p.services.entries) {
+        await s.secrets.writeService(id, e.key, e.value);
+      }
+    }
     final known = peers.value.where((p) => p.device.id == a.peer.id);
     final key = a.newKey ?? known.firstOrNull?.key;
     if (key != null) {
@@ -539,17 +560,10 @@ class Devices {
         value: '${a.keysUpdatedAt}',
       );
     }
-    final p = a.profile;
-    if (p != null) {
-      if (p.login != null) await s.secrets.write(p.profile.id, p.login!);
-      for (final e in p.services.entries) {
-        await s.secrets.writeService(p.profile.id, e.key, e.value);
-      }
-    }
     await s.afterDeviceSync(
       keysChanged: keys != null,
       profile: p?.profile,
-      loginChanged: p?.login != null,
+      loginChanged: login != null,
     );
     await refresh();
   }

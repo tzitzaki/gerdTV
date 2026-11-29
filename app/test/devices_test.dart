@@ -4,7 +4,8 @@
 // storage alone; extended: the Mac's webcam scan opens a pairing link's confirmation, other codes are refused; extended:
 // the first run's welcome screen listens at once (QR and code), folds the phone files (computer only) and fades the
 // nearby list until it has the focus, and Skip opens
-// the app without a provider; extended: auto-sync with the paired host (at once, then only for a settled change);
+// the app without a provider; extended: a sync on the welcome screen stores the login that came for a profile left
+// here without one and opens it, or says the other device has no provider; extended: auto-sync with the paired host (at once, then only for a settled change);
 // extended: the relay (a host found nearby, named in the QR, a typed one wins); extended: the nearby search runs in
 // rounds and keeps what answered (nearby_search.dart, shared with the Cast picker). Extended: the relay field's Save button
 // (save_text_field.dart, shared by the typed keys and addresses). The protocol and the
@@ -99,6 +100,9 @@ const _tv = DeviceInfo(id: 'tv1', name: 'Living room TV', platform: 'android');
 class _Connection extends Fake implements PairConnection {
   int sent = 0;
 
+  /// The profile the other side hands over (null: it has none).
+  AppliedProfileInfo? profile;
+
   @override
   DeviceInfo peer() => _tv;
 
@@ -110,6 +114,7 @@ class _Connection extends Fake implements PairConnection {
       peerAddr: '192.0.2.5:4100',
       newKey: 'k',
       keysUpdatedAt: 0,
+      profile: profile,
     );
   }
 }
@@ -120,6 +125,10 @@ class _Library extends Fake implements Library {
 
   @override
   Future<String> exportUserData() async => data;
+
+  /// An open starts a sync in the background (Session.openProfile); its guide part asks this first.
+  @override
+  Future<bool> guideDue() async => false;
 }
 
 class _PairingCore extends FakeCore {
@@ -365,6 +374,66 @@ void main() {
     // Skip saved a profile without a provider (opening it is the session's part, app_test's journey).
     expect(session.profiles.single.source, SourceKind.none);
     await tester.pumpWidget(const SizedBox()); // stops pairing
+  });
+
+  testWidgets('welcome: a sync without a provider says so', (tester) async {
+    final session = Session(
+      secrets: Secrets(_MemoryStorage()),
+      appDir: '/nonexistent',
+    )..state = SessionState.needsSetup;
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: session.navigatorKey,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: WelcomeScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final d = session.devices;
+    // The other side has no provider: the welcome screen stays and says so (before, nothing showed at all).
+    await d.exchange(_Connection(), addr: '');
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Synced with Living room TV, but it has no provider yet.'),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox()); // stops pairing
+  });
+
+  // A plain test: opening a profile starts the session's timers, which a widget test refuses to leave pending.
+  test('a sync stores the login that came for a profile here without one, and opens it', () async {
+    final session = Session(
+      secrets: Secrets(_MemoryStorage()),
+      appDir: '/nonexistent',
+    )..state = SessionState.needsSetup;
+    // A profile already on disk here without its login (a sync left half-applied, a restored backup): equal times,
+    // so the core's `login` is None, but `incoming_login` is stored because nothing is stored for it, and it opens.
+    const p1 = ProfileInfo(
+      id: 'p1',
+      name: 'Provider p1',
+      source: SourceKind.xtream,
+      server: 'http://p1.example.invalid',
+      userAgent: '',
+    );
+    core
+      ..profiles = [p1]
+      ..openLibrary = _Library.new;
+    addTearDown(() {
+      core
+        ..profiles = []
+        ..openLibrary = null;
+    });
+    final c = _Connection()
+      ..profile = const AppliedProfileInfo(
+        profile: p1,
+        incomingLogin: ['u', 'p'],
+        services: {},
+        added: false,
+      );
+    await session.devices.exchange(c, addr: '');
+    expect(await session.secrets.read('p1'), ['u', 'p']);
+    expect(session.state, SessionState.ready);
+    expect(session.profile?.id, 'p1');
   });
 
   testWidgets('relay: a host found nearby, named in the QR; a typed one wins', (
