@@ -1,8 +1,8 @@
 # Handover
 
 ## State
-- Version 0.261129.76: host sync works again (relay lock panic), nearby and Cast searches run in rounds, Save buttons, grouped community guides.
-- Before: Apple's player refreshes after the floating window (.75), a pause outside the player ends playback (.74), the floating window's X stops (.73).
+- Version 0.261130.77: one account per provider on every device, removals travel, auto-sync via the host at home and away, the host card, 6-digit web code.
+- Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
 
@@ -17,8 +17,8 @@
 - Own client ids into Settings: a Simkl app (simkl.com/settings/developer, TV type), a Trakt app (trakt.tv API Apps, redirect urn:ietf:wg:oauth:2.0:oob).
 - Enter your TMDB key and, if you want subtitles online, an OpenSubtitles key (opensubtitles.com → API consumers) in Settings → Services.
 - Move the signing files from the private config folder into the password manager, then delete them there.
-- Web player host: update it by hand once (relaying needs .71+), then enable the nightly timer (runbook, section 9); new apps pair via `gerdtv-host pair`.
-- Install this release on the Mac (DMG), iPhone and Shield once, then docs/DEVICE_CHECKS.md (new: host sync, Cast found every time, guide chips).
+- Update the host to this release (by hand or nightly): one account, sync away from home and the 6-digit code need it; then pair each device once.
+- Install this release on the Mac (DMG), iPhone and Shield, then docs/DEVICE_CHECKS.md (new: one account, removals, welcome sync, Apple's floating window).
 
 ## Open work
 - [MAC] AirPlay: on AVPlayer's external playback, restart live with the local HLS on the network address (back to 127.0.0.1 after); needs a video receiver.
@@ -47,6 +47,7 @@
 - German public channels send no IDR frames (open GOP): with Apple's player, segments start on recovery-point I-frames.
 - One media_kit Player per process: a second one misbehaved, and one per screen-check size hung CI's Linux job (#26).
 - Android renders with Skia (Impeller off in the manifest, the Shield garbled under it): recheck when a Flutter update drops Skia on Android.
+- Apple's player's native view (GerdtvAvPlayerPlugin.swift) is only built by CI; a freeze on device: send the console lines starting with GerdtvAvPlayer.
 - flutter_secure_storage_linux crashes the app when deleting a key that was never written: delete only what exists (Session.removeProfile).
 
 ## Ideas not chosen
@@ -57,4 +58,3 @@
 - The provider's short EPG per channel, an own iptv-org grabber, and seamless reconnect by a second player (costs a second connection).
 - Compact, later: an Advanced fold for Setup's User-Agent and the relay field, state summaries in Settings card headers.
 - A macOS Finder icon for the chosen logo (breaks the code signature); a Vulkan render path for mpv (our own patch, mpv#18343).
-- Apple's player: show its AVPlayerLayer in the app as a native view, so PiP lifts that same layer (no output switch, no refresh needed).

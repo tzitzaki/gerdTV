@@ -29,18 +29,18 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Deinterlacing on: an interlaced HD channel shows no combed edges and still plays smoothly; off again: as before.
 - Subtitles online (with your OpenSubtitles key): Find subtitles online lists German ones for a movie; a tap shows them in the picture.
 - Compact look: Settings shows seven categories with one card open; the provider's ⋮ edits it; rows are tighter; the player's top bar fades after 3 s.
-- Host: tapping the paired host syncs (no error); Web player's link opens in Safari and Chrome; a channel and a movie play; +3 h extends.
-- Devices & sync (both on this release): Show a code (6 digits); the Shield picks the Mac, takes it on the number pad, names the Mac; Sync moves the login.
+- Host: the host card's steps pair the Mac; one account after the sync (no duplicate); the web code is 6 digits; a channel and a movie play there.
+- Sync: a favourite set on the iPhone shows on the Mac within 2 min; removing it (or a duplicate account) stays removed on every device.
 - Pair by webcam: Devices & sync → Scan a code with the camera asks for the camera once; the TV's QR opens the confirmation; closing the window cancels.
 
 ## iPhone and iPad
-- Web player: the link's QR opens the page in Safari away from home (or type its big code there); channels play; Add to Home Screen opens it full screen.
-- Devices & sync: scanning the Mac's or Shield's pairing QR with the camera opens gerdTV, names the device, Sync moves the profile.
+- Web player: the link's QR opens the page in Safari away from home (or type its 6-digit code there); channels play; Add to Home Screen opens it full screen.
+- Welcome (fresh install): the host's code opens TV, Movies and Series at once; a logo that came by sync switches the icon only at the front.
 - Own engine: Player engine gerdTV, restart; a movie plays with picture and sound, also in PiP.
 - Setup: the login connects and the catalogue appears; after closing and reopening the app it is still logged in.
 - Updates: on an older release the bar under the app appears within a minute; Download the IPA opens the file itself in Safari.
 - Live TV (also Das Erste HD: MP2 + AC-3 sound) and a movie play with sound; Back keeps the channel running in the bottom bar; Stop ends it.
-- Home with Apple's player: the window's picture moves at once (no wait); its X ends playback; Back out of a paused player leaves no bar.
+- Apple's player: Home floats the picture; restore returns to the same moving picture (also paused, also after audio-only background); X ends playback.
 - Lock: sound plays on 5 min, picture at once after; the lock screen card shows title, programme, logo; its and a headset's pause work.
 - Logo: picking another logo in Settings → Appearance shows iOS's "icon changed" alert and the home screen icon changes.
 - Your data: Export opens the share sheet and "Save to Files" works; Import picks that file and reports the entries taken.
