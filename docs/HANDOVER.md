@@ -1,8 +1,8 @@
 # Handover
 
 ## State
-- Version 0.261129.73: iOS floating window without a frozen picture (both players); its X stops, returning opens the player, pause carries on.
-- Before: a compact look (.72), welcome screen pairing and auto-sync via the own host (.71), host self-update and 8-character login codes (.70).
+- Version 0.261129.74: Apple's player floats its picture at once; a pause outside the player ends playback; a readable update bar.
+- Before: the floating window's X stops and return opens the player (.73), a compact look (.72), pairing and auto-sync via the own host (.71).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
 
@@ -17,7 +17,7 @@
 - Own client ids into Settings: a Simkl app (simkl.com/settings/developer, TV type), a Trakt app (trakt.tv API Apps, redirect urn:ietf:wg:oauth:2.0:oob).
 - Enter your TMDB key and, if you want subtitles online, an OpenSubtitles key (opensubtitles.com → API consumers) in Settings → Services.
 - Move the signing files from the private config folder into the password manager, then delete them there.
-- Web player host: update it to 0.261129.73 by hand once (relaying needs .71 or newer), then enable the nightly timer (runbook, section 9).
+- Web player host: update it to 0.261129.74 by hand once (relaying needs .71 or newer), then enable the nightly timer (runbook, section 9).
 - Install this release on the Mac (DMG), iPhone and Shield once, then docs/DEVICE_CHECKS.md (new: iPhone floating window); later versions announce themselves.
 
 ## Open work
