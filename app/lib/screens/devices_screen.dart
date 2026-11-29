@@ -205,6 +205,19 @@ class _DevicesScreenState extends State<DevicesScreen> {
             else ...[
               for (final h in hosts)
                 _peerRow(h, l10n, theme, padding: EdgeInsets.zero),
+              // A failing host may have been set up again and forgotten this device: then only Forget here brings
+              // back the steps and the host's nearby entry, so say so. The row above shows the error itself.
+              if (hosts.any(
+                (h) =>
+                    widget.session.devices.lastError.value[h.device.id] != null,
+              ))
+                Text(
+                  l10n.devicesHostRepair,
+                  key: const Key('devices.host.repair'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
               Text(
                 l10n.devicesHostAuto,
                 style: theme.textTheme.bodySmall?.copyWith(

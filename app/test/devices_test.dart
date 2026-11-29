@@ -14,7 +14,7 @@
 // extended: the relay (a host found nearby, named in the QR, a typed one wins); extended: the nearby search runs in
 // rounds and keeps what answered (nearby_search.dart, shared with the Cast picker). Extended: the relay field's Save button
 // (save_text_field.dart, shared by the typed keys and addresses). Extended: the host's card (its steps and command
-// without a host, its row with one, the host address in it); a paired device leaves the nearby list, and its row only
+// without a host, its row with one, how to pair again while it fails, the host address in it); a paired device leaves the nearby list, and its row only
 // informs (Sync now and Forget in its ⋮). The protocol and the
 // merge rules are the core's tests (pairing.rs).
 import 'dart:async';
@@ -883,6 +883,9 @@ void main() {
       ),
       findsOneWidget,
     );
+    // While its sync fails, the card says how to pair again (a host set up again forgot this device; its steps and
+    // its nearby entry come back only after Forget). Before, only the error showed, with no way on.
+    expect(find.byKey(const Key('devices.host.repair')), findsOneWidget);
     d
       ..peers.value = const []
       ..lastSync.value = const {}
