@@ -628,9 +628,15 @@ class Devices {
       try {
         final id = p.profile.id;
         // This device's ids of the same account gave way to `id` (core pairing.rs): their logins and tokens move
-        // over first, so the rules below see them.
-        for (final folded in p.folded) {
+        // over first, so the rules below see them. Several can fold at once (copies an older version left): each
+        // only fills a login `id` lacks, except the open one's, which goes last and wins (`newest`): it is the one
+        // that works here, while another copy may hold the password from before a change.
+        final open = s.profile?.id;
+        for (final folded in p.folded.where((f) => f != open)) {
           await s.moveSecrets(folded, id);
+        }
+        if (open != null && p.folded.contains(open)) {
+          await s.moveSecrets(open, id, newest: true);
         }
         // `login` is set only when the profile came newer or new. A profile already here with nothing stored for it
         // (half-applied before, or profiles.json restored without secure storage) takes the login that came, the

@@ -509,6 +509,8 @@ void main() {
       ..items.addAll({
         'gerdtv.profile.p2': '["u","p"]',
         'gerdtv.trakt.p2': 't',
+        // An older copy of the account with the password before a change: it folds too, and comes first.
+        'gerdtv.profile.p3': '["u","old"]',
       });
     final session = Session(secrets: Secrets(storage), appDir: '/nonexistent')
       ..state = SessionState.ready
@@ -528,6 +530,7 @@ void main() {
         ..openLibrary = null;
     });
     // p2 is this device's id of p1's account: the core folded it into p1 (the smaller id), equal times, no login.
+    // p3 folds as well; the open p2's login is the one that works here and wins over p3's, whatever the order.
     final c = _Connection()
       ..profile = const AppliedProfileInfo(
         profile: _p1,
@@ -536,7 +539,7 @@ void main() {
         services: {'simkl': 's', 'trakt': ''},
         servicesUpdatedAt: {'simkl': 7, 'trakt': 8},
         added: false,
-        folded: ['p2'],
+        folded: ['p3', 'p2'],
       );
     await session.devices.exchange(c, addr: '');
     expect(storage.items['gerdtv.profile.p1'], '["u","p"]');
