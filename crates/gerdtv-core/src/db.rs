@@ -199,6 +199,13 @@ const MIGRATIONS: &[&str] = &[
         start INTEGER NOT NULL, stop INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'scheduled',
         file TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '', bytes INTEGER NOT NULL DEFAULT 0,
         updated_at INTEGER NOT NULL);",
+    // 11 → 12: removals travel (owner decision). A favourite, hidden group, resume point, guide mapping or reminder
+    // the user removed leaves a row here (its table, its key, when), so a sync with a device that still has it
+    // removes it there instead of bringing it back (userdata.rs). One table beside the user tables, not a `deleted`
+    // column in each: their rows really go, so no read needs a filter that could be forgotten. `k2` is the second
+    // key column ('' for one-column keys): hidden_groups (kind, category), reminders (item_key, start).
+    "CREATE TABLE removed (tbl TEXT NOT NULL, k1 TEXT NOT NULL, k2 TEXT NOT NULL DEFAULT '',
+        updated_at INTEGER NOT NULL, PRIMARY KEY (tbl, k1, k2));",
 ];
 const SCHEMA_VERSION: i64 = 1 + MIGRATIONS.len() as i64;
 
@@ -1132,6 +1139,40 @@ pub fn search_groups(
     Ok(out)
 }
 
+/// Deletes one user-data row the user removed (`sql` takes the key as ?1, and `k2` as ?2 for two-column keys) and, when
+/// there was one, records the
+/// removal so it travels with the next sync (migration 12, userdata.rs). Pruning by age (old reminders) deletes without
+/// this: every device prunes by itself.
+pub fn remove_user_row(
+    conn: &Connection,
+    sql: &str,
+    tbl: &str,
+    k1: &str,
+    k2: Option<&str>,
+) -> Result<()> {
+    let deleted = match k2 {
+        None => conn.execute(sql, [k1])?,
+        Some(k2) => conn.execute(sql, [k1, k2])?,
+    };
+    if deleted > 0 {
+        conn.execute(
+            "INSERT INTO removed (tbl, k1, k2, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (tbl, k1, k2) DO UPDATE SET updated_at = max(updated_at, ?4)",
+            params![tbl, k1, k2.unwrap_or(""), unix_now()],
+        )?;
+    }
+    Ok(())
+}
+
+/// A user-data row added (again) here: an older removal of it no longer applies, and isn't sent on.
+pub fn unmark_removed(conn: &Connection, tbl: &str, k1: &str, k2: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM removed WHERE tbl = ?1 AND k1 = ?2 AND k2 = ?3",
+        params![tbl, k1, k2],
+    )?;
+    Ok(())
+}
+
 /// Remembers a search the user acted on (opened a result) for a section ("live", "movies", "series", "guide").
 /// User data with `updated_at`; only the newest 20 per section are kept.
 pub fn record_search(conn: &Connection, section: &str, query: &str) -> Result<()> {
@@ -1165,8 +1206,15 @@ pub fn set_favourite(conn: &Connection, key: &str, on: bool) -> Result<()> {
              ON CONFLICT (key) DO UPDATE SET updated_at = ?2",
             params![key, unix_now()],
         )?;
+        unmark_removed(conn, "favourites", key, "")?;
     } else {
-        conn.execute("DELETE FROM favourites WHERE key = ?1", [key])?;
+        remove_user_row(
+            conn,
+            "DELETE FROM favourites WHERE key = ?1",
+            "favourites",
+            key,
+            None,
+        )?;
     }
     Ok(())
 }
@@ -1223,10 +1271,14 @@ pub fn set_group_hidden(conn: &Connection, kind: Kind, category: &str, hidden: b
              ON CONFLICT (kind, category) DO UPDATE SET updated_at = ?3",
             params![kind as i64, category, unix_now()],
         )?;
+        unmark_removed(conn, "hidden_groups", &(kind as i64).to_string(), category)?;
     } else {
-        conn.execute(
-            "DELETE FROM hidden_groups WHERE kind = ?1 AND category = ?2",
-            params![kind as i64, category],
+        remove_user_row(
+            conn,
+            "DELETE FROM hidden_groups WHERE kind = CAST(?1 AS INTEGER) AND category = ?2",
+            "hidden_groups",
+            &(kind as i64).to_string(),
+            Some(category),
         )?;
     }
     Ok(())
@@ -1240,7 +1292,13 @@ pub const FINISHED_AT: f64 = 0.95;
 /// 95 % it counts as finished: it leaves continue watching and is marked as watched.
 pub fn save_progress(conn: &Connection, key: &str, position: u32, duration: u32) -> Result<()> {
     if duration > 0 && position as f64 >= duration as f64 * FINISHED_AT {
-        conn.execute("DELETE FROM resume WHERE key = ?1", [key])?;
+        remove_user_row(
+            conn,
+            "DELETE FROM resume WHERE key = ?1",
+            "resume",
+            key,
+            None,
+        )?;
         set_watched(conn, key, true)?;
     } else if position >= RESUME_FROM_SECS {
         conn.execute(
@@ -1248,6 +1306,7 @@ pub fn save_progress(conn: &Connection, key: &str, position: u32, duration: u32)
              ON CONFLICT (key) DO UPDATE SET position = ?2, duration = ?3, updated_at = ?4",
             params![key, position, duration, unix_now()],
         )?;
+        unmark_removed(conn, "resume", key, "")?;
     }
     Ok(())
 }
@@ -1960,8 +2019,19 @@ http://h.example.invalid/live/alice/s3cret/404.ts
             c.execute("INSERT INTO items (key, kind, name, category, position, seen) VALUES ('live:1', 0, 'Arte', 'g', 0, 1)", []).unwrap();
             c.execute("INSERT INTO categories VALUES (0, 'g', 'Kultur', 0)", [])
                 .unwrap();
+            c.execute("INSERT INTO favourites VALUES ('live:1', 5)", [])
+                .unwrap();
         }
         let c = open(&path).unwrap();
+        // Version 12 records removals beside the user tables, which keep their rows and shape.
+        let (favs, removed): (i64, i64) = c
+            .query_row(
+                "SELECT (SELECT count(*) FROM favourites), (SELECT count(*) FROM removed)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((favs, removed), (1, 0));
         // Version 6 rebuilt the search indexes from the stored rows: by name, mid-word and by group name.
         for q in ["arte", "rte", "kultur"] {
             assert_eq!(

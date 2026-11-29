@@ -1065,7 +1065,12 @@ impl Library {
     /// Reminders still to come (with the channel), soonest first; past ones are dropped on the way.
     pub fn reminders(&self) -> Result<Vec<Reminder>> {
         let conn = self.conn.lock().unwrap();
+        // Every device prunes by itself, so past ones aren't recorded as removed; their old removals go too.
         conn.execute("DELETE FROM reminders WHERE start < ?1", [now() - 3600])?;
+        conn.execute(
+            "DELETE FROM removed WHERE tbl = 'reminders' AND CAST(k2 AS INTEGER) < ?1",
+            [now() - 3600],
+        )?;
         let mut st = conn.prepare_cached(
             "SELECT item_key, start, stop, title FROM reminders WHERE start >= ?1 ORDER BY start",
         )?;
@@ -1089,10 +1094,14 @@ impl Library {
                  ON CONFLICT (item_key, start) DO UPDATE SET stop = ?3, title = ?4, updated_at = ?5",
                 params![r.item_key, r.start, r.stop, r.title, now()],
             )?;
+            db::unmark_removed(&conn, "reminders", &r.item_key, &r.start.to_string())?;
         } else {
-            conn.execute(
-                "DELETE FROM reminders WHERE item_key = ?1 AND start = ?2",
-                params![r.item_key, r.start],
+            db::remove_user_row(
+                &conn,
+                "DELETE FROM reminders WHERE item_key = ?1 AND start = CAST(?2 AS INTEGER)",
+                "reminders",
+                &r.item_key,
+                Some(&r.start.to_string()),
             )?;
         }
         Ok(())

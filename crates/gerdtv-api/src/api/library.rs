@@ -1204,7 +1204,8 @@ impl Library {
             + n.search_history
             + n.watched
             + n.own_groups
-            + n.own_names)
+            + n.own_names
+            + n.removed)
     }
 
     pub fn set_reminder(&self, reminder: ReminderInfo, on: bool) -> Result<(), String> {

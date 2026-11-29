@@ -1071,12 +1071,22 @@ pub fn map_channel(
     now: i64,
 ) -> Result<()> {
     match channel {
-        Some(c) => conn.execute(
-            "INSERT INTO epg_map (item_key, channel, updated_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT (item_key) DO UPDATE SET channel = ?2, updated_at = ?3",
-            params![item_key, c, now],
+        Some(c) => {
+            conn.execute(
+                "INSERT INTO epg_map (item_key, channel, updated_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (item_key) DO UPDATE SET channel = ?2, updated_at = ?3",
+                params![item_key, c, now],
+            )?;
+            crate::db::unmark_removed(conn, "epg_map", item_key, "")?;
+        }
+        // Recorded as removed, so the next sync takes the mapping away on the other devices too.
+        None => crate::db::remove_user_row(
+            conn,
+            "DELETE FROM epg_map WHERE item_key = ?1",
+            "epg_map",
+            item_key,
+            None,
         )?,
-        None => conn.execute("DELETE FROM epg_map WHERE item_key = ?1", [item_key])?,
     };
     rebuild_matches(conn, now)?;
     Ok(())

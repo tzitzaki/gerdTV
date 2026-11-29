@@ -52,7 +52,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - D-pad Up/Down leave a text field for the control above or below, in every form (one shortcut map around the navigator).
 - Typed keys and addresses save with their own Save button (Enter too), shared by every such field; nearby searches (pairing, Cast) run in rounds while their list is open.
 - Shared logic and values live once, in a named function, widget or constant; reuse before writing, and merge copies when touching them.
-- User data export: the open profile only, no secrets; import merges row by row (newer `updated_at` wins, nothing is deleted).
+- User data export: the open profile only, no secrets; import merges row by row (newer `updated_at` wins), and removals travel as recorded removals, newer wins.
 - Benchmarks compare A/B in one run (origin/main's core, then the branch's), not against a stored baseline.
 - Own libmpv: one self-contained library per platform (mpv + FFmpeg + libplacebo, LGPL), built by our scripts in CI, named libgerdmpv; media_kit's engine stays the default until ours passes the harness, the journeys and the owner's device checks.
 - Linux CI runs the integration tests on gerdTV's own libmpv only (no Lua scripts to deadlock media_kit's start); the standard engine keeps the libmpv harness.
