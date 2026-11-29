@@ -75,9 +75,9 @@ pub struct AppliedProfileInfo {
     /// Their change times, to store with them.
     pub services_updated_at: HashMap<String, i64>,
     pub added: bool,
-    /// This device's profile of the same account that gave way to `profile`: the app moves its secrets over and
-    /// reopens `profile` when it was open.
-    pub folded: Option<String>,
+    /// This device's profiles of the same account that gave way to `profile`: the app moves their secrets over and
+    /// reopens `profile` when one of them was open.
+    pub folded: Vec<String>,
 }
 
 /// Something the listener reports: a struct, not an enum with data (that would need the freezed package in Dart).

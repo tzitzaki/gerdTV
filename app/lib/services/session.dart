@@ -1013,8 +1013,8 @@ class Session extends ChangeNotifier {
   /// without a usable profile (first start, setup skipped) opens the profile that came; the open one is reopened when
   /// its login changed, else only its lists refresh (the user data was merged into its database). An open that fails
   /// throws its reason, so every caller reports it as a failed sync (the welcome and Devices screens, the pairing
-  /// confirmation), never as "Synced"; else the welcome screen would just stay. [folded]: this device's id of the
-  /// account that gave way to [profile] (it closes, and [profile] opens instead); [removed]: profiles the other device
+  /// confirmation), never as "Synced"; else the welcome screen would just stay. [folded]: this device's ids of the
+  /// account that gave way to [profile] (an open one closes, and [profile] opens instead); [removed]: profiles the other device
   /// removed later (the open one closes: another opens, the picker or setup). Either way the core already deleted
   /// that database, so it never stays open: what is written to it now is lost, and a failed open falls back to the
   /// start's choice (another profile, the picker or setup) before it throws.
@@ -1022,7 +1022,7 @@ class Session extends ChangeNotifier {
     required bool keysChanged,
     required ProfileInfo? profile,
     required bool loginChanged,
-    String? folded,
+    List<String> folded = const [],
     List<String> removed = const [],
     bool appSettings = false,
   }) async {
@@ -1047,7 +1047,7 @@ class Session extends ChangeNotifier {
     }
     final openId = this.profile?.id;
     final gone =
-        openId != null && (removed.contains(openId) || openId == folded);
+        openId != null && (removed.contains(openId) || folded.contains(openId));
     if (gone) {
       if (library != null) await stopPlayback();
       library = null;

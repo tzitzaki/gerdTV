@@ -203,9 +203,10 @@ pub struct AppliedProfile {
     /// The change times to store with them.
     pub services_updated_at: BTreeMap<String, i64>,
     pub added: bool,
-    /// This side's profile of the same account that gave way to `profile` (a larger id): its user data is in
-    /// `profile` now; its login and tokens are the owner's to move over, and an open one is reopened as `profile`.
-    pub folded: Option<String>,
+    /// This side's profiles of the same account that gave way to `profile` (larger ids): their user data is in
+    /// `profile` now; their logins and tokens are the owner's to move over, and an open one is reopened as `profile`.
+    /// Usually one; several on a host that an older version left with every app's id (or a device with old copies).
+    pub folded: Vec<String>,
 }
 
 /// Everything a side needs for a sync: where its profiles are, who it is, its secrets.
@@ -1068,26 +1069,34 @@ fn apply_profile(local: &Local, mut b: ProfileBundle) -> Result<Option<AppliedPr
     if gone {
         return Ok(None);
     }
-    let profiles = library::load_profiles(dir)?;
-    let here = profiles
+    // Every live profile here of this account: the same id (also one whose account isn't known yet: never opened
+    // here) or the same account. Usually one; an older host kept every app's id in profiles.json, and matching only
+    // the first would leave the others live beside it (the host then flipped ids at every sync).
+    let a = &b.profile.account;
+    let matches: Vec<Profile> = library::load_profiles(dir)?
+        .into_iter()
+        .filter(|p| p.id == b.profile.id || (!a.is_empty() && p.account == *a))
+        .collect();
+    // One id per account on every side: the smallest one (ids carry no age, but every side picks the same).
+    let keep = matches
         .iter()
-        .find(|p| p.id == b.profile.id)
-        .or_else(|| {
-            let a = &b.profile.account;
-            profiles.iter().find(|p| !a.is_empty() && p.account == *a)
-        })
-        .cloned();
-    // One id per account on every side: the smaller one (ids carry no age, but every side picks the same).
-    let keep = match &here {
-        Some(h) if h.id < b.profile.id => h.id.clone(),
-        _ => b.profile.id.clone(),
-    };
-    let folded = here.as_ref().map(|h| h.id.clone()).filter(|id| *id != keep);
-    // This side's own secrets for the account, when it is the open profile here.
+        .map(|p| &p.id)
+        .chain([&b.profile.id])
+        .min()
+        .unwrap()
+        .clone();
+    // The settings to compare with: the newest copy here (on a tie the first, as fold_duplicates).
+    let here = matches.iter().rev().max_by_key(|p| p.updated_at).cloned();
+    let folded: Vec<String> = matches
+        .iter()
+        .map(|p| p.id.clone())
+        .filter(|id| *id != keep)
+        .collect();
+    // This side's own secrets for the account, when one of its copies is the open profile here.
     let known = s
         .profile
         .as_ref()
-        .filter(|p| here.as_ref().is_some_and(|h| h.id == p.id));
+        .filter(|p| matches.iter().any(|h| h.id == p.id));
     let newer = here
         .as_ref()
         .is_none_or(|h| b.profile.updated_at > h.updated_at || h.source == SourceKind::None);
@@ -1100,10 +1109,10 @@ fn apply_profile(local: &Local, mut b: ProfileBundle) -> Result<Option<AppliedPr
     if kept.account.is_empty() {
         kept.account = b.profile.account.clone();
     }
-    if here.as_ref() != Some(&kept) {
+    if matches.iter().find(|p| p.id == keep) != Some(&kept) {
         library::put_profile(dir, &kept)?;
     }
-    if let Some(old) = &folded {
+    for old in &folded {
         library::fold_profile(dir, old, &keep)?;
     }
     let (services, services_updated_at) = merge_services(known, &b);
@@ -1979,6 +1988,36 @@ mod tests {
             .any(|f| f["key"] == key)
     }
 
+    /// Bug: an older host kept every app's id in profiles.json beside its own. An app sending one of those stale ids
+    /// matched only that entry, so the host's own copy stayed live too and the host flipped ids at every sync. All
+    /// copies here fold into the smallest id, and every folded id is reported (HostFile::store follows it).
+    #[test]
+    fn every_copy_of_the_account_here_folds_into_one() {
+        let host = shared("h", "p4", Some("live:4"), 100);
+        // The stale entry: never opened on the host, so its account isn't known there.
+        let stale = Profile {
+            account: String::new(),
+            ..library::load_profiles(&host.dir).unwrap()[0].clone()
+        };
+        library::put_profile(
+            &host.dir,
+            &Profile {
+                id: "p3".into(),
+                ..stale
+            },
+        )
+        .unwrap();
+        let app = shared("a", "p3", Some("live:3"), 200);
+        let at_host = apply(&host, &app.me, None, snapshot(&app).unwrap())
+            .unwrap()
+            .profile
+            .unwrap();
+        assert_eq!(ids(&host), ["p3"]);
+        assert_eq!(at_host.profile.id, "p3");
+        assert_eq!(at_host.folded, ["p4"]);
+        assert!(has_favourite(&host, "p3", "live:3") && has_favourite(&host, "p3", "live:4"));
+    }
+
     /// One provider set up on two devices has two ids. A sync makes it one account on both (owner decision): the
     /// smaller id survives everywhere (so devices and the host converge on one), with both sides' user data and the
     /// newer settings; the other id is gone. Then removals travel: the account removed on one side goes on the other
@@ -2002,8 +2041,8 @@ mod tests {
             assert!(has_favourite(side, "p1", "live:1") && has_favourite(side, "p1", "live:2"));
         }
         // b's own profile gave way: the app moves its login and tokens over (Devices._store) and reopens p1.
-        assert_eq!(at_a.folded, None);
-        assert_eq!(at_b.folded.as_deref(), Some("p2"));
+        assert!(at_a.folded.is_empty());
+        assert_eq!(at_b.folded, ["p2"]);
         assert!(!b.dir.join("profiles/p2.db").exists());
         assert!(b.dir.join("profiles/p1.db").exists());
 

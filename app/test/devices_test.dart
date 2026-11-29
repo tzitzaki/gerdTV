@@ -488,6 +488,7 @@ void main() {
         services: {},
         servicesUpdatedAt: {},
         added: false,
+        folded: [],
       );
     await session.devices.exchange(c, addr: '');
     expect(await session.secrets.read('p1'), ['u', 'p']);
@@ -535,7 +536,7 @@ void main() {
         services: {'simkl': 's', 'trakt': ''},
         servicesUpdatedAt: {'simkl': 7, 'trakt': 8},
         added: false,
-        folded: 'p2',
+        folded: ['p2'],
       );
     await session.devices.exchange(c, addr: '');
     expect(storage.items['gerdtv.profile.p1'], '["u","p"]');
@@ -572,6 +573,7 @@ void main() {
           services: {},
           servicesUpdatedAt: {},
           added: true,
+          folded: [],
         );
       // The login can't be stored: the sync fails with that reason, but the device is remembered (its new key is
       // only sent once; without it the pairing would need a new code).
@@ -620,6 +622,7 @@ void main() {
             services: {},
             servicesUpdatedAt: {},
             added: false,
+            folded: [],
           ),
         ),
       );

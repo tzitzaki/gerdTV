@@ -219,9 +219,9 @@ class AppliedProfileInfo {
   final Map<String, PlatformInt64> servicesUpdatedAt;
   final bool added;
 
-  /// This device's profile of the same account that gave way to `profile`: the app moves its secrets over and
-  /// reopens `profile` when it was open.
-  final String? folded;
+  /// This device's profiles of the same account that gave way to `profile`: the app moves their secrets over and
+  /// reopens `profile` when one of them was open.
+  final List<String> folded;
 
   const AppliedProfileInfo({
     required this.profile,
@@ -230,7 +230,7 @@ class AppliedProfileInfo {
     required this.services,
     required this.servicesUpdatedAt,
     required this.added,
-    this.folded,
+    required this.folded,
   });
 
   @override

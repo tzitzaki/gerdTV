@@ -348,7 +348,7 @@ void main() {
       keysChanged: false,
       profile: profile('c'),
       loginChanged: false,
-      folded: 'a',
+      folded: ['a'],
     );
     expect(s.profile!.id, 'c');
     // A profile that isn't open removed on another device: the picker's list loses it too (else picking it fails).
@@ -369,7 +369,7 @@ void main() {
         keysChanged: false,
         profile: profile('d'),
         loginChanged: false,
-        folded: 'c',
+        folded: ['c'],
       ),
       throwsA(contains('no login here')),
     );

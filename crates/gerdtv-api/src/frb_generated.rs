@@ -7262,7 +7262,7 @@ impl SseDecode for crate::api::pairing::AppliedProfileInfo {
         let mut var_servicesUpdatedAt =
             <std::collections::HashMap<String, i64>>::sse_decode(deserializer);
         let mut var_added = <bool>::sse_decode(deserializer);
-        let mut var_folded = <Option<String>>::sse_decode(deserializer);
+        let mut var_folded = <Vec<String>>::sse_decode(deserializer);
         return crate::api::pairing::AppliedProfileInfo {
             profile: var_profile,
             login: var_login,
@@ -10676,7 +10676,7 @@ impl SseEncode for crate::api::pairing::AppliedProfileInfo {
         <std::collections::HashMap<String, String>>::sse_encode(self.services, serializer);
         <std::collections::HashMap<String, i64>>::sse_encode(self.services_updated_at, serializer);
         <bool>::sse_encode(self.added, serializer);
-        <Option<String>>::sse_encode(self.folded, serializer);
+        <Vec<String>>::sse_encode(self.folded, serializer);
     }
 }
 

@@ -163,7 +163,7 @@ impl HostFile {
         }
         if let Some(p) = &a.profile {
             match &mut self.secrets.profile {
-                Some(mine) if mine.id == p.profile.id || p.folded.as_ref() == Some(&mine.id) => {
+                Some(mine) if mine.id == p.profile.id || p.folded.contains(&mine.id) => {
                     mine.id = p.profile.id.clone();
                     if let Some(login) = &p.login {
                         mine.login = login.clone();

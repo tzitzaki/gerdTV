@@ -427,7 +427,7 @@ fn what_a_sync_brings_is_kept_with_one_profile_per_account() {
             services: [("trakt".to_string(), "x".to_string())].into(),
             services_updated_at: [("trakt".to_string(), 5)].into(),
             added: true,
-            folded: None,
+            folded: vec![],
         }),
         removed: vec![],
         app_settings: false,
@@ -457,7 +457,7 @@ fn what_a_sync_brings_is_kept_with_one_profile_per_account() {
     // The same account under another id (an app set it up itself): the host keeps one id per account, the smaller
     // one the sync chose (pairing.rs folded the host's p1 into p0), and its own login, not a flip to whatever came last.
     let mut p0 = applied("p0", None, None);
-    p0.profile.as_mut().unwrap().folded = Some("p1".into());
+    p0.profile.as_mut().unwrap().folded = vec!["p1".into()];
     f.store(&p0);
     let p = f.secrets.profile.clone().unwrap();
     assert_eq!((p.id.as_str(), p.login[0].as_str()), ("p0", "came-p1"));

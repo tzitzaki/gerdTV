@@ -6325,7 +6325,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       services: dco_decode_Map_String_String_None(arr[3]),
       servicesUpdatedAt: dco_decode_Map_String_i_64_None(arr[4]),
       added: dco_decode_bool(arr[5]),
-      folded: dco_decode_opt_String(arr[6]),
+      folded: dco_decode_list_String(arr[6]),
     );
   }
 
@@ -7863,7 +7863,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_services = sse_decode_Map_String_String_None(deserializer);
     var var_servicesUpdatedAt = sse_decode_Map_String_i_64_None(deserializer);
     var var_added = sse_decode_bool(deserializer);
-    var var_folded = sse_decode_opt_String(deserializer);
+    var var_folded = sse_decode_list_String(deserializer);
     return AppliedProfileInfo(
       profile: var_profile,
       login: var_login,
@@ -9794,7 +9794,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_Map_String_String_None(self.services, serializer);
     sse_encode_Map_String_i_64_None(self.servicesUpdatedAt, serializer);
     sse_encode_bool(self.added, serializer);
-    sse_encode_opt_String(self.folded, serializer);
+    sse_encode_list_String(self.folded, serializer);
   }
 
   @protected
