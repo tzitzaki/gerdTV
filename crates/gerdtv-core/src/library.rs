@@ -404,24 +404,28 @@ fn remove_db_files(dir: &Path, id: &str) {
     for backup in db::backups(&db_path(dir, id)) {
         let _ = std::fs::remove_file(backup);
     }
+    for (_, copy) in db::fold_copies(&db_path(dir, id)) {
+        let _ = std::fs::remove_file(copy);
+    }
 }
 
 /// Folds profile `from` into `into`, the same account under two ids (a sync, pairing.rs; or [fold_duplicates]): the
 /// user data of `from` moves into `into`'s database, then `from` goes without a removal mark (that would remove the
 /// account itself on the other devices). When `into` has no database yet, `from`'s is copied whole (catalogue, guide
 /// and user data: nothing to fetch again); else only its user data is merged in, and `from`'s database is first copied
-/// to `profiles/<into>.db.bak-<time>` (data safety; the same account, so it is `into`'s newest backup, kept like any
-/// other until a newer one exists and `into` opens sound, db.rs prune_backups). Nothing of `from` stays: its own
-/// backups go too, since `from` never opens again to prune them. `into`'s entry in profiles.json is the caller's to
-/// write first.
+/// to `profiles/<into>.db.fold-<from>-<time>` (data safety; kept 30 days, db.rs fold_copies). Not a `.bak-` backup:
+/// `into` may migrate as it opens here (its first start after an update), and only its newest backup is kept, so the
+/// migration's copy would replace `from`'s. `into` opens (and so migrates) before the copy is written, and the copy's
+/// name holds `from`, so two folds within a second don't collide. Nothing else of `from` stays: its own backups go too,
+/// since `from` never opens again to prune them. `into`'s entry in profiles.json is the caller's to write first.
 pub fn fold_profile(dir: &Path, from: &str, into: &str) -> Result<()> {
     let (src_path, dst_path) = (db_path(dir, from), db_path(dir, into));
     if src_path.exists() {
         let src = db::open(&src_path)?;
         if dst_path.exists() {
-            let backup = dst_path.with_extension(format!("db.bak-{}", now()));
-            src.execute("VACUUM INTO ?1", [backup.to_string_lossy()])?;
-            let mut dst = db::open(&dst_path)?;
+            let mut dst = db::open(&dst_path)?; // migrates first, so its own backup is written before the copy
+            let copy = dst_path.with_extension(format!("db.fold-{from}-{}", now()));
+            src.execute("VACUUM INTO ?1", [copy.to_string_lossy()])?;
             crate::userdata::import(&mut dst, &crate::userdata::export(&src)?)
                 .map_err(std::io::Error::other)?;
         } else {
@@ -438,7 +442,8 @@ pub fn fold_profile(dir: &Path, from: &str, into: &str) -> Result<()> {
 /// others are folded into it ([fold_profile]). Returns (from, into, newest) per folded profile, for the app to move
 /// its secrets: `newest` when `from` gave the settings, so its login goes with them (one account, but the password
 /// may have been changed on that copy only; the old one would be refused). Debugging: nothing folds while `account`
-/// stays "" (no login stored for that profile).
+/// stays "" (no login stored for that profile). A fold that fails is logged and left for the next start, and the
+/// others still go ahead and are returned: the app must move the secrets of every fold that happened.
 pub fn fold_duplicates(
     dir: &Path,
     logins: &std::collections::BTreeMap<String, Vec<String>>,
@@ -472,8 +477,10 @@ pub fn fold_duplicates(
         kept.id = into.clone();
         put_profile(dir, &kept)?;
         for p in &same[1..] {
-            fold_profile(dir, &p.id, &into)?;
-            folded.push((p.id.clone(), into.clone(), p.id == newest.id));
+            match fold_profile(dir, &p.id, &into) {
+                Ok(()) => folded.push((p.id.clone(), into.clone(), p.id == newest.id)),
+                Err(e) => tracing::warn!("profile {} not folded into {into}: {e}", p.id),
+            }
         }
     }
     Ok(folded)
@@ -2027,14 +2034,19 @@ mod tests {
         );
     }
 
-    /// Self-heal at start: two profiles of one account become the smaller id with the newest settings and both
-    /// databases' user data; the other's database is copied aside first. Another account stays.
+    /// Self-heal at start: three profiles of one account become the smaller id with the newest settings and all
+    /// databases' user data; the others' databases are copied aside first. Another account stays. The kept one is
+    /// still at schema 11 (the first start after the update): its migration copy and both fold copies all survive.
     #[test]
     fn duplicates_fold_into_one_profile() {
         let dir = tempdir("fold");
         let server = "http://xc.example.invalid";
         let login = vec!["bob".to_string(), "pw".to_string()];
-        for (id, name, at, fav) in [("pb", "Newer", 20, "live:2"), ("pa", "Older", 10, "live:1")] {
+        for (id, name, at, fav) in [
+            ("pb", "Newer", 20, "live:2"),
+            ("pa", "Older", 10, "live:1"),
+            ("pc", "Oldest", 5, "live:3"),
+        ] {
             let p = Profile {
                 id: id.into(),
                 name: name.into(),
@@ -2051,17 +2063,32 @@ mod tests {
             let lib = Library::open(&dir, id, opened_with).unwrap();
             lib.set_favourite(fav, true).unwrap();
         }
+        {
+            // pa as version 11 left it: no `removed` table yet (12 adds it).
+            let c = rusqlite::Connection::open(dir.join("profiles/pa.db")).unwrap();
+            c.execute_batch(
+                "DROP TABLE removed; UPDATE meta SET value = '11' WHERE key = 'schema'",
+            )
+            .unwrap();
+        }
         // pb's migration backup from an older version: pb never opens again, so the fold must not leave it behind.
         std::fs::copy(dir.join("profiles/pb.db"), dir.join("profiles/pb.db.bak-1")).unwrap();
         let other = save_profile(&dir, profile(SourceKind::Xtream, server)).unwrap();
         let logins = std::collections::BTreeMap::from([
             ("pa".to_string(), login.clone()),
             ("pb".to_string(), login.clone()),
+            ("pc".to_string(), login.clone()),
             (other.id.clone(), vec!["amy".to_string(), "pw".to_string()]),
         ]);
         let folded = fold_duplicates(&dir, &logins).unwrap();
-        // pb gave the newest settings, so the app takes its login along (Session.moveSecrets).
-        assert_eq!(folded, [("pb".to_string(), "pa".to_string(), true)]);
+        // pb gave the newest settings, so the app takes its login along (Session.moveSecrets); pc's only fills gaps.
+        assert_eq!(
+            folded,
+            [
+                ("pb".to_string(), "pa".to_string(), true),
+                ("pc".to_string(), "pa".to_string(), false)
+            ]
+        );
         let all = load_profiles(&dir).unwrap();
         let pa = all.iter().find(|p| p.id == "pa").unwrap();
         assert_eq!((pa.name.as_str(), pa.updated_at), ("Newer", 20));
@@ -2074,13 +2101,20 @@ mod tests {
             .unwrap()
             .export_user_data()
             .unwrap();
-        assert!(data.contains("live:1") && data.contains("live:2"));
-        assert!(!dir.join("profiles/pb.db").exists());
-        // pb's copy is kept as pa's newest backup (one per profile, pruned like any once a newer one exists), and
-        // nothing of pb stays.
+        assert!(
+            ["live:1", "live:2", "live:3"]
+                .iter()
+                .all(|f| data.contains(f))
+        );
+        assert!(!dir.join("profiles/pb.db").exists() && !dir.join("profiles/pc.db").exists());
+        // pa's migration copy, and pb's and pc's fold copies (all within one second), and nothing else of pb.
         assert!(db::backups(&dir.join("profiles/pb.db")).is_empty());
         assert_eq!(db::backups(&dir.join("profiles/pa.db")).len(), 1);
+        assert_eq!(db::fold_copies(&dir.join("profiles/pa.db")).len(), 2);
         assert!(fold_duplicates(&dir, &logins).unwrap().is_empty(), "once");
+        // Removing pa takes its fold copies along.
+        delete_profile(&dir, "pa").unwrap();
+        assert!(db::fold_copies(&dir.join("profiles/pa.db")).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

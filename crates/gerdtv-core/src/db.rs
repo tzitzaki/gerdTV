@@ -268,6 +268,11 @@ pub fn open(path: &Path) -> Result<Connection> {
     }
     if path != Path::new(":memory:") {
         prune_backups(&conn, path);
+        for (at, copy) in fold_copies(path) {
+            if at < unix_now() - FOLD_COPY_DAYS * 86_400 {
+                let _ = std::fs::remove_file(copy); // tried again at the next open
+            }
+        }
     }
     Ok(conn)
 }
@@ -311,6 +316,33 @@ pub fn backups(path: &Path) -> Vec<PathBuf> {
         .collect();
     found.sort();
     found.into_iter().map(|(_, p)| p).collect()
+}
+
+/// How long the copy of a profile folded into another stays ([fold_copies]): long enough to notice a bad merge.
+const FOLD_COPY_DAYS: i64 = 30;
+
+/// The copies of profiles folded into the database at `path` (`<name>.db.fold-<from id>-<unix seconds>`, written by
+/// library.rs fold_profile), with their times. Not backups of `path` itself: [prune_backups] keeps only the newest
+/// backup, which would drop a fold's copy at the next migration; these go after [FOLD_COPY_DAYS] instead.
+pub fn fold_copies(path: &Path) -> Vec<(i64, PathBuf)> {
+    let Some(prefix) = path
+        .file_name()
+        .map(|n| format!("{}.fold-", n.to_string_lossy()))
+    else {
+        return Vec::new();
+    };
+    path.parent()
+        .and_then(|dir| std::fs::read_dir(dir).ok())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let at = name.strip_prefix(&prefix)?.rsplit('-').next()?;
+            let digits = !at.is_empty() && at.bytes().all(|b| b.is_ascii_digit());
+            Some((at.parse().ok().filter(|_| digits)?, e.path()))
+        })
+        .collect()
 }
 
 /// Deletes all but the newest backup (owner decision), and only while the opened database is sound: a damaged one may
