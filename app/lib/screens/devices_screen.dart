@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
 import '../platform/platform_bridge.dart';
+import '../services/nearby_search.dart';
 import '../services/session.dart';
 import '../src/rust/api/pairing.dart';
 import '../theme.dart';
@@ -419,8 +420,11 @@ class NearbyDevices extends StatefulWidget {
 }
 
 class _NearbyDevicesState extends State<NearbyDevices> {
-  List<FoundDevice>? _found;
-  bool _searching = false;
+  /// Rounds of mDNS while this list is open (nearby_search.dart says why one round misses devices).
+  late final _search = NearbySearch<FoundDevice>(
+    widget.session.devices.discover,
+    (f) => f.device.id,
+  );
 
   /// The device picked from the list, waiting for its code.
   FoundDevice? _picked;
@@ -429,26 +433,14 @@ class _NearbyDevicesState extends State<NearbyDevices> {
   @override
   void initState() {
     super.initState();
-    unawaited(_search());
+    unawaited(_search.start());
   }
 
   @override
   void dispose() {
     _code.dispose();
+    _search.dispose();
     super.dispose();
-  }
-
-  Future<void> _search() async {
-    setState(() => _searching = true);
-    final found = await widget.session.devices.discover().catchError(
-      (_) => <FoundDevice>[],
-    );
-    if (mounted) {
-      setState(() {
-        _found = found;
-        _searching = false;
-      });
-    }
   }
 
   Future<void> _connect() async {
@@ -494,6 +486,15 @@ class _NearbyDevicesState extends State<NearbyDevices> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge([_search.found, _search.searching]),
+      builder: (context, _) => _list(l10n),
+    );
+  }
+
+  Widget _list(AppLocalizations l10n) {
+    final found = _search.found.value;
+    final searching = _search.searching.value;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -505,8 +506,8 @@ class _NearbyDevicesState extends State<NearbyDevices> {
             title: Text(l10n.devicesScanCamera),
             onTap: () => _scan(l10n),
           ),
-        if (_searching) const LinearProgressIndicator(),
-        for (final f in _found ?? const <FoundDevice>[])
+        if (searching) const LinearProgressIndicator(),
+        for (final f in found ?? const <FoundDevice>[])
           ListTile(
             key: Key('devices.found.${f.device.id}'),
             leading: const Icon(Icons.devices_other),
@@ -515,7 +516,7 @@ class _NearbyDevicesState extends State<NearbyDevices> {
             selected: _picked?.device.id == f.device.id,
             onTap: () => setState(() => _picked = f),
           ),
-        if (_found != null && _found!.isEmpty && !_searching)
+        if (found != null && found.isEmpty && !searching)
           ListTile(title: Text(l10n.devicesNoneFound)),
         if (_picked != null)
           Padding(
@@ -550,8 +551,8 @@ class _NearbyDevicesState extends State<NearbyDevices> {
           leading: const Icon(Icons.refresh),
           title: Text(l10n.devicesSearch),
           subtitle: Text(l10n.devicesScanHint),
-          enabled: !_searching,
-          onTap: _search,
+          enabled: !searching,
+          onTap: _search.start,
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(

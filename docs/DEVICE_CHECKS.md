@@ -25,7 +25,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Your data: Export saves a JSON file where the dialog says; Import of that file on another Mac adds the favourites and reminders.
 - Media keys: with gerdTV playing, the keyboard's play/pause and Control Center pause and resume it, also with another app in front.
 - Recordings: Record on a programme writes a .ts into Settings → Playback → Recordings folder; TV → Recordings plays and deletes it.
-- Cast: tune sheet → Cast to a device lists the Shield; a channel and a movie play there; the bar's play/pause and Stop work.
+- Cast: tune sheet → Cast to a device lists the Shield every time (within 12 s); a channel and a movie play there; the bar's play/pause and Stop work.
 - Deinterlacing on: an interlaced HD channel shows no combed edges and still plays smoothly; off again: as before.
 - Subtitles online (with your OpenSubtitles key): Find subtitles online lists German ones for a movie; a tap shows them in the picture.
 - Compact look: Settings shows seven categories with one card open; the provider's ⋮ edits it; rows are tighter; the player's top bar fades after 3 s.

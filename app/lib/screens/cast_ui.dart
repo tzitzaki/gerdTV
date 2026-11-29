@@ -1,10 +1,13 @@
 // Google Cast in the app (services/casting.dart): the device picker from the player, and the bar that remote-controls
 // what casts (below every screen, like the now-playing bar).
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
 import '../services/casting.dart';
+import '../services/nearby_search.dart';
 import '../services/session.dart';
 import '../src/rust/api/cast.dart';
 import '../src/rust/api/library.dart';
@@ -32,9 +35,25 @@ class _CastSheet extends StatefulWidget {
 }
 
 class _CastSheetState extends State<_CastSheet> {
-  late Future<List<CastDeviceInfo>> _found = widget.session.casting.find();
+  /// Rounds of mDNS while the sheet is open (nearby_search.dart says why one round misses devices).
+  late final _search = NearbySearch<CastDeviceInfo>(
+    widget.session.casting.find,
+    (d) => d.host,
+  );
   String? _error;
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_search.start());
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   bool get _noted {
     final dir = widget.session.appDir;
@@ -71,10 +90,11 @@ class _CastSheetState extends State<_CastSheet> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return SafeArea(
-      child: FutureBuilder<List<CastDeviceInfo>>(
-        future: _found,
-        builder: (context, snap) {
-          final list = snap.data;
+      child: ListenableBuilder(
+        listenable: Listenable.merge([_search.found, _search.searching]),
+        builder: (context, _) {
+          final list = _search.found.value;
+          final searching = _search.searching.value;
           return SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -89,32 +109,24 @@ class _CastSheetState extends State<_CastSheet> {
                     key: const Key('cast.search'),
                     tooltip: l10n.castSearch,
                     icon: const Icon(Icons.refresh),
-                    onPressed: _busy
-                        ? null
-                        : () => setState(
-                            () => _found = widget.session.casting.find(),
-                          ),
+                    onPressed: _busy || searching ? null : _search.start,
                   ),
                 ),
-                if (_busy || list == null)
+                // Found devices show as they answer, while the search goes on below them.
+                for (final d in list ?? const <CastDeviceInfo>[])
+                  ListTile(
+                    key: Key('cast.device.${d.host}'),
+                    leading: const Icon(Icons.cast),
+                    title: Text(d.name),
+                    onTap: _busy ? null : () => _cast(d),
+                  ),
+                if (_busy || searching)
                   const Padding(
                     padding: EdgeInsets.all(Tokens.space * 2),
                     child: LinearProgressIndicator(),
                   )
-                else if (snap.hasError || list.isEmpty)
-                  ListTile(
-                    title: Text(
-                      snap.hasError ? '${snap.error}' : l10n.castNone,
-                    ),
-                  )
-                else
-                  for (final d in list)
-                    ListTile(
-                      key: Key('cast.device.${d.host}'),
-                      leading: const Icon(Icons.cast),
-                      title: Text(d.name),
-                      onTap: () => _cast(d),
-                    ),
+                else if (list != null && list.isEmpty)
+                  ListTile(title: Text(l10n.castNone)),
                 if (_error != null)
                   ListTile(
                     title: Text(
