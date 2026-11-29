@@ -61,14 +61,19 @@ class UpdateBar extends StatelessWidget {
                       style: TextStyle(color: scheme.onPrimaryContainer),
                     ),
                   ),
+                  // The bar's own foreground: the default primary text was nearly invisible on primaryContainer.
                   TextButton(
                     key: const Key('update.bar.action'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: scheme.onPrimaryContainer,
+                    ),
                     onPressed: u.busy.value ? null : action,
                     child: Text(label),
                   ),
                   IconButton(
                     key: const Key('update.bar.close'),
                     tooltip: l10n.close,
+                    color: scheme.onPrimaryContainer,
                     icon: const Icon(Icons.close),
                     onPressed: () => u.dismissed.value = update.version,
                   ),

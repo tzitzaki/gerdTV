@@ -1,6 +1,7 @@
 // New, because nothing owned it: gerdTV tells about a new version by itself. A version found by the update check
 // shows the bar under the app with this platform's step; closing it hides it for that version, and a newer one
 // shows it again. The checks themselves (signature, version, platform) are the core's tests (update.rs).
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/screens/update_bar.dart';
@@ -48,6 +49,29 @@ void main() {
       expect(find.text('Version 0.991231.1 is available'), findsOneWidget);
       // Not fetched yet (the test runs as Linux): the step fetches first.
       expect(find.text('Download'), findsOneWidget);
+      // Readable on the bar's colour: the step and the close button use its foreground (the button's default
+      // primary-coloured text was nearly invisible on the iPhone).
+      final bar = Theme.of(
+        tester.element(find.byKey(const Key('update.bar'))),
+      ).colorScheme.onPrimaryContainer;
+      final step = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.byKey(const Key('update.bar.action')),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(step.text.style?.color, bar);
+      expect(
+        IconTheme.of(
+          tester.element(
+            find.descendant(
+              of: find.byKey(const Key('update.bar.close')),
+              matching: find.byType(Icon),
+            ),
+          ),
+        ).color,
+        bar,
+      );
       await tester.tap(find.byKey(const Key('update.bar.close')));
       await tester.pump();
       expect(find.byKey(const Key('update.bar')), findsNothing);
