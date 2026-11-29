@@ -1115,8 +1115,11 @@ fn apply_profile(local: &Local, mut b: ProfileBundle) -> Result<Option<AppliedPr
 
 /// The linked services' tokens to store here, and their times: per service the side that changed it later wins (an
 /// unlink as "", to delete), a missing time counting as 0; where neither side has a time (an older gerdTV, or set
-/// before services had one), a token only fills a gap. `here`: this side's secrets for the account when it is open; else what came is taken (an
-/// app keeps the tokens of profiles that aren't open, and can't compare them here).
+/// before services had one), a token only fills a gap. `here`: this side's secrets for the account when it is open.
+/// Else (an app syncing a profile it has but hasn't open) every token that came is taken with its time and an unlink
+/// that came is dropped. That is not newer-wins: LocalInfo carries only the open profile's tokens and times, so a
+/// newer token stored here for that profile is overwritten by an older one that came (rare: auto-sync sends a change
+/// once it settles, while its profile is still open).
 fn merge_services(
     here: Option<&ProfileSecrets>,
     b: &ProfileBundle,
