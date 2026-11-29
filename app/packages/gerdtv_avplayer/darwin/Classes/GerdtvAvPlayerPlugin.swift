@@ -46,6 +46,9 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
   private var subtitles: AVMediaSelectionGroup?
   private var groupsLoading = false
   private var inBackground = false
+  /// Leaving the app floats the channel by itself (setFloating). iOS may report the window's start only after the
+  /// background notice: armed, the layer keeps the player there, or the window froze with sound on.
+  private var armed = false
   /// Why the window closes, so only the user's X ends playback ("pipClosed"): its restore button, or gerdTV itself.
   private var restoring = false
   private var ownStop = false
@@ -124,7 +127,8 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
     case "setFloating":
       #if os(iOS)
         // Dart decides (lib/player/floating.dart); mpv's picture has a PiP of its own (ios/Runner/AppDelegate.swift).
-        pip?.canStartPictureInPictureAutomaticallyFromInline = args["on"] as? Bool ?? false
+        armed = args["on"] as? Bool ?? false
+        pip?.canStartPictureInPictureAutomaticallyFromInline = armed
       #endif
       result(nil)
     case "startPip":
@@ -184,6 +188,7 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
     stateTimer = nil
     stopPip()
     #if os(iOS)
+      armed = false
       pip?.canStartPictureInPictureAutomaticallyFromInline = false
     #endif
     player?.pause()
@@ -343,6 +348,13 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
     failedToStartPictureInPictureWithError error: Error
   ) {
     NSLog("GerdtvAvPlayer: PiP failed: \(error.localizedDescription)")
+    #if os(iOS)
+      // Kept for an armed start that didn't come: let go now so iOS doesn't pause the sound (as without PiP).
+      if inBackground, let player {
+        layer?.player = nil
+        player.play()
+      }
+    #endif
   }
 
   public func pictureInPictureController(
@@ -358,8 +370,10 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterTexture
 
   private func enteredBackground() {
     inBackground = true
-    // Without PiP, a player still shown by a layer is paused by iOS in the background: let go of it.
-    if pip?.isPictureInPictureActive != true {
+    // Without PiP, a player still shown by a layer is paused by iOS in the background: let go of it. Not while armed:
+    // the window may start just after this notice and needs the player in its layer.
+    NSLog("GerdtvAvPlayer: background, PiP \(pip?.isPictureInPictureActive == true), armed \(armed)")
+    if pip?.isPictureInPictureActive != true && !armed {
       layer?.player = nil
     }
   }
