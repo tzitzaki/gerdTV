@@ -755,7 +755,7 @@ mod tests {
     fn removals_travel_newer_wins() {
         let mut ours = db();
         ours.execute_batch(
-            "INSERT INTO favourites VALUES ('live:9', 10), ('live:8', 50);
+            "INSERT INTO favourites VALUES ('live:9', 10), ('live:8', 50), ('live:6', 40);
              INSERT INTO hidden_groups VALUES (0, '12', 10);
              INSERT INTO reminders VALUES ('live:1', 6000, 8600, 'News', 10);
              INSERT INTO removed VALUES ('favourites', 'movie:7', '', 150), ('resume', 'movie:7', '', 100);",
@@ -766,7 +766,8 @@ mod tests {
         theirs
             .execute_batch(
                 "INSERT INTO removed VALUES ('favourites', 'live:9', '', 20), ('favourites', 'live:8', '', 40),
-                    ('reminders', 'live:1', '6000', 30), ('a_table_from_later', 'x', '', 99);",
+                    ('favourites', 'live:6', '', 40), ('reminders', 'live:1', '6000', 30),
+                    ('a_table_from_later', 'x', '', 99);",
             )
             .unwrap();
         let n = import(&mut ours, &export(&theirs).unwrap()).unwrap();
@@ -800,7 +801,28 @@ mod tests {
             "theirs, never removed"
         );
         assert!(has("SELECT 1 FROM hidden_groups WHERE updated_at = 180"));
-        assert_eq!(n.removed, 2, "live:9 and the reminder");
+        // A tie goes to the removal, on both sides (take_removal and not_removed), so two devices never differ.
+        assert!(
+            !has("SELECT 1 FROM favourites WHERE key = 'live:6'"),
+            "added and removed at the same second: removed"
+        );
+        let mut back = db();
+        back.execute_batch("INSERT INTO removed VALUES ('favourites', 'live:6', '', 40);")
+            .unwrap();
+        let added = db();
+        added
+            .execute_batch("INSERT INTO favourites VALUES ('live:6', 40);")
+            .unwrap();
+        import(&mut back, &export(&added).unwrap()).unwrap();
+        let back_has: bool = back
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM favourites WHERE key = 'live:6')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(!back_has, "the other direction doesn't bring it back");
+        assert_eq!(n.removed, 3, "live:9, live:6 and the reminder");
         // The removals are kept here, so a third side that still has the rows loses them too.
         let mut third = db();
         third
