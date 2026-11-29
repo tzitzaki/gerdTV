@@ -7167,12 +7167,14 @@ impl SseDecode for crate::api::pairing::AppliedProfileInfo {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_profile = <crate::api::library::ProfileInfo>::sse_decode(deserializer);
         let mut var_login = <Option<Vec<String>>>::sse_decode(deserializer);
+        let mut var_incomingLogin = <Vec<String>>::sse_decode(deserializer);
         let mut var_services =
             <std::collections::HashMap<String, String>>::sse_decode(deserializer);
         let mut var_added = <bool>::sse_decode(deserializer);
         return crate::api::pairing::AppliedProfileInfo {
             profile: var_profile,
             login: var_login,
+            incoming_login: var_incomingLogin,
             services: var_services,
             added: var_added,
         };
@@ -9155,6 +9157,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::pairing::AppliedProfileInfo {
         [
             self.profile.into_into_dart().into_dart(),
             self.login.into_into_dart().into_dart(),
+            self.incoming_login.into_into_dart().into_dart(),
             self.services.into_into_dart().into_dart(),
             self.added.into_into_dart().into_dart(),
         ]
@@ -10457,6 +10460,7 @@ impl SseEncode for crate::api::pairing::AppliedProfileInfo {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::api::library::ProfileInfo>::sse_encode(self.profile, serializer);
         <Option<Vec<String>>>::sse_encode(self.login, serializer);
+        <Vec<String>>::sse_encode(self.incoming_login, serializer);
         <std::collections::HashMap<String, String>>::sse_encode(self.services, serializer);
         <bool>::sse_encode(self.added, serializer);
     }

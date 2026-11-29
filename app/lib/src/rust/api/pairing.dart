@@ -196,6 +196,10 @@ class AppliedProfileInfo {
   /// The login to store (None: unchanged).
   final List<String>? login;
 
+  /// The login that came, whatever its age: the app stores it when it has no login for this profile at all (a
+  /// profile left on disk without its secrets), the same fallback as the host's (gerdtv-host HostFile::store).
+  final List<String> incomingLogin;
+
   /// Linked services' tokens that were missing here.
   final Map<String, String> services;
   final bool added;
@@ -203,13 +207,18 @@ class AppliedProfileInfo {
   const AppliedProfileInfo({
     required this.profile,
     this.login,
+    required this.incomingLogin,
     required this.services,
     required this.added,
   });
 
   @override
   int get hashCode =>
-      profile.hashCode ^ login.hashCode ^ services.hashCode ^ added.hashCode;
+      profile.hashCode ^
+      login.hashCode ^
+      incomingLogin.hashCode ^
+      services.hashCode ^
+      added.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -218,6 +227,7 @@ class AppliedProfileInfo {
           runtimeType == other.runtimeType &&
           profile == other.profile &&
           login == other.login &&
+          incomingLogin == other.incomingLogin &&
           services == other.services &&
           added == other.added;
 }

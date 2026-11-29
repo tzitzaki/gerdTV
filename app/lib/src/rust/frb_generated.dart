@@ -6215,13 +6215,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AppliedProfileInfo dco_decode_applied_profile_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return AppliedProfileInfo(
       profile: dco_decode_profile_info(arr[0]),
       login: dco_decode_opt_list_String(arr[1]),
-      services: dco_decode_Map_String_String_None(arr[2]),
-      added: dco_decode_bool(arr[3]),
+      incomingLogin: dco_decode_list_String(arr[2]),
+      services: dco_decode_Map_String_String_None(arr[3]),
+      added: dco_decode_bool(arr[4]),
     );
   }
 
@@ -7675,11 +7676,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_profile = sse_decode_profile_info(deserializer);
     var var_login = sse_decode_opt_list_String(deserializer);
+    var var_incomingLogin = sse_decode_list_String(deserializer);
     var var_services = sse_decode_Map_String_String_None(deserializer);
     var var_added = sse_decode_bool(deserializer);
     return AppliedProfileInfo(
       profile: var_profile,
       login: var_login,
+      incomingLogin: var_incomingLogin,
       services: var_services,
       added: var_added,
     );
@@ -9501,6 +9504,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_profile_info(self.profile, serializer);
     sse_encode_opt_list_String(self.login, serializer);
+    sse_encode_list_String(self.incomingLogin, serializer);
     sse_encode_Map_String_String_None(self.services, serializer);
     sse_encode_bool(self.added, serializer);
   }

@@ -1738,7 +1738,21 @@ mod tests {
             p.incoming_login,
             vec!["user-there".to_string(), "pass-there".to_string()]
         );
-        for d in [&here.dir, &there.dir] {
+        // Equal times and nothing open here: the profile is on disk but its login isn't (a sync left half-applied,
+        // a profiles.json restored without secure storage). Neither newer nor added, so `login` stays None and the
+        // app stores `incoming_login` because it has no login for p1 (Devices._store); else the welcome screen stays.
+        let stale = Local {
+            secrets: LocalSecrets::default(),
+            ..side("stale", Some("p1"), None, 100)
+        };
+        let a = apply(&stale, &there.me, None, snapshot(&there).unwrap()).unwrap();
+        let p = a.profile.unwrap();
+        assert!(!p.added && p.login.is_none());
+        assert_eq!(
+            p.incoming_login,
+            vec!["user-there".to_string(), "pass-there".to_string()]
+        );
+        for d in [&here.dir, &there.dir, &stale.dir] {
             std::fs::remove_dir_all(d).unwrap();
         }
     }

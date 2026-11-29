@@ -61,6 +61,9 @@ pub struct AppliedProfileInfo {
     pub profile: ProfileInfo,
     /// The login to store (None: unchanged).
     pub login: Option<Vec<String>>,
+    /// The login that came, whatever its age: the app stores it when it has no login for this profile at all (a
+    /// profile left on disk without its secrets), the same fallback as the host's (gerdtv-host HostFile::store).
+    pub incoming_login: Vec<String>,
     /// Linked services' tokens that were missing here.
     pub services: HashMap<String, String>,
     pub added: bool,
@@ -179,6 +182,7 @@ impl From<core::Applied> for AppliedInfo {
             profile: a.profile.map(|p| AppliedProfileInfo {
                 profile: p.profile.into(),
                 login: p.login,
+                incoming_login: p.incoming_login,
                 services: p.services.into_iter().collect(),
                 added: p.added,
             }),
