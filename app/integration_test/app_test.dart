@@ -788,13 +788,32 @@ void main() {
     final done = session.recordings.list().single;
     expect(done.state, 'done');
     expect(File(done.file).lengthSync(), greaterThan(0));
+    // The TV list: the Favourites group first, the recordings below it (owner decision).
+    await waitFor(tester, find.byKey(const Key('browse.recordings')));
+    expect(
+      tester.getTopLeft(find.byKey(const Key('browse.favourites'))).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const Key('browse.recordings'))).dy,
+      ),
+    );
     await tester.runAsync(() => session.recordings.delete(done));
     expect(File(done.file).existsSync(), isFalse);
     expect(session.recordings.list(), isEmpty);
     await recDir.delete(recursive: true);
     debugPrint('JOURNEY: a recording ran, stopped and was deleted');
-    // The guide grid: Now, a running programme's sheet, Watch plays its channel.
+    // The guide grid: it opens on the favourites, with their programmes (a channel with a guide joins the one starred
+    // above), Now, a running programme's sheet, Watch plays its channel.
+    if (!session.favourites.contains(onChannel.key)) {
+      session.toggleFavourite(onChannel);
+    }
     await tapReady(tester, find.byKey(const Key('tv.guide')));
+    await waitFor(
+      tester,
+      find.byWidgetPredicate(
+        (w) =>
+            w is DropdownButton<CategoryInfo> && w.value?.name == 'Favourites',
+      ),
+    );
     await tapReady(tester, find.byKey(const Key('guide.now')));
     // The order, in the ⋮: it is Live TV's too; back to the provider's.
     for (final order in ['name_desc', 'provider']) {
@@ -803,11 +822,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(lib.setting(key: 'sort_live_items'), order);
     }
-    final running = find.byWidgetPredicate(
-      (w) =>
-          w.key is ValueKey<String> &&
-          (w.key! as ValueKey<String>).value.startsWith('guide.cell.'),
+    // The starred channel's running programme (an ended one beside it has no Watch without catch-up).
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final today = await tester.runAsync(
+      () => lib.guideWindow(keys: [onChannel!.key], from: now, to: now + 1),
     );
+    final onNow = today!.first.programmes.firstWhere(
+      (p) => p.start <= now && now < p.stop,
+    );
+    final running = find.byKey(Key('guide.cell.${onNow.id}'));
     await waitFor(tester, running.hitTestable());
     await tapReady(tester, running);
     lib.setSetting(key: 'player_buffer_readout', value: 'on');

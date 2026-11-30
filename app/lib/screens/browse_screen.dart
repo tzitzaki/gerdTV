@@ -131,8 +131,9 @@ class _BrowseScreenState extends State<BrowseScreen> {
                 session.syncing ? l10n.syncing : l10n.browseEmpty,
               );
             }
-            // The favourites of this section come first, as a group of their own (when there are any); movies and
-            // series show what was left part-way above them (refreshed whenever playback starts or stops).
+            // The favourites of this section come first, as a group of their own (when there are any; owner
+            // decision: above everything); below them movies and series show what was left part-way (refreshed
+            // whenever playback starts or stops), TV its recordings.
             return ListenableBuilder(
               listenable: Listenable.merge([
                 session.favouritesChanged,
@@ -175,12 +176,13 @@ class _BrowseScreenState extends State<BrowseScreen> {
                           ),
                         )
                       : resume;
-                  final skip = header == null ? 0 : 1;
+                  // Rows: Favourites (all[0] when n > 0), the header, then the rest of all.
+                  final at = n > 0 ? 1 : 0;
                   return ListView.builder(
-                    itemCount: all.length + skip,
+                    itemCount: all.length + (header == null ? 0 : 1),
                     itemBuilder: (context, row) {
-                      if (header != null && row == 0) return header;
-                      final i = row - skip;
+                      if (header != null && row == at) return header;
+                      final i = header != null && row > at ? row - 1 : row;
                       void open() => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => ItemsScreen(
