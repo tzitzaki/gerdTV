@@ -63,18 +63,18 @@ Things for the owner to look at on a real device; one line each, deleted once se
 
 ## Shield
 - Welcome (fresh install): QR, code and Skip on one screen, Skip focused; the phone's camera pairs (Wi-Fi, then mobile data via the host).
-- Provider form (Settings → Streaming → the provider's ⋮ → Add a provider): Up/Down move between all fields and the keyboard's Next goes on.
+- Text fields (Settings → Streaming → ⋮ → Add a provider, Settings' search): the arrows leave them; the keyboard opens only on OK; Next goes on.
 - Own engine: Player engine gerdTV, restart; HD channels play smoothly; the D-pad lifts tiles and reaches the sort button.
 - Install and remote: dark start (no white flash), sharp text (no grid or colour fringes), the wide logo banner on Home; D-pad reaches every field.
 - Movie page: OK on a movie opens its page with the muted trailer; OK plays, Trailer plays it with sound, Back returns.
 - Live TV: a channel plays with picture and sound; hardware decoding keeps HD channels smooth.
 - PiP: Home while a channel plays shows it in a corner window over the launcher; it keeps playing until Stop.
-- Guide: the D-pad reaches every row of Settings → Guide, each community guide chip, the offset list and the channels-without-guide screen.
+- Guide: the D-pad reaches every row of Settings → Guide, its chips and lists; during Refresh now lists and Settings stay responsive.
 - Plain HTTP: with a provider on http://, sync, logos, the guide and playback all still work (the cleartext config is gone).
 - Lists: the D-pad moves through tiles row by row, the mode toggle is reachable; holding OK on a channel adds it to Favourites, a short OK plays.
 - Search: Up reaches the section's search field; typed or spoken (its mic) words find channels of every group.
 - Guide grid: the D-pad moves between programme cells in all four directions, the focused one stays in view, OK opens its sheet.
-- Zapping: Up/Down, banner at the bottom; OK opens the list, Left from it Stop; Left skips 10 s back ("−0:10", Live), Right to now.
+- Zapping: Up/Down, banner at the bottom; OK opens the list, Left from it Stop; Left skips 10 s back, Right to now; the top bar fades after 3 s.
 - Updates: on an older release the bar's Install (after its background download) opens the system's installer and the new version starts.
 - Logo: picking another logo in Settings → Appearance changes the banner in the launcher row (if not, the banner stays the gTV wordmark).
 - Your data: Export says Downloads/gerdtv-….json; Import opens a file picker that reaches that file (if none opens, note the error shown).
@@ -83,8 +83,8 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Cast: Cast to a device lists Chromecast devices (multicast); a channel plays there via the provider or gerdTV's own stream.
 - Refresh rate on: a 50 fps channel switches the TV to 50 Hz (black for a moment), a 24 fps movie to 24 Hz, Stop goes back.
 - Home screen: Play Next shows a movie left part-way and goes when you remove it there; the gerdTV row shows channels; OK plays.
-- Remote: the last-channel key and Backspace go to the channel before and back; CH+ and CH− zap (if the remote has them).
+- Remote: Back goes from a section to the menu, then "Press Back again to exit" (2 s); last-channel key and CH+/CH− zap.
 - Own groups: holding a channel → Add to a group → New group; the group sits above the provider's, also in the guide; rename and move work.
 - Next episode: an episode played to its end counts down 10 s to the next one; Cancel keeps it; the episode gets its check mark.
 - Picture format: the tune sheet's Zoom fills a 4:3 channel's black bars; it stays for that channel after a restart.
-- Compact look: the D-pad opens each Settings card and the provider's ⋮; the player's top bar fades after 3 s and any key brings it back.
+- Settings: OK on a menu section, then Right goes into it (no frozen focus); every category, Devices and About too, shows cards.
