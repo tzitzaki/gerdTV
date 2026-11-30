@@ -38,8 +38,7 @@ void main() {
           policy: ReadingOrderTraversalPolicy(
             requestFocusCallback: revealFocus,
           ),
-          child: Shortcuts(
-            shortcuts: fieldDpadKeys,
+          child: FieldDpadKeys(
             child: BackKeys(navigator: session.navigatorKey, child: child!),
           ),
         ),

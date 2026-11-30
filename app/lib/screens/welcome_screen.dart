@@ -5,7 +5,7 @@
 // provider (Session.skipSetup); the login is then added in Settings → Streaming. Two quiet extras: "Get gerdTV for your
 // phone" unfolds this version's phone files as QRs (not on phones), and the devices found nearby (NearbyDevices) stay
 // faded until the remote or the pointer reaches them.
-// Remote: Skip takes the focus first; Up/Down walk the page (fieldDpadKeys in theme.dart), the scroll view follows.
+// Remote: Skip takes the focus first; Up/Down walk the page (FieldDpadKeys in theme.dart), the scroll view follows.
 // Debugging: no QR means Devices.startPairing failed or no local IP was found (pairLocalIp); the status line shows a
 // failed sync's reason (a profile that came but won't open: Session.afterDeviceSync), or that the other device had no
 // provider to hand over (devices.applied without a profile).

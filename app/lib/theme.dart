@@ -260,25 +260,74 @@ class BackKeys extends StatelessWidget {
   );
 }
 
-/// D-pad Up/Down (and the arrow keys) leave a text field for the control above or below, in every form (owner
-/// decision: one rule for the whole app). Without this the Shield's remote was stuck in the setup form's server field:
-/// Flutter's text-editing shortcuts (DefaultTextEditingShortcuts, above the app's builder) map Up/Down to caret moves
-/// inside a single-line field, so focus never left it. A Shortcuts wrapped around the navigator (MaterialApp.builder)
-/// sits deeper and wins. `ignoreTextFields: false` is needed: the default intent does nothing while a field is
-/// focused. Focus traversal's default request scrolls the new target into view. Left/Right stay the caret's; deeper
-/// bindings (the player's zap keys, a search's own shortcuts) still win over this one.
+/// The D-pad and the arrow keys leave a text field, in every form (owner decision: one rule for the whole app).
+/// Up/Down always leave for the control above or below; Left/Right leave only at the caret's edge (Left at the start,
+/// Right at the end, so an empty field lets both go) and move the caret everywhere else.
+/// Without this the Shield's remote was stuck in the setup form's server field, and Settings' search had no way back
+/// to the menu: Flutter's text-editing shortcuts (DefaultTextEditingShortcuts, above the app's builder) map the arrows
+/// to caret moves inside a single-line field, so focus never left it. This widget wraps the navigator
+/// (MaterialApp.builder), so its Shortcuts sit deeper and win. `ignoreTextFields: false` is needed: the default intent
+/// does nothing while a field is focused. Left/Right go through [_FieldEdgeAction], which is disabled away from the
+/// edge (and outside fields): a disabled action leaves the key unhandled, so the caret move or the normal directional
+/// focus above takes it. Focus traversal's default request scrolls the new target into view. Deeper bindings (the
+/// player's zap keys, a search's own shortcuts) still win over these.
 /// Debugging: arrows stuck in a field again usually means a page built outside the app's navigator (its own
-/// Navigator or an Overlay) or a multi-line field, which wants Up/Down for its lines.
-const fieldDpadKeys = <ShortcutActivator, Intent>{
-  SingleActivator(LogicalKeyboardKey.arrowUp): DirectionalFocusIntent(
-    TraversalDirection.up,
-    ignoreTextFields: false,
-  ),
-  SingleActivator(LogicalKeyboardKey.arrowDown): DirectionalFocusIntent(
-    TraversalDirection.down,
-    ignoreTextFields: false,
-  ),
-};
+/// Navigator or an Overlay) or a multi-line field, which wants the arrows for its lines.
+class FieldDpadKeys extends StatelessWidget {
+  const FieldDpadKeys({super.key, required this.child});
+  final Widget child;
+
+  static const _keys = <ShortcutActivator, Intent>{
+    SingleActivator(LogicalKeyboardKey.arrowUp): DirectionalFocusIntent(
+      TraversalDirection.up,
+      ignoreTextFields: false,
+    ),
+    SingleActivator(LogicalKeyboardKey.arrowDown): DirectionalFocusIntent(
+      TraversalDirection.down,
+      ignoreTextFields: false,
+    ),
+    SingleActivator(LogicalKeyboardKey.arrowLeft): _FieldEdgeIntent(
+      TraversalDirection.left,
+    ),
+    SingleActivator(LogicalKeyboardKey.arrowRight): _FieldEdgeIntent(
+      TraversalDirection.right,
+    ),
+  };
+
+  @override
+  Widget build(BuildContext context) => Shortcuts(
+    shortcuts: _keys,
+    child: Actions(
+      actions: {_FieldEdgeIntent: _FieldEdgeAction()},
+      child: child,
+    ),
+  );
+}
+
+/// Left or Right out of a single-line text field whose caret sits at that edge ([FieldDpadKeys]).
+class _FieldEdgeIntent extends Intent {
+  const _FieldEdgeIntent(this.direction);
+  final TraversalDirection direction;
+}
+
+class _FieldEdgeAction extends Action<_FieldEdgeIntent> {
+  @override
+  bool isEnabled(_FieldEdgeIntent intent) {
+    final field = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorStateOfType<EditableTextState>();
+    if (field == null || field.widget.maxLines != 1) return false;
+    final value = field.textEditingValue;
+    final caret = value.selection;
+    if (!caret.isValid || !caret.isCollapsed) return false;
+    return intent.direction == TraversalDirection.left
+        ? caret.baseOffset == 0
+        : caret.baseOffset == value.text.length;
+  }
+
+  @override
+  void invoke(_FieldEdgeIntent intent) =>
+      FocusManager.instance.primaryFocus?.focusInDirection(intent.direction);
+}
 
 /// A small heading above a group of rows (owner decision: no 56 px ListTile for one word): the label style in the
 /// accent. One widget for every such heading (settings search results, recent searches, live now, continue

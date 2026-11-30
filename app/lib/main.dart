@@ -100,9 +100,8 @@ class GerdTvApp extends StatelessWidget {
         child: Column(
           children: [
             Expanded(
-              // Up/Down leave text fields in every form (theme.dart, fieldDpadKeys).
-              child: Shortcuts(
-                shortcuts: fieldDpadKeys,
+              // The arrows leave text fields in every form (theme.dart, FieldDpadKeys).
+              child: FieldDpadKeys(
                 child: BackKeys(navigator: session.navigatorKey, child: child!),
               ),
             ),
