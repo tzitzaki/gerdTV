@@ -167,8 +167,8 @@ class _GuideScreenState extends State<GuideScreen> {
   /// rows follow at once (an unstarred channel leaves the grid). Shown on Favourites, it stays on it while any are left.
   void _onFavourites() {
     final shown = _group;
-    if (shown == null)
-      return; // still loading: that load sees the new favourites
+    // Still loading: that load sees the new favourites.
+    if (shown == null) return;
     identical(shown, _favourites)
         ? _loadGroups(favourites: true)
         : _loadGroups(keep: shown);

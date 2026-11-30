@@ -803,7 +803,7 @@ void main() {
     debugPrint('JOURNEY: a recording ran, stopped and was deleted');
     // The guide grid: it opens on the favourites, with their programmes (a channel with a guide joins the one starred
     // above), Now, a running programme's sheet, Watch plays its channel.
-    if (!session.favourites.contains(onChannel!.key)) {
+    if (!session.favourites.contains(onChannel.key)) {
       session.toggleFavourite(onChannel);
     }
     await tapReady(tester, find.byKey(const Key('tv.guide')));
