@@ -31,7 +31,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Compact look: Settings shows seven categories with one card open; the provider's ⋮ edits it; rows are tighter; the player's top bar fades after 3 s.
 - Host: the host card's steps pair the Mac; one account after the sync (no duplicate); the web code is 6 digits; a channel and a movie play there.
 - Sync: a favourite set on the iPhone shows on the Mac within 2 min; removing it (or a duplicate account) stays removed on every device.
-- Pair by webcam: Devices & sync → Scan a code with the camera asks for the camera once; the TV's QR opens the confirmation; closing the window cancels.
+- Pair by webcam: Settings → Devices → Scan a code with the camera asks for the camera once; the TV's QR opens the confirmation; closing the window cancels.
 
 ## iPhone and iPad
 - Web player: the link's QR opens the page in Safari away from home (or type its 6-digit code there); channels play; Add to Home Screen opens it full screen.
