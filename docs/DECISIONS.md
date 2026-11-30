@@ -19,7 +19,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - Reminders as system notifications via flutter_local_notifications 22.3.3 (23.x needs compileSdk 37) and timezone, 5 minutes ahead.
 - The guide's header is never empty: before a programme is focused it shows the first row's running programme.
 - Sort: provider order by default; groups by name, items also by number (live), year, date added and rating (movies, series); remembered per section; continue watching, episodes and search keep their own order.
-- Favourites: a Favourites group on top of each section's groups, in the section's item order; toggled by a star on every row and tile, the menu behind a long press or a long OK.
+- Favourites: a Favourites group first in each section (above the recordings and Continue watching) and in the guide's groups, in the section's item order; toggled by a star on every row and tile, the menu behind a long press or a long OK.
 - Swipe on phones: from the left edge back, sideways between sections (not on the guide), and in the player media_kit's seek, volume and brightness swipes (the player's volume; brightness on the left half; switchable).
 - Theme: dark by default, or light or the system's; orange by default among eight accent presets; neutral surfaces by default (tinted on request); pure black on request; app-wide.
 - Settings in seven categories: Streaming (provider, Premiumize, Your data), TV guide, Services (TMDB, OpenSubtitles, Trakt, Simkl), Devices, Playback, Appearance, About; each subcategory a card, one open at a time.

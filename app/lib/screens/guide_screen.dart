@@ -1,7 +1,8 @@
 // The TV guide grid (docs/SPEC.md "TV guide"): channels of one group down the left (fixed), a local-time ruler on top
 // (fixed), programmes as cells in between; the body scrolls both ways and drags the column and the ruler along. A
 // line marks now. The header shows the focused programme; a cell opens the programme sheet (Watch plays the
-// channel); a channel's name opens its menu (Watch, favourite). Jumps: Now, 20:15, and a day from 2 back to the kept days ahead. Keyboard and remote move between cells.
+// channel); a channel's name opens its menu (Watch, favourite). The groups start with Favourites (while TV has any;
+// the guide opens on it), then the Live section's groups. Jumps: Now, 20:15, and a day from 2 back to the kept days ahead. Keyboard and remote move between cells.
 // Rows load in pages of 50 channels as they come into view; a page holds the whole day for its channels.
 // Debugging: an empty grid means no guide match for the group (Settings → Guide lists the unmatched channels).
 
@@ -17,6 +18,7 @@ import '../theme.dart';
 import 'browse_screen.dart';
 import 'group_menus.dart';
 import 'guide_math.dart';
+import 'section_search.dart';
 import 'list_modes.dart';
 import 'logo.dart';
 import 'programme_sheet.dart';
@@ -43,6 +45,10 @@ class _GuideScreenState extends State<GuideScreen> {
 
   List<CategoryInfo> _groups = const [];
   CategoryInfo? _group;
+
+  /// The Favourites entry, first in [_groups] while TV has favourites; its channels are the favourites. Told apart
+  /// by identity (a provider group could carry the same id).
+  CategoryInfo? _favourites;
   List<ItemInfo> _channels = const [];
   late DateTime _day = _today();
   final Map<int, List<GuideRow>> _pages = {};
@@ -78,6 +84,7 @@ class _GuideScreenState extends State<GuideScreen> {
     _link(_column, _v);
     _guideSeen = widget.session.guideGeneration;
     widget.session.addListener(_onSession);
+    widget.session.favouritesChanged.addListener(_onFavourites);
     // The now line moves and running programmes change: redraw every minute.
     _tick = Timer.periodic(const Duration(minutes: 1), (_) => setState(() {}));
     _loadGroups();
@@ -86,6 +93,7 @@ class _GuideScreenState extends State<GuideScreen> {
   @override
   void dispose() {
     widget.session.removeListener(_onSession);
+    widget.session.favouritesChanged.removeListener(_onFavourites);
     _tick?.cancel();
     for (final c in [_h, _ruler, _v, _column]) {
       c.dispose();
@@ -110,7 +118,20 @@ class _GuideScreenState extends State<GuideScreen> {
     }
   }
 
-  Future<void> _loadGroups() async {
+  /// The channels' order, shared with Live TV (the Favourites group follows it too).
+  String get _sort =>
+      _lib.setting(key: sortSetting(ItemKind.live, groups: false)) ??
+      ListSort.provider.value;
+
+  Future<List<ItemInfo>> _favouriteChannels() =>
+      _lib.favourites(kinds: sectionKinds(SearchSection.live), sort: _sort);
+
+  /// Opens on the first group (Favourites when any). [keep]: a provider group to stay on while it is there;
+  /// [favourites]: stay on Favourites while any are left. Both keep the shown time.
+  Future<void> _loadGroups({
+    CategoryInfo? keep,
+    bool favourites = false,
+  }) async {
     // The guide follows the Live section's orders (groups and channels).
     final groups = await _lib.categories(
       kind: ItemKind.live,
@@ -118,9 +139,39 @@ class _GuideScreenState extends State<GuideScreen> {
           _lib.setting(key: sortSetting(ItemKind.live, groups: true)) ??
           ListSort.provider.value,
     );
-    if (!mounted || groups.isEmpty) return;
-    setState(() => _groups = groups);
-    await _selectGroup(groups.first);
+    final favs = await _favouriteChannels();
+    if (!mounted) return;
+    final fav = favs.isEmpty
+        ? null
+        : CategoryInfo(
+            id: '',
+            name: AppLocalizations.of(context).favourites,
+            count: favs.length,
+          );
+    final all = [?fav, ...groups];
+    if (all.isEmpty) return;
+    setState(() {
+      _favourites = fav;
+      _groups = all;
+    });
+    final stay = keep != null && all.contains(keep);
+    // A provider group that stays keeps its loaded rows; only the dropdown's list changed.
+    if (stay) return;
+    await _selectGroup(
+      favourites && fav != null ? fav : all.first,
+      keepTime: keep != null || favourites,
+    );
+  }
+
+  /// A star set or cleared (here, in the lists, by a sync): the Favourites entry comes, goes or changes, and its
+  /// rows follow at once (an unstarred channel leaves the grid). Shown on Favourites, it stays on it while any are left.
+  void _onFavourites() {
+    final shown = _group;
+    if (shown == null)
+      return; // still loading: that load sees the new favourites
+    identical(shown, _favourites)
+        ? _loadGroups(favourites: true)
+        : _loadGroups(keep: shown);
   }
 
   /// Shared with Live TV (owner decision); the group and the shown time stay.
@@ -134,22 +185,23 @@ class _GuideScreenState extends State<GuideScreen> {
   }
 
   Future<void> _selectGroup(CategoryInfo g, {bool keepTime = false}) async {
-    final items = await _lib.items(
-      kind: ItemKind.live,
-      category: g.id,
-      sort:
-          _lib.setting(key: sortSetting(ItemKind.live, groups: false)) ??
-          ListSort.provider.value,
-      limit: _maxChannels,
-      offset: 0,
-    );
+    final items = identical(g, _favourites)
+        ? await _favouriteChannels()
+        : await _lib.items(
+            kind: ItemKind.live,
+            category: g.id,
+            sort: _sort,
+            limit: _maxChannels,
+            offset: 0,
+          );
     if (!mounted) return;
     setState(() {
       _group = g;
       _channels = items;
       _pages.clear();
     });
-    widget.group?.value = g;
+    // Favourites spans groups: the search's group chip has nothing to limit to (as in the lists).
+    widget.group?.value = identical(g, _favourites) ? null : g;
     if (_v.hasClients) _v.jumpTo(0);
     if (keepTime) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToStart());
@@ -249,9 +301,7 @@ class _GuideScreenState extends State<GuideScreen> {
 
     // One row on every form factor (owner decision: the grid starts higher on a phone): group, day and Now; the
     // channels' order and the 20:15 jump, used now and then, sit in the ⋮.
-    final sort = parseSort(
-      _lib.setting(key: sortSetting(ItemKind.live, groups: false)),
-    );
+    final sort = parseSort(_sort);
     final controls = Row(
       children: [
         if (_groups.isNotEmpty)
@@ -265,7 +315,18 @@ class _GuideScreenState extends State<GuideScreen> {
                 for (final g in _groups)
                   DropdownMenuItem(
                     value: g,
-                    child: Text(g.name, overflow: TextOverflow.ellipsis),
+                    child: Row(
+                      children: [
+                        // The same star as the lists' Favourites group.
+                        if (identical(g, _favourites)) ...[
+                          const Icon(Icons.star, size: 18),
+                          const SizedBox(width: Tokens.space),
+                        ],
+                        Flexible(
+                          child: Text(g.name, overflow: TextOverflow.ellipsis),
+                        ),
+                      ],
+                    ),
                   ),
               ],
               onChanged: (g) => g == null ? null : _selectGroup(g),

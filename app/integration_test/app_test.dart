@@ -788,13 +788,31 @@ void main() {
     final done = session.recordings.list().single;
     expect(done.state, 'done');
     expect(File(done.file).lengthSync(), greaterThan(0));
+    // The TV list: the Favourites group first, the recordings below it (owner decision).
+    await waitFor(tester, find.byKey(const Key('browse.recordings')));
+    expect(
+      tester.getTopLeft(find.byKey(const Key('browse.favourites'))).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const Key('browse.recordings'))).dy,
+      ),
+    );
     await tester.runAsync(() => session.recordings.delete(done));
     expect(File(done.file).existsSync(), isFalse);
     expect(session.recordings.list(), isEmpty);
     await recDir.delete(recursive: true);
     debugPrint('JOURNEY: a recording ran, stopped and was deleted');
-    // The guide grid: Now, a running programme's sheet, Watch plays its channel.
+    // The guide grid: it opens on the favourites (the channel starred above), Now, a running programme's sheet, Watch
+    // plays its channel.
     await tapReady(tester, find.byKey(const Key('tv.guide')));
+    expect(
+      tester
+          .widget<DropdownButton<CategoryInfo>>(
+            find.byKey(const Key('guide.group')),
+          )
+          .value
+          ?.name,
+      'Favourites',
+    );
     await tapReady(tester, find.byKey(const Key('guide.now')));
     // The order, in the ⋮: it is Live TV's too; back to the provider's.
     for (final order in ['name_desc', 'provider']) {

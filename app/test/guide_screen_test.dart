@@ -1,5 +1,6 @@
 // New, because nothing owned the guide grid's order (shared with Live TV) or a guide refresh asked for while one runs;
-// extended: a running programme's title stays visible when it began left of the view (sticky titles).
+// extended: a running programme's title stays visible when it began left of the view (sticky titles); extended: the
+// guide opens on a Favourites group with the favourites' programmes, and an unstarred channel leaves it.
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +20,26 @@ class _Library implements Library {
   /// The group's channels and each one's programmes (the sticky-title test).
   List<ItemInfo> channels = const [];
   List<GuideRow> rows = const [];
+
+  /// The favourite channels' keys (the Favourites group); the guide window asked for each time.
+  final favs = <String>{};
+  final windows = <List<String>>[];
+
+  @override
+  Future<List<ItemInfo>> favourites({
+    required List<ItemKind> kinds,
+    required String sort,
+  }) async => [
+    for (final c in channels)
+      if (favs.contains(c.key)) c,
+  ];
+
+  @override
+  List<String> favouriteKeys() => favs.toList();
+
+  @override
+  void setFavourite({required String key, required bool favourite}) =>
+      favourite ? favs.add(key) : favs.remove(key);
 
   @override
   String? setting({required String key}) => settings[key];
@@ -50,7 +71,13 @@ class _Library implements Library {
     required List<String> keys,
     required int from,
     required int to,
-  }) async => rows;
+  }) async {
+    windows.add(keys);
+    // One row per channel, as the core answers (empty without set rows).
+    return rows.isEmpty
+        ? [for (final _ in keys) GuideRow(programmes: [])]
+        : rows;
+  }
 
   @override
   Future<bool> guideDue() async => true;
@@ -192,6 +219,63 @@ void main() {
       reason: 'the programme begins left of the view',
     );
     expect(tester.getRect(title).left, greaterThanOrEqualTo(viewLeft));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the guide opens on Favourites, with their programmes', (
+    tester,
+  ) async {
+    ItemInfo channel(String key) => ItemInfo(
+      key: key,
+      kind: ItemKind.live,
+      name: key,
+      category: 'g',
+      logo: '',
+      archiveDays: 0,
+      group: '',
+    );
+    final lib = _Library()
+      ..channels = [channel('live:1'), channel('live:2'), channel('live:3')]
+      ..favs.addAll({'live:2', 'live:3'});
+    final session = Session(appDir: 'unused')..library = lib;
+    final shown = ValueNotifier<CategoryInfo?>(null);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: GuideScreen(session: session, group: shown),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final group = find.byKey(const Key('guide.group'));
+    CategoryInfo? value() =>
+        tester.widget<DropdownButton<CategoryInfo>>(group).value;
+    expect(value()?.name, 'Favourites');
+    expect(
+      tester
+          .widget<DropdownButton<CategoryInfo>>(group)
+          .items!
+          .map((i) => i.value!.name),
+      ['Favourites', 'Group'],
+      reason: 'Favourites first',
+    );
+    // Its rows are the favourites, and their programmes are asked for.
+    expect(lib.windows.last, ['live:2', 'live:3']);
+    expect(
+      shown.value,
+      isNull,
+      reason: 'no group chip: Favourites spans groups',
+    );
+    // Unstarred, a channel leaves at once; the last one takes the group with it.
+    session.toggleFavourite(channel('live:2'));
+    await tester.pumpAndSettle();
+    expect(lib.windows.last, ['live:3']);
+    expect(value()?.count, 1);
+    session.toggleFavourite(channel('live:3'));
+    await tester.pumpAndSettle();
+    expect(value()?.name, 'Group');
+    expect(tester.widget<DropdownButton<CategoryInfo>>(group).items!.length, 1);
     await tester.pumpWidget(const SizedBox());
   });
 
