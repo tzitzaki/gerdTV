@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 0.261130.78: Favourites first in TV, Movies and Series and in the TV guide (opens on it, with the favourites' programmes); one account per provider.
+- Version 0.261130.78 (Favourites first, also in the guide) is merged but its tag is not on GitHub yet: push v0.261130.78, then just verify-release.
 - Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
@@ -30,7 +30,7 @@
 - The TV-layout focus polish; lazy VOD details; the menu bar's tray on Linux.
 
 ## Things to watch
-- The Linux integration test app_test sometimes doesn't complete (seen once locally in #70, green on rerun; the nightly's integration job failed too).
+- Flaky: app_test sometimes doesn't complete (#70, nightly); swap_macos_test times out at 30 s in the pre-push hook under load (8 s alone): fix its cause.
 - Host memory: web sessions and relay mailboxes (256 boxes, 96 MiB, 10 min; full = 503) end with a restart; a new link or pairing starts over.
 - The host hands browsers the provider's tokenised redirect; if the provider binds it to the host's IP, the page retries the plain address.
 - oxicast is pre-1.0 and pinned exactly: an update may change its API; Cast is checked by hand only (no fake receiver, owner decision).
