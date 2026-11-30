@@ -7,7 +7,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Look: posters fill movie tiles and lift under the pointer; Settings → Appearance → Theme switches light, accent and black at once.
 - Search: in TV lists and guide "tnt 4"-style queries list the channel first, then Live now and Upcoming; Show earlier; the guide's group chip limits it.
 - Movie page: plot and Play, after 2 s the trailer muted (Trailer: with sound); several languages: the subtitles button switches.
-- Favourites and hidden groups: a right click or a row's ⋮ adds a channel to Favourites atop TV (starred); a group ticked in Hidden groups leaves lists.
+- Favourites: a right click or a row's ⋮ adds a channel to Favourites, first in TV and the guide (with its programmes); a Hidden groups tick leaves lists.
 - Back: Settings → Streaming → the provider's ⋮ → Edit the provider closes with its back arrow, Esc and the mouse's side button; an open dialog closes first.
 - Keep playing: Esc keeps the channel in the bottom bar; closing the window keeps it in the menu bar (its menu: Open, Stop, Quit).
 - Buffer: Settings → Playback → Smooth makes channels start later but play without stutters; with the buffer shown (Playback): "Buffer x / 30 s".

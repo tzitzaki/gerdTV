@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 0.261130.77: one account per provider on every device, removals travel, auto-sync via the host at home and away, the host card, 6-digit web code.
+- Version 0.261130.78: Favourites first in TV, Movies and Series and in the TV guide (opens on it, with the favourites' programmes); one account per provider.
 - Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
@@ -18,7 +18,7 @@
 - Enter your TMDB key and, if you want subtitles online, an OpenSubtitles key (opensubtitles.com → API consumers) in Settings → Services.
 - Move the signing files from the private config folder into the password manager, then delete them there.
 - Update the host to this release (by hand or nightly): one account, sync away from home and the 6-digit code need it; then pair each device once.
-- Install this release on the Mac (DMG), iPhone and Shield, then docs/DEVICE_CHECKS.md (new: one account, removals, welcome sync, Apple's floating window).
+- Install this release on the Mac (DMG), iPhone and Shield, then docs/DEVICE_CHECKS.md (new: Favourites in the guide, one account, removals, welcome sync).
 
 ## Open work
 - [MAC] AirPlay: on AVPlayer's external playback, restart live with the local HLS on the network address (back to 127.0.0.1 after); needs a video receiver.
