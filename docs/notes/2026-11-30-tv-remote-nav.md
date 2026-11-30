@@ -19,3 +19,4 @@ Settings cards for Devices and About (4b), guide import outside the lock in chun
 - 13:36 step 4 done (TV keyboard on OK); step 4b (Settings cards) started.
 - 13:43 step 4b done (Settings cards); step 5 (guide import lock) started.
 - 13:55 step 5 done (guide import in steps; budget test 13-32 s vs main 5-22 s on this busy machine, ~2x total, background only); step 6 (docs, integration check, wrap-up) started.
+- 13:57 docs committed; just ready running.

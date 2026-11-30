@@ -465,15 +465,16 @@ pub fn wanted_hash(conn: &Connection) -> Result<u64> {
     Ok(h.finish())
 }
 
-/// How many rows one write step of an import stores (one transaction, the database locked only for it). Small enough
-/// that a UI read waiting for the lock waits a few tens of milliseconds on a TV box, large enough to keep the
-/// transaction overhead low.
+/// How many rows one write step of an import stores at least (one transaction, the database locked only for it; a
+/// step ends at a channel's end, so it may hold a few more). Small enough that a UI call waiting for the lock waits
+/// a fraction of a second on a TV box, large enough to keep the transaction overhead low.
 pub const IMPORT_CHUNK: usize = 5_000;
 
 /// Imports one source's XMLTV into the guide tables in one go: [ImportPlan::read], [ImportPlan::parse], then
 /// [ParsedGuide::write_step] until done, all on this connection. The app's guide refresh runs the same steps but
 /// holds the database lock only for the first read and for each write step (library.rs, refresh_guide), so the UI's
-/// reads never wait for a whole import (owner decision: the guide may show half-updated meanwhile).
+/// reads never wait for a whole import (owner decision: the guide may be half-updated meanwhile). Each step swaps
+/// whole channels, so a channel always shows either its old or its new schedule, never none.
 /// `now`: UTC seconds; the window is now − `days_back` … now + `days_ahead`; `offset_secs` corrects provider times.
 pub fn import(
     conn: &mut Connection,
@@ -484,10 +485,27 @@ pub fn import(
     days_ahead: i64,
     offset_secs: i64,
 ) -> std::io::Result<ImportStats> {
-    let plan = ImportPlan::read(conn, source, now).map_err(std::io::Error::other)?;
+    let io = std::io::Error::other;
+    let plan = ImportPlan::read(conn, source, now).map_err(io)?;
     let mut guide = plan.parse(input, days_back, days_ahead, offset_secs)?;
-    while !guide.write_step(conn)? {}
-    Ok(guide.stats)
+    pause_checkpoints(conn, true).map_err(io)?;
+    let written = (|| {
+        while !guide.write_step(conn)? {}
+        Ok::<_, std::io::Error>(())
+    })();
+    pause_checkpoints(conn, false).map_err(io)?;
+    conn.pragma_update(None, "wal_checkpoint", "PASSIVE")
+        .map_err(io)?;
+    written.map(|()| guide.stats)
+}
+
+/// Pauses (or resumes) SQLite's automatic WAL checkpoints on this connection for an import's write steps. Each step's
+/// commit would otherwise copy the WAL into the database file and sync it; with ~55 steps for a 300 MB guide that
+/// took 3–6× as long as one transaction (13–55 s instead of 5 s on the dev machine). After the steps one checkpoint
+/// copies the whole WAL, as the single transaction's commit did. Resume is needed even after a failed step, or the WAL
+/// grows until the next start. 1000 pages is SQLite's default, which db::open keeps.
+pub fn pause_checkpoints(conn: &Connection, pause: bool) -> Result<()> {
+    conn.pragma_update(None, "wal_autocheckpoint", if pause { 0 } else { 1000 })
 }
 
 /// What an import needs from the database before parsing (read under a short lock): which channels higher-ranked
@@ -602,12 +620,27 @@ impl ImportPlan {
         if parsed.programmes == 0 {
             return Err(std::io::Error::other("the guide has no programmes"));
         }
+        // A channel's programmes together (stable: their order stays), so one step swaps whole channels; the steps end
+        // at the first channel boundary after IMPORT_CHUNK rows.
+        programmes.sort_by(|a, b| a.channel.cmp(&b.channel));
+        let mut ends = Vec::new();
+        let mut from_row = 0;
+        for i in 1..=programmes.len() {
+            let boundary =
+                i == programmes.len() || programmes[i].channel != programmes[i - 1].channel;
+            if boundary && (i - from_row >= IMPORT_CHUNK || i == programmes.len()) {
+                ends.push(i);
+                from_row = i;
+            }
+        }
         Ok(ParsedGuide {
             source: self.source,
             now: self.now,
             channels: channels.into_inner(),
             programmes,
             seen: seen.into_iter().collect(),
+            ends,
+            old_max: 0,
             step: 0,
             stats: ImportStats {
                 skipped: parsed.skipped,
@@ -625,8 +658,14 @@ pub struct ParsedGuide {
     channels: Vec<XmlChannel>,
     programmes: Vec<XmlProgramme>,
     seen: Vec<String>,
-    /// Steps done: 0 replaces the source's old rows by its channels, then programmes in [IMPORT_CHUNK]s, then the
-    /// last step marks the filled channels and drops lower-ranked schedules they replace.
+    /// Where each programme step ends in `programmes` (sorted by channel; each step whole channels).
+    ends: Vec<usize>,
+    /// The source's highest programme id before the import: its rows up to it are the old schedule (new rows get
+    /// higher ids), replaced channel by channel and the rest dropped in the last step.
+    old_max: i64,
+    /// Steps done: 0 replaces the source's channels and names, then one step per entry of `ends` swaps those
+    /// channels' programmes, then the last step drops what's left of the old schedule, marks the filled channels and
+    /// drops lower-ranked schedules they replace.
     step: usize,
     pub stats: ImportStats,
 }
@@ -637,12 +676,18 @@ impl ParsedGuide {
     pub fn write_step(&mut self, conn: &mut Connection) -> std::io::Result<bool> {
         let io = std::io::Error::other;
         let source = self.source;
-        let chunks = self.programmes.len().div_ceil(IMPORT_CHUNK);
+        let chunks = self.ends.len();
+        let old = format!("source = {source} AND id <= {}", self.old_max);
         let tx = conn.transaction().map_err(io)?;
         let done = if self.step == 0 {
+            self.old_max = tx
+                .query_row(
+                    "SELECT coalesce(max(id), 0) FROM programmes WHERE source = ?1",
+                    [source],
+                    |r| r.get(0),
+                )
+                .map_err(io)?;
             for sql in [
-                "DELETE FROM programmes_fts WHERE rowid IN (SELECT id FROM programmes WHERE source = ?1)",
-                "DELETE FROM programmes WHERE source = ?1",
                 "DELETE FROM epg_names WHERE channel IN (SELECT id FROM epg_channels WHERE source = ?1)",
                 "DELETE FROM epg_channels WHERE source = ?1",
             ] {
@@ -690,9 +735,14 @@ impl ParsedGuide {
             let mut fts = tx
                 .prepare("INSERT INTO programmes_fts (rowid, title, sub_title, descr) VALUES (?1, ?2, ?3, ?4)")
                 .map_err(io)?;
-            let at = (self.step - 1) * IMPORT_CHUNK;
-            let end = (at + IMPORT_CHUNK).min(self.programmes.len());
-            for p in &self.programmes[at..end] {
+            let at = if self.step == 1 {
+                0
+            } else {
+                self.ends[self.step - 2]
+            };
+            let end = self.ends[self.step - 1];
+            let rows = &self.programmes[at..end];
+            for p in rows {
                 pr.execute(params![
                     p.channel,
                     p.start,
@@ -715,8 +765,20 @@ impl ParsedGuide {
                 .map_err(io)?;
                 self.stats.programmes += 1;
             }
+            // These channels' old schedule goes in the same transaction as their new one came. After the inserts: a
+            // row id freed before them would be given again (max + 1) and taken for an old row.
+            let mut gone = None;
+            for p in rows {
+                if gone != Some(&p.channel) {
+                    gone = Some(&p.channel);
+                    delete_programmes(&tx, &format!("{old} AND channel = ?1"), &p.channel)
+                        .map_err(io)?;
+                }
+            }
             false
         } else {
+            // Channels the new file no longer has: their old schedule goes now.
+            delete_programmes(&tx, &format!("{old} AND ?1 = ?1"), "").map_err(io)?;
             let mut st = tx
                 .prepare("UPDATE epg_channels SET filled = 1 WHERE id = ?1")
                 .map_err(io)?;
@@ -749,6 +811,23 @@ impl ParsedGuide {
         self.step += 1;
         Ok(done)
     }
+}
+
+/// Deletes the programmes `filter` (a WHERE clause with one parameter, `?1` = `param`) selects, and their search
+/// rows. The search rows go one rowid at a time: FTS5 can't narrow `rowid IN (SELECT …)` and scans its whole index
+/// for it, which made an import's per-channel deletes take minutes.
+fn delete_programmes(conn: &Connection, filter: &str, param: &str) -> rusqlite::Result<()> {
+    let ids: Vec<i64> = conn
+        .prepare(&format!("SELECT id FROM programmes WHERE {filter}"))?
+        .query_map([param], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut fts = conn.prepare_cached("DELETE FROM programmes_fts WHERE rowid = ?1")?;
+    let mut row = conn.prepare_cached("DELETE FROM programmes WHERE id = ?1")?;
+    for id in ids {
+        fts.execute([id])?;
+        row.execute([id])?;
+    }
+    Ok(())
 }
 
 /// Removes programmes that ended before the window (call after imports and once a day).
@@ -1435,20 +1514,35 @@ mod tests {
             .unwrap();
         assert_eq!(kept, 2, "the previous guide stays");
         // A guide bigger than one chunk is written in several steps, each its own transaction (the app frees the
-        // database lock between them: library.rs, import_guide), with every programme stored.
-        let progs: String = (0..IMPORT_CHUNK + 1)
-            .map(|i| {
-                let at = |m: usize| format!("202511{:02}{:02}{:02}00 +0000", 21 + m / 1440, m % 1440 / 60, m % 60);
-                format!(
-                    r#"<programme start="{}" stop="{}" channel="ard.de"><title>P{i}</title></programme>"#,
-                    at(i),
-                    at(i + 1)
-                )
-            })
-            .collect();
+        // database lock between them: library.rs, import_guide). Each step swaps whole channels, so ARD shows its old
+        // or its new schedule between the steps, never none (a search or the grid during a refresh lost them).
+        let progs = |channel: &str| -> String {
+            (0..IMPORT_CHUNK + 1)
+                .map(|i| {
+                    let at = |m: usize| {
+                        format!("202511{:02}{:02}{:02}00 +0000", 21 + m / 1440, m % 1440 / 60, m % 60)
+                    };
+                    format!(
+                        r#"<programme start="{}" stop="{}" channel="{channel}"><title>P{i}</title></programme>"#,
+                        at(i),
+                        at(i + 1)
+                    )
+                })
+                .collect()
+        };
         let big = format!(
-            r#"<tv><channel id="ard.de"><display-name>ARD</display-name></channel>{progs}</tv>"#
+            r#"<tv><channel id="ard.de"><display-name>ARD</display-name></channel><channel id="arte.fr"><display-name>arte</display-name></channel>{}{}</tv>"#,
+            progs("arte.fr"),
+            progs("ard.de")
         );
+        let ard = |c: &Connection| -> i64 {
+            c.query_row(
+                "SELECT count(*) FROM programmes WHERE channel = 'ard.de'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
         let mut guide = ImportPlan::read(&c, 1, now)
             .unwrap()
             .parse(big.as_bytes(), 2, 7, 0)
@@ -1456,17 +1550,26 @@ mod tests {
         let mut steps = 1;
         while !guide.write_step(&mut c).unwrap() {
             steps += 1;
+            assert!(ard(&c) > 0, "step {steps}: ARD has a schedule");
         }
         assert_eq!(
             steps, 4,
-            "channels, two chunks of programmes, the last step"
+            "channels, one step per channel here, the last step"
         );
-        assert_eq!(guide.stats.programmes, IMPORT_CHUNK + 1);
+        assert_eq!(
+            ard(&c) as usize,
+            IMPORT_CHUNK + 1,
+            "the old schedule is gone"
+        );
+        assert_eq!(guide.stats.programmes, 2 * (IMPORT_CHUNK + 1));
         let n: i64 = c
             .query_row("SELECT count(*) FROM programmes_fts", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(n as usize, IMPORT_CHUNK + 1);
-        assert_eq!(prune(&c, now + 10 * 86_400, 2).unwrap(), IMPORT_CHUNK + 1);
+        assert_eq!(n as usize, 2 * (IMPORT_CHUNK + 1));
+        assert_eq!(
+            prune(&c, now + 10 * 86_400, 2).unwrap(),
+            2 * (IMPORT_CHUNK + 1)
+        );
     }
 
     #[test]
