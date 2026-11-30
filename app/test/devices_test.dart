@@ -306,7 +306,15 @@ void main() {
       MaterialApp(
         navigatorKey: session.navigatorKey,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
-        home: DevicesScreen(session: session),
+        // Every part at once (in Settings each is a card, one open at a time).
+        home: Scaffold(
+          body: ListView(
+            children: [
+              for (final part in DevicesPart.values)
+                DevicesPanel(session: session, part: part),
+            ],
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -812,7 +820,7 @@ void main() {
     expect(find.byKey(const Key('devices.peer.tv1')), findsOneWidget);
     // Paired: no longer offered for pairing (before, it stayed in the nearby list beside its own row).
     expect(find.byKey(const Key('devices.found.tv1')), findsNothing);
-    expect(find.text('Paired devices'), findsOneWidget, reason: 'no "tap to"');
+    expect(find.text('No devices paired yet.'), findsNothing);
     // The row only informs; Sync now and Forget sit in its ⋮ (before, a tap on the row synced).
     final before = core.peerSyncs;
     await tester.tap(find.byKey(const Key('devices.peer.tv1')));
@@ -840,7 +848,7 @@ void main() {
   ) async {
     final session = await show(tester);
     // No host: what it gives and the steps in order, with the server's command to copy (placeholders only).
-    expect(find.text('Your gerdTV host'), findsOneWidget);
+    expect(find.byKey(const Key('devices.host')), findsOneWidget);
     final command = find.byKey(const Key('devices.host.command'));
     expect(
       tester.widget<SelectableText>(command).data,
@@ -881,7 +889,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('Paired devices'), findsNothing);
+    expect(find.text('No devices paired yet.'), findsOneWidget);
     d.lastError.value = {'h1': 'the host took too long'};
     await tester.pumpAndSettle();
     expect(
@@ -914,7 +922,11 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
-        home: WebPlayerScreen(session: session, host: host),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: WebPlayerPanel(session: session, host: host),
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();

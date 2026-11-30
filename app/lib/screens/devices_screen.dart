@@ -1,5 +1,5 @@
-// Settings → Devices → Devices & sync, and the first run's welcome screen (services/devices.dart has the
-// mechanism). Four parts:
+// Settings → Devices, and the first run's welcome screen (services/devices.dart has the mechanism). Four parts, each
+// a card of Settings → Devices ([DevicesPanel] with its [DevicesPart]; one card is open at a time, so one part lives):
 // - Your gerdTV host (on top: the host is the hub every device syncs through): without one, what it gives and the
 //   steps to pair it in order, with the server's command to copy; with one, its row (last sync or why it failed).
 //   The host address field (RelayField) lives here too.
@@ -28,15 +28,22 @@ import '../theme.dart';
 import 'save_text_field.dart';
 import 'setup_screen.dart' show checkUrl;
 
-class DevicesScreen extends StatefulWidget {
-  const DevicesScreen({super.key, required this.session});
+/// The parts of Devices & sync, one Settings card each (settings_screen.dart, the Devices category).
+enum DevicesPart { host, code, nearby, paired }
+
+/// One part of Devices & sync. Each keeps its own status line on top (a sync's result, a pairing error); a sync
+/// another device started is announced in the Paired card (the host's own result shows on its row). The code part
+/// stops listening for a pairing when its card closes (dispose).
+class DevicesPanel extends StatefulWidget {
+  const DevicesPanel({super.key, required this.session, required this.part});
   final Session session;
+  final DevicesPart part;
 
   @override
-  State<DevicesScreen> createState() => _DevicesScreenState();
+  State<DevicesPanel> createState() => _DevicesPanelState();
 }
 
-class _DevicesScreenState extends State<DevicesScreen> {
+class _DevicesPanelState extends State<DevicesPanel> {
   String? _qr;
   String? _status;
 
@@ -44,8 +51,10 @@ class _DevicesScreenState extends State<DevicesScreen> {
   void initState() {
     super.initState();
     final d = widget.session.devices;
-    d.applied.addListener(_onApplied);
-    d.failed.addListener(_onFailed);
+    if (widget.part == DevicesPart.paired) {
+      d.applied.addListener(_onApplied);
+      d.failed.addListener(_onFailed);
+    }
   }
 
   @override
@@ -113,122 +122,131 @@ class _DevicesScreenState extends State<DevicesScreen> {
     final l10n = AppLocalizations.of(context);
     final d = widget.session.devices;
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.devicesTitle)),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: Tokens.space * 4),
-        children: [
-          if (_status != null)
-            Padding(
-              padding: const EdgeInsets.all(Tokens.space * 2),
-              child: Text(
-                _status!,
-                key: const Key('devices.status'),
-                style: theme.textTheme.bodyLarge,
-              ),
+    final peers = Listenable.merge([d.peers, d.lastSync, d.lastError]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_status != null)
+          Padding(
+            padding: const EdgeInsets.all(Tokens.space * 2),
+            child: Text(
+              _status!,
+              key: const Key('devices.status'),
+              style: theme.textTheme.bodyLarge,
             ),
-          // The host first: with it every device keeps in step by itself (Devices.checkAutoSync).
-          ListenableBuilder(
-            listenable: Listenable.merge([d.peers, d.lastSync, d.lastError]),
-            builder: (context, _) => _hostCard(l10n, theme),
           ),
-          // This device receives: QR and code.
-          // The tile says what it does; the heading only once the code shows instead of it.
-          if (_qr == null)
-            ListTile(
-              key: const Key('devices.showCode'),
-              leading: const Icon(Icons.qr_code_2),
-              title: Text(l10n.devicesShowCode),
-              subtitle: Text(l10n.devicesShowCodeHint),
-              onTap: _showCode,
-            )
-          else ...[
-            SectionLabel(l10n.devicesShowCode),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  PairCodeView(session: widget.session, qr: _qr!),
-                  const SizedBox(height: Tokens.space),
-                  Text(l10n.devicesShowCodeHint),
-                ],
-              ),
+        ...switch (widget.part) {
+          // The host first: with it every device keeps in step by itself (Devices.checkAutoSync).
+          DevicesPart.host => [
+            ListenableBuilder(
+              listenable: peers,
+              builder: (context, _) => _hostCard(l10n, theme),
             ),
           ],
-          // This device connects to one it finds.
-          SectionLabel(l10n.devicesNearby),
-          NearbyDevices(
-            session: widget.session,
-            hidePaired: true,
-            onStatus: (m) => setState(() => _status = m),
-          ),
+          // This device receives: QR and code. The card's title says what it is; the row starts it.
+          DevicesPart.code => [
+            if (_qr == null)
+              ListTile(
+                key: const Key('devices.showCode'),
+                leading: const Icon(Icons.qr_code_2),
+                title: Text(l10n.devicesShowCodeHint),
+                onTap: _showCode,
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Tokens.space * 2,
+                  0,
+                  Tokens.space * 2,
+                  Tokens.space * 2,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    PairCodeView(session: widget.session, qr: _qr!),
+                    const SizedBox(height: Tokens.space),
+                    Text(l10n.devicesShowCodeHint),
+                  ],
+                ),
+              ),
+          ],
+          // This device connects to one it finds (searching only while the card is open).
+          DevicesPart.nearby => [
+            NearbyDevices(
+              session: widget.session,
+              hidePaired: true,
+              onStatus: (m) => setState(() => _status = m),
+            ),
+          ],
           // Remembered apps (the host has its card), each with its last sync's result.
-          ListenableBuilder(
-            listenable: Listenable.merge([d.peers, d.lastSync, d.lastError]),
-            builder: (context, _) {
-              final apps = d.peers.value.where((p) => p.web.isEmpty).toList();
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (apps.isNotEmpty) SectionLabel(l10n.devicesPaired),
-                  for (final p in apps) _peerRow(p, l10n, theme),
-                ],
-              );
-            },
-          ),
-        ],
-      ),
+          DevicesPart.paired => [
+            ListenableBuilder(
+              listenable: peers,
+              builder: (context, _) {
+                final apps = d.peers.value.where((p) => p.web.isEmpty).toList();
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (apps.isEmpty)
+                      ListTile(title: Text(l10n.devicesPairedNone)),
+                    for (final p in apps) _peerRow(p, l10n, theme),
+                  ],
+                );
+              },
+            ),
+          ],
+        },
+      ],
     );
   }
 
-  /// The host's card: what a host gives, then without one the steps in order (pairing needs the host's own `pair`
+  /// The host's card content (its title is the Settings card's): what a host gives, then without one the steps in order (pairing needs the host's own `pair`
   /// command, run with its service stopped: `serve` accepts only paired devices, gerdtv-host/src/main.rs), with one
   /// its row and how syncing goes from here. The host address field at its end, found by itself or typed.
   Widget _hostCard(AppLocalizations l10n, ThemeData theme) {
     final hosts = widget.session.devices.peers.value.where(
       (p) => p.web.isNotEmpty,
     );
-    return Card.outlined(
+    return Padding(
       key: const Key('devices.host'),
-      margin: const EdgeInsets.all(Tokens.space * 2),
-      child: Padding(
-        padding: const EdgeInsets.all(Tokens.space * 2),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(l10n.devicesHost, style: theme.textTheme.titleMedium),
-            const SizedBox(height: Tokens.space),
-            Text(l10n.devicesHostBenefits),
-            if (hosts.isEmpty)
-              _HostSteps(l10n: l10n)
-            else ...[
-              for (final h in hosts)
-                _peerRow(h, l10n, theme, padding: EdgeInsets.zero),
-              // A failing host may have been set up again and forgotten this device: then only Forget here brings
-              // back the steps and the host's nearby entry, so say so. The row above shows the error itself.
-              if (hosts.any(
-                (h) =>
-                    widget.session.devices.lastError.value[h.device.id] != null,
-              ))
-                Text(
-                  l10n.devicesHostRepair,
-                  key: const Key('devices.host.repair'),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
-                ),
+      padding: const EdgeInsets.fromLTRB(
+        Tokens.space * 2,
+        0,
+        Tokens.space * 2,
+        Tokens.space * 2,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(l10n.devicesHostBenefits),
+          if (hosts.isEmpty)
+            _HostSteps(l10n: l10n)
+          else ...[
+            for (final h in hosts)
+              _peerRow(h, l10n, theme, padding: EdgeInsets.zero),
+            // A failing host may have been set up again and forgotten this device: then only Forget here brings
+            // back the steps and the host's nearby entry, so say so. The row above shows the error itself.
+            if (hosts.any(
+              (h) =>
+                  widget.session.devices.lastError.value[h.device.id] != null,
+            ))
               Text(
-                l10n.devicesHostAuto,
+                l10n.devicesHostRepair,
+                key: const Key('devices.host.repair'),
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                  color: theme.colorScheme.error,
                 ),
               ),
-            ],
-            const SizedBox(height: Tokens.space * 2),
-            RelayField(session: widget.session),
+            Text(
+              l10n.devicesHostAuto,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
           ],
-        ),
+          const SizedBox(height: Tokens.space * 2),
+          RelayField(session: widget.session),
+        ],
       ),
     );
   }

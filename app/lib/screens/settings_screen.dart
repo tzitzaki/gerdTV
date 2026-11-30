@@ -1,5 +1,5 @@
 // Settings, in seven categories (owner decision): Streaming (the provider, Premiumize, Your data), TV guide, Services
-// (TMDB, OpenSubtitles, Trakt, Simkl), Devices (Devices & sync, web player), Playback (with Stream health),
+// (TMDB, OpenSubtitles, Trakt, Simkl), Devices (Devices & sync's parts, web player), Playback (with Stream health),
 // Appearance, About (with Updates) (docs/SPEC.md, "Settings"). Inside a category each subcategory is a card, one
 // open at a time (_SettingsCard).
 // Wide windows (desktop, TV) show the categories on the left and the chosen one on the right; phones show the
@@ -390,40 +390,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
         icon: Icons.devices_outlined,
         title: l10n.settingsDevices,
         entries: [
-          // Devices & sync: pair with and sync to other gerdTV installs (also without a provider: getting one is the
-          // point then).
-          SettingsEntry(
-            id: 'devices',
-            title: l10n.devicesTitle,
-            keywords: l10n.settingsKeywordsDevices,
-            build: (context) => ListTile(
-              key: const Key('settings.devices'),
-              leading: const Icon(Icons.devices),
-              title: Text(l10n.devicesTitle),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => DevicesScreen(session: session),
-                ),
-              ),
+          // Devices & sync, one card per part (devices_screen.dart): the host, this device's code, devices nearby,
+          // the paired ones (also without a provider: getting one is the point then).
+          for (final (part, title) in [
+            (DevicesPart.host, l10n.devicesHost),
+            (DevicesPart.code, l10n.devicesShowCode),
+            (DevicesPart.nearby, l10n.devicesNearby),
+            (DevicesPart.paired, l10n.devicesPaired),
+          ])
+            SettingsEntry(
+              id: 'devices.${part.name}',
+              title: title,
+              keywords: l10n.settingsKeywordsDevices,
+              section: title,
+              build: (_) => DevicesPanel(session: session, part: part),
             ),
-          ),
           // Web player: with a paired gerdTV host, login links for browsers and the open web sessions. Without one
-          // the entry still shows, saying what's needed, and opens Devices & sync (it used to be hidden: hard to find).
+          // the card still shows, saying what's needed (it used to be hidden: hard to find); the Host card has the steps.
           if (!session.devices.peers.value.any((p) => p.web.isNotEmpty))
             SettingsEntry(
               id: 'web',
               title: l10n.webTitle,
               keywords: l10n.settingsKeywordsWeb,
+              section: l10n.webTitle,
               build: (context) => ListTile(
                 key: const Key('settings.web.none'),
                 leading: const Icon(Icons.public),
-                title: Text(l10n.webTitle),
-                subtitle: Text(l10n.webNoHost),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => DevicesScreen(session: session),
-                  ),
-                ),
+                title: Text(l10n.webNoHost),
               ),
             ),
           for (final host in session.devices.peers.value.where(
@@ -433,17 +426,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               id: 'web.${host.device.id}',
               title: l10n.webTitle,
               keywords: l10n.settingsKeywordsWeb,
-              build: (context) => ListTile(
+              section: l10n.webTitle,
+              build: (_) => WebPlayerPanel(
                 key: Key('settings.web.${host.device.id}'),
-                leading: const Icon(Icons.public),
-                title: Text(l10n.webTitle),
-                subtitle: Text(host.web),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) =>
-                        WebPlayerScreen(session: session, host: host),
-                  ),
-                ),
+                session: session,
+                host: host,
               ),
             ),
           if (defaultTargetPlatform == TargetPlatform.macOS)
@@ -451,6 +438,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               id: 'menuBar',
               title: l10n.menuBar,
               keywords: l10n.menuBarHint,
+              section: l10n.menuBar,
               build: (_) => StatefulBuilder(
                 builder: (context, setState) => SwitchListTile(
                   key: const Key('settings.menuBar'),
@@ -682,6 +670,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         entries: [
           SettingsEntry(
             id: 'version',
+            section: l10n.appTitle,
             title: l10n.aboutVersion(coreVersion()),
             build: (_) => ListTile(
               leading: AppLogoMark(logo: session.logo, size: 32),
@@ -690,6 +679,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           SettingsEntry(
             id: 'updates',
+            section: l10n.settingsUpdates,
             title: l10n.updateCheck,
             keywords: l10n.settingsKeywordsUpdates,
             build: (_) => UpdateSettings(session: session),
@@ -697,6 +687,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // TMDB's terms: its logo, less prominent than gerdTV's, and its notice word for word.
           SettingsEntry(
             id: 'tmdbAttribution',
+            section: l10n.appTitle,
             title: 'TMDB',
             keywords: l10n.settingsKeywordsTmdb,
             build: (_) => ListTile(
@@ -710,6 +701,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           SettingsEntry(
             id: 'licences',
+            section: l10n.appTitle,
             title: l10n.settingsLicences,
             keywords: l10n.settingsKeywordsLicences,
             build: (context) => ListTile(

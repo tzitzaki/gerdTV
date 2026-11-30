@@ -1,4 +1,4 @@
-// Settings → Devices → Web player (with a paired gerdTV host; gerdtv-host serves the page): a one-time login link
+// Settings → Devices, the Web player card (with a paired gerdTV host; gerdtv-host serves the page): a one-time login link
 // for any browser (QR and copy; it works once, for 10 minutes), and the open web sessions with End. The requests are
 // sealed with the pairing key and go to the host's front door (core: pairing.rs app_request), so this works away
 // from home too.
@@ -13,18 +13,19 @@ import '../src/rust/api/pairing.dart';
 import '../theme.dart';
 import 'devices_screen.dart';
 
-class WebPlayerScreen extends StatefulWidget {
-  const WebPlayerScreen({super.key, required this.session, required this.host});
+/// The web player's card content for one paired host; its sessions load when the card opens.
+class WebPlayerPanel extends StatefulWidget {
+  const WebPlayerPanel({super.key, required this.session, required this.host});
   final Session session;
 
   /// The paired host (its `web` is the front door).
   final PeerInfo host;
 
   @override
-  State<WebPlayerScreen> createState() => _WebPlayerScreenState();
+  State<WebPlayerPanel> createState() => _WebPlayerPanelState();
 }
 
-class _WebPlayerScreenState extends State<WebPlayerScreen> {
+class _WebPlayerPanelState extends State<WebPlayerPanel> {
   String? _link;
   List<WebSessionInfo>? _sessions;
   String? _error;
@@ -73,10 +74,15 @@ class _WebPlayerScreenState extends State<WebPlayerScreen> {
       return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
     }
 
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.webTitle)),
-      body: ListView(
-        padding: const EdgeInsets.all(Tokens.space * 2),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        Tokens.space * 2,
+        0,
+        Tokens.space * 2,
+        Tokens.space * 2,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(widget.host.web, style: theme.textTheme.bodySmall),
           const SizedBox(height: Tokens.space * 2),

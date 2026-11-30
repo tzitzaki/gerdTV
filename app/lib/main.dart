@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import 'l10n/gen/app_localizations.dart';
 import 'licences.dart';
 import 'platform/engine.dart';
+import 'platform/platform_bridge.dart';
 import 'platform/sandbox_migration.dart';
 import 'screens/cast_ui.dart';
 import 'screens/now_playing_bar.dart';
@@ -74,12 +75,16 @@ Future<void> main() async {
     session.devices.link.value = null;
     unawaited(openPairLink(session, link));
   });
-  runApp(GerdTvApp(session: session));
+  // Android TV: the soft keyboard waits for OK on a field (FieldDpadKeys in theme.dart).
+  runApp(GerdTvApp(session: session, tv: await PlatformBridge.isTv()));
 }
 
 class GerdTvApp extends StatelessWidget {
-  const GerdTvApp({super.key, required this.session});
+  const GerdTvApp({super.key, required this.session, this.tv = false});
   final Session session;
+
+  /// Android TV (PlatformBridge.isTv).
+  final bool tv;
 
   @override
   Widget build(BuildContext context) {
@@ -100,9 +105,9 @@ class GerdTvApp extends StatelessWidget {
         child: Column(
           children: [
             Expanded(
-              // Up/Down leave text fields in every form (theme.dart, fieldDpadKeys).
-              child: Shortcuts(
-                shortcuts: fieldDpadKeys,
+              // The arrows leave text fields in every form (theme.dart, FieldDpadKeys).
+              child: FieldDpadKeys(
+                tv: tv,
                 child: BackKeys(navigator: session.navigatorKey, child: child!),
               ),
             ),

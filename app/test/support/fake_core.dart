@@ -2,6 +2,7 @@
 // class, so widget tests run without building or loading libgerdtv_api. Add an override per API call a test needs;
 // calls that aren't overridden throw (noSuchMethod), which points straight at the missing fake.
 import 'package:gerdtv/src/rust/api/pairing.dart';
+import 'package:gerdtv/src/rust/api/premiumize.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
 import 'package:gerdtv/src/rust/api/tracking.dart';
 import 'package:gerdtv/src/rust/frb_generated.dart';
@@ -108,6 +109,13 @@ class FakeCore implements RustLibApi {
   Future<void> crateApiPremiumizePmCheck({required String token}) async {
     if (token == 'bad') throw 'Premiumize: authentication_failed';
   }
+
+  /// Premiumize's cloud: an empty folder (the shell's Premiumize section only needs to build).
+  @override
+  Future<List<PmEntry>> crateApiPremiumizePmFolder({
+    required String token,
+    String? id,
+  }) async => [];
 
   /// Trakt/Simkl scrobbles as "service action progress"; [scrobbleRefresh] is returned as a refreshed token.
   final scrobbles = <String>[];

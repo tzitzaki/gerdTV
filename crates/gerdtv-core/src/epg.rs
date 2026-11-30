@@ -465,7 +465,16 @@ pub fn wanted_hash(conn: &Connection) -> Result<u64> {
     Ok(h.finish())
 }
 
-/// Imports one source's XMLTV into the guide tables (one transaction; the source's old rows are replaced).
+/// How many rows one write step of an import stores at least (one transaction, the database locked only for it; a
+/// step ends at a channel's end, so it may hold a few more). Small enough that a UI call waiting for the lock waits
+/// a fraction of a second on a TV box, large enough to keep the transaction overhead low.
+pub const IMPORT_CHUNK: usize = 5_000;
+
+/// Imports one source's XMLTV into the guide tables in one go: [ImportPlan::read], [ImportPlan::parse], then
+/// [ParsedGuide::write_step] until done, all on this connection. The app's guide refresh runs the same steps but
+/// holds the database lock only for the first read and for each write step (library.rs, refresh_guide), so the UI's
+/// reads never wait for a whole import (owner decision: the guide may be half-updated meanwhile). Each step swaps
+/// whole channels, so a channel always shows either its old or its new schedule, never none.
 /// `now`: UTC seconds; the window is now − `days_back` … now + `days_ahead`; `offset_secs` corrects provider times.
 pub fn import(
     conn: &mut Connection,
@@ -477,197 +486,348 @@ pub fn import(
     offset_secs: i64,
 ) -> std::io::Result<ImportStats> {
     let io = std::io::Error::other;
-    let input = BufReader::new(Limit {
-        inner: maybe_unpack(BufReader::new(input))?,
-        left: MAX_UNPACKED,
-    });
-    let tx = conn.transaction().map_err(io)?;
-    tx.execute(
-        "DELETE FROM programmes_fts WHERE rowid IN (SELECT id FROM programmes WHERE source = ?1)",
-        [source],
-    )
-    .map_err(io)?;
-    tx.execute("DELETE FROM programmes WHERE source = ?1", [source])
+    let plan = ImportPlan::read(conn, source, now).map_err(io)?;
+    let mut guide = plan.parse(input, days_back, days_ahead, offset_secs)?;
+    pause_checkpoints(conn, true).map_err(io)?;
+    let written = (|| {
+        while !guide.write_step(conn)? {}
+        Ok::<_, std::io::Error>(())
+    })();
+    pause_checkpoints(conn, false).map_err(io)?;
+    conn.pragma_update(None, "wal_checkpoint", "PASSIVE")
         .map_err(io)?;
-    tx.execute(
-        "DELETE FROM epg_names WHERE channel IN (SELECT id FROM epg_channels WHERE source = ?1)",
-        [source],
-    )
-    .map_err(io)?;
-    tx.execute("DELETE FROM epg_channels WHERE source = ?1", [source])
-        .map_err(io)?;
-    // Channels a higher-ranked source already fills (a schedule that has ended doesn't count): this source must not add a second schedule for them. (A
-    // lower-ranked source's schedule for a channel this one fills is removed after the import, below.)
-    // Channels where it only has ended programmes keep those, so this source adds just what is still to come.
-    let covered = |after: i64| -> rusqlite::Result<std::collections::HashSet<String>> {
-        let mut st = tx.prepare(&format!(
-            "SELECT DISTINCT channel FROM programmes WHERE stop > ?2 AND {} < {}",
-            rank("source"),
-            rank("?1")
-        ))?;
-        st.query_map([source, after], |r| r.get(0))?.collect()
-    };
-    let (taken, ended) = (covered(now).map_err(io)?, covered(0).map_err(io)?);
-    // Programmes are stored only for channels an item can take (owner decision): with dozens of community files most
-    // channels are nobody's. Without any live item (no sync yet) everything is kept.
-    let wanted = Wanted::load(&tx).map_err(io)?;
-    let url = tx
-        .query_row("SELECT url FROM epg_sources WHERE id = ?1", [source], |r| {
-            r.get::<_, String>(0)
+    written.map(|()| guide.stats)
+}
+
+/// Pauses (or resumes) SQLite's automatic WAL checkpoints on this connection for an import's write steps. Each step's
+/// commit would otherwise copy the WAL into the database file and sync it; with ~55 steps for a 300 MB guide that
+/// took 3–6× as long as one transaction (13–55 s instead of 5 s on the dev machine). After the steps one checkpoint
+/// copies the whole WAL, as the single transaction's commit did. Resume is needed even after a failed step, or the WAL
+/// grows until the next start. 1000 pages is SQLite's default, which db::open keeps.
+pub fn pause_checkpoints(conn: &Connection, pause: bool) -> Result<()> {
+    conn.pragma_update(None, "wal_autocheckpoint", if pause { 0 } else { 1000 })
+}
+
+/// What an import needs from the database before parsing (read under a short lock): which channels higher-ranked
+/// sources already fill, which channels the profile's items can take, and the source's country.
+pub struct ImportPlan {
+    source: i64,
+    now: i64,
+    /// Channels a higher-ranked source already fills (a schedule that has ended doesn't count): this source must not
+    /// add a second schedule for them. (A lower-ranked source's schedule for a channel this one fills is removed
+    /// after the import, in the last write step.)
+    taken: std::collections::HashSet<String>,
+    /// Channels where a higher-ranked source only has ended programmes: they keep those, so this source adds just
+    /// what is still to come.
+    ended: std::collections::HashSet<String>,
+    wanted: Wanted,
+    file: Option<String>,
+    /// free-epg numbers some countries' channels ("9121"): as they are, they could hit a provider's numeric guide id.
+    numbered: Option<String>,
+}
+
+impl ImportPlan {
+    pub fn read(conn: &Connection, source: i64, now: i64) -> Result<ImportPlan> {
+        let covered = |after: i64| -> rusqlite::Result<std::collections::HashSet<String>> {
+            let mut st = conn.prepare(&format!(
+                "SELECT DISTINCT channel FROM programmes WHERE stop > ?2 AND {} < {}",
+                rank("source"),
+                rank("?1")
+            ))?;
+            st.query_map([source, after], |r| r.get(0))?.collect()
+        };
+        let url = conn
+            .query_row("SELECT url FROM epg_sources WHERE id = ?1", [source], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()?
+            .unwrap_or_default();
+        let file = source_country(&url);
+        Ok(ImportPlan {
+            source,
+            now,
+            taken: covered(now)?,
+            ended: covered(0)?,
+            // Programmes are stored only for channels an item can take (owner decision): with dozens of community
+            // files most channels are nobody's. Without any live item (no sync yet) everything is kept.
+            wanted: Wanted::load(conn)?,
+            numbered: url.contains("free-epg.de/").then(|| file.clone()).flatten(),
+            file,
         })
-        .optional()
-        .map_err(io)?
-        .unwrap_or_default();
-    let file = source_country(&url);
-    // free-epg numbers some countries' channels ("9121"): as they are, they could hit a provider's numeric guide id.
-    let numbered = url.contains("free-epg.de/").then(|| file.clone()).flatten();
-    let own_id = |id: String| match &numbered {
-        Some(cc) if id.bytes().all(|b| b.is_ascii_digit()) => format!("{}:{id}", cc.to_lowercase()),
-        _ => id,
-    };
-    // Every channel with a programme in the file, stored or not: what [suggest] may offer.
-    let seen = std::cell::RefCell::new(std::collections::HashSet::<String>::new());
-    // The channels no item can take. A programme whose channel the file hasn't listed yet is kept.
-    let unwanted = std::cell::RefCell::new(std::collections::HashSet::<String>::new());
-    let (from, to) = (now - days_back * 86_400, now + days_ahead * 86_400);
-    // Both callbacks below record into these (RefCell: two closures can't both borrow them mutably).
-    let stats = std::cell::RefCell::new(ImportStats::default());
-    let failed: std::cell::RefCell<Option<rusqlite::Error>> = std::cell::RefCell::new(None);
-    {
-        // A channel id another source has too belongs to the higher-ranked source (a shared display name names both
-        // channels; rebuild_matches picks).
-        let mut ch = tx
-            .prepare(&format!(
-                "INSERT INTO epg_channels (id, name, icon, source) VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT (id) DO UPDATE SET name = ?2, icon = ?3, source = ?4
-                 WHERE {} < {}",
-                rank("?4"),
-                rank("epg_channels.source")
-            ))
-            .map_err(io)?;
-        let mut nm = tx
-            .prepare("INSERT OR IGNORE INTO epg_names (norm, channel) VALUES (?1, ?2)")
-            .map_err(io)?;
-        let mut pr = tx
-            .prepare(
-                "INSERT INTO programmes (channel, start, stop, title, sub_title, descr, category, episode, icon, source)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            )
-            .map_err(io)?;
-        let mut fts = tx
-            .prepare("INSERT INTO programmes_fts (rowid, title, sub_title, descr) VALUES (?1, ?2, ?3, ?4)")
-            .map_err(io)?;
+    }
+
+    /// Parses the file and keeps what this source will store, without touching the database (so without its lock).
+    /// A file that doesn't parse, or has no programme at all, fails here: nothing was written, the previous guide stays.
+    pub fn parse(
+        self,
+        input: impl Read,
+        days_back: i64,
+        days_ahead: i64,
+        offset_secs: i64,
+    ) -> std::io::Result<ParsedGuide> {
+        let input = BufReader::new(Limit {
+            inner: maybe_unpack(BufReader::new(input))?,
+            left: MAX_UNPACKED,
+        });
+        let own_id = |id: String| match &self.numbered {
+            Some(cc) if id.bytes().all(|b| b.is_ascii_digit()) => {
+                format!("{}:{id}", cc.to_lowercase())
+            }
+            _ => id,
+        };
+        let (from, to) = (
+            self.now - days_back * 86_400,
+            self.now + days_ahead * 86_400,
+        );
+        // Both callbacks below record into these (RefCell: two closures can't both borrow them mutably).
+        let channels = std::cell::RefCell::new(Vec::<XmlChannel>::new());
+        // The channels no item can take. A programme whose channel the file hasn't listed yet is kept.
+        let unwanted = std::cell::RefCell::new(std::collections::HashSet::<String>::new());
+        let mut programmes = Vec::<XmlProgramme>::new();
+        // Every channel with a programme in the file, stored or not: what [suggest] may offer.
+        let mut seen = std::collections::HashSet::<String>::new();
+        let mut outside = 0;
         let parsed = parse(
             input,
             |mut c| {
                 c.id = own_id(c.id);
-                if failed.borrow().is_some() {
-                    return;
-                }
-                let name = c.names.first().cloned().unwrap_or_else(|| c.id.clone());
-                if !wanted.takes(&c, file.as_deref()) {
+                if !self.wanted.takes(&c, self.file.as_deref()) {
                     unwanted.borrow_mut().insert(c.id.clone());
                 }
-                let r = (|| -> rusqlite::Result<()> {
-                    if ch.execute(params![c.id, name, c.icon, source])? > 0 {
-                        stats.borrow_mut().channels += 1;
-                    }
-                    // Also for an id a higher-ranked source has: this one may be the source with the schedule.
-                    for n in &c.names {
-                        let k = norm(n);
-                        if !k.is_empty() {
-                            nm.execute(params![k, c.id])?;
-                        }
-                    }
-                    Ok(())
-                })();
-                if let Err(e) = r {
-                    *failed.borrow_mut() = Some(e);
-                }
+                channels.borrow_mut().push(c);
             },
             |mut p| {
                 p.channel = own_id(p.channel);
-                if failed.borrow().is_some() {
-                    return;
-                }
-                if !seen.borrow().contains(&p.channel) {
-                    seen.borrow_mut().insert(p.channel.clone());
+                if !seen.contains(&p.channel) {
+                    seen.insert(p.channel.clone());
                 }
                 p.start += offset_secs;
                 p.stop += offset_secs;
                 if p.stop <= from
                     || p.start >= to
-                    || taken.contains(&p.channel)
+                    || self.taken.contains(&p.channel)
                     || unwanted.borrow().contains(&p.channel)
-                    || (p.stop <= now && ended.contains(&p.channel))
+                    || (p.stop <= self.now && self.ended.contains(&p.channel))
                 {
-                    stats.borrow_mut().outside += 1;
+                    outside += 1;
                     return;
                 }
-                let r = (|| -> rusqlite::Result<()> {
-                    pr.execute(params![
-                        p.channel,
-                        p.start,
-                        p.stop,
-                        p.title,
-                        p.sub_title,
-                        p.desc,
-                        p.category,
-                        p.episode,
-                        p.icon,
-                        source
-                    ])?;
-                    fts.execute(params![
-                        tx.last_insert_rowid(),
-                        p.title,
-                        p.sub_title,
-                        p.desc
-                    ])?;
-                    Ok(())
-                })();
-                match r {
-                    Ok(()) => stats.borrow_mut().programmes += 1,
-                    Err(e) => *failed.borrow_mut() = Some(e),
-                }
+                programmes.push(p);
             },
         )
         .map_err(std::io::Error::other)?; // the XML error type differs from io()'s rusqlite one
-        stats.borrow_mut().skipped = parsed.skipped;
-        // A file without a single programme is a broken one: rolled back, the previous guide stays.
+        // A file without a single programme is a broken one: the previous guide stays.
         if parsed.programmes == 0 {
             return Err(std::io::Error::other("the guide has no programmes"));
         }
-    }
-    if let Some(e) = failed.into_inner() {
-        return Err(io(e)); // rolled back: the previous guide stays
-    }
-    {
-        let mut st = tx
-            .prepare("UPDATE epg_channels SET filled = 1 WHERE id = ?1")
-            .map_err(io)?;
-        for id in seen.borrow().iter() {
-            st.execute([id]).map_err(io)?;
+        // A channel's programmes together (stable: their order stays), so one step swaps whole channels; the steps end
+        // at the first channel boundary after IMPORT_CHUNK rows.
+        programmes.sort_by(|a, b| a.channel.cmp(&b.channel));
+        let mut ends = Vec::new();
+        let mut from_row = 0;
+        for i in 1..=programmes.len() {
+            let boundary =
+                i == programmes.len() || programmes[i].channel != programmes[i - 1].channel;
+            if boundary && (i - from_row >= IMPORT_CHUNK || i == programmes.len()) {
+                ends.push(i);
+                from_row = i;
+            }
         }
+        Ok(ParsedGuide {
+            source: self.source,
+            now: self.now,
+            channels: channels.into_inner(),
+            programmes,
+            seen: seen.into_iter().collect(),
+            ends,
+            old_max: 0,
+            step: 0,
+            stats: ImportStats {
+                skipped: parsed.skipped,
+                outside,
+                ..Default::default()
+            },
+        })
     }
-    // Lower-ranked sources' schedules for the channels this one now fills go (they come back if this one drops them).
-    let lower = format!(
-        "SELECT id FROM programmes WHERE {} > {} AND channel IN
-           (SELECT DISTINCT channel FROM programmes WHERE source = ?1 AND stop > {now})",
-        rank("source"),
-        rank("?1")
-    );
-    tx.execute(
-        &format!("DELETE FROM programmes_fts WHERE rowid IN ({lower})"),
-        [source],
-    )
-    .map_err(io)?;
-    tx.execute(
-        &format!("DELETE FROM programmes WHERE id IN ({lower})"),
-        [source],
-    )
-    .map_err(io)?;
-    tx.commit().map_err(io)?;
-    Ok(stats.into_inner())
+}
+
+/// A parsed guide waiting to be written, one step (one transaction) at a time.
+pub struct ParsedGuide {
+    source: i64,
+    now: i64,
+    channels: Vec<XmlChannel>,
+    programmes: Vec<XmlProgramme>,
+    seen: Vec<String>,
+    /// Where each programme step ends in `programmes` (sorted by channel; each step whole channels).
+    ends: Vec<usize>,
+    /// The source's highest programme id before the import: its rows up to it are the old schedule (new rows get
+    /// higher ids), replaced channel by channel and the rest dropped in the last step.
+    old_max: i64,
+    /// Steps done: 0 replaces the source's channels and names, then one step per entry of `ends` swaps those
+    /// channels' programmes, then the last step drops what's left of the old schedule, marks the filled channels and
+    /// drops lower-ranked schedules they replace.
+    step: usize,
+    pub stats: ImportStats,
+}
+
+impl ParsedGuide {
+    /// Writes the next step in its own transaction; true once the import is complete. A failing step rolls back only
+    /// itself: the guide stays half-updated until the next refresh imports the file again (its etag isn't stored).
+    pub fn write_step(&mut self, conn: &mut Connection) -> std::io::Result<bool> {
+        let io = std::io::Error::other;
+        let source = self.source;
+        let chunks = self.ends.len();
+        let old = format!("source = {source} AND id <= {}", self.old_max);
+        let tx = conn.transaction().map_err(io)?;
+        let done = if self.step == 0 {
+            self.old_max = tx
+                .query_row(
+                    "SELECT coalesce(max(id), 0) FROM programmes WHERE source = ?1",
+                    [source],
+                    |r| r.get(0),
+                )
+                .map_err(io)?;
+            for sql in [
+                "DELETE FROM epg_names WHERE channel IN (SELECT id FROM epg_channels WHERE source = ?1)",
+                "DELETE FROM epg_channels WHERE source = ?1",
+            ] {
+                tx.execute(sql, [source]).map_err(io)?;
+            }
+            // A channel id another source has too belongs to the higher-ranked source (a shared display name names
+            // both channels; rebuild_matches picks).
+            let mut ch = tx
+                .prepare(&format!(
+                    "INSERT INTO epg_channels (id, name, icon, source) VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT (id) DO UPDATE SET name = ?2, icon = ?3, source = ?4
+                     WHERE {} < {}",
+                    rank("?4"),
+                    rank("epg_channels.source")
+                ))
+                .map_err(io)?;
+            let mut nm = tx
+                .prepare("INSERT OR IGNORE INTO epg_names (norm, channel) VALUES (?1, ?2)")
+                .map_err(io)?;
+            for c in &self.channels {
+                let name = c.names.first().unwrap_or(&c.id);
+                if ch
+                    .execute(params![c.id, name, c.icon, source])
+                    .map_err(io)?
+                    > 0
+                {
+                    self.stats.channels += 1;
+                }
+                // Also for an id a higher-ranked source has: this one may be the source with the schedule.
+                for n in &c.names {
+                    let k = norm(n);
+                    if !k.is_empty() {
+                        nm.execute(params![k, c.id]).map_err(io)?;
+                    }
+                }
+            }
+            false
+        } else if self.step <= chunks {
+            let mut pr = tx
+                .prepare(
+                    "INSERT INTO programmes (channel, start, stop, title, sub_title, descr, category, episode, icon, source)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                )
+                .map_err(io)?;
+            let mut fts = tx
+                .prepare("INSERT INTO programmes_fts (rowid, title, sub_title, descr) VALUES (?1, ?2, ?3, ?4)")
+                .map_err(io)?;
+            let at = if self.step == 1 {
+                0
+            } else {
+                self.ends[self.step - 2]
+            };
+            let end = self.ends[self.step - 1];
+            let rows = &self.programmes[at..end];
+            for p in rows {
+                pr.execute(params![
+                    p.channel,
+                    p.start,
+                    p.stop,
+                    p.title,
+                    p.sub_title,
+                    p.desc,
+                    p.category,
+                    p.episode,
+                    p.icon,
+                    source
+                ])
+                .map_err(io)?;
+                fts.execute(params![
+                    tx.last_insert_rowid(),
+                    p.title,
+                    p.sub_title,
+                    p.desc
+                ])
+                .map_err(io)?;
+                self.stats.programmes += 1;
+            }
+            // These channels' old schedule goes in the same transaction as their new one came. After the inserts: a
+            // row id freed before them would be given again (max + 1) and taken for an old row.
+            let mut gone = None;
+            for p in rows {
+                if gone != Some(&p.channel) {
+                    gone = Some(&p.channel);
+                    delete_programmes(&tx, &format!("{old} AND channel = ?1"), &p.channel)
+                        .map_err(io)?;
+                }
+            }
+            false
+        } else {
+            // Channels the new file no longer has: their old schedule goes now.
+            delete_programmes(&tx, &format!("{old} AND ?1 = ?1"), "").map_err(io)?;
+            let mut st = tx
+                .prepare("UPDATE epg_channels SET filled = 1 WHERE id = ?1")
+                .map_err(io)?;
+            for id in &self.seen {
+                st.execute([id]).map_err(io)?;
+            }
+            drop(st);
+            // Lower-ranked sources' schedules for the channels this one now fills go (they come back if this one
+            // drops them).
+            let lower = format!(
+                "SELECT id FROM programmes WHERE {} > {} AND channel IN
+                   (SELECT DISTINCT channel FROM programmes WHERE source = ?1 AND stop > {})",
+                rank("source"),
+                rank("?1"),
+                self.now
+            );
+            tx.execute(
+                &format!("DELETE FROM programmes_fts WHERE rowid IN ({lower})"),
+                [source],
+            )
+            .map_err(io)?;
+            tx.execute(
+                &format!("DELETE FROM programmes WHERE id IN ({lower})"),
+                [source],
+            )
+            .map_err(io)?;
+            true
+        };
+        tx.commit().map_err(io)?;
+        self.step += 1;
+        Ok(done)
+    }
+}
+
+/// Deletes the programmes `filter` (a WHERE clause with one parameter, `?1` = `param`) selects, and their search
+/// rows. The search rows go one rowid at a time: FTS5 can't narrow `rowid IN (SELECT …)` and scans its whole index
+/// for it, which made an import's per-channel deletes take minutes.
+fn delete_programmes(conn: &Connection, filter: &str, param: &str) -> rusqlite::Result<()> {
+    let ids: Vec<i64> = conn
+        .prepare(&format!("SELECT id FROM programmes WHERE {filter}"))?
+        .query_map([param], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut fts = conn.prepare_cached("DELETE FROM programmes_fts WHERE rowid = ?1")?;
+    let mut row = conn.prepare_cached("DELETE FROM programmes WHERE id = ?1")?;
+    for id in ids {
+        fts.execute([id])?;
+        row.execute([id])?;
+    }
+    Ok(())
 }
 
 /// Removes programmes that ended before the window (call after imports and once a day).
@@ -1346,7 +1506,70 @@ mod tests {
             .query_row("SELECT min(start) FROM programmes", [], |r| r.get(0))
             .unwrap();
         assert_eq!(start, 1_763_740_800 + 3600);
-        assert_eq!(prune(&c, now + 10 * 86_400, 2).unwrap(), 2);
+        // A broken file (no programme at all) fails before anything is written: the previous guide stays.
+        let broken = r#"<tv><channel id="ard.de"><display-name>ARD</display-name></channel></tv>"#;
+        assert!(import(&mut c, 1, broken.as_bytes(), now, 2, 7, 0).is_err());
+        let kept: i64 = c
+            .query_row("SELECT count(*) FROM programmes", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(kept, 2, "the previous guide stays");
+        // A guide bigger than one chunk is written in several steps, each its own transaction (the app frees the
+        // database lock between them: library.rs, import_guide). Each step swaps whole channels, so ARD shows its old
+        // or its new schedule between the steps, never none (a search or the grid during a refresh lost them).
+        let progs = |channel: &str| -> String {
+            (0..IMPORT_CHUNK + 1)
+                .map(|i| {
+                    let at = |m: usize| {
+                        format!("202511{:02}{:02}{:02}00 +0000", 21 + m / 1440, m % 1440 / 60, m % 60)
+                    };
+                    format!(
+                        r#"<programme start="{}" stop="{}" channel="{channel}"><title>P{i}</title></programme>"#,
+                        at(i),
+                        at(i + 1)
+                    )
+                })
+                .collect()
+        };
+        let big = format!(
+            r#"<tv><channel id="ard.de"><display-name>ARD</display-name></channel><channel id="arte.fr"><display-name>arte</display-name></channel>{}{}</tv>"#,
+            progs("arte.fr"),
+            progs("ard.de")
+        );
+        let ard = |c: &Connection| -> i64 {
+            c.query_row(
+                "SELECT count(*) FROM programmes WHERE channel = 'ard.de'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        let mut guide = ImportPlan::read(&c, 1, now)
+            .unwrap()
+            .parse(big.as_bytes(), 2, 7, 0)
+            .unwrap();
+        let mut steps = 1;
+        while !guide.write_step(&mut c).unwrap() {
+            steps += 1;
+            assert!(ard(&c) > 0, "step {steps}: ARD has a schedule");
+        }
+        assert_eq!(
+            steps, 4,
+            "channels, one step per channel here, the last step"
+        );
+        assert_eq!(
+            ard(&c) as usize,
+            IMPORT_CHUNK + 1,
+            "the old schedule is gone"
+        );
+        assert_eq!(guide.stats.programmes, 2 * (IMPORT_CHUNK + 1));
+        let n: i64 = c
+            .query_row("SELECT count(*) FROM programmes_fts", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n as usize, 2 * (IMPORT_CHUNK + 1));
+        assert_eq!(
+            prune(&c, now + 10 * 86_400, 2).unwrap(),
+            2 * (IMPORT_CHUNK + 1)
+        );
     }
 
     #[test]

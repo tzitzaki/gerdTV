@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 0.261130.78 (Favourites first, also in the guide) is merged but its tag is not on GitHub yet: push v0.261130.78, then just verify-release.
+- Version 0.261130.79: the TV remote never gets stuck (Back to the menu, twice to exit); cards in all of Settings; guide import in steps; with .78's Favourites.
 - Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
@@ -9,7 +9,7 @@
 ## Owner decisions
 - Session 7's questions are answered; standing decisions (including no secret in the repo or the app) are in docs/DECISIONS.md.
 - Open: Licences: full licence texts per Rust crate, one page grouped by kind, native flags from the build outputs: which of these do you want?
-- Open: the TV layout's focus polish needs your feedback from the Shield (what feels wrong with the D-pad).
+- Open: the section freeze and Back are fixed; what still feels wrong with the Shield's D-pad after this release?
 - Open: start mpv with load-scripts=no in the vendored media_kit (fixes the Linux CI hang for the standard engine)?
 - Open: reorder channels inside the provider's groups too, or only inside your own groups as now?
 
@@ -18,7 +18,7 @@
 - Enter your TMDB key and, if you want subtitles online, an OpenSubtitles key (opensubtitles.com → API consumers) in Settings → Services.
 - Move the signing files from the private config folder into the password manager, then delete them there.
 - Update the host to this release (by hand or nightly): one account, sync away from home and the 6-digit code need it; then pair each device once.
-- Install this release on the Mac (DMG), iPhone and Shield, then docs/DEVICE_CHECKS.md (new: Favourites in the guide, one account, removals, welcome sync).
+- Install this release on the Mac (DMG), iPhone and Shield, then docs/DEVICE_CHECKS.md (new: the Shield's remote, Back and keyboard, Settings cards).
 
 ## Open work
 - [MAC] AirPlay: on AVPlayer's external playback, restart live with the local HLS on the network address (back to 127.0.0.1 after); needs a video receiver.
@@ -30,7 +30,7 @@
 - The TV-layout focus polish; lazy VOD details; the menu bar's tray on Linux.
 
 ## Things to watch
-- Flaky: app_test sometimes doesn't complete (#70, nightly); swap_macos_test times out at 30 s in the pre-push hook under load (8 s alone): fix its cause.
+- Flaky: app_test sometimes doesn't complete (#70, nightly; macOS once in #79, green on rerun); swap_macos_test times out at 30 s in pre-push under load.
 - Host memory: web sessions and relay mailboxes (256 boxes, 96 MiB, 10 min; full = 503) end with a restart; a new link or pairing starts over.
 - The host hands browsers the provider's tokenised redirect; if the provider binds it to the host's IP, the page retries the plain address.
 - oxicast is pre-1.0 and pinned exactly: an update may change its API; Cast is checked by hand only (no fake receiver, owner decision).
@@ -41,10 +41,10 @@
 - Trailers play in YouTube's embed in a web view; YouTube refuses embeds without a referrer (error 153), so gerdTV sends its own origin.
 - Tracking matches by cleaned title and year unless TMDB's id is known; a name clean_title misses is sent as it is (tracking.rs).
 - Player gestures use media_kit's own: no seek swipe on live channels (timeshift keeps its bar); the volume swipe sets mpv's volume, not the system's.
+- Guide import: parsed without the lock, then ~5,000-row steps swapping whole channels, WAL checkpoints paused meanwhile; disk-bound, budget as main.
 - Guide names are judged by country code; a provider without codes in its names falls back to the sources' order.
-- With Apple's player chosen, a channel starts once its local HLS has three segments (~6 s): slower zapping than mpv's Fast zap.
+- Apple's player: a channel starts after three local HLS segments (~6 s, slower zapping); German public channels' segments start on recovery points (open GOP).
 - Background PiP switches mpv to software rendering and decoding: a short freeze on leaving and returning; 4K HEVC may stutter there.
-- German public channels send no IDR frames (open GOP): with Apple's player, segments start on recovery-point I-frames.
 - One media_kit Player per process: a second one misbehaved, and one per screen-check size hung CI's Linux job (#26).
 - Android renders with Skia (Impeller off in the manifest, the Shield garbled under it): recheck when a Flutter update drops Skia on Android.
 - Apple's player's native view (GerdtvAvPlayerPlugin.swift) is only built by CI; a freeze on device: send the console lines starting with GerdtvAvPlayer.

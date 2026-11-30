@@ -6,6 +6,10 @@
 // says so with a retry, over the cached catalogue. On phones a horizontal fling switches to the neighbouring section
 // (not on the guide, whose grid scrolls sideways).
 
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
@@ -22,6 +26,9 @@ import 'settings_screen.dart';
 
 /// A section of the navigation.
 enum ShellPage { tv, movies, series, premiumize, settings }
+
+/// How long "Press Back again to exit" waits for the second Back (Android).
+const exitBackWindow = Duration(seconds: 2);
 
 /// Profile setting: TV shows the guide grid ("guide") or the channel lists (default).
 const tvViewSetting = 'tv_view';
@@ -67,9 +74,64 @@ class _ShellState extends State<Shell> {
   final _focus = {for (final s in SearchSection.values) s: FocusNode()};
   final _settingsFocus = FocusNode();
 
-  /// The shell's own focus: a section switch takes it back, so a field of the section left behind (Settings' search)
-  /// can't keep the keyboard outside the new section, where typing would no longer start its search.
-  final _shellFocus = FocusNode(skipTraversal: true);
+  /// Around the menu (the rail, or the phone's bottom bar); never focused itself, only its destinations are.
+  /// The menu is where a remote starts, where a section switch leaves the focus, and where Back leads (_focusMenu).
+  /// Debugging a remote that seems stuck: print FocusManager.instance.primaryFocus; a node covering the whole window
+  /// (as the shell's own focus once was) has no neighbour in any direction, so no arrow moves it.
+  final _menuFocus = FocusNode(skipTraversal: true, canRequestFocus: false);
+
+  /// When Back on the menu last asked "press again" (Android); a second Back within [exitBackWindow] closes the app.
+  DateTime? _exitAsked;
+
+  /// The remote's Back once no page, dialog or sheet is left to close (owner decision): from a section's content to
+  /// the menu; on the menu, on Android, a hint and a second Back within [exitBackWindow] close the app. Elsewhere Back
+  /// (Esc on desktop, through BackKeys) stops at the menu, as an app there is quit by the system's own means.
+  /// The Shell is the first route, so Android's Back lands here by Navigator.maybePop and PopScope.
+  void _back() {
+    if (!_menuFocus.hasFocus && _menuFocus.traversalDescendants.isNotEmpty) {
+      _focusMenu();
+      return;
+    }
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    final now = DateTime.now();
+    final asked = _exitAsked;
+    if (asked != null && now.difference(asked) < exitBackWindow) {
+      unawaited(SystemNavigator.pop());
+      return;
+    }
+    _exitAsked = now;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(AppLocalizations.of(context).exitBackAgain),
+          duration: exitBackWindow,
+        ),
+      );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // At start the menu takes the focus, so the first arrow on a remote already moves (and typing still searches:
+    // TypeToSearch sits above the menu).
+    WidgetsBinding.instance.addPostFrameCallback((_) => _focusMenu());
+  }
+
+  /// Focuses the shown section's destination in the menu. Its destinations are the menu's focusable descendants in
+  /// order (one InkResponse each). Without a menu (Settings alone) nothing is focused, and the first arrow picks the
+  /// page's first control by itself (the route's scope has no focused child then).
+  void _focusMenu() {
+    if (!mounted) return;
+    final targets = _menuFocus.traversalDescendants.toList();
+    if (targets.isEmpty) return;
+    final pages = shellPages(
+      provider: widget.session.hasProvider,
+      premiumize: widget.session.premiumizeToken != null,
+    );
+    final i = pages.indexOf(_page).clamp(0, targets.length - 1);
+    targets[i].requestFocus();
+  }
 
   @override
   void dispose() {
@@ -81,7 +143,7 @@ class _ShellState extends State<Shell> {
     }
     _settingsFocus.dispose();
     _guideGroup.dispose();
-    _shellFocus.dispose();
+    _menuFocus.dispose();
     super.dispose();
   }
 
@@ -183,9 +245,13 @@ class _ShellState extends State<Shell> {
     // Settings alone (no provider, nothing linked): no navigation, which needs two destinations.
     final nav = pages.length > 1;
     final index = pages.indexOf(_page);
+    // OK on a destination keeps the focus there, so the next arrow goes into the new section. A tap, a swipe or a
+    // field of the old section (Settings' search) hands it to the menu, so nothing left behind keeps the keys.
     void go(int i) {
       setState(() => _page = pages[i]);
-      _shellFocus.requestFocus();
+      if (!_menuFocus.hasFocus) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _focusMenu());
+      }
     }
 
     final destinations = [
@@ -254,12 +320,14 @@ class _ShellState extends State<Shell> {
       ],
     );
     // Typing in a section searches it; `/` and Ctrl/Cmd+F focus its field (in Settings: the settings search).
-    return TypeToSearch(
-      focus: section == null ? _settingsFocus : _focus[section]!,
-      field: section == null ? null : _queries[section],
-      child: Focus(
-        focusNode: _shellFocus,
-        autofocus: true,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _back();
+      },
+      child: TypeToSearch(
+        focus: section == null ? _settingsFocus : _focus[section]!,
+        field: section == null ? null : _queries[section],
         child: LayoutBuilder(
           builder: (context, c) {
             if (c.maxWidth >= Tokens.wideLayout) {
@@ -268,26 +336,29 @@ class _ShellState extends State<Shell> {
                   child: Row(
                     children: [
                       if (nav) ...[
-                        NavigationRail(
-                          selectedIndex: index,
-                          labelType: NavigationRailLabelType.all,
-                          leading: ListenableBuilder(
-                            listenable: s,
-                            builder: (context, _) => Padding(
-                              padding: const EdgeInsets.only(
-                                bottom: Tokens.space,
+                        Focus(
+                          focusNode: _menuFocus,
+                          child: NavigationRail(
+                            selectedIndex: index,
+                            labelType: NavigationRailLabelType.all,
+                            leading: ListenableBuilder(
+                              listenable: s,
+                              builder: (context, _) => Padding(
+                                padding: const EdgeInsets.only(
+                                  bottom: Tokens.space,
+                                ),
+                                child: AppLogoMark(logo: s.logo, size: 40),
                               ),
-                              child: AppLogoMark(logo: s.logo, size: 40),
                             ),
+                            onDestinationSelected: go,
+                            destinations: [
+                              for (final d in destinations)
+                                NavigationRailDestination(
+                                  icon: Icon(d.$1),
+                                  label: Text(d.$2),
+                                ),
+                            ],
                           ),
-                          onDestinationSelected: go,
-                          destinations: [
-                            for (final d in destinations)
-                              NavigationRailDestination(
-                                icon: Icon(d.$1),
-                                label: Text(d.$2),
-                              ),
-                          ],
                         ),
                         const VerticalDivider(width: 1),
                       ],
@@ -311,13 +382,19 @@ class _ShellState extends State<Shell> {
                 ),
               ),
               bottomNavigationBar: nav
-                  ? NavigationBar(
-                      selectedIndex: index,
-                      onDestinationSelected: go,
-                      destinations: [
-                        for (final d in destinations)
-                          NavigationDestination(icon: Icon(d.$1), label: d.$2),
-                      ],
+                  ? Focus(
+                      focusNode: _menuFocus,
+                      child: NavigationBar(
+                        selectedIndex: index,
+                        onDestinationSelected: go,
+                        destinations: [
+                          for (final d in destinations)
+                            NavigationDestination(
+                              icon: Icon(d.$1),
+                              label: d.$2,
+                            ),
+                        ],
+                      ),
                     )
                   : null,
             );

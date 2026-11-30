@@ -2,7 +2,8 @@
 // keywords, subcategory or category, accents folded) and the two layouts (categories beside the content on wide windows, a list
 // that opens a page on phones), with the search narrowing the visible entries as you type; picking a logo stores it
 // app-wide; the player choices are stored for the next start, and say so only for a real
-// change; extended: Web player shows without a paired host, saying what it needs.
+// change; extended: Web player shows without a paired host, saying what it needs; every category's entries sit in
+// cards.
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -179,12 +180,16 @@ void main() {
       // Web player shows without a paired host too, saying what it needs (it was hidden, so hard to find).
       await tester.tap(find.byKey(const Key('settings.cat.devices')));
       await tester.pump();
+      await tester.tap(find.byKey(const Key('settings.section.Web player')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('settings.web.none')), findsOneWidget);
       expect(find.textContaining('Needs a gerdTV host'), findsOneWidget);
       await tester.tap(find.byKey(const Key('settings.cat.about')));
       await tester.pump();
       expect(find.byKey(const Key('settings.providerMenu')), findsNothing);
       expect(find.text('Licences'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('settings.section.Updates')));
+      await tester.pumpAndSettle();
       expect(find.text('Check for updates'), findsOneWidget);
 
       // Search across categories: the menu's actions are found through their card, which shows open.
@@ -226,6 +231,40 @@ void main() {
       await tester.pumpAndSettle();
       expect(theme, findsNothing);
       expect(logo, findsNothing);
+    });
+
+    // Owner decision: every category shows its entries in cards, Devices and About too (they were bare rows). Only
+    // the open card builds its entries, so every entry built must sit in a card.
+    testWidgets('every category\'s entries sit in cards', (tester) async {
+      await pump(tester, const Size(1280, 800));
+      final cats = [
+        for (final w in tester.widgetList<ListTile>(find.byType(ListTile)))
+          if ((w.key as ValueKey<String>?)?.value.startsWith('settings.cat.') ??
+              false)
+            w.key!,
+      ];
+      expect(cats, isNotEmpty);
+      for (final cat in cats) {
+        await tester.tap(find.byKey(cat));
+        await tester.pumpAndSettle();
+        final entries = find.byWidgetPredicate(
+          (w) =>
+              w is KeyedSubtree &&
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith('settings.entry.'),
+        );
+        expect(entries, findsWidgets, reason: '$cat: its first card is open');
+        for (final e in entries.evaluate()) {
+          expect(
+            find.ancestor(
+              of: find.byElementPredicate((x) => x == e),
+              matching: find.byType(Card),
+            ),
+            findsWidgets,
+            reason: '$cat: ${e.widget.key} outside a card',
+          );
+        }
+      }
     });
 
     // Regression (macOS CI, 800 px window): the shell shows its rail, so Settings must be wide too, though it gets

@@ -1,11 +1,11 @@
 // First run: bring the provider over from a device that already has gerdTV, nothing to type (owner decision: no
 // provider form, and a calm screen: one instruction, the QR, Skip). This device listens at once and shows its QR and
-// code (PairCodeView, the Devices & sync page's own widget, devices_screen.dart). A finished sync opens the provider
+// code (PairCodeView, Settings → Devices' own widget, devices_screen.dart). A finished sync opens the provider
 // that came (Session's apply path), which replaces this screen with the app. Skip to the app opens gerdTV without a
 // provider (Session.skipSetup); the login is then added in Settings → Streaming. Two quiet extras: "Get gerdTV for your
 // phone" unfolds this version's phone files as QRs (not on phones), and the devices found nearby (NearbyDevices) stay
 // faded until the remote or the pointer reaches them.
-// Remote: Skip takes the focus first; Up/Down walk the page (fieldDpadKeys in theme.dart), the scroll view follows.
+// Remote: Skip takes the focus first; Up/Down walk the page (FieldDpadKeys in theme.dart), the scroll view follows.
 // Debugging: no QR means Devices.startPairing failed or no local IP was found (pairLocalIp); the status line shows a
 // failed sync's reason (a profile that came but won't open: Session.afterDeviceSync), or that the other device had no
 // provider to hand over (devices.applied without a profile).
@@ -110,7 +110,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     // The one instruction; the path names the same labels Settings shows.
     final instruction = Text(
       l10n.welcomeScan(
-        '${l10n.navSettings} → ${l10n.settingsDevices} → ${l10n.devicesTitle}',
+        '${l10n.navSettings} → ${l10n.settingsDevices}',
       ),
       style: theme.textTheme.titleMedium,
     );

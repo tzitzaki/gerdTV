@@ -2,11 +2,14 @@
 // contrast, one font (the platform's), a small type scale, generous spacing, visible focus. Widgets read these, never
 // raw values. The look the user chose (Settings → Appearance → Theme) is a [ThemePrefs], applied by gerdTheme.
 
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoPageTransitionsBuilder;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show kBackMouseButton;
-import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
+import 'package:flutter/services.dart'
+    show KeyDownEvent, KeyEvent, LogicalKeyboardKey, SystemChannels;
 import 'package:material_ui/material_ui.dart';
 
 class Tokens {
@@ -260,25 +263,139 @@ class BackKeys extends StatelessWidget {
   );
 }
 
-/// D-pad Up/Down (and the arrow keys) leave a text field for the control above or below, in every form (owner
-/// decision: one rule for the whole app). Without this the Shield's remote was stuck in the setup form's server field:
-/// Flutter's text-editing shortcuts (DefaultTextEditingShortcuts, above the app's builder) map Up/Down to caret moves
-/// inside a single-line field, so focus never left it. A Shortcuts wrapped around the navigator (MaterialApp.builder)
-/// sits deeper and wins. `ignoreTextFields: false` is needed: the default intent does nothing while a field is
-/// focused. Focus traversal's default request scrolls the new target into view. Left/Right stay the caret's; deeper
-/// bindings (the player's zap keys, a search's own shortcuts) still win over this one.
+/// The D-pad and the arrow keys leave a text field, in every form (owner decision: one rule for the whole app).
+/// Up/Down always leave for the control above or below; Left/Right leave only at the caret's edge (Left at the start,
+/// Right at the end, so an empty field lets both go) and move the caret everywhere else.
+/// Without this the Shield's remote was stuck in the setup form's server field, and Settings' search had no way back
+/// to the menu: Flutter's text-editing shortcuts (DefaultTextEditingShortcuts, above the app's builder) map the arrows
+/// to caret moves inside a single-line field, so focus never left it. This widget wraps the navigator
+/// (MaterialApp.builder), so its Shortcuts sit deeper and win. `ignoreTextFields: false` is needed: the default intent
+/// does nothing while a field is focused. Left/Right go through [_FieldEdgeAction], which is disabled away from the
+/// edge (and outside fields): a disabled action leaves the key unhandled, so the caret move or the normal directional
+/// focus above takes it. Focus traversal's default request scrolls the new target into view. Deeper bindings (the
+/// player's zap keys, a search's own shortcuts) still win over these.
 /// Debugging: arrows stuck in a field again usually means a page built outside the app's navigator (its own
-/// Navigator or an Overlay) or a multi-line field, which wants Up/Down for its lines.
-const fieldDpadKeys = <ShortcutActivator, Intent>{
-  SingleActivator(LogicalKeyboardKey.arrowUp): DirectionalFocusIntent(
-    TraversalDirection.up,
-    ignoreTextFields: false,
-  ),
-  SingleActivator(LogicalKeyboardKey.arrowDown): DirectionalFocusIntent(
-    TraversalDirection.down,
-    ignoreTextFields: false,
-  ),
-};
+/// Navigator or an Overlay) or a multi-line field, which wants the arrows for its lines.
+///
+/// [tv] (Android TV): the soft keyboard opens on OK, not when the D-pad merely lands on a field (owner decision).
+/// Flutter's EditableText shows the keyboard whenever a field gains focus, and on a TV the keyboard then covers the
+/// screen and takes the remote, so walking past a field (or an autofocused one) looked like a hang and cost a Back.
+/// Here a field reached by keys (FocusHighlightMode.traditional) hides the keyboard right after its first frame, and
+/// OK (select, or a game pad's A) shows it again; a tap still opens it at once. Debugging: a keyboard that flashes
+/// up and goes again on focus is this hide; one that never comes on OK means the key arrives as something else
+/// (log the KeyDownEvent's logicalKey here).
+class FieldDpadKeys extends StatefulWidget {
+  const FieldDpadKeys({super.key, required this.child, this.tv = false});
+  final Widget child;
+  final bool tv;
+
+  static const _keys = <ShortcutActivator, Intent>{
+    SingleActivator(LogicalKeyboardKey.arrowUp): DirectionalFocusIntent(
+      TraversalDirection.up,
+      ignoreTextFields: false,
+    ),
+    SingleActivator(LogicalKeyboardKey.arrowDown): DirectionalFocusIntent(
+      TraversalDirection.down,
+      ignoreTextFields: false,
+    ),
+    SingleActivator(LogicalKeyboardKey.arrowLeft): _FieldEdgeIntent(
+      TraversalDirection.left,
+    ),
+    SingleActivator(LogicalKeyboardKey.arrowRight): _FieldEdgeIntent(
+      TraversalDirection.right,
+    ),
+  };
+
+  @override
+  State<FieldDpadKeys> createState() => _FieldDpadKeysState();
+}
+
+class _FieldDpadKeysState extends State<FieldDpadKeys> {
+  static final _okKeys = {
+    LogicalKeyboardKey.select,
+    LogicalKeyboardKey.gameButtonA,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.tv) FocusManager.instance.addListener(_focusChanged);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_focusChanged);
+    super.dispose();
+  }
+
+  static bool _inField() =>
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorStateOfType<EditableTextState>() !=
+      null;
+
+  void _focusChanged() {
+    if (!_inField() ||
+        FocusManager.instance.highlightMode != FocusHighlightMode.traditional) {
+      return;
+    }
+    // After the frame: the field opens its input connection (and asks for the keyboard) as it gains focus.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_inField()) {
+        unawaited(
+          SystemChannels.textInput.invokeMethod<void>('TextInput.hide'),
+        );
+      }
+    });
+  }
+
+  KeyEventResult _key(FocusNode _, KeyEvent e) {
+    if (!widget.tv || e is! KeyDownEvent || !_okKeys.contains(e.logicalKey)) {
+      return KeyEventResult.ignored;
+    }
+    if (!_inField()) return KeyEventResult.ignored;
+    unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.show'));
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) => Shortcuts(
+    shortcuts: FieldDpadKeys._keys,
+    child: Actions(
+      actions: {_FieldEdgeIntent: _FieldEdgeAction()},
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _key,
+        child: widget.child,
+      ),
+    ),
+  );
+}
+
+/// Left or Right out of a single-line text field whose caret sits at that edge ([FieldDpadKeys]).
+class _FieldEdgeIntent extends Intent {
+  const _FieldEdgeIntent(this.direction);
+  final TraversalDirection direction;
+}
+
+class _FieldEdgeAction extends Action<_FieldEdgeIntent> {
+  @override
+  bool isEnabled(_FieldEdgeIntent intent) {
+    final field = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorStateOfType<EditableTextState>();
+    if (field == null || field.widget.maxLines != 1) return false;
+    final value = field.textEditingValue;
+    final caret = value.selection;
+    if (!caret.isValid || !caret.isCollapsed) return false;
+    return intent.direction == TraversalDirection.left
+        ? caret.baseOffset == 0
+        : caret.baseOffset == value.text.length;
+  }
+
+  @override
+  void invoke(_FieldEdgeIntent intent) =>
+      FocusManager.instance.primaryFocus?.focusInDirection(intent.direction);
+}
 
 /// A small heading above a group of rows (owner decision: no 56 px ListTile for one word): the label style in the
 /// accent. One widget for every such heading (settings search results, recent searches, live now, continue
