@@ -825,7 +825,7 @@ void main() {
     // The starred channel's running programme (an ended one beside it has no Watch without catch-up).
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final today = await tester.runAsync(
-      () => lib.guideWindow(keys: [onChannel.key], from: now, to: now + 1),
+      () => lib.guideWindow(keys: [onChannel!.key], from: now, to: now + 1),
     );
     final onNow = today!.first.programmes.firstWhere(
       (p) => p.start <= now && now < p.stop,
