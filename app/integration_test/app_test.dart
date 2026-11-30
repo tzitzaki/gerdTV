@@ -822,11 +822,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(lib.setting(key: 'sort_live_items'), order);
     }
-    final running = find.byWidgetPredicate(
-      (w) =>
-          w.key is ValueKey<String> &&
-          (w.key! as ValueKey<String>).value.startsWith('guide.cell.'),
+    // The starred channel's running programme (an ended one beside it has no Watch without catch-up).
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final today = await tester.runAsync(
+      () => lib.guideWindow(keys: [onChannel.key], from: now, to: now + 1),
     );
+    final onNow = today!.first.programmes.firstWhere(
+      (p) => p.start <= now && now < p.stop,
+    );
+    final running = find.byKey(Key('guide.cell.${onNow.id}'));
     await waitFor(tester, running.hitTestable());
     await tapReady(tester, running);
     lib.setSetting(key: 'player_buffer_readout', value: 'on');
