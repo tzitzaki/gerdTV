@@ -67,9 +67,34 @@ class _ShellState extends State<Shell> {
   final _focus = {for (final s in SearchSection.values) s: FocusNode()};
   final _settingsFocus = FocusNode();
 
-  /// The shell's own focus: a section switch takes it back, so a field of the section left behind (Settings' search)
-  /// can't keep the keyboard outside the new section, where typing would no longer start its search.
-  final _shellFocus = FocusNode(skipTraversal: true);
+  /// Around the menu (the rail, or the phone's bottom bar); never focused itself, only its destinations are.
+  /// The menu is where a remote starts, where a section switch leaves the focus, and where Back leads (_focusMenu).
+  /// Debugging a remote that seems stuck: print FocusManager.instance.primaryFocus; a node covering the whole window
+  /// (as the shell's own focus once was) has no neighbour in any direction, so no arrow moves it.
+  final _menuFocus = FocusNode(skipTraversal: true, canRequestFocus: false);
+
+  @override
+  void initState() {
+    super.initState();
+    // At start the menu takes the focus, so the first arrow on a remote already moves (and typing still searches:
+    // TypeToSearch sits above the menu).
+    WidgetsBinding.instance.addPostFrameCallback((_) => _focusMenu());
+  }
+
+  /// Focuses the shown section's destination in the menu. Its destinations are the menu's focusable descendants in
+  /// order (one InkResponse each). Without a menu (Settings alone) nothing is focused, and the first arrow picks the
+  /// page's first control by itself (the route's scope has no focused child then).
+  void _focusMenu() {
+    if (!mounted) return;
+    final targets = _menuFocus.traversalDescendants.toList();
+    if (targets.isEmpty) return;
+    final pages = shellPages(
+      provider: widget.session.hasProvider,
+      premiumize: widget.session.premiumizeToken != null,
+    );
+    final i = pages.indexOf(_page).clamp(0, targets.length - 1);
+    targets[i].requestFocus();
+  }
 
   @override
   void dispose() {
@@ -81,7 +106,7 @@ class _ShellState extends State<Shell> {
     }
     _settingsFocus.dispose();
     _guideGroup.dispose();
-    _shellFocus.dispose();
+    _menuFocus.dispose();
     super.dispose();
   }
 
@@ -183,9 +208,13 @@ class _ShellState extends State<Shell> {
     // Settings alone (no provider, nothing linked): no navigation, which needs two destinations.
     final nav = pages.length > 1;
     final index = pages.indexOf(_page);
+    // OK on a destination keeps the focus there, so the next arrow goes into the new section. A tap, a swipe or a
+    // field of the old section (Settings' search) hands it to the menu, so nothing left behind keeps the keys.
     void go(int i) {
       setState(() => _page = pages[i]);
-      _shellFocus.requestFocus();
+      if (!_menuFocus.hasFocus) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _focusMenu());
+      }
     }
 
     final destinations = [
@@ -257,18 +286,17 @@ class _ShellState extends State<Shell> {
     return TypeToSearch(
       focus: section == null ? _settingsFocus : _focus[section]!,
       field: section == null ? null : _queries[section],
-      child: Focus(
-        focusNode: _shellFocus,
-        autofocus: true,
-        child: LayoutBuilder(
-          builder: (context, c) {
-            if (c.maxWidth >= Tokens.wideLayout) {
-              return Scaffold(
-                body: SafeArea(
-                  child: Row(
-                    children: [
-                      if (nav) ...[
-                        NavigationRail(
+      child: LayoutBuilder(
+        builder: (context, c) {
+          if (c.maxWidth >= Tokens.wideLayout) {
+            return Scaffold(
+              body: SafeArea(
+                child: Row(
+                  children: [
+                    if (nav) ...[
+                      Focus(
+                        focusNode: _menuFocus,
+                        child: NavigationRail(
                           selectedIndex: index,
                           labelType: NavigationRailLabelType.all,
                           leading: ListenableBuilder(
@@ -289,40 +317,43 @@ class _ShellState extends State<Shell> {
                               ),
                           ],
                         ),
-                        const VerticalDivider(width: 1),
-                      ],
-                      Expanded(child: body),
+                      ),
+                      const VerticalDivider(width: 1),
                     ],
-                  ),
-                ),
-              );
-            }
-            // Phones: a horizontal fling moves to the neighbouring section (owner decision), except on the guide,
-            // where a horizontal drag scrolls time.
-            return Scaffold(
-              body: SafeArea(
-                child: SectionSwipe(
-                  enabled: section != SearchSection.guide,
-                  onPrevious: index > 0 ? () => go(index - 1) : null,
-                  onNext: index < destinations.length - 1
-                      ? () => go(index + 1)
-                      : null,
-                  child: body,
+                    Expanded(child: body),
+                  ],
                 ),
               ),
-              bottomNavigationBar: nav
-                  ? NavigationBar(
+            );
+          }
+          // Phones: a horizontal fling moves to the neighbouring section (owner decision), except on the guide,
+          // where a horizontal drag scrolls time.
+          return Scaffold(
+            body: SafeArea(
+              child: SectionSwipe(
+                enabled: section != SearchSection.guide,
+                onPrevious: index > 0 ? () => go(index - 1) : null,
+                onNext: index < destinations.length - 1
+                    ? () => go(index + 1)
+                    : null,
+                child: body,
+              ),
+            ),
+            bottomNavigationBar: nav
+                ? Focus(
+                    focusNode: _menuFocus,
+                    child: NavigationBar(
                       selectedIndex: index,
                       onDestinationSelected: go,
                       destinations: [
                         for (final d in destinations)
                           NavigationDestination(icon: Icon(d.$1), label: d.$2),
                       ],
-                    )
-                  : null,
-            );
-          },
-        ),
+                    ),
+                  )
+                : null,
+          );
+        },
       ),
     );
   }
