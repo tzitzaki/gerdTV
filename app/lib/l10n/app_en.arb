@@ -136,10 +136,33 @@
       }
     }
   },
+  "devicesHost": "Your gerdTV host",
+  "devicesHostAuto": "This device syncs with it by itself: at the start, on returning to the front, after a change, and every 2 minutes while gerdTV is at the front. Every other device pairs with it once; its Devices & sync shows how.",
+  "devicesHostBenefits": "A gerdTV host on a server of yours keeps all your devices in step by themselves, at home and away, plays gerdTV in any browser (the web player), and lets devices on other networks pair and sync.",
+  "devicesHostRepair": "If the host was set up again, it no longer knows this device: Forget it in its ⋮, then pair it again with the steps that show.",
+  "devicesHostStep1": "On the server: stop the host service, then start pairing:",
+  "devicesHostStep2": "Here: pick “gerdTV host” under “{nearby}” and type the 6-digit code it prints.",
+  "@devicesHostStep2": {
+    "placeholders": {
+      "nearby": {
+        "type": "String"
+      }
+    }
+  },
+  "devicesHostStep3": "On the server: start the host service again.",
+  "devicesHostThen": "Do this once on every device; from then on each one syncs with the host by itself.",
+  "devicesLastSync": "Last sync {time}",
+  "@devicesLastSync": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "devicesNearby": "gerdTV devices on this network",
   "devicesNext": "Next",
   "devicesNoneFound": "None found. Open Devices & sync on the other device; both must be on the same network.",
-  "devicesPaired": "Paired devices (tap to sync now)",
+  "devicesPaired": "Paired devices",
   "devicesScanCamera": "Scan a code with the camera",
   "devicesScanHint": "A phone can also scan the other device's QR with its camera.",
   "devicesScanNotCode": "That QR code isn't a gerdTV pairing code.",
@@ -147,6 +170,7 @@
   "devicesShowCode": "Show a code on this device",
   "devicesShowCodeHint": "On the other device: Devices & sync, pick this one and type the code, or scan the QR with a phone's camera.",
   "devicesSync": "Sync",
+  "devicesSyncNow": "Sync now",
   "devicesSynced": "Synced with {name}",
   "@devicesSynced": {
     "placeholders": {
@@ -741,7 +765,7 @@
     }
   },
   "userDataImport": "Import data",
-  "userDataImportHint": "Merges a gerdTV export into this profile; newer entries win, nothing is deleted",
+  "userDataImportHint": "Merges a gerdTV export into this profile; newer entries win, including removals",
   "userDataImported": "Imported: {count} new or newer entries",
   "@userDataImported": {
     "placeholders": {
@@ -774,6 +798,14 @@
   "welcomeGetApp": "Get gerdTV for your phone",
   "welcomeIphone": "iPhone (re-sign it first)",
   "welcomeNoDevice": "No other device? Add your login later in Settings → Streaming.",
+  "welcomeNoProvider": "Synced with {name}, but it has no provider yet.",
+  "@welcomeNoProvider": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "welcomeScan": "On your phone: gerdTV → {path}, then scan this code.",
   "@welcomeScan": {
     "placeholders": {

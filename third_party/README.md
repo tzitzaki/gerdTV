@@ -18,7 +18,8 @@ commits of their own, so `git log -p third_party/` shows every change. Its licen
   Flutter hears about drawn frames asynchronously; the picture is rendered at most at the screen's pixel size; on iOS
   nothing is drawn while the app is in the background (no GL there).
 - `media_kit_video` 2.0.1: `VideoController(create: …)` takes the video output of a player that isn't mpv (gerdTV's
-  AVPlayer engine, `app/lib/player/av_player.dart`).
+  AVPlayer engine, `app/lib/player/av_player.dart`), and `PlatformVideoController.surface` gives a native view in place
+  of the texture, which `Video` lays out at the size the texture would be scaled to (`_surface`), never scaled itself.
 - `media_kit_video` 2.0.1, iOS Picture-in-Picture of mpv's picture: `TextureHW.pipSink` receives every drawn frame
   (the app feeds its PiP layer); in the background with PiP showing or armed (`TextureHW.pipActive`, `pipArmed`: iOS may report
   the start after the background notice) mpv renders in software at

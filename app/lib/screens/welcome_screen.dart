@@ -7,7 +7,8 @@
 // faded until the remote or the pointer reaches them.
 // Remote: Skip takes the focus first; Up/Down walk the page (fieldDpadKeys in theme.dart), the scroll view follows.
 // Debugging: no QR means Devices.startPairing failed or no local IP was found (pairLocalIp); the status line shows a
-// failed sync's reason.
+// failed sync's reason (a profile that came but won't open: Session.afterDeviceSync), or that the other device had no
+// provider to hand over (devices.applied without a profile).
 
 import 'dart:async';
 
@@ -42,6 +43,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   void initState() {
     super.initState();
     final d = widget.session.devices;
+    d.applied.addListener(_onApplied);
     d.failed.addListener(_onFailed);
     // No network (or no local address) fails here: the reason shows, Skip and the nearby list still work.
     unawaited(
@@ -63,9 +65,21 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   @override
   void dispose() {
     final d = widget.session.devices;
+    d.applied.removeListener(_onApplied);
     d.failed.removeListener(_onFailed);
     if (_qr != null) d.stopPairing();
     super.dispose();
+  }
+
+  /// A sync finished. With a provider the session opened it and the app replaces this screen; a profile that came but
+  /// failed to open is reported through [_onFailed]. Only a sync that brought no provider is said here.
+  void _onApplied() {
+    final a = widget.session.devices.applied.value;
+    if (a == null || a.profile != null || !mounted) return;
+    setState(
+      () =>
+          _status = AppLocalizations.of(context).welcomeNoProvider(a.peer.name),
+    );
   }
 
   void _onFailed() {
@@ -212,6 +226,16 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
               NearbyDevices(
                 session: s,
                 onStatus: (m) => setState(() => _status = m),
+              ),
+              // The host address, for a first run away from home (Devices & sync has it in the host's card).
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Tokens.space * 2,
+                  Tokens.space,
+                  Tokens.space * 2,
+                  0,
+                ),
+                child: RelayField(session: s),
               ),
             ],
           ),

@@ -1,15 +1,20 @@
 // The AVPlayer engine for live channels on iOS and macOS (owner decision; docs/ARCHITECTURE.md, "AVPlayer engine"),
 // dressed as a media_kit player: [AvPlatformPlayer] is a media_kit PlatformPlayer over the native plugin
 // (app/packages/gerdtv_avplayer), so `Player(platformPlayer: …)` drives media_kit's controls, the timeshift bar and
-// the now-playing bar exactly like mpv; [avVideoController] gives media_kit's Video widget its texture.
+// the now-playing bar exactly like mpv; [avVideoController] gives media_kit's Video widget its picture: the plugin's
+// native view (UiKitView/AppKitView), whose AVPlayerLayer is also what Picture-in-Picture lifts, so entering and
+// leaving the floating window never moves the video to another output.
 // The stream is the core's local HLS (gerdtv_core::hls): its timeline is AVPlayer's, position and seekable end map
 // onto media_kit's position and buffer (the live edge, as mpv's cache end does).
-// Debugging: the native side logs "GerdtvAvPlayer:"; `state` events arrive every 0.25 s while something plays.
+// Debugging: the native side logs "GerdtvAvPlayer:" (PiP start, stop and restore with AVPlayer's status, rate and
+// waiting reason); `state` events arrive every 0.25 s while something plays.
 
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show PlatformViewHitTestBehavior;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:gerdtv_avplayer/gerdtv_avplayer.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -21,11 +26,21 @@ class AvPlatformPlayer extends PlatformPlayer {
 
   static const _channel = MethodChannel(avPlayerChannel);
 
-  /// The Flutter texture with the picture (set by the first open).
-  final ValueNotifier<int?> textureId = ValueNotifier(null);
-
   /// Set while Apple's Picture-in-Picture window shows the stream.
   final ValueNotifier<bool> pip = ValueNotifier(false);
+
+  /// From "pipRestore" until the window is closed or the picture shows again: the native side closes the window
+  /// itself, so the reopened player must not stop it a second time (lib/screens/player_screen.dart).
+  bool get restoring => _restoring;
+  bool _restoring = false;
+
+  /// The player's native view was created. During a restore the native side waits for this before it lets Apple's
+  /// restore finish (the window then animates onto a picture that is there), with a timeout of its own: sent once.
+  void pictureShown() {
+    if (!_restoring) return;
+    _restoring = false;
+    unawaited(_channel.invokeMethod('pipRestored'));
+  }
 
   /// Opens [url] with [bufferSecs] of forward buffer (the channel's preset).
   Future<void> openUrl(
@@ -36,7 +51,7 @@ class AvPlatformPlayer extends PlatformPlayer {
     _update(
       const PlayerState().copyWith(volume: state.volume, rate: state.rate),
     );
-    textureId.value = await _channel.invokeMethod<int>('open', {
+    await _channel.invokeMethod('open', {
       'url': url,
       'bufferSecs': bufferSecs.toDouble(),
       'userAgent': userAgent,
@@ -73,6 +88,7 @@ class AvPlatformPlayer extends PlatformPlayer {
   Future<void> stop() async {
     await _channel.invokeMethod('stop');
     pip.value = false;
+    _restoring = false;
     _update(const PlayerState().copyWith(volume: state.volume));
   }
 
@@ -120,7 +136,10 @@ class AvPlatformPlayer extends PlatformPlayer {
   }
 
   Future<void> _onCall(MethodCall call) async {
-    if (call.method == 'pipRestore') onPipRestore?.call();
+    if (call.method == 'pipRestore') {
+      _restoring = true;
+      onPipRestore?.call();
+    }
     if (call.method == 'pipClosed') onPipClosed?.call();
     if (call.method != 'state') return;
     final m = Map<String, Object?>.from(call.arguments as Map);
@@ -137,6 +156,8 @@ class AvPlatformPlayer extends PlatformPlayer {
       for (final (i, name) in subs.indexed) SubtitleTrack('av:$i', name, null),
     ];
     pip.value = m['pip'] == true;
+    // The window closed without a new view (the player was still open, or the native timeout): nothing to confirm.
+    if (!pip.value) _restoring = false;
     _update(
       state.copyWith(
         playing: m['playing'] == true,
@@ -186,17 +207,16 @@ class AvPlatformPlayer extends PlatformPlayer {
   }
 }
 
-/// media_kit's video output for [AvPlatformPlayer]: its texture, sized like the video.
+/// media_kit's video output for [AvPlatformPlayer]: the plugin's native view, sized like the video.
 Future<PlatformVideoController> avVideoController(Player player) async =>
     _AvVideoController(player);
 
 class _AvVideoController extends PlatformVideoController {
   _AvVideoController(Player player)
-    : super(player, const VideoControllerConfiguration()) {
-    final av = player.platform as AvPlatformPlayer;
+    : _av = player.platform as AvPlatformPlayer,
+      super(player, const VideoControllerConfiguration()) {
     void sync() {
-      id.value = av.textureId.value;
-      final (w, h) = (av.state.width ?? 0, av.state.height ?? 0);
+      final (w, h) = (_av.state.width ?? 0, _av.state.height ?? 0);
       rect.value = w > 0 && h > 0
           ? Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble())
           : null;
@@ -205,12 +225,29 @@ class _AvVideoController extends PlatformVideoController {
       }
     }
 
-    av.textureId.addListener(sync);
-    _sizes = av.stream.width.listen((_) => sync());
+    _sizes = _av.stream.width.listen((_) => sync());
     sync();
   }
 
+  final AvPlatformPlayer _av;
   StreamSubscription<int?>? _sizes;
+
+  /// Every video view (player, picture mode, now-playing bar, fullscreen) is one of these; the native side shows the
+  /// one picture in the newest view on screen (GerdtvAvPlayerPlugin.swift, `slotMoved`). Transparent to touches and
+  /// clicks: the controls and the bar's tap above and around it get them.
+  @override
+  Widget Function()? get surface =>
+      () => defaultTargetPlatform == TargetPlatform.macOS
+      ? AppKitView(
+          viewType: avPlayerViewType,
+          hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+          onPlatformViewCreated: (_) => _av.pictureShown(),
+        )
+      : UiKitView(
+          viewType: avPlayerViewType,
+          hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+          onPlatformViewCreated: (_) => _av.pictureShown(),
+        );
 
   @override
   Future<void> setSize({int? width, int? height}) async {}

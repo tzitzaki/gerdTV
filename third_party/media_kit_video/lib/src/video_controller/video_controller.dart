@@ -71,7 +71,7 @@ class VideoController {
   /// {@macro video_controller}
   ///
   /// gerdTV patch (third_party/README.md): [create] supplies the video output for a [Player] that isn't mpv (gerdTV's
-  /// AVPlayer engine on Apple platforms, which renders into its own Flutter texture).
+  /// AVPlayer engine on Apple platforms, which shows its picture as a native view: [PlatformVideoController.surface]).
   VideoController(
     this.player, {
     VideoControllerConfiguration configuration =

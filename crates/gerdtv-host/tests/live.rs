@@ -33,6 +33,8 @@ async fn live_host_serves_without_the_login() {
             user_agent: String::new(),
             max_connections: None,
             updated_at: 0,
+            account: String::new(),
+            removed_at: 0,
         },
     )
     .unwrap();
@@ -47,7 +49,7 @@ async fn live_host_serves_without_the_login() {
     file.secrets.profile = Some(ProfileSecrets {
         id: p.id,
         login,
-        services: Default::default(),
+        ..Default::default()
     });
     let cfg = Config {
         dir: dir.clone(),

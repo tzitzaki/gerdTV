@@ -386,12 +386,45 @@ class Session extends ChangeNotifier {
   /// The app-wide setting that stores [logo] (gerdtv_core::library::set_app_setting, app.json).
   static const settingAppLogo = 'app_logo';
 
+  /// App setting (this device's own, it never travels): the logo the icon was last switched to. A sync can bring
+  /// another [logo] while the icon can't switch (in the background), so the two are compared, not the old and the
+  /// new [logo]. Debugging an icon that doesn't follow the chosen logo: compare `app_logo` and `app_logo_icon` in
+  /// app.json.
+  static const settingLogoIcon = 'app_logo_icon';
+
   /// Stores the logo and switches the launcher icon (Android, iOS) or the Dock/window icon (macOS, Linux).
   Future<void> setLogo(AppLogo l) async {
-    setAppSetting(dir: await _dir(), key: settingAppLogo, value: l.name);
+    final dir = await _dir();
+    setAppSetting(dir: dir, key: settingAppLogo, value: l.name);
     logo = l;
     notifyListeners();
     await platform.setLogo(l);
+    setAppSetting(dir: dir, key: settingLogoIcon, value: l.name);
+  }
+
+  /// Waits for the app to come to the front when the icon still has to follow [logo] ([_matchIcon]).
+  AppLifecycleListener? _iconAtFront;
+
+  /// Switches the icon to [logo] when it shows another one (a sync brought it), only while the app is at the front:
+  /// iOS confirms the switch in an alert and refuses it in the background (where an incoming sync can land), so
+  /// otherwise the next return to the front does it. A failed switch is tried again then too.
+  Future<void> _matchIcon() async {
+    final dir = await _dir();
+    if (appSetting(dir: dir, key: settingLogoIcon) == logo.name) return;
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      _iconAtFront ??= AppLifecycleListener(
+        onResume: () => unawaited(_matchIcon()),
+      );
+      return;
+    }
+    try {
+      await platform.setLogo(logo);
+      setAppSetting(dir: dir, key: settingLogoIcon, value: logo.name);
+    } catch (e) {
+      debugPrint(
+        'icon not switched to ${logo.name}: $e',
+      ); // again at the next return to the front
+    }
   }
 
   /// The look (app-wide, Settings → Appearance → Theme): the app rebuilds its theme whenever it changes.
@@ -449,10 +482,9 @@ class Session extends ChangeNotifier {
     await applyMenuBar(on);
   }
 
-  /// Opens the first profile whose secrets are readable; otherwise asks for setup.
-  Future<void> start() async {
-    final dir = await _dir();
-    runningPlayers; // captured now, before Settings can change them
+  /// Reads the app-wide look from app.json: the logo, the theme, the banner's translucency, the menu bar mode. At
+  /// the start, and again after a sync brought newer ones (they travel, core library.rs SYNCED_APP_SETTINGS).
+  void _loadLook(String dir) {
     logo = parseAppLogo(appSetting(dir: dir, key: settingAppLogo));
     theme.value = ThemePrefs.parse(
       mode: appSetting(dir: dir, key: settingThemeMode),
@@ -464,6 +496,13 @@ class Session extends ChangeNotifier {
       appSetting(dir: dir, key: settingOverlayTranslucency),
     );
     menuBar = menuBarOn(appSetting(dir: dir, key: settingMenuBar));
+  }
+
+  /// Opens the first profile whose secrets are readable; otherwise asks for setup.
+  Future<void> start() async {
+    final dir = await _dir();
+    runningPlayers; // captured now, before Settings can change them
+    _loadLook(dir);
     unawaited(applyMenuBar(menuBar));
     platform.onMenuBar = (action) async {
       if (action == 'stop') return stopPlayback();
@@ -471,6 +510,12 @@ class Session extends ChangeNotifier {
     };
     // The launcher icons of Android and iOS stay switched; the Dock and window icons are set again on every start.
     if (Platform.isMacOS || Platform.isLinux) unawaited(platform.setLogo(logo));
+    // Installed before the icon was remembered: it shows the logo chosen then. Else a logo that came while the icon
+    // couldn't switch (the app closed in the background) switches now.
+    if (appSetting(dir: dir, key: settingLogoIcon) == null) {
+      setAppSetting(dir: dir, key: settingLogoIcon, value: logo.name);
+    }
+    unawaited(_matchIcon());
     // The window exists once the first frame is drawn.
     if (VideoWindow.supported) {
       unawaited(
@@ -480,11 +525,104 @@ class Session extends ChangeNotifier {
       );
     }
     profiles = await listProfiles(dir: dir);
+    await _foldDuplicates(dir);
     await _openOrChoose();
     unawaited(
       devices.init(),
     ); // remembered devices, a pairing link from the camera
     updater.startAuto(); // release builds: a check in 30 s, then every 12 h
+  }
+
+  /// Self-heal at start: profiles of one provider account under several ids (made before a sync matched accounts)
+  /// become one (core library.rs fold_duplicates: the smaller id, both databases' user data), their secrets moved
+  /// over ([moveSecrets]). A failure never stops the start: it is logged, and the next start tries again.
+  Future<void> _foldDuplicates(String dir) async {
+    if (profiles.length < 2) return;
+    try {
+      final logins = <String, List<String>>{};
+      for (final p in profiles) {
+        final login = await secrets.read(p.id);
+        if (login != null) logins[p.id] = login;
+      }
+      final folded = await foldDuplicates(dir: dir, logins: logins);
+      for (final f in folded) {
+        await moveSecrets(f.from, f.into, newest: f.newest);
+      }
+      if (folded.isNotEmpty) profiles = await listProfiles(dir: dir);
+    } catch (e) {
+      debugPrint('start: duplicate profiles not folded: $e');
+    }
+  }
+
+  /// Moves the secrets of a profile folded into another of its account (a sync, or the self-heal at start; core
+  /// library.rs fold_profile): its login where [into] has none, or always when [newest] ([from] gave the settings
+  /// [into] now has, so its login, maybe with a changed password, goes with them; else the fold opens with a refused
+  /// one); its linked services per service as a sync merges them (core pairing.rs merge_services): the later change
+  /// wins, token and time together, an unlink too, and where neither has a time a token only fills a gap. Then
+  /// [from]'s are deleted ([deleteSecrets]), and the last-used and always-open choices follow.
+  Future<void> moveSecrets(
+    String from,
+    String into, {
+    bool newest = false,
+  }) async {
+    final login = await secrets.read(from);
+    if (login != null && (newest || await secrets.read(into) == null)) {
+      await secrets.write(into, login);
+    }
+    final dir = await _dir();
+    for (final service in Devices.serviceNames) {
+      final (fromKey, intoKey) = (
+        Devices.serviceUpdatedAt(from, service),
+        Devices.serviceUpdatedAt(into, service),
+      );
+      final fromAt = int.tryParse(appSetting(dir: dir, key: fromKey) ?? '');
+      final intoAt = int.tryParse(appSetting(dir: dir, key: intoKey) ?? '');
+      final token = await secrets.readService(from, service);
+      final mine = await secrets.readService(into, service);
+      final take = fromAt != null || intoAt != null
+          ? (fromAt ?? 0) > (intoAt ?? 0)
+          : token != null && mine == null;
+      if (!take) continue;
+      // Only an existing token is deleted (the Linux keyring rule, [removeProfile]).
+      if (token != mine && (token != null || mine != null)) {
+        await secrets.writeService(into, service, token);
+      }
+      // After the write: outside a sync, a write here stamps "now" (Devices.init); the moved time replaces it.
+      if (fromAt != null) {
+        setAppSetting(dir: dir, key: intoKey, value: '$fromAt');
+      }
+    }
+    await deleteSecrets(from);
+    for (final key in [settingLastProfile, settingAlwaysProfile]) {
+      if (appSetting(dir: dir, key: key) == from) {
+        setAppSetting(dir: dir, key: key, value: into);
+      }
+    }
+  }
+
+  /// Deletes a profile's login and linked services' tokens; only the ones that exist (deleting a key that was never
+  /// written crashed the app on Linux: libsecret, flutter_secure_storage_linux 3.0.3, see [removeProfile]). Then its
+  /// services' change times ([_clearServiceTimes]).
+  Future<void> deleteSecrets(String id) async {
+    if (await secrets.read(id) != null) await secrets.delete(id);
+    for (final service in Devices.serviceNames) {
+      if (await secrets.readService(id, service) != null) {
+        await secrets.writeService(id, service, null);
+      }
+    }
+    await _clearServiceTimes(id);
+  }
+
+  /// Clears a gone profile's `service_at.<id>.*` in app.json, after its tokens were deleted (outside a sync each
+  /// delete stamps a time, Devices.init). "" reads as no time (Devices.local); app.json has no delete.
+  Future<void> _clearServiceTimes(String id) async {
+    final dir = await _dir();
+    for (final service in Devices.serviceNames) {
+      final key = Devices.serviceUpdatedAt(id, service);
+      if (appSetting(dir: dir, key: key) != null) {
+        setAppSetting(dir: dir, key: key, value: '');
+      }
+    }
   }
 
   /// One profile, or the one set to open always: open it. Several: the picker. None that opens: setup.
@@ -638,7 +776,8 @@ class Session extends ChangeNotifier {
   }
 
   /// Saves a new profile and its secrets, opens it and runs the first sync. Returns an error message or null.
-  /// A failed first sync (wrong login, unreachable server) removes the profile again, so the form can be retried.
+  /// A failed first sync (wrong login, unreachable server) removes the profile again, so the form can be retried:
+  /// discarded, not deleted, as it never reached another device and a removal mark would remove its account there.
   Future<String?> addProfile(
     ProfileInfo info,
     List<String> profileSecrets,
@@ -654,7 +793,7 @@ class Session extends ChangeNotifier {
     try {
       lastSync = await lib.sync_();
     } catch (e) {
-      await deleteProfile(dir: dir, id: saved.id);
+      await discardProfile(dir: dir, id: saved.id);
       await secrets.delete(saved.id);
       return '$e';
     }
@@ -727,27 +866,33 @@ class Session extends ChangeNotifier {
     }
   }
 
-  /// Removes the current profile, its database and its secrets (the UI confirms first).
+  /// Removes the current profile, its database and its secrets (the UI confirms first). The core keeps a removal
+  /// mark, so the removal reaches the other devices with the next sync instead of that sync bringing it back.
   Future<void> removeProfile() async {
     final p = profile;
     if (p == null) return;
-    await stopPlayback();
+    if (library != null) await stopPlayback();
+    final (hadPremiumize, hadApp) = (
+      premiumizeToken != null,
+      premiumizeApp != null,
+    );
+    // Closed first: every secret deleted below fires Secrets.onChange, which refreshes what a sync answers with and
+    // starts an auto-sync; with the profile still open, that sync sent the profile being removed.
+    library = null;
+    profile = null;
+    premiumizeToken = null;
+    premiumizeApp = null;
     await deleteProfile(dir: await _dir(), id: p.id);
     // A profile without provider never had a login stored: deleting it would hit the Linux keyring crash below.
     if (p.source != SourceKind.none) await secrets.delete(p.id);
     // Only the links that exist: deleting a key that was never written crashed the app on Linux (libsecret,
     // flutter_secure_storage_linux 3.0.3), seen in the journey's "remove" step.
-    if (premiumizeToken != null) {
-      await secrets.writeService(p.id, 'premiumize', null);
-    }
-    premiumizeToken = null;
-    if (premiumizeApp != null) {
-      await secrets.writeService(p.id, 'premiumize-app', null);
-    }
-    premiumizeApp = null;
+    if (hadPremiumize) await secrets.writeService(p.id, 'premiumize', null);
+    if (hadApp) await secrets.writeService(p.id, 'premiumize-app', null);
     await tracking.forget();
-    library = null;
-    profile = null;
+    await _clearServiceTimes(
+      p.id,
+    ); // after the deletes above, which stamped times
     profiles = [...profiles.where((o) => o.id != p.id)];
     await _openOrChoose(); // another profile, the picker, or setup when it was the last
   }
@@ -866,12 +1011,31 @@ class Session extends ChangeNotifier {
 
   /// A device sync stored new secrets or changed a profile (services/devices.dart): reloads what it touched. A device
   /// without a usable profile (first start, setup skipped) opens the profile that came; the open one is reopened when
-  /// its login changed, else only its lists refresh (the user data was merged into its database).
+  /// its login changed, else only its lists refresh (the user data was merged into its database). An open that fails
+  /// throws its reason, so every caller reports it as a failed sync (the welcome and Devices screens, the pairing
+  /// confirmation), never as "Synced"; else the welcome screen would just stay. [folded]: this device's ids of the
+  /// account that gave way to [profile] (an open one closes, and [profile] opens instead); [removed]: profiles the other device
+  /// removed later (the open one closes: another opens, the picker or setup). Either way the core already deleted
+  /// that database, so it never stays open: what is written to it now is lost, and a failed open falls back to the
+  /// start's choice (another profile, the picker or setup) before it throws.
   Future<void> afterDeviceSync({
     required bool keysChanged,
     required ProfileInfo? profile,
     required bool loginChanged,
+    List<String> folded = const [],
+    List<String> removed = const [],
+    bool appSettings = false,
   }) async {
+    if (appSettings) {
+      // The other device's look (already in app.json, the core stored it): shown at once, the icon switched like
+      // Settings → Appearance does, but only at the front ([_matchIcon]). The cast notice, the last/always profile
+      // and the relay are read where used.
+      final menuBarBefore = menuBar;
+      _loadLook(await _dir());
+      unawaited(_matchIcon());
+      if (menuBar != menuBarBefore) unawaited(applyMenuBar(menuBar));
+      notifyListeners();
+    }
     if (keysChanged) {
       tmdbKey = await secrets.readService(_appSecrets, 'tmdb');
       subtitlesKey = await secrets.readService(_appSecrets, 'opensubtitles');
@@ -881,23 +1045,44 @@ class Session extends ChangeNotifier {
       );
       _subtitlesSession = null; // a synced login logs in again at its first use
     }
-    if (profile != null) {
+    final openId = this.profile?.id;
+    final gone =
+        openId != null && (removed.contains(openId) || folded.contains(openId));
+    if (gone) {
+      if (library != null) await stopPlayback();
+      library = null;
+      this.profile = null;
+    }
+    // Any removal: the picker and the profile switcher must not offer a profile the core no longer lists.
+    if (removed.isNotEmpty || profile != null) {
       profiles = await listProfiles(dir: await _dir());
+    }
+    if (gone && profile == null) return _openOrChoose();
+    if (profile != null) {
       final saved =
           profiles.where((p) => p.id == profile.id).firstOrNull ?? profile;
       final open = this.profile;
       if (open == null || !hasProvider) {
-        // A placeholder without provider (setup skipped) gives way to the profile that came: its linked services move
-        // over where that one has none, then it is removed (or every start would ask which profile to open).
-        if (open != null && open.id != saved.id) {
-          await _foldPlaceholder(open, saved);
+        // A placeholder without provider (setup skipped) gives way to the profile that came: its linked services are
+        // copied over where that one has none (before the open reads them), and only once it opened is the
+        // placeholder removed (or every start would ask which profile to open); a failed open keeps it as it was.
+        final placeholder = open != null && open.id != saved.id ? open : null;
+        if (placeholder != null) await _copyServices(placeholder.id, saved.id);
+        try {
+          await _openSynced(
+            saved,
+          ); // throws when it can't: the placeholder stays as it was
+        } catch (_) {
+          // The open one is gone: nothing is open now, so the start's choice runs, then the sync reports why.
+          if (gone) await _openOrChoose();
+          rethrow;
         }
-        await openProfile(saved);
+        if (placeholder != null) await _removePlaceholder(placeholder);
         return;
       }
       // The open profile changed on the other device (login, server, User-Agent …): reopen it with what is stored.
       if (open.id == saved.id && (loginChanged || open != saved)) {
-        await openProfile(saved);
+        await _openSynced(saved);
         return;
       }
     }
@@ -905,21 +1090,34 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Moves a placeholder profile's linked services' tokens to [target] (only where it has none) and removes the
-  /// placeholder. Only existing secrets are deleted (Linux keyring rule, see [removeProfile]); a placeholder never had
-  /// a login stored.
-  Future<void> _foldPlaceholder(
-    ProfileInfo placeholder,
-    ProfileInfo target,
-  ) async {
+  /// Opens a profile a sync brought; throws why when it can't. Debugging: "no login here" means neither `login` nor
+  /// `incoming_login` reached secure storage (Devices._store); else the library's error.
+  Future<void> _openSynced(ProfileInfo p) async {
+    // [_open] puts a failed open's reason into syncError, the shell's catalogue-sync message (with Retry). Only this
+    // open's reason is taken from there; the shell keeps what it showed before, because the profile it shows is
+    // still open.
+    final before = syncError;
+    syncError = null;
+    if (await openProfile(p)) return; // its own sync owns syncError from now on
+    final why = syncError;
+    syncError = before;
+    throw why ??
+        'no login here for ${p.name}: sync again from a device where it opens';
+  }
+
+  /// Copies a profile's linked services' tokens to [into], only where it has none.
+  Future<void> _copyServices(String from, String into) async {
     for (final service in Devices.serviceNames) {
-      final token = await secrets.readService(placeholder.id, service);
-      if (token == null) continue;
-      if (await secrets.readService(target.id, service) == null) {
-        await secrets.writeService(target.id, service, token);
+      final token = await secrets.readService(from, service);
+      if (token != null && await secrets.readService(into, service) == null) {
+        await secrets.writeService(into, service, token);
       }
-      await secrets.writeService(placeholder.id, service, null);
     }
+  }
+
+  /// Removes a placeholder profile and its tokens (copied over by [_copyServices]); a placeholder never had a login.
+  Future<void> _removePlaceholder(ProfileInfo placeholder) async {
+    await deleteSecrets(placeholder.id);
     await deleteProfile(dir: await _dir(), id: placeholder.id);
     profiles = [...profiles.where((p) => p.id != placeholder.id)];
   }
@@ -1168,6 +1366,9 @@ class Session extends ChangeNotifier {
 
   /// The floating window's restore button (main: reopens the player).
   void Function()? onPipRestore;
+
+  /// AVPlayer's floating window is being restored and closes itself (AvPlatformPlayer.restoring).
+  bool get pipRestoring => _av?.restoring ?? false;
 
   Future<void> stopApplePip() =>
       onAvPlayer.value ? _avEngine.stopPip() : platform.stopApplePip();
@@ -1470,6 +1671,7 @@ class Session extends ChangeNotifier {
   @override
   void dispose() {
     _card.dispose();
+    _iconAtFront?.dispose();
     _progressTimer?.cancel();
     _pipTimer?.cancel();
     for (final s in _floatSubs ?? const <StreamSubscription<Object?>>[]) {

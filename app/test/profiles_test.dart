@@ -2,9 +2,12 @@
 // one used first, "Always open this one" skips the picker, and a profile that can't open falls back to the picker.
 // Also the provider edit (a new login replaces the old one only once it works), Skip (a profile without provider:
 // only Settings shows) and what a device sync does to the open profile (the placeholder gives way, a changed profile
-// reopens).
+// reopens, a fresh device opens the one that came, and a profile that came without its login says so instead of
+// leaving the welcome screen up without a word), one account under two ids (folded at start or by a sync) and
+// removals (one of two removed here or on another device: the other opens).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/screens/shell.dart';
+import 'package:gerdtv/services/devices.dart';
 import 'package:gerdtv/services/secrets.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
@@ -12,8 +15,20 @@ import 'package:gerdtv/src/rust/api/library.dart';
 import 'support/fake_core.dart';
 
 /// No stored secrets: opening any Xtream Codes profile fails, which is what the fallbacks need.
-class _Library extends Fake implements Library {}
+class _Library extends Fake implements Library {
+  /// An open starts a sync in the background (Session.openProfile); its guide part asks this first.
+  @override
+  Future<bool> guideDue() async => false;
+}
 
+/// A login refused at the first sync (the add form's typo'd password).
+class _FailingSync extends _Library {
+  @override
+  Future<SyncSummary> sync_() async => throw 'the server rejected the login';
+}
+
+/// Secrets in memory: nothing stored at first (so the fallbacks fail to open), a login once [write] stored it (what
+/// Devices._store does before a sync opens the profile that came).
 class NoSecrets extends Secrets {
   /// Every login read, by profile id (openProfile reads it first).
   final reads = <String>[];
@@ -24,7 +39,7 @@ class NoSecrets extends Secrets {
   @override
   Future<List<String>?> read(String profileId) async {
     reads.add(profileId);
-    return null;
+    return written[profileId];
   }
 
   @override
@@ -46,6 +61,16 @@ class NoSecrets extends Secrets {
   @override
   Future<void> write(String profileId, List<String> secrets) async =>
       written[profileId] = secrets;
+
+  /// The open profile at each delete (the real Secrets fires onChange there, which starts an auto-sync).
+  final openAtDelete = <String?>[];
+  Session? session;
+
+  @override
+  Future<void> delete(String profileId) async {
+    openAtDelete.add(session?.profile?.id);
+    written.remove(profileId);
+  }
 }
 
 ProfileInfo profile(String id) => ProfileInfo(
@@ -60,7 +85,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized(); // start() sends the logo to the platform channel
   late FakeCore core;
   setUpAll(() => core = useFakeCore());
-  setUp(() => core.appSettings.clear());
+  setUp(() {
+    core.appSettings.clear();
+    core.deleted.clear();
+    core.discarded.clear();
+  });
 
   Future<Session> start(List<ProfileInfo> profiles) async {
     core.profiles = profiles;
@@ -92,6 +121,22 @@ void main() {
     core.loginError = null;
   });
 
+  test(
+    'add: a failed first sync discards the profile, without a removal mark',
+    () async {
+      final s = await start([]);
+      core.openLibrary = _FailingSync.new;
+      final error = await s.addProfile(profile('n'), ['bob', 'typo']);
+      core.openLibrary = null;
+      expect(error, contains('the server rejected the login'));
+      // deleteProfile would leave a mark for the account (the same as with the right password), and that mark
+      // would remove the account's copies, user data and all, on every other device.
+      expect(core.discarded, ['n']);
+      expect(core.deleted, isEmpty);
+      expect((s.secrets as NoSecrets).written, isEmpty);
+    },
+  );
+
   test('skip: a profile without provider opens, only Settings shows', () async {
     final s = await start([]);
     expect(s.state, SessionState.needsSetup);
@@ -116,26 +161,69 @@ void main() {
       final s = await start([]);
       core.openLibrary = _Library.new;
       await s.skipSetup('No provider yet');
-      core.openLibrary = null;
       final placeholder = s.profile!;
       final secrets = s.secrets as NoSecrets;
       secrets.services['premiumize.${placeholder.id}'] = 'pm';
       core.profiles = [placeholder, profile('p1')];
+      // p1 came without a login stored here: it can't open, so the placeholder stays (open and on disk) and the
+      // Devices screen hears why (the sync fails with it), instead of a silent Settings-only app that shows the
+      // welcome screen next start.
+      await expectLater(
+        s.afterDeviceSync(
+          keysChanged: false,
+          profile: profile('p1'),
+          loginChanged: false,
+        ),
+        throwsA(contains('Provider p1')),
+      );
+      expect(s.profile, placeholder);
+      expect(core.deleted, isEmpty);
+      // With its login stored (Devices._store, from `login` or `incoming_login`): it opens, the placeholder goes.
+      secrets.written['p1'] = ['u', 'p'];
+      // Nothing plays: without this the open's stopPlayback would start mpv, which unit tests can't load.
+      s.library = null;
       await s.afterDeviceSync(
         keysChanged: false,
         profile: profile('p1'),
         loginChanged: true,
       );
+      core.openLibrary = null;
       expect(secrets.services, {'premiumize.p1': 'pm'});
       expect(core.deleted, [placeholder.id]);
       expect(s.profiles.map((p) => p.id), ['p1']);
-      expect(
-        secrets.reads.last,
-        'p1',
-        reason: 'then it opens the one that came',
-      );
+      expect(s.state, SessionState.ready);
+      expect(s.hasProvider, isTrue);
+      expect(s.profile!.id, 'p1');
     },
   );
+
+  test('sync on a fresh device: the profile that came opens; without its login it says why', () async {
+    final s = await start([]);
+    expect(s.state, SessionState.needsSetup);
+    core.openLibrary = _Library.new;
+    addTearDown(() => core.openLibrary = null);
+    // A stale profile: on disk (profiles.json) but no login in secure storage, e.g. a sync left half-applied or a
+    // backup restored without the keystore.
+    core.profiles = [profile('p1')];
+    await expectLater(
+      s.afterDeviceSync(
+        keysChanged: false,
+        profile: profile('p1'),
+        loginChanged: false,
+      ),
+      throwsA(contains('Provider p1')),
+    );
+    expect(s.state, SessionState.needsSetup);
+    (s.secrets as NoSecrets).written['p1'] = ['u', 'p'];
+    await s.afterDeviceSync(
+      keysChanged: false,
+      profile: profile('p1'),
+      loginChanged: true,
+    );
+    expect(s.state, SessionState.ready);
+    expect(s.hasProvider, isTrue);
+    expect(s.profile!.id, 'p1');
+  });
 
   test(
     'sync: the open profile reopens when it changed there, not otherwise',
@@ -162,14 +250,132 @@ void main() {
         userAgent: '',
       );
       core.profiles = [moved];
-      await s.afterDeviceSync(
-        keysChanged: false,
-        profile: moved,
-        loginChanged: false,
+      // The open profile's catalogue sync failed a moment ago; the shell shows that with Retry.
+      s.syncError = 'catalogue: timed out';
+      // No login stored here (NoSecrets): the reopen fails with its own reason, which isn't the shell's to show.
+      await expectLater(
+        s.afterDeviceSync(
+          keysChanged: false,
+          profile: moved,
+          loginChanged: false,
+        ),
+        throwsA(contains('no login here for Provider p1')),
       );
       expect(secrets.reads, ['p1'], reason: 'a new server: reopened');
+      expect(s.syncError, 'catalogue: timed out');
     },
   );
+
+  test(
+    'one account under two ids at start: one profile, the secrets moved over',
+    () async {
+      // b had the newest settings (core fold_duplicates: newest), so its login wins: one account, but the password
+      // was changed on b only, and a's old one would be refused.
+      core.folds = [const FoldedProfile(from: 'b', into: 'a', newest: true)];
+      addTearDown(() => core.folds = []);
+      core.appSettings[Session.settingLastProfile] = 'b';
+      // The services' change times move with the tokens, the newer per service: b's simkl unlink (a time, no token)
+      // must stay an unlink, or the other device's token fills the gap at the next sync.
+      core.appSettings.addAll({
+        Devices.serviceUpdatedAt('a', 'trakt'): '10',
+        Devices.serviceUpdatedAt('b', 'trakt'): '20',
+        Devices.serviceUpdatedAt('b', 'simkl'): '30',
+      });
+      core.openLibrary = _Library.new;
+      addTearDown(() => core.openLibrary = null);
+      core.profiles = [profile('a'), profile('b')];
+      final secrets = NoSecrets()
+        ..written['a'] = ['u', 'old']
+        ..written['b'] = ['u', 'new']
+        ..services['trakt.b'] = 't';
+      final s = Session(secrets: secrets, appDir: '/nonexistent');
+      await s.start();
+      expect(s.profiles.map((p) => p.id), ['a']);
+      expect(secrets.written, {
+        'a': ['u', 'new'],
+      });
+      expect(secrets.services, {'trakt.a': 't'});
+      expect(core.appSettings[Devices.serviceUpdatedAt('a', 'trakt')], '20');
+      expect(core.appSettings[Devices.serviceUpdatedAt('a', 'simkl')], '30');
+      // b's times are cleared ("" reads as no time, Devices.local).
+      expect(core.appSettings[Devices.serviceUpdatedAt('b', 'trakt')], '');
+      expect(core.appSettings[Devices.serviceUpdatedAt('b', 'simkl')], '');
+      expect(core.appSettings[Session.settingLastProfile], 'a');
+      expect(s.state, SessionState.ready);
+      expect(s.profile!.id, 'a');
+    },
+  );
+
+  test('removing one of two: the other opens, and nothing sees the removed one open meanwhile', () async {
+    core.openLibrary = _Library.new;
+    addTearDown(() => core.openLibrary = null);
+    final s = await start([profile('a')]);
+    final secrets = s.secrets as NoSecrets..session = s;
+    secrets.written.addAll({
+      'a': ['u', 'p'],
+      'b': ['v', 'q'],
+    });
+    core.profiles = [profile('a'), profile('b')];
+    s.profiles = core.profiles;
+    expect(await s.openProfile(profile('a')), isTrue);
+    s.library = null; // nothing plays (stopPlayback would start mpv)
+    core.profiles = [profile('b')];
+    core.appSettings[Devices.serviceUpdatedAt('a', 'trakt')] = '5';
+    await s.removeProfile();
+    // Its services' times go with it (each delete there stamps one outside a sync).
+    expect(core.appSettings[Devices.serviceUpdatedAt('a', 'trakt')], '');
+    // A secret delete fires the change hook (an auto-sync); it must not find the removed profile still open.
+    expect(secrets.openAtDelete, [null]);
+    expect(core.deleted, ['a']);
+    expect(s.state, SessionState.ready);
+    expect(s.profile!.id, 'b');
+    // Removed on another device later: its secrets go (Devices._store), and the open one gives way.
+    core.profiles = [profile('a')];
+    secrets.written['a'] = ['u', 'p'];
+    s.library = null;
+    await s.afterDeviceSync(
+      keysChanged: false,
+      profile: null,
+      loginChanged: false,
+      removed: ['b'],
+    );
+    expect(s.profile!.id, 'a');
+    // A sync folded the open profile into another id of its account: that one opens.
+    core.profiles = [profile('c')];
+    secrets.written['c'] = ['u', 'p'];
+    s.library = null;
+    await s.afterDeviceSync(
+      keysChanged: false,
+      profile: profile('c'),
+      loginChanged: false,
+      folded: ['a'],
+    );
+    expect(s.profile!.id, 'c');
+    // A profile that isn't open removed on another device: the picker's list loses it too (else picking it fails).
+    s.profiles = [profile('c'), profile('x')];
+    await s.afterDeviceSync(
+      keysChanged: false,
+      profile: null,
+      loginChanged: false,
+      removed: ['x'],
+    );
+    expect(s.profiles.map((p) => p.id), ['c']);
+    // The open profile folded away while the one it became can't open here (no login): the folded one doesn't stay
+    // open on its deleted database (the core deleted its files); the start's choice runs instead.
+    core.profiles = [profile('d')];
+    s.library = null;
+    await expectLater(
+      s.afterDeviceSync(
+        keysChanged: false,
+        profile: profile('d'),
+        loginChanged: false,
+        folded: ['c'],
+      ),
+      throwsA(contains('no login here')),
+    );
+    expect(s.profile, isNull);
+    expect(s.state, SessionState.needsSetup);
+  });
 
   test('a single profile that cannot open: setup', () async {
     final s = await start([profile('a')]);

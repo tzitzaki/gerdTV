@@ -34,6 +34,12 @@ abstract class PlatformVideoController {
   /// [Rect] of the video output, received from the native implementation.
   final ValueNotifier<Rect?> rect = ValueNotifier<Rect?>(null);
 
+  /// gerdTV patch (third_party/README.md): the picture as a native platform view instead of the texture [id], for a
+  /// player that draws it natively (gerdTV's AVPlayer engine on Apple platforms, whose Picture-in-Picture must lift
+  /// the very layer that is shown). [Video] gives it the on-screen size the texture would get, without FittedBox's
+  /// scaling, so the native view stretches its picture to its own bounds. null: the texture.
+  Widget Function()? get surface => null;
+
   /// {@macro platform_video_controller}
   PlatformVideoController(
     this.player,

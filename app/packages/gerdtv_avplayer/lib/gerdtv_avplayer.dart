@@ -3,3 +3,7 @@
 library;
 
 const avPlayerChannel = 'gerdtv/avplayer';
+
+/// The native view with AVPlayer's picture (UiKitView on iOS, AppKitView on macOS): the AVPlayerLayer that
+/// Picture-in-Picture lifts and gives back.
+const avPlayerViewType = 'gerdtv/avplayer/view';

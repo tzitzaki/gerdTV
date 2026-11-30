@@ -1,13 +1,18 @@
 // New, because nothing owned "two engines behind one player": on Apple platforms live channels play in AVPlayer
 // and the rest in mpv, while every screen listens to one Player (lib/player/switch_player.dart). Owns: the switching
 // player follows only the active engine and sends commands to it; AVPlayer's native state becomes media_kit's state
-// (position, the live edge as the buffer end, tracks, errors) and its commands reach the channel in AVPlayer's units.
+// (position, the live edge as the buffer end, tracks, errors) and its commands reach the channel in AVPlayer's units;
+// AVPlayer's picture is one native view (the layer Picture-in-Picture lifts), and a restore is confirmed once it shows.
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/player/av_player.dart';
 import 'package:gerdtv/player/switch_player.dart';
+import 'package:gerdtv/screens/player_screen.dart' show playerVideo;
 import 'package:gerdtv_avplayer/gerdtv_avplayer.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 
 /// An engine that records commands and emits positions on demand.
 class _Engine extends PlatformPlayer {
@@ -62,7 +67,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
           calls.add(call);
-          return call.method == 'open' ? 7 : null;
+          return null;
         });
     final av = AvPlatformPlayer();
     final errors = <String>[];
@@ -72,7 +77,6 @@ void main() {
       bufferSecs: 8,
       userAgent: 'Player/1.0',
     );
-    expect(av.textureId.value, 7);
     expect(calls.single.arguments, {
       'url': 'http://127.0.0.1:1/t/index.m3u8',
       'bufferSecs': 8.0,
@@ -158,4 +162,92 @@ void main() {
     await pumpEventQueue();
     expect(errors, ['Cannot decode']);
   });
+  testWidgets(
+    'AVPlayer\'s picture is its native view, and a restore is confirmed once it shows',
+    (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(const MethodChannel(avPlayerChannel), (
+        c,
+      ) async {
+        calls.add(c.method);
+        return null;
+      });
+      // Flutter's own platform-view channel: creating the native view just succeeds here.
+      messenger.setMockMethodCallHandler(
+        SystemChannels.platform_views,
+        (_) async => null,
+      );
+      Future<void> native(String method, [Object? args]) =>
+          messenger.handlePlatformMessage(
+            avPlayerChannel,
+            const StandardMethodCodec().encodeMethodCall(
+              MethodCall(method, args),
+            ),
+            (_) {},
+          );
+      final av = AvPlatformPlayer();
+      final video = VideoController(
+        Player(platformPlayer: av),
+        create: avVideoController,
+      );
+      await native('state', {'width': 1920.0, 'height': 1080.0, 'pip': true});
+      // The window's restore button: native waits for the player to show the picture again.
+      await native('pipRestore');
+      expect(
+        av.restoring,
+        isTrue,
+        reason: 'the reopened player must not stop the window again',
+      );
+
+      for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
+        debugDefaultTargetPlatformOverride = platform;
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: SizedBox(
+                key: ValueKey(platform), // a new view per platform
+                width: 400,
+                height: 300,
+                child: playerVideo(video, controls: NoVideoControls),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        final view = find.byWidgetPredicate(
+          (w) => platform == TargetPlatform.iOS
+              ? w is UiKitView && w.viewType == avPlayerViewType
+              : w is AppKitView && w.viewType == avPlayerViewType,
+        );
+        expect(view, findsOneWidget, reason: '$platform');
+        expect(find.byType(Texture), findsNothing, reason: '$platform');
+        // Laid out at its final size (no scaling, PiP animates from there): 16:9 fitted into 400 × 300.
+        expect(tester.getSize(view), const Size(400, 225));
+      }
+      // A zero-sized box (a parent mid-animation, a tiny window): no NaN size for the native view (0 / 0).
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox(
+              width: 0,
+              height: 0,
+              child: playerVideo(video, controls: NoVideoControls),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      debugDefaultTargetPlatformOverride = null;
+      expect(
+        calls.where((c) => c == 'pipRestored'),
+        hasLength(1),
+        reason: 'only the first view after the restore confirms it',
+      );
+      expect(av.restoring, isFalse);
+    },
+  );
 }

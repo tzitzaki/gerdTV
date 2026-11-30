@@ -2,12 +2,16 @@
 //! episodes were left (resume), hidden groups, search history, manual guide mapping, reminders, profile settings,
 //! per-channel buffer choices and extra guide URLs, as one JSON file. No secrets (guide
 //! URLs keep their `{secret0}` placeholders) and no catalogue or guide: a sync brings those back.
-//! Import merges row by row: a row is taken when it is new or its `updated_at` is newer than ours, nothing is
-//! deleted. That is the rule a later home hub would sync by (docs/DATA_MODEL.md).
+//! Import merges row by row: a row is taken when it is new or its `updated_at` is newer than ours. Removals travel
+//! too (owner decision): the file carries the `removed` records (db.rs migration 12), and one newer than our row
+//! removes it here, while our own newer removal keeps an older row out. Device sync uses the same merge (pairing.rs).
+//! The format stays version 1: an older gerdTV reads such a file and only skips the removals (unknown fields are
+//! ignored), so mixed versions keep syncing.
 //! Debugging: a refused file says why ("not a gerdTV user data file", "made by a newer gerdTV"); the counts tell
-//! how many rows were taken per table.
+//! how many rows were taken per table. A favourite that keeps coming back: look for its row in `removed` on each side
+//! (`SELECT * FROM removed WHERE k1 = '<key>'`); the newer `updated_at` of the row and the removal wins.
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 /// The file's marker and format version (raise `VERSION` only for changes an older gerdTV can't read).
@@ -58,6 +62,19 @@ struct File {
     group_prefs: Vec<GroupPref>,
     #[serde(default)]
     item_names: Vec<ItemName>,
+    /// Rows removed by the user (missing in files from before removals travelled).
+    #[serde(default)]
+    removed: Vec<Removed>,
+}
+
+/// A removed user-data row: its table, key (`key2` for two-column keys) and when.
+#[derive(Debug, Serialize, Deserialize)]
+struct Removed {
+    table: String,
+    key: String,
+    #[serde(default)]
+    key2: String,
+    updated_at: i64,
 }
 
 /// The user's own groups, their items, and own names and order (groups.rs).
@@ -191,6 +208,10 @@ pub struct ImportCounts {
     pub watched: usize,
     pub own_groups: usize,
     pub own_names: usize,
+    /// Rows removed here because the other side removed them later.
+    pub removed: usize,
+    /// Of those, guide mappings (with `guide_map`: the derived matches need a rebuild, Library::import_user_data).
+    pub guide_map_removed: usize,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -389,8 +410,76 @@ pub fn export(conn: &Connection) -> rusqlite::Result<String> {
                 })
             },
         )?,
+        removed: rows(
+            conn,
+            "SELECT tbl, k1, k2, updated_at FROM removed ORDER BY tbl, k1, k2",
+            |r| {
+                Ok(Removed {
+                    table: r.get(0)?,
+                    key: r.get(1)?,
+                    key2: r.get(2)?,
+                    updated_at: r.get(3)?,
+                })
+            },
+        )?,
     };
     Ok(serde_json::to_string_pretty(&file).expect("plain data serialises"))
+}
+
+/// Whether a row of `tbl` from the file, changed at `at`, may be taken: not when this side removed it at that time or
+/// later. An older removal here is dropped (the row was set again there after it), so it isn't sent on.
+fn not_removed(tx: &Connection, tbl: &str, k1: &str, k2: &str, at: i64) -> rusqlite::Result<bool> {
+    let removed: Option<i64> = tx
+        .query_row(
+            "SELECT updated_at FROM removed WHERE tbl = ?1 AND k1 = ?2 AND k2 = ?3",
+            params![tbl, k1, k2],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match removed {
+        Some(r) if r >= at => Ok(false),
+        Some(_) => {
+            crate::db::unmark_removed(tx, tbl, k1, k2)?;
+            Ok(true)
+        }
+        None => Ok(true),
+    }
+}
+
+/// Applies a removal from the file: our row goes when it is older or as old (a tie goes to the removal on both sides,
+/// see [not_removed], so two devices never end up different), and the removal is kept (the newer time), so it
+/// travels on to the next side. Returns how many rows went; a table this version doesn't know is skipped.
+fn take_removal(tx: &Connection, r: &Removed) -> rusqlite::Result<usize> {
+    let (k1, k2, at) = (&r.key, &r.key2, r.updated_at);
+    let deleted = match r.table.as_str() {
+        "favourites" => tx.execute(
+            "DELETE FROM favourites WHERE key = ?1 AND updated_at <= ?2",
+            params![k1, at],
+        )?,
+        "resume" => tx.execute(
+            "DELETE FROM resume WHERE key = ?1 AND updated_at <= ?2",
+            params![k1, at],
+        )?,
+        "epg_map" => tx.execute(
+            "DELETE FROM epg_map WHERE item_key = ?1 AND updated_at <= ?2",
+            params![k1, at],
+        )?,
+        "hidden_groups" => tx.execute(
+            "DELETE FROM hidden_groups WHERE kind = CAST(?1 AS INTEGER) AND category = ?2 AND updated_at <= ?3",
+            params![k1, k2, at],
+        )?,
+        "reminders" => tx.execute(
+            "DELETE FROM reminders WHERE item_key = ?1 AND start = CAST(?2 AS INTEGER) AND updated_at <= ?3",
+            params![k1, k2, at],
+        )?,
+        _ => return Ok(0),
+    };
+    tx.execute(
+        "INSERT INTO removed (tbl, k1, k2, updated_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (tbl, k1, k2) DO UPDATE SET updated_at = max(updated_at, ?4)",
+        params![r.table, k1, k2, at],
+    )?;
+    Ok(deleted)
 }
 
 /// Merges `json` into the profile (one transaction: a broken file changes nothing).
@@ -406,6 +495,9 @@ pub fn import(conn: &mut Connection, json: &str) -> Result<ImportCounts, UserDat
     let mut n = ImportCounts::default();
     // Each upsert only overwrites an older row (the WHERE on DO UPDATE); `execute` returns 0 when nothing changed.
     for f in &file.favourites {
+        if !not_removed(&tx, "favourites", &f.key, "", f.updated_at)? {
+            continue;
+        }
         n.favourites += tx.execute(
             "INSERT INTO favourites (key, updated_at) VALUES (?1, ?2)
              ON CONFLICT (key) DO UPDATE SET updated_at = ?2 WHERE ?2 > updated_at",
@@ -420,6 +512,9 @@ pub fn import(conn: &mut Connection, json: &str) -> Result<ImportCounts, UserDat
         )?;
     }
     for m in &file.guide_map {
+        if !not_removed(&tx, "epg_map", &m.item_key, "", m.updated_at)? {
+            continue;
+        }
         n.guide_map += tx.execute(
             "INSERT INTO epg_map (item_key, channel, updated_at) VALUES (?1, ?2, ?3)
              ON CONFLICT (item_key) DO UPDATE SET channel = ?2, updated_at = ?3 WHERE ?3 > updated_at",
@@ -427,6 +522,15 @@ pub fn import(conn: &mut Connection, json: &str) -> Result<ImportCounts, UserDat
         )?;
     }
     for r in &file.reminders {
+        if !not_removed(
+            &tx,
+            "reminders",
+            &r.item_key,
+            &r.start.to_string(),
+            r.updated_at,
+        )? {
+            continue;
+        }
         n.reminders += tx.execute(
             "INSERT INTO reminders (item_key, start, stop, title, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (item_key, start) DO UPDATE SET stop = ?3, title = ?4, updated_at = ?5
@@ -461,6 +565,9 @@ pub fn import(conn: &mut Connection, json: &str) -> Result<ImportCounts, UserDat
         )?;
     }
     for r in &file.resume {
+        if !not_removed(&tx, "resume", &r.key, "", r.updated_at)? {
+            continue;
+        }
         n.resume += tx.execute(
             "INSERT INTO resume (key, position, duration, updated_at) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (key) DO UPDATE SET position = ?2, duration = ?3, updated_at = ?4 WHERE ?4 > updated_at",
@@ -468,6 +575,15 @@ pub fn import(conn: &mut Connection, json: &str) -> Result<ImportCounts, UserDat
         )?;
     }
     for g in &file.hidden_groups {
+        if !not_removed(
+            &tx,
+            "hidden_groups",
+            &g.kind.to_string(),
+            &g.category,
+            g.updated_at,
+        )? {
+            continue;
+        }
         n.hidden_groups += tx.execute(
             "INSERT INTO hidden_groups (kind, category, updated_at) VALUES (?1, ?2, ?3)
              ON CONFLICT (kind, category) DO UPDATE SET updated_at = ?3 WHERE ?3 > updated_at",
@@ -520,6 +636,14 @@ pub fn import(conn: &mut Connection, json: &str) -> Result<ImportCounts, UserDat
             params![i.key, i.name, i.updated_at],
         )?;
     }
+    // After the rows: a removal newer than a row the file itself brought takes it away again.
+    for r in &file.removed {
+        let taken = take_removal(&tx, r)?;
+        n.removed += taken;
+        if r.table == "epg_map" {
+            n.guide_map_removed += taken;
+        }
+    }
     crate::groups::apply(&tx)?; // imported names and order show at once (an undone name with the next sync)
     // The app keeps the newest 20 searches per section (db::record_search); an import must not grow past that.
     tx.execute(
@@ -557,7 +681,8 @@ mod tests {
              INSERT INTO custom_groups VALUES ('ab', 0, 'Mine', 0, 0, 220);
              INSERT INTO custom_group_items VALUES ('ab', 'live:1', 0, 0, 230), ('ab', 'live:2', 1, 1, 240);
              INSERT INTO group_prefs VALUES (0, '12', 'News', NULL, 250);
-             INSERT INTO item_prefs VALUES ('live:1', 'One', '', 260);",
+             INSERT INTO item_prefs VALUES ('live:1', 'One', '', 260);
+             INSERT INTO removed VALUES ('favourites', 'live:5', '', 270);",
         )
         .unwrap();
     }
@@ -589,6 +714,8 @@ mod tests {
             watched: 2,
             own_groups: 3,
             own_names: 2,
+            removed: 0, // a removal of a row b never had takes nothing (but is kept)
+            guide_map_removed: 0,
         };
         assert_eq!(n, want);
         assert_eq!(export(&b).unwrap(), json, "a round trip is lossless");
@@ -596,7 +723,8 @@ mod tests {
         assert_eq!(import(&mut b, &json).unwrap(), ImportCounts::default());
     }
 
-    /// Row by row the newer `updated_at` wins; rows only one side has are kept (nothing is deleted).
+    /// Row by row the newer `updated_at` wins; rows only one side has are kept (unless a newer removal came, see
+    /// removals_travel_newer_wins).
     #[test]
     fn import_merges_by_updated_at() {
         let mut ours = db();
@@ -627,6 +755,109 @@ mod tests {
             .query_row("SELECT count(*) FROM favourites", [], |r| r.get(0))
             .unwrap();
         assert_eq!(favs, 3, "ours stays, theirs added");
+    }
+
+    /// Removals travel (owner decision): a row removed there later is removed here, a row removed here later isn't
+    /// brought back, a row added again after the removal comes back; and the removal goes on to the next side.
+    #[test]
+    fn removals_travel_newer_wins() {
+        let mut ours = db();
+        ours.execute_batch(
+            "INSERT INTO favourites VALUES ('live:9', 10), ('live:8', 50), ('live:6', 40);
+             INSERT INTO hidden_groups VALUES (0, '12', 10);
+             INSERT INTO reminders VALUES ('live:1', 6000, 8600, 'News', 10);
+             INSERT INTO removed VALUES ('favourites', 'movie:7', '', 150), ('resume', 'movie:7', '', 100);",
+        )
+        .unwrap();
+        let theirs = db();
+        seed(&theirs); // favourite movie:7 at 100, resume movie:7 at 170, hidden (0, '12') at 180
+        theirs
+            .execute_batch(
+                "INSERT INTO removed VALUES ('favourites', 'live:9', '', 20), ('favourites', 'live:8', '', 40),
+                    ('favourites', 'live:6', '', 40), ('reminders', 'live:1', '6000', 30),
+                    ('a_table_from_later', 'x', '', 99);",
+            )
+            .unwrap();
+        let n = import(&mut ours, &export(&theirs).unwrap()).unwrap();
+        let has = |sql: &str| -> bool {
+            ours.query_row(&format!("SELECT EXISTS ({sql})"), [], |r| r.get(0))
+                .unwrap()
+        };
+        assert!(
+            !has("SELECT 1 FROM favourites WHERE key = 'live:9'"),
+            "removed there later"
+        );
+        assert!(
+            has("SELECT 1 FROM favourites WHERE key = 'live:8'"),
+            "added here after their removal"
+        );
+        assert!(
+            !has("SELECT 1 FROM favourites WHERE key = 'movie:7'"),
+            "removed here later: not back"
+        );
+        assert!(
+            has("SELECT 1 FROM resume WHERE key = 'movie:7'"),
+            "set there after our removal"
+        );
+        assert!(
+            !has("SELECT 1 FROM removed WHERE tbl = 'resume'"),
+            "an outdated removal goes"
+        );
+        assert!(!has("SELECT 1 FROM reminders WHERE start = 6000"));
+        assert!(
+            has("SELECT 1 FROM reminders WHERE start = 5000"),
+            "theirs, never removed"
+        );
+        assert!(has("SELECT 1 FROM hidden_groups WHERE updated_at = 180"));
+        // A tie goes to the removal, on both sides (take_removal and not_removed), so two devices never differ.
+        assert!(
+            !has("SELECT 1 FROM favourites WHERE key = 'live:6'"),
+            "added and removed at the same second: removed"
+        );
+        let mut back = db();
+        back.execute_batch("INSERT INTO removed VALUES ('favourites', 'live:6', '', 40);")
+            .unwrap();
+        let added = db();
+        added
+            .execute_batch("INSERT INTO favourites VALUES ('live:6', 40);")
+            .unwrap();
+        import(&mut back, &export(&added).unwrap()).unwrap();
+        let back_has: bool = back
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM favourites WHERE key = 'live:6')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(!back_has, "the other direction doesn't bring it back");
+        assert_eq!(n.removed, 3, "live:9, live:6 and the reminder");
+        // The removals are kept here, so a third side that still has the rows loses them too.
+        let mut third = db();
+        third
+            .execute_batch(
+                "INSERT INTO favourites VALUES ('live:9', 10);
+                 INSERT INTO reminders VALUES ('live:1', 6000, 8600, 'News', 10);",
+            )
+            .unwrap();
+        import(&mut third, &export(&ours).unwrap()).unwrap();
+        let left: i64 = third
+            .query_row(
+                "SELECT (SELECT count(*) FROM favourites WHERE key = 'live:9')
+                    + (SELECT count(*) FROM reminders WHERE start = 6000)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+        // Removing by hand records it; adding again drops the record.
+        crate::db::set_favourite(&ours, "live:8", false).unwrap();
+        assert!(has(
+            "SELECT 1 FROM removed WHERE tbl = 'favourites' AND k1 = 'live:8'"
+        ));
+        crate::db::set_favourite(&ours, "live:8", true).unwrap();
+        assert!(!has(
+            "SELECT 1 FROM removed WHERE tbl = 'favourites' AND k1 = 'live:8'"
+        ));
     }
 
     /// Search history stays at the newest 20 per section, as the app keeps it, however many a file brings.

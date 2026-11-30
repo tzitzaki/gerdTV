@@ -101,6 +101,8 @@ async fn live_library_and_one_playback_probe() {
             user_agent: String::new(),
             max_connections: None,
             updated_at: 0,
+            account: String::new(),
+            removed_at: 0,
         },
     )
     .unwrap();
@@ -318,6 +320,8 @@ async fn live_guide_gaps() {
             user_agent: String::new(),
             max_connections: None,
             updated_at: 0,
+            account: String::new(),
+            removed_at: 0,
         },
     )
     .unwrap();

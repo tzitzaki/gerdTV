@@ -48,8 +48,24 @@ Future<void> checkLogin({
   secrets: secrets,
 );
 
+/// Self-heal at start (core `fold_duplicates`): profiles of one account under several ids become one; `logins` are
+/// the stored logins by profile id. The app moves each `from`'s secrets to its `into`.
+Future<List<FoldedProfile>> foldDuplicates({
+  required String dir,
+  required Map<String, List<String>> logins,
+}) => RustLib.instance.api.crateApiLibraryFoldDuplicates(
+  dir: dir,
+  logins: logins,
+);
+
+/// Removes a profile; one with a provider stays as a removal mark, so the removal reaches the other devices.
 Future<void> deleteProfile({required String dir, required String id}) =>
     RustLib.instance.api.crateApiLibraryDeleteProfile(dir: dir, id: id);
+
+/// Removes a profile whose first sync failed, without a removal mark (core `discard_profile`): it never reached
+/// another device, and a mark would remove its account's copies there.
+Future<void> discardProfile({required String dir, required String id}) =>
+    RustLib.instance.api.crateApiLibraryDiscardProfile(dir: dir, id: id);
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Library>>
 abstract class Library implements RustOpaqueInterface {
@@ -432,6 +448,33 @@ class ChannelRef {
           runtimeType == other.runtimeType &&
           id == other.id &&
           name == other.name;
+}
+
+/// A profile folded into another of the same account ([fold_duplicates]).
+class FoldedProfile {
+  final String from;
+  final String into;
+
+  /// `from` had the newest settings, which `into` now has: its login replaces `into`'s (the password may differ).
+  final bool newest;
+
+  const FoldedProfile({
+    required this.from,
+    required this.into,
+    required this.newest,
+  });
+
+  @override
+  int get hashCode => from.hashCode ^ into.hashCode ^ newest.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FoldedProfile &&
+          runtimeType == other.runtimeType &&
+          from == other.from &&
+          into == other.into &&
+          newest == other.newest;
 }
 
 /// A group whose name matches a search (opens like a group in the browse list).

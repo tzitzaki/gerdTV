@@ -32,6 +32,10 @@ class Secrets {
   /// key or token changed a moment ago isn't overwritten by an older one from the other device.
   void Function()? onChange;
 
+  /// Called after a linked service's token was written or deleted, before [onChange]: Devices stamps its time there
+  /// (newer wins per service in a sync), unless the write is a sync's own.
+  void Function(String profileId, String service)? onServiceChange;
+
   Future<String?> _read(String key) async {
     final mac = _mac;
     if (mac == null) return _storage.read(key: key);
@@ -82,6 +86,11 @@ class Secrets {
     }
   }
 
+  /// Whether a login is stored for the profile; throws when secure storage can't be read (a locked keyring, a
+  /// Keystore hiccup), unlike [read], so "none stored" is never mistaken for "unreadable" (Devices._store).
+  Future<bool> stored(String profileId) async =>
+      await _read(_key(profileId)) != null;
+
   Future<void> delete(String profileId) async {
     await _delete(_key(profileId));
     onChange?.call();
@@ -105,6 +114,7 @@ class Secrets {
     await (token == null
         ? _delete('gerdtv.$service.$profileId')
         : _write('gerdtv.$service.$profileId', token));
+    onServiceChange?.call(profileId, service);
     onChange?.call();
   }
 }

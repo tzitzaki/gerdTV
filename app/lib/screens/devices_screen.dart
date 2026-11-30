@@ -1,9 +1,14 @@
 // Settings → Devices → Devices & sync, and the first run's welcome screen (services/devices.dart has the
-// mechanism). Three parts:
+// mechanism). Four parts:
+// - Your gerdTV host (on top: the host is the hub every device syncs through): without one, what it gives and the
+//   steps to pair it in order, with the server's command to copy; with one, its row (last sync or why it failed).
+//   The host address field (RelayField) lives here too.
 // - Show a code: this device listens; its QR (for a phone's camera) and the code to type elsewhere.
-// - Pair with a device on this network: on the Mac also by scanning its QR with the webcam; the devices mDNS finds; pick one, type the code it shows, then the found
-//   device's name and platform are shown and nothing is sent before Sync is pressed ("pair as you scan").
-// - Paired devices: Sync now (two-way) and Forget.
+// - Pair with a device on this network: on the Mac also by scanning its QR with the webcam; the devices mDNS finds
+//   (minus those already paired); pick one, type the code it shows, then the found device's name and platform are
+//   shown and nothing is sent before Sync is pressed ("pair as you scan").
+// - Paired devices (apps; the host is in its card): rows that inform (name, platform, last sync or its error), with
+//   Sync now (two-way) and Forget in each row's ⋮ (owner decision: no tap-to-sync on the row).
 // No dialog except Forget's confirmation (the design's one modal); the camera's link opens [PairLinkScreen], the same
 // confirmation as a page. The code part ([PairCodeView]) and the nearby part ([NearbyDevices]) are shared with the
 // first run's welcome screen (welcome_screen.dart), so both pair the same way.
@@ -11,6 +16,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
@@ -121,6 +127,11 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 style: theme.textTheme.bodyLarge,
               ),
             ),
+          // The host first: with it every device keeps in step by itself (Devices.checkAutoSync).
+          ListenableBuilder(
+            listenable: Listenable.merge([d.peers, d.lastSync, d.lastError]),
+            builder: (context, _) => _hostCard(l10n, theme),
+          ),
           // This device receives: QR and code.
           // The tile says what it does; the heading only once the code shows instead of it.
           if (_qr == null)
@@ -149,44 +160,186 @@ class _DevicesScreenState extends State<DevicesScreen> {
           SectionLabel(l10n.devicesNearby),
           NearbyDevices(
             session: widget.session,
+            hidePaired: true,
             onStatus: (m) => setState(() => _status = m),
           ),
-          // Remembered devices.
-          ValueListenableBuilder<List<PeerInfo>>(
-            valueListenable: d.peers,
-            builder: (context, peers, _) => Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (peers.isNotEmpty) SectionLabel(l10n.devicesPaired),
-                for (final p in peers)
-                  ListTile(
-                    key: Key('devices.peer.${p.device.id}'),
-                    leading: const Icon(Icons.sync),
-                    title: Text(p.device.name),
-                    subtitle: Text(p.device.platform),
-                    onTap: () => _syncNow(p),
-                    // Forget is rare: in the row's ⋮ (owner decision), beside Sync, which a tap does too.
-                    trailing: PopupMenuButton<VoidCallback>(
-                      key: Key('devices.peerMenu.${p.device.id}'),
-                      onSelected: (action) => action(),
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: () => _syncNow(p),
-                          child: Text(l10n.devicesSync),
-                        ),
-                        PopupMenuItem(
-                          key: Key('devices.forget.${p.device.id}'),
-                          value: () => _forget(p),
-                          child: Text(l10n.devicesForget),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
+          // Remembered apps (the host has its card), each with its last sync's result.
+          ListenableBuilder(
+            listenable: Listenable.merge([d.peers, d.lastSync, d.lastError]),
+            builder: (context, _) {
+              final apps = d.peers.value.where((p) => p.web.isEmpty).toList();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (apps.isNotEmpty) SectionLabel(l10n.devicesPaired),
+                  for (final p in apps) _peerRow(p, l10n, theme),
+                ],
+              );
+            },
           ),
         ],
       ),
+    );
+  }
+
+  /// The host's card: what a host gives, then without one the steps in order (pairing needs the host's own `pair`
+  /// command, run with its service stopped: `serve` accepts only paired devices, gerdtv-host/src/main.rs), with one
+  /// its row and how syncing goes from here. The host address field at its end, found by itself or typed.
+  Widget _hostCard(AppLocalizations l10n, ThemeData theme) {
+    final hosts = widget.session.devices.peers.value.where(
+      (p) => p.web.isNotEmpty,
+    );
+    return Card.outlined(
+      key: const Key('devices.host'),
+      margin: const EdgeInsets.all(Tokens.space * 2),
+      child: Padding(
+        padding: const EdgeInsets.all(Tokens.space * 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(l10n.devicesHost, style: theme.textTheme.titleMedium),
+            const SizedBox(height: Tokens.space),
+            Text(l10n.devicesHostBenefits),
+            if (hosts.isEmpty)
+              _HostSteps(l10n: l10n)
+            else ...[
+              for (final h in hosts)
+                _peerRow(h, l10n, theme, padding: EdgeInsets.zero),
+              // A failing host may have been set up again and forgotten this device: then only Forget here brings
+              // back the steps and the host's nearby entry, so say so. The row above shows the error itself.
+              if (hosts.any(
+                (h) =>
+                    widget.session.devices.lastError.value[h.device.id] != null,
+              ))
+                Text(
+                  l10n.devicesHostRepair,
+                  key: const Key('devices.host.repair'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              Text(
+                l10n.devicesHostAuto,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            const SizedBox(height: Tokens.space * 2),
+            RelayField(session: widget.session),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// A remembered device: name, platform, and its last sync's time or why it failed (auto-sync's too,
+  /// Devices.lastSync/lastError). It only informs: Sync now and Forget are in its ⋮ (owner decision), so a stray tap
+  /// or a TV remote's OK on the row starts nothing. The host's row (in its card) is the same widget.
+  Widget _peerRow(
+    PeerInfo p,
+    AppLocalizations l10n,
+    ThemeData theme, {
+    EdgeInsets? padding,
+  }) {
+    final d = widget.session.devices;
+    final error = d.lastError.value[p.device.id];
+    final last = d.lastSync.value[p.device.id];
+    return ListTile(
+      key: Key('devices.peer.${p.device.id}'),
+      contentPadding: padding,
+      leading: Icon(p.web.isEmpty ? Icons.devices_other : Icons.dns),
+      title: Text(p.device.name),
+      subtitle: Text(
+        [
+          p.device.platform,
+          if (error != null)
+            l10n.devicesFailed(error)
+          else if (last != null)
+            l10n.devicesLastSync(DateFormat.Hm(l10n.localeName).format(last)),
+        ].join(' · '),
+        style: error == null ? null : TextStyle(color: theme.colorScheme.error),
+      ),
+      trailing: PopupMenuButton<VoidCallback>(
+        key: Key('devices.peerMenu.${p.device.id}'),
+        onSelected: (action) => action(),
+        itemBuilder: (_) => [
+          PopupMenuItem(
+            key: Key('devices.syncNow.${p.device.id}'),
+            value: () => _syncNow(p),
+            child: Text(l10n.devicesSyncNow),
+          ),
+          PopupMenuItem(
+            key: Key('devices.forget.${p.device.id}'),
+            value: () => _forget(p),
+            child: Text(l10n.devicesForget),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The server's pairing command, exactly as docs/INSTALL.md writes it (its generic state folder, the front name as a
+/// placeholder the user fills in); nothing of a real setup is in the app.
+const hostPairCommand =
+    'gerdtv-host pair --dir /var/lib/gerdtv --front https://<front name>';
+
+/// The host's setup in order, as the host's card shows it without a paired host: what runs on the server and what
+/// here. Step 2 names the nearby list's heading, where the host shows while its `pair` runs.
+class _HostSteps extends StatelessWidget {
+  const _HostSteps({required this.l10n});
+  final AppLocalizations l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    Widget step(int n, String text) => Padding(
+      padding: const EdgeInsets.only(top: Tokens.space),
+      child: Text('$n. $text'),
+    );
+    return Column(
+      key: const Key('devices.host.steps'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        step(1, l10n.devicesHostStep1),
+        // The command to copy, in a monospace box (long: it wraps rather than scrolls).
+        Container(
+          margin: const EdgeInsets.only(top: Tokens.space / 2),
+          padding: const EdgeInsets.only(left: Tokens.space * 1.5),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(Tokens.radius / 2),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: SelectableText(
+                  hostPairCommand,
+                  key: const Key('devices.host.command'),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontFamily: 'monospace',
+                    fontFamilyFallback: const ['Menlo', 'Consolas'],
+                  ),
+                ),
+              ),
+              IconButton(
+                key: const Key('devices.host.copy'),
+                tooltip: l10n.webCopy,
+                icon: const Icon(Icons.copy),
+                onPressed: () => Clipboard.setData(
+                  const ClipboardData(text: hostPairCommand),
+                ),
+              ),
+            ],
+          ),
+        ),
+        step(2, l10n.devicesHostStep2(l10n.devicesNearby)),
+        step(3, l10n.devicesHostStep3),
+        const SizedBox(height: Tokens.space),
+        Text(l10n.devicesHostThen),
+      ],
     );
   }
 }
@@ -403,18 +556,24 @@ class CodeCard extends StatelessWidget {
   }
 }
 
-/// The gerdTV devices this one finds on the network (searched on open), the Mac's webcam scan, and for a picked
-/// device its code field; Next connects and opens [PairConfirmScreen], which shows who answered before anything is
-/// sent. Errors go to [onStatus] (the page shows them on top). Last, the relay address ([RelayField]): pairing and
-/// syncing from other networks.
+/// The gerdTV devices this one finds on the network (searched on open; with [hidePaired] those already paired are
+/// left out, they sync from their row), the Mac's webcam scan, and for a picked device its code field; Next connects and opens
+/// [PairConfirmScreen], which shows who answered before anything is sent. Errors go to [onStatus] (the page shows
+/// them on top).
 class NearbyDevices extends StatefulWidget {
   const NearbyDevices({
     super.key,
     required this.session,
     required this.onStatus,
+    this.hidePaired = false,
   });
   final Session session;
   final ValueChanged<String?> onStatus;
+
+  /// Devices & sync hides paired devices here (they have their rows there). The welcome screen has no such rows, so
+  /// it keeps them: a device paired by a sync that brought no provider (or a profile that couldn't open) must stay
+  /// reachable from it for another try.
+  final bool hidePaired;
 
   @override
   State<NearbyDevices> createState() => _NearbyDevicesState();
@@ -488,13 +647,25 @@ class _NearbyDevicesState extends State<NearbyDevices> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([_search.found, _search.searching]),
+      listenable: Listenable.merge([
+        _search.found,
+        _search.searching,
+        widget.session.devices.peers,
+      ]),
       builder: (context, _) => _list(l10n),
     );
   }
 
   Widget _list(AppLocalizations l10n) {
-    final found = _search.found.value;
+    // With [hidePaired] a paired device drops out (owner decision); forgotten, it shows again (the search keeps what
+    // answered).
+    final paired = {
+      if (widget.hidePaired)
+        for (final p in widget.session.devices.peers.value) p.device.id,
+    };
+    final found = _search.found.value
+        ?.where((f) => !paired.contains(f.device.id))
+        .toList();
     final searching = _search.searching.value;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -554,15 +725,6 @@ class _NearbyDevicesState extends State<NearbyDevices> {
           subtitle: Text(l10n.devicesScanHint),
           enabled: !searching,
           onTap: _search.start,
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            Tokens.space * 2,
-            Tokens.space,
-            Tokens.space * 2,
-            0,
-          ),
-          child: RelayField(session: widget.session),
         ),
       ],
     );
@@ -625,7 +787,7 @@ Future<void> openPairLink(Session session, PairLink link) async {
       ),
     );
   } catch (e) {
-    session.devices.failed.value = '$e';
+    session.devices.fail('$e');
   }
 }
 

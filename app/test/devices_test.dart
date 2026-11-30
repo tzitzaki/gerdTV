@@ -4,19 +4,31 @@
 // storage alone; extended: the Mac's webcam scan opens a pairing link's confirmation, other codes are refused; extended:
 // the first run's welcome screen listens at once (QR and code), folds the phone files (computer only) and fades the
 // nearby list until it has the focus, and Skip opens
-// the app without a provider; extended: auto-sync with the paired host (at once, then only for a settled change);
+// the app without a provider; extended: a sync on the welcome screen stores the login that came for a profile left
+// here without one and opens it (never over a stored one it can't read), or says the other device has no provider
+// and keeps it listed;
+// extended: a profile that came but can't open is a failed sync on the Devices screen, every time; extended: a
+// secure-storage write that fails keeps the rest of the sync (the peer, the login); extended: auto-sync with the paired
+// host (at once, then only for a settled change, and a pull every 2 minutes with nothing changed here; app settings
+// that came are applied: the look, the relay, and the logo's icon only at the front; each result per device);
 // extended: the relay (a host found nearby, named in the QR, a typed one wins); extended: the nearby search runs in
 // rounds and keeps what answered (nearby_search.dart, shared with the Cast picker). Extended: the relay field's Save button
-// (save_text_field.dart, shared by the typed keys and addresses). The protocol and the
+// (save_text_field.dart, shared by the typed keys and addresses). Extended: the host's card (its steps and command
+// without a host, its row with one, how to pair again while it fails, the host address in it); a paired device leaves the nearby list, and its row only
+// informs (Sync now and Forget in its ⋮). The protocol and the
 // merge rules are the core's tests (pairing.rs).
+import 'dart:async';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/platform/platform_bridge.dart';
+import 'package:gerdtv/screens/app_logo.dart';
 import 'package:gerdtv/screens/devices_screen.dart';
 import 'package:gerdtv/screens/web_player_screen.dart';
 import 'package:gerdtv/screens/welcome_screen.dart';
+import 'package:gerdtv/services/devices.dart';
 import 'package:gerdtv/services/secrets.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
@@ -31,6 +43,9 @@ class _Secrets extends Secrets {
 
   @override
   Future<List<String>?> read(String profileId) async => null;
+
+  @override
+  Future<bool> stored(String profileId) async => false;
 
   @override
   Future<String?> readService(String profileId, String service) async {
@@ -50,9 +65,14 @@ class _Secrets extends Secrets {
 class _MemoryStorage extends Fake implements FlutterSecureStorage {
   final items = <String, String>{};
 
+  /// Keys starting with this can't be read or written (a locked keyring, a Keystore hiccup); null: all work.
+  String? broken;
+
   @override
   dynamic noSuchMethod(Invocation i) {
     final key = i.namedArguments[#key] as String;
+    final b = broken;
+    if (b != null && key.startsWith(b)) throw 'secure storage refused $key';
     switch (i.memberName) {
       case #read:
         return Future<String?>.value(items[key]);
@@ -89,15 +109,42 @@ class _Listener extends Fake implements PairListener {
   @override
   void setRelay({String? web}) => relay = web;
 
-  /// Nothing happens on this side in these tests.
+  /// Set by a test that plays syncs another device started ([send]); else the event loop ends at once.
+  Completer<PairEvent?>? feed;
+
   @override
-  Future<PairEvent?> nextEvent() => Future.value(null);
+  Future<PairEvent?> nextEvent() => feed?.future ?? Future.value(null);
+
+  /// Hands the app's event loop [e]; the loop asks again only after it handled it, by then from a fresh [feed].
+  void send(PairEvent? e) {
+    final f = feed!;
+    feed = Completer();
+    f.complete(e);
+  }
 }
 
 const _tv = DeviceInfo(id: 'tv1', name: 'Living room TV', platform: 'android');
 
+/// A provider profile another device hands over.
+const _p1 = ProfileInfo(
+  id: 'p1',
+  name: 'Provider p1',
+  source: SourceKind.xtream,
+  server: 'http://p1.example.invalid',
+  userAgent: '',
+);
+
 class _Connection extends Fake implements PairConnection {
   int sent = 0;
+
+  /// The profile the other side hands over (null: it has none).
+  AppliedProfileInfo? profile;
+
+  /// Profiles the other side removed later (the core removed them here).
+  List<String> removed = const [];
+
+  /// The other side's app settings came newer (the core stored them in app.json).
+  bool appSettings = false;
 
   @override
   DeviceInfo peer() => _tv;
@@ -110,6 +157,9 @@ class _Connection extends Fake implements PairConnection {
       peerAddr: '192.0.2.5:4100',
       newKey: 'k',
       keysUpdatedAt: 0,
+      profile: profile,
+      removed: removed,
+      appSettings: appSettings,
     );
   }
 }
@@ -120,6 +170,10 @@ class _Library extends Fake implements Library {
 
   @override
   Future<String> exportUserData() async => data;
+
+  /// An open starts a sync in the background (Session.openProfile); its guide part asks this first.
+  @override
+  Future<bool> guideDue() async => false;
 }
 
 class _PairingCore extends FakeCore {
@@ -127,6 +181,10 @@ class _PairingCore extends FakeCore {
 
   /// Remembered-device syncs started (auto-sync's rounds).
   int peerSyncs = 0;
+
+  /// The next remembered-device syncs bring newer app settings; [peerFails]: they fail with it.
+  bool peerAppSettings = false;
+  String? peerFails;
 
   @override
   Future<PairConnection> crateApiPairingPairConnectPeer({
@@ -137,7 +195,9 @@ class _PairingCore extends FakeCore {
     String? relayWeb,
   }) async {
     peerSyncs++;
-    return _Connection();
+    final fails = peerFails;
+    if (fails != null) throw fails;
+    return _Connection()..appSettings = peerAppSettings;
   }
 
   String? typedCode;
@@ -149,7 +209,7 @@ class _PairingCore extends FakeCore {
   Future<String> crateApiPairingHostLink({
     required String meId,
     required PeerInfo peer,
-  }) async => '${peer.web}/l/abc';
+  }) async => '${peer.web}/l/123456';
 
   @override
   Future<List<WebSessionInfo>> crateApiPairingHostSessions({
@@ -235,6 +295,12 @@ void main() {
   setUpAll(() => core = useFakeCore(_PairingCore()) as _PairingCore);
 
   Future<Session> show(WidgetTester tester) async {
+    // A tall window: the host's card on top pushes the rest below a phone's fold, and a ListView builds only what
+    // shows (the screen checks per form factor are the integration tests').
+    tester.view
+      ..physicalSize = const Size(800, 2400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final session = Session(secrets: _Secrets(), appDir: '/nonexistent');
     await tester.pumpWidget(
       MaterialApp(
@@ -274,6 +340,12 @@ void main() {
     await secrets.writeService('p1', 'premiumize', 'pm');
     await Future<void>.delayed(Duration.zero);
     expect(core.listener.updates, greaterThan(after));
+    // With its time (newer wins per service in a sync), which the open profile's bundle carries.
+    final at = int.parse(core.appSettings['service_at.p1.premiumize']!);
+    expect(at, greaterThan(0));
+    session.profile = _p1;
+    final local = await session.devices.local();
+    expect(local.profile!.servicesUpdatedAt, {'premiumize': at});
     session.devices.stopPairing();
   });
 
@@ -367,6 +439,223 @@ void main() {
     await tester.pumpWidget(const SizedBox()); // stops pairing
   });
 
+  testWidgets('welcome: a sync without a provider says so', (tester) async {
+    final session = Session(
+      secrets: Secrets(_MemoryStorage()),
+      appDir: '/nonexistent',
+    )..state = SessionState.needsSetup;
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: session.navigatorKey,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: WelcomeScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final d = session.devices;
+    // The other side has no provider: the welcome screen stays and says so (before, nothing showed at all).
+    await d.exchange(_Connection(), addr: '');
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Synced with Living room TV, but it has no provider yet.'),
+      findsOneWidget,
+    );
+    // Now paired, the TV still stays in the welcome list (it has no Paired devices section): once the TV has a
+    // provider, this device picks it again (before, the paired TV dropped out and couldn't be reached from here).
+    expect(find.byKey(const Key('devices.found.tv1')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox()); // stops pairing
+  });
+
+  // A plain test: opening a profile starts the session's timers, which a widget test refuses to leave pending.
+  test('a sync stores the login that came for a profile here without one, and opens it', () async {
+    final storage = _MemoryStorage();
+    final session = Session(secrets: Secrets(storage), appDir: '/nonexistent')
+      ..state = SessionState.needsSetup;
+    // A profile already on disk here without its login (a sync left half-applied, a restored backup): equal times,
+    // so the core's `login` is None, but `incoming_login` is stored because nothing is stored for it, and it opens.
+    core
+      ..profiles = [_p1]
+      ..openLibrary = _Library.new;
+    addTearDown(() {
+      core
+        ..profiles = []
+        ..openLibrary = null;
+    });
+    final c = _Connection()
+      ..profile = const AppliedProfileInfo(
+        profile: _p1,
+        incomingLogin: ['u', 'p'],
+        services: {},
+        servicesUpdatedAt: {},
+        added: false,
+        folded: [],
+      );
+    await session.devices.exchange(c, addr: '');
+    expect(await session.secrets.read('p1'), ['u', 'p']);
+    expect(session.state, SessionState.ready);
+    expect(session.profile?.id, 'p1');
+    // A newer login is stored here but can't be read right now: "unreadable" isn't "none stored", so the older one
+    // that came must not overwrite it (Secrets.read says null for both; Devices._store asks Secrets.stored).
+    storage.items['gerdtv.profile.p1'] = '["u","new"]';
+    storage.broken = 'gerdtv.profile.';
+    await session.devices.exchange(c, addr: '');
+    storage.broken = null;
+    expect(await session.secrets.read('p1'), ['u', 'new']);
+  });
+
+  // A plain test, as above.
+  test('a sync that folded this device\'s id of the account moves its secrets; one removed there goes here', () async {
+    final storage = _MemoryStorage()
+      ..items.addAll({
+        'gerdtv.profile.p2': '["u","p"]',
+        'gerdtv.trakt.p2': 't',
+        // An older copy of the account with the password before a change: it folds too, and comes first.
+        'gerdtv.profile.p3': '["u","old"]',
+      });
+    final session = Session(secrets: Secrets(storage), appDir: '/nonexistent')
+      ..state = SessionState.ready
+      ..profile = ProfileInfo(
+        id: 'p2',
+        name: 'Provider p1',
+        source: SourceKind.xtream,
+        server: 'http://p1.example.invalid',
+        userAgent: '',
+      );
+    core
+      ..profiles = [_p1]
+      ..openLibrary = _Library.new;
+    addTearDown(() {
+      core
+        ..profiles = []
+        ..openLibrary = null;
+    });
+    // p2 is this device's id of p1's account: the core folded it into p1 (the smaller id), equal times, no login.
+    // p3 folds as well; the open p2's login is the one that works here and wins over p3's, whatever the order.
+    final c = _Connection()
+      ..profile = const AppliedProfileInfo(
+        profile: _p1,
+        incomingLogin: ['u', 'p'],
+        // Newer there: simkl linked, trakt unlinked (after the move from p2 it goes again).
+        services: {'simkl': 's', 'trakt': ''},
+        servicesUpdatedAt: {'simkl': 7, 'trakt': 8},
+        added: false,
+        folded: ['p3', 'p2'],
+      );
+    await session.devices.exchange(c, addr: '');
+    expect(storage.items['gerdtv.profile.p1'], '["u","p"]');
+    expect(storage.items['gerdtv.simkl.p1'], 's');
+    expect(storage.items['gerdtv.trakt.p1'], isNull);
+    expect(core.appSettings['service_at.p1.simkl'], '7');
+    expect(core.appSettings['service_at.p1.trakt'], '8');
+    expect(storage.items.keys.where((k) => k.endsWith('.p2')), isEmpty);
+    expect(session.profile?.id, 'p1');
+    // Removed on the other device later: its secrets go here too, and the app falls back to setup.
+    core.profiles = [];
+    session.library = null; // nothing plays (stopPlayback would start mpv)
+    c
+      ..profile = null
+      ..removed = ['p1'];
+    await session.devices.exchange(c, addr: '');
+    expect(storage.items.keys.where((k) => k.endsWith('.p1')), isEmpty);
+    expect(session.state, SessionState.needsSetup);
+  });
+
+  test(
+    'a secure-storage write that fails keeps the rest of the sync',
+    () async {
+      final storage = _MemoryStorage();
+      final session = Session(secrets: Secrets(storage), appDir: '/nonexistent')
+        ..state = SessionState.needsSetup;
+      core.profiles = [_p1];
+      addTearDown(() => core.profiles = []);
+      final c = _Connection()
+        ..profile = const AppliedProfileInfo(
+          profile: _p1,
+          login: ['u', 'p'],
+          incomingLogin: ['u', 'p'],
+          services: {},
+          servicesUpdatedAt: {},
+          added: true,
+          folded: [],
+        );
+      // The login can't be stored: the sync fails with that reason, but the device is remembered (its new key is
+      // only sent once; without it the pairing would need a new code).
+      storage.broken = 'gerdtv.profile.';
+      await expectLater(
+        session.devices.exchange(c, addr: ''),
+        throwsA(contains('refused gerdtv.profile.p1')),
+      );
+      expect(session.devices.peers.value.map((p) => p.device.id), ['tv1']);
+      expect(storage.items.keys, contains('gerdtv.peers.app'));
+      // The other way round: the peer list can't be stored, the login that came is kept anyway (else the profile
+      // would be on disk without it and could never open).
+      storage
+        ..items.clear()
+        ..broken = 'gerdtv.peers.';
+      await expectLater(
+        session.devices.exchange(c, addr: ''),
+        throwsA(anything),
+      );
+      storage.broken = null;
+      expect(await session.secrets.read('p1'), ['u', 'p']);
+    },
+  );
+
+  testWidgets(
+    'devices screen: a profile that came but cannot open says why, every time',
+    (tester) async {
+      final session = await show(tester);
+      core.profiles = [_p1];
+      final l = core.listener..feed = Completer();
+      addTearDown(() {
+        core.profiles = [];
+        l.feed = null;
+      });
+      await session.devices.startPairing();
+      // No login came and none is stored here: it can't open. Before, "Synced with" replaced the reason at once.
+      const failing = PairEvent(
+        applied: AppliedInfo(
+          peer: _tv,
+          keysUpdatedAt: 0,
+          removed: [],
+          appSettings: false,
+          profile: AppliedProfileInfo(
+            profile: _p1,
+            incomingLogin: [],
+            services: {},
+            servicesUpdatedAt: {},
+            added: false,
+            folded: [],
+          ),
+        ),
+      );
+      final reason = find.textContaining(
+        "Couldn't sync: no login here for Provider p1",
+      );
+      l.send(failing);
+      await tester.pumpAndSettle();
+      expect(reason, findsOneWidget);
+      l.send(
+        const PairEvent(
+          applied: AppliedInfo(
+            peer: _tv,
+            keysUpdatedAt: 0,
+            removed: [],
+            appSettings: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Synced with Living room TV'), findsOneWidget);
+      // The same failure again shows again (the same text in a ValueNotifier wouldn't notify).
+      l.send(failing);
+      await tester.pumpAndSettle();
+      expect(reason, findsOneWidget);
+      l.send(null); // ends the event loop
+      session.devices.stopPairing();
+    },
+  );
+
   testWidgets('relay: a host found nearby, named in the QR; a typed one wins', (
     tester,
   ) async {
@@ -426,7 +715,9 @@ void main() {
       ];
       final before = core.peerSyncs;
       int syncs() => core.peerSyncs - before;
-      await d.autoSync(); // the start's round
+      // The start's round, and a Sync now from the host's row meanwhile: it joins that round instead of a second
+      // exchange beside it (two applies racing on the same profile, secrets moved twice).
+      await Future.wait([d.autoSync(), d.syncNow(d.peers.value.single)]);
       expect(syncs(), 1);
       await d.checkAutoSync();
       expect(syncs(), 1, reason: 'nothing changed, and what came is no change');
@@ -438,6 +729,58 @@ void main() {
       d.keysChanged();
       await d.checkAutoSync();
       expect(syncs(), 3, reason: 'a changed key goes at once');
+      // Nothing changed here, but another device's changes wait at the host: a pull every 2 minutes at the front
+      // (before, an idle device never got them). The clock moves instead of a wait.
+      final t0 = DateTime.now();
+      d.clock = () => t0.add(Devices.autoPullEvery);
+      await d.checkAutoSync();
+      expect(syncs(), 4, reason: 'pulled');
+      expect(d.lastSync.value['h1'], t0.add(Devices.autoPullEvery));
+      await d.checkAutoSync();
+      expect(syncs(), 4, reason: 'just pulled');
+      // A changed look came with the sync (the core stored it in app.json): shown at once, and the relay that came
+      // is the one picked now (the listener waits there). The launcher icon switches only at the front (iOS asks in an alert
+      // and refuses in the background; before, a background pull switched it at once): here at the next resume.
+      final icons = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(PlatformBridge.channel, (call) async {
+            if (call.method == 'setLogo') {
+              icons.add((call.arguments as Map)['name'] as String);
+            }
+            return null;
+          });
+      final binding = TestWidgetsFlutterBinding.instance;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      core
+        ..appSettings[Session.settingThemeMode] = 'light'
+        ..appSettings[Devices.settingRelay] = 'https://away.example.invalid'
+        ..appSettings[Session.settingAppLogo] = AppLogo.signal.name
+        ..peerAppSettings = true;
+      addTearDown(() {
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(PlatformBridge.channel, null);
+        core
+          ..appSettings.clear()
+          ..peerAppSettings = false
+          ..peerFails = null;
+      });
+      d.clock = () => t0.add(Devices.autoPullEvery * 2);
+      await d.checkAutoSync();
+      expect(syncs(), 5);
+      expect(session.theme.value.mode, ThemeMode.light);
+      expect(d.relay.value, 'https://away.example.invalid');
+      expect(session.logo, AppLogo.signal);
+      expect(icons, isEmpty, reason: 'not at the front');
+      // A failed round says why per device (before: the log only), and keeps the last good time.
+      core.peerFails = 'the other device took too long';
+      d.clock = () => t0.add(Devices.autoPullEvery * 3);
+      await d.checkAutoSync();
+      expect(d.lastError.value['h1'], 'the other device took too long');
+      expect(d.lastSync.value['h1'], t0.add(Devices.autoPullEvery * 2));
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await pumpEventQueue();
+      expect(icons, [AppLogo.signal.name], reason: 'switched at the front');
     },
   );
 
@@ -467,7 +810,20 @@ void main() {
     // Remembered, with where it listens.
     expect(session.devices.peers.value.single.addr, '192.0.2.5:4100');
     expect(find.byKey(const Key('devices.peer.tv1')), findsOneWidget);
-    // Forget sits in the row's ⋮.
+    // Paired: no longer offered for pairing (before, it stayed in the nearby list beside its own row).
+    expect(find.byKey(const Key('devices.found.tv1')), findsNothing);
+    expect(find.text('Paired devices'), findsOneWidget, reason: 'no "tap to"');
+    // The row only informs; Sync now and Forget sit in its ⋮ (before, a tap on the row synced).
+    final before = core.peerSyncs;
+    await tester.tap(find.byKey(const Key('devices.peer.tv1')));
+    await tester.pumpAndSettle();
+    expect(core.peerSyncs, before, reason: 'a tap on the row does nothing');
+    await tester.tap(find.byKey(const Key('devices.peerMenu.tv1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('devices.syncNow.tv1')));
+    await tester.pumpAndSettle();
+    expect(core.peerSyncs, before + 1);
+    expect(find.text('Synced with Living room TV'), findsOneWidget);
     await tester.tap(find.byKey(const Key('devices.peerMenu.tv1')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('devices.forget.tv1')));
@@ -475,6 +831,74 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Forget')); // confirmed
     await tester.pumpAndSettle();
     expect(session.devices.peers.value, isEmpty);
+    // Forgotten: offered again (the search keeps what answered).
+    expect(find.byKey(const Key('devices.found.tv1')), findsOneWidget);
+  });
+
+  testWidgets('host card: the steps without a host, its status with one', (
+    tester,
+  ) async {
+    final session = await show(tester);
+    // No host: what it gives and the steps in order, with the server's command to copy (placeholders only).
+    expect(find.text('Your gerdTV host'), findsOneWidget);
+    final command = find.byKey(const Key('devices.host.command'));
+    expect(
+      tester.widget<SelectableText>(command).data,
+      'gerdtv-host pair --dir /var/lib/gerdtv --front https://<front name>',
+    );
+    expect(find.byKey(const Key('devices.host.steps')), findsOneWidget);
+    // The host address lives in the card (before, under the nearby list).
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('devices.host')),
+        matching: find.byKey(const Key('devices.relay')),
+      ),
+      findsOneWidget,
+    );
+    // Paired with a host: its status (last sync, else why it failed) in the card instead of the steps, and not
+    // again under Paired devices (before, the host showed twice).
+    final d = session.devices;
+    d.peers.value = [
+      const PeerInfo(
+        device: DeviceInfo(id: 'h1', name: 'gerdTV host', platform: 'host'),
+        key: 'k',
+        addr: '192.0.2.6:8791',
+        web: 'https://tv.example.invalid',
+      ),
+    ];
+    d.lastSync.value = {'h1': DateTime(2026, 1, 2, 14, 5)};
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('devices.host.steps')), findsNothing);
+    final row = find.descendant(
+      of: find.byKey(const Key('devices.host')),
+      matching: find.byKey(const Key('devices.peer.h1')),
+    );
+    expect(row, findsOneWidget);
+    expect(
+      find.descendant(
+        of: row,
+        matching: find.textContaining('Last sync 14:05'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Paired devices'), findsNothing);
+    d.lastError.value = {'h1': 'the host took too long'};
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: row,
+        matching: find.textContaining("Couldn't sync: the host took too long"),
+      ),
+      findsOneWidget,
+    );
+    // While its sync fails, the card says how to pair again (a host set up again forgot this device; its steps and
+    // its nearby entry come back only after Forget). Before, only the error showed, with no way on.
+    expect(find.byKey(const Key('devices.host.repair')), findsOneWidget);
+    d
+      ..peers.value = const []
+      ..lastSync.value = const {}
+      ..lastError.value = const {};
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('web player: a login link with its QR; End ends a session', (
@@ -497,12 +921,12 @@ void main() {
     expect(find.byKey(const Key('web.session.s1')), findsOneWidget);
     await tester.tap(find.byKey(const Key('web.makeLink')));
     await tester.pumpAndSettle();
-    expect(find.text('https://tv.example.invalid/l/abc'), findsOneWidget);
+    expect(find.text('https://tv.example.invalid/l/123456'), findsOneWidget);
     expect(find.byKey(const Key('devices.qr')), findsOneWidget);
-    // The code is the big text (typed on the front door's page); Copy takes the whole link.
+    // The code is the big text (typed on the front door's page), in two groups of three; Copy takes the whole link.
     expect(
       tester.widget<SelectableText>(find.byKey(const Key('web.code'))).data,
-      'abc',
+      '123 456',
     );
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -515,7 +939,7 @@ void main() {
       },
     );
     await tester.tap(find.byKey(const Key('code.copy')));
-    expect(copied, 'https://tv.example.invalid/l/abc');
+    expect(copied, 'https://tv.example.invalid/l/123456');
     // Below the code card (the page's list is the first scrollable; selectable texts have their own).
     await tester.scrollUntilVisible(
       find.text('End'),

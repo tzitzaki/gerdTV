@@ -3,6 +3,7 @@
 
 use gerdtv_core::db::{Kind as CoreKind, Sort};
 use gerdtv_core::library as core;
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 pub enum ItemKind {
@@ -111,6 +112,8 @@ impl From<ProfileInfo> for core::Profile {
             user_agent: profile.user_agent,
             max_connections: profile.max_connections,
             updated_at: 0,
+            account: String::new(),
+            removed_at: 0,
         }
     }
 }
@@ -129,8 +132,37 @@ pub async fn check_login(profile: ProfileInfo, secrets: Vec<String>) -> Result<(
         .map_err(err)
 }
 
+/// A profile folded into another of the same account ([fold_duplicates]).
+pub struct FoldedProfile {
+    pub from: String,
+    pub into: String,
+    /// `from` had the newest settings, which `into` now has: its login replaces `into`'s (the password may differ).
+    pub newest: bool,
+}
+
+/// Self-heal at start (core `fold_duplicates`): profiles of one account under several ids become one; `logins` are
+/// the stored logins by profile id. The app moves each `from`'s secrets to its `into`.
+pub fn fold_duplicates(
+    dir: String,
+    logins: HashMap<String, Vec<String>>,
+) -> Result<Vec<FoldedProfile>, String> {
+    let logins = logins.into_iter().collect();
+    Ok(core::fold_duplicates(&PathBuf::from(dir), &logins)
+        .map_err(err)?
+        .into_iter()
+        .map(|(from, into, newest)| FoldedProfile { from, into, newest })
+        .collect())
+}
+
+/// Removes a profile; one with a provider stays as a removal mark, so the removal reaches the other devices.
 pub fn delete_profile(dir: String, id: String) -> Result<(), String> {
     core::delete_profile(&PathBuf::from(dir), &id).map_err(err)
+}
+
+/// Removes a profile whose first sync failed, without a removal mark (core `discard_profile`): it never reached
+/// another device, and a mark would remove its account's copies there.
+pub fn discard_profile(dir: String, id: String) -> Result<(), String> {
+    core::discard_profile(&PathBuf::from(dir), &id).map_err(err)
 }
 
 pub struct CategoryInfo {
@@ -1204,7 +1236,8 @@ impl Library {
             + n.search_history
             + n.watched
             + n.own_groups
-            + n.own_names)
+            + n.own_names
+            + n.removed)
     }
 
     pub fn set_reminder(&self, reminder: ReminderInfo, on: bool) -> Result<(), String> {

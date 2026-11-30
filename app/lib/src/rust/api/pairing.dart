@@ -156,6 +156,12 @@ class AppliedInfo {
   final PlatformInt64 keysUpdatedAt;
   final AppliedProfileInfo? profile;
 
+  /// Profiles removed here because the other device removed them later: the app deletes their secrets.
+  final List<String> removed;
+
+  /// The app settings that travel (theme, logo, relay, …) came newer and are in app.json now: the app reloads them.
+  final bool appSettings;
+
   const AppliedInfo({
     required this.peer,
     this.peerAddr,
@@ -164,6 +170,8 @@ class AppliedInfo {
     this.appKeys,
     required this.keysUpdatedAt,
     this.profile,
+    required this.removed,
+    required this.appSettings,
   });
 
   @override
@@ -174,7 +182,9 @@ class AppliedInfo {
       newKey.hashCode ^
       appKeys.hashCode ^
       keysUpdatedAt.hashCode ^
-      profile.hashCode;
+      profile.hashCode ^
+      removed.hashCode ^
+      appSettings.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -187,7 +197,9 @@ class AppliedInfo {
           newKey == other.newKey &&
           appKeys == other.appKeys &&
           keysUpdatedAt == other.keysUpdatedAt &&
-          profile == other.profile;
+          profile == other.profile &&
+          removed == other.removed &&
+          appSettings == other.appSettings;
 }
 
 class AppliedProfileInfo {
@@ -196,20 +208,40 @@ class AppliedProfileInfo {
   /// The login to store (None: unchanged).
   final List<String>? login;
 
-  /// Linked services' tokens that were missing here.
+  /// The login that came, whatever its age: the app stores it when it has no login for this profile at all (a
+  /// profile left on disk without its secrets), the same fallback as the host's (gerdtv-host HostFile::store).
+  final List<String> incomingLogin;
+
+  /// Linked services' tokens to store: changed later there or missing here; "" = unlinked there later (delete).
   final Map<String, String> services;
+
+  /// Their change times, to store with them.
+  final Map<String, PlatformInt64> servicesUpdatedAt;
   final bool added;
+
+  /// This device's profiles of the same account that gave way to `profile`: the app moves their secrets over and
+  /// reopens `profile` when one of them was open.
+  final List<String> folded;
 
   const AppliedProfileInfo({
     required this.profile,
     this.login,
+    required this.incomingLogin,
     required this.services,
+    required this.servicesUpdatedAt,
     required this.added,
+    required this.folded,
   });
 
   @override
   int get hashCode =>
-      profile.hashCode ^ login.hashCode ^ services.hashCode ^ added.hashCode;
+      profile.hashCode ^
+      login.hashCode ^
+      incomingLogin.hashCode ^
+      services.hashCode ^
+      servicesUpdatedAt.hashCode ^
+      added.hashCode ^
+      folded.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -218,8 +250,11 @@ class AppliedProfileInfo {
           runtimeType == other.runtimeType &&
           profile == other.profile &&
           login == other.login &&
+          incomingLogin == other.incomingLogin &&
           services == other.services &&
-          added == other.added;
+          servicesUpdatedAt == other.servicesUpdatedAt &&
+          added == other.added &&
+          folded == other.folded;
 }
 
 class DeviceInfo {
@@ -406,14 +441,22 @@ class ProfileSecretsInfo {
   final List<String> login;
   final Map<String, String> services;
 
+  /// When each service was last linked or unlinked here (unix seconds; the app keeps them in app.json).
+  final Map<String, PlatformInt64> servicesUpdatedAt;
+
   const ProfileSecretsInfo({
     required this.id,
     required this.login,
     required this.services,
+    required this.servicesUpdatedAt,
   });
 
   @override
-  int get hashCode => id.hashCode ^ login.hashCode ^ services.hashCode;
+  int get hashCode =>
+      id.hashCode ^
+      login.hashCode ^
+      services.hashCode ^
+      servicesUpdatedAt.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -422,7 +465,8 @@ class ProfileSecretsInfo {
           runtimeType == other.runtimeType &&
           id == other.id &&
           login == other.login &&
-          services == other.services;
+          services == other.services &&
+          servicesUpdatedAt == other.servicesUpdatedAt;
 }
 
 class QrInfo {

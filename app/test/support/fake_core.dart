@@ -51,6 +51,19 @@ class FakeCore implements RustLibApi {
     required List<String> secrets,
   }) async => openLibrary?.call() ?? (throw 'FakeCore: no library to open');
 
+  /// What the start's self-heal folds (core fold_duplicates); each `from` leaves [profiles].
+  var folds = <FoldedProfile>[];
+
+  @override
+  Future<List<FoldedProfile>> crateApiLibraryFoldDuplicates({
+    required String dir,
+    required Map<String, List<String>> logins,
+  }) async {
+    final gone = {for (final f in folds) f.from};
+    profiles = [...profiles.where((p) => !gone.contains(p.id))];
+    return folds;
+  }
+
   /// Deleted profiles' ids.
   final deleted = <String>[];
 
@@ -59,6 +72,15 @@ class FakeCore implements RustLibApi {
     required String dir,
     required String id,
   }) async => deleted.add(id);
+
+  /// Profiles removed without a removal mark (a failed first sync).
+  final discarded = <String>[];
+
+  @override
+  Future<void> crateApiLibraryDiscardProfile({
+    required String dir,
+    required String id,
+  }) async => discarded.add(id);
 
   /// Login checks: [loginError] is thrown (null: every login works); [saved] collects every saved profile.
   String? loginError;

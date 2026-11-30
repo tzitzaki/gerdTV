@@ -28,6 +28,8 @@ pub struct ProfileSecretsInfo {
     pub id: String,
     pub login: Vec<String>,
     pub services: HashMap<String, String>,
+    /// When each service was last linked or unlinked here (unix seconds; the app keeps them in app.json).
+    pub services_updated_at: HashMap<String, i64>,
 }
 
 /// This device as a sync sees it: where the profiles are, who it is, its secrets and remembered devices.
@@ -55,15 +57,27 @@ pub struct AppliedInfo {
     pub app_keys: Option<HashMap<String, String>>,
     pub keys_updated_at: i64,
     pub profile: Option<AppliedProfileInfo>,
+    /// Profiles removed here because the other device removed them later: the app deletes their secrets.
+    pub removed: Vec<String>,
+    /// The app settings that travel (theme, logo, relay, …) came newer and are in app.json now: the app reloads them.
+    pub app_settings: bool,
 }
 
 pub struct AppliedProfileInfo {
     pub profile: ProfileInfo,
     /// The login to store (None: unchanged).
     pub login: Option<Vec<String>>,
-    /// Linked services' tokens that were missing here.
+    /// The login that came, whatever its age: the app stores it when it has no login for this profile at all (a
+    /// profile left on disk without its secrets), the same fallback as the host's (gerdtv-host HostFile::store).
+    pub incoming_login: Vec<String>,
+    /// Linked services' tokens to store: changed later there or missing here; "" = unlinked there later (delete).
     pub services: HashMap<String, String>,
+    /// Their change times, to store with them.
+    pub services_updated_at: HashMap<String, i64>,
     pub added: bool,
+    /// This device's profiles of the same account that gave way to `profile`: the app moves their secrets over and
+    /// reopens `profile` when one of them was open.
+    pub folded: Vec<String>,
 }
 
 /// Something the listener reports: a struct, not an enum with data (that would need the freezed package in Dart).
@@ -154,6 +168,7 @@ impl From<LocalInfo> for core::Local {
                     id: p.id,
                     login: p.login,
                     services: btree(p.services),
+                    services_updated_at: p.services_updated_at.into_iter().collect(),
                 }),
             },
             peers: l.peers.into_iter().map(Into::into).collect(),
@@ -179,9 +194,14 @@ impl From<core::Applied> for AppliedInfo {
             profile: a.profile.map(|p| AppliedProfileInfo {
                 profile: p.profile.into(),
                 login: p.login,
+                incoming_login: p.incoming_login,
                 services: p.services.into_iter().collect(),
+                services_updated_at: p.services_updated_at.into_iter().collect(),
                 added: p.added,
+                folded: p.folded,
             }),
+            removed: a.removed,
+            app_settings: a.app_settings,
         }
     }
 }

@@ -1,7 +1,8 @@
-//! New, because nothing owns the web player's server: login links (or their typed code) work once and for 10
-//! minutes, sessions last 3 h and extend by 3 h while valid, the API needs a session, nothing it sends carries the provider login, the stream
-//! redirect hands over the provider's own target, and only paired apps' fresh requests are answered. Against the
-//! testkit's mock panel; requests go straight to `handle` (the socket layer is the Playwright smoke's, `just test-web`).
+//! New, because nothing owns the web player's server: login links (or their typed 6-digit code) work once and for 10
+//! minutes, 5 wrong codes in a row drop the open ones, sessions last 3 h and extend by 3 h while valid, the API needs
+//! a session, nothing it sends carries the provider login, the stream redirect hands over the provider's own target,
+//! and only paired apps' fresh requests are answered. Against the testkit's mock panel; requests go straight to
+//! `handle` (the socket layer is the Playwright smoke's, `just test-web`).
 
 mod common;
 
@@ -83,10 +84,14 @@ async fn a_link_logs_in_once_and_the_session_serves_the_catalogue_without_the_lo
     let url = link["url"].as_str().unwrap();
     assert!(url.starts_with(&format!("{FRONT}/l/")));
     let path = &url[FRONT.len()..];
-    // Short enough to type: /l/XXXX-XXXX; typed on the front page, case and dash don't matter.
+    // Short enough to type: /l/ and 6 digits; typed on the front page as the app shows it ("123 456", which the
+    // form sends as "123+456"), the space (or a dash) doesn't matter.
     let code = &path[3..];
-    assert!(code.len() == 9 && code.as_bytes()[4] == b'-', "{code}");
-    let typed = code.replace('-', "").to_lowercase();
+    assert!(
+        code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()),
+        "{code}"
+    );
+    let typed = format!("{}+{}", &code[..3], &code[3..]);
     let opened = handle(
         &h,
         req(
@@ -337,7 +342,60 @@ fn links_run_out_after_10_minutes_and_sessions_after_3_hours_unless_extended() {
 }
 
 #[test]
-fn what_a_sync_brings_is_kept_with_one_profile() {
+fn five_wrong_codes_in_a_row_drop_the_open_ones() {
+    // 6 digits are a million codes: a guesser gets 5 tries at the open ones, then they are gone (the owner makes a
+    // new one in the app). A right code in between starts the count again, so a typo now and then never locks anyone out.
+    // Wrong tries that can never be an open code (letters), so the test can't hit one by chance.
+    let wrong = |a: &mut Auth, now: i64| {
+        for t in 1..=4 {
+            assert!(a.open_link(&format!("{t}wrong"), "ua", now).is_none());
+        }
+    };
+    let mut a = Auth::default();
+    let first = a.new_link(1000);
+    wrong(&mut a, 1000);
+    assert!(
+        a.open_link(&first, "ua", 1000).is_some(),
+        "4 wrong tries keep it"
+    );
+    let kept = a.new_link(1000);
+    let dropped = a.new_link(1000);
+    wrong(&mut a, 1000);
+    assert!(
+        a.open_link(&kept, "ua", 1000).is_some(),
+        "the count started again"
+    );
+    wrong(&mut a, 1000);
+    assert!(a.open_link("5wrong", "ua", 1000).is_none(), "the fifth");
+    assert!(
+        a.open_link(&dropped, "ua", 1000).is_none(),
+        "dropped after 5 in a row"
+    );
+    // A new one works again.
+    let fresh = a.new_link(1000);
+    assert!(a.open_link(&fresh, "ua", 1000).is_some());
+    // The 5 tries are per code made: tries at an older code don't eat into a new one's, so stale noise (a crawler,
+    // a used link reopened by Back, a chat app's link preview) can't make the owner's first typo drop a fresh code.
+    a.new_link(2000);
+    wrong(&mut a, 2000);
+    let next = a.new_link(2000);
+    assert!(a.open_link("1wrong", "ua", 2000).is_none());
+    assert!(
+        a.open_link(&next, "ua", 2000).is_some(),
+        "a new code starts its own count"
+    );
+    // With no code open nothing counts (there is nothing to guess): the one left from 2000 is too old by 3000.
+    wrong(&mut a, 3000);
+    let later = a.new_link(3000);
+    assert!(a.open_link("1wrong", "ua", 3000).is_none());
+    assert!(
+        a.open_link(&later, "ua", 3000).is_some(),
+        "tries while none was open don't count"
+    );
+}
+
+#[test]
+fn what_a_sync_brings_is_kept_with_one_profile_per_account() {
     use gerdtv_core::library::{Profile, SourceKind};
     use gerdtv_core::pairing::{Applied, AppliedProfile, Device};
     let device = Device {
@@ -353,6 +411,8 @@ fn what_a_sync_brings_is_kept_with_one_profile() {
         user_agent: String::new(),
         max_connections: None,
         updated_at: 1,
+        account: String::new(),
+        removed_at: 0,
     };
     let applied = |id: &str, login: Option<&str>, key: Option<&str>| Applied {
         peer: device.clone(),
@@ -365,11 +425,18 @@ fn what_a_sync_brings_is_kept_with_one_profile() {
             login: login.map(|l| vec![l.to_string()]),
             incoming_login: vec![format!("came-{id}")],
             services: [("trakt".to_string(), "x".to_string())].into(),
+            services_updated_at: [("trakt".to_string(), 5)].into(),
             added: true,
+            folded: vec![],
         }),
+        removed: vec![],
+        app_settings: false,
     };
     let mut f = gerdtv_host::HostFile::default();
-    f.store(&applied("p1", Some("one"), Some("k")));
+    assert!(
+        f.store(&applied("p1", Some("one"), Some("k"))),
+        "a new profile opens"
+    );
     assert_eq!(f.peers.len(), 1);
     assert_eq!(f.peers[0].addr, "192.0.2.4:4100");
     assert_eq!(
@@ -378,7 +445,7 @@ fn what_a_sync_brings_is_kept_with_one_profile() {
     );
     assert_eq!(f.secrets.keys_updated_at, 7);
     // The same profile again without a new login keeps it; a remembered peer isn't duplicated.
-    f.store(&applied("p1", None, None));
+    assert!(!f.store(&applied("p1", None, None)), "nothing to reopen");
     let p = f.secrets.profile.clone().unwrap();
     assert_eq!((p.id.as_str(), p.login[0].as_str()), ("p1", "one"));
     assert_eq!(f.peers.len(), 1);
@@ -388,8 +455,170 @@ fn what_a_sync_brings_is_kept_with_one_profile() {
     assert_eq!((p.id.as_str(), p.login[0].as_str()), ("p2", "two"));
     // Back to p1, which came older (no login to store for an app): the host takes the login that came.
     f.store(&applied("p1", None, None));
-    let p = f.secrets.profile.unwrap();
+    let p = f.secrets.profile.clone().unwrap();
     assert_eq!((p.id.as_str(), p.login[0].as_str()), ("p1", "came-p1"));
+    // The same account under another id (an app set it up itself): the host keeps one id per account, the smaller
+    // one the sync chose (pairing.rs folded the host's p1 into p0), and its own login, not a flip to whatever came last.
+    let mut p0 = applied("p0", None, None);
+    p0.profile.as_mut().unwrap().folded = vec!["p1".into()];
+    assert!(f.store(&p0), "another id");
+    let p = f.secrets.profile.clone().unwrap();
+    assert_eq!((p.id.as_str(), p.login[0].as_str()), ("p0", "came-p1"));
+    // A service unlinked there later goes here too, with its time.
+    let mut unlinked = applied("p0", None, None);
+    let up = unlinked.profile.as_mut().unwrap();
+    up.services = [("trakt".to_string(), String::new())].into();
+    up.services_updated_at = [("trakt".to_string(), 9)].into();
+    assert!(!f.store(&unlinked), "a service changed, not the profile");
+    let p = f.secrets.profile.clone().unwrap();
+    assert!(p.services.is_empty());
+    assert_eq!(p.services_updated_at.get("trakt"), Some(&9));
+    // Removed on the app later: the host has no profile left to serve.
+    let gone = Applied {
+        profile: None,
+        removed: vec!["p0".into()],
+        ..applied("p0", None, None)
+    };
+    assert!(f.store(&gone));
+    assert!(f.secrets.profile.is_none());
+    // A provider added again on an app reaches the host with that app's next sync.
+    assert!(f.store(&applied("p5", Some("five"), None)));
+    assert_eq!(f.secrets.profile.clone().unwrap().id, "p5");
+}
+
+/// Bug: the host reopened its profile only for another id or login, but the open library keeps the profile's settings
+/// from profiles.json (server, User-Agent), so one edited on an app was ignored until a restart. Bug: a profile that
+/// reached a host waiting without one opened with an empty catalogue until the 12-hourly sync: `store` hands the
+/// library it opened to `serve`, which syncs it at once.
+#[tokio::test]
+async fn a_profile_that_reaches_the_host_opens_with_its_settings_and_catalogue() {
+    use gerdtv_core::db::{Kind, Sort};
+    use gerdtv_core::library::{self, Profile, SourceKind};
+    use gerdtv_core::pairing::{Applied, AppliedProfile, Device};
+    use gerdtv_testkit::mock_xc::USER;
+    let mock = MockXc::start(10, 1).await;
+    let h = host(&mock, "00", FRONT, PLAYER, "127.0.0.1:0").await;
+    let applied = |p: Profile| Applied {
+        peer: Device {
+            id: "phone".into(),
+            name: "Phone".into(),
+            platform: "android".into(),
+        },
+        peer_addr: None,
+        peer_web: None,
+        new_key: None,
+        app_keys: None,
+        profile: Some(AppliedProfile {
+            profile: p,
+            login: None,
+            incoming_login: vec![USER.into(), PASS.into()],
+            services: Default::default(),
+            services_updated_at: Default::default(),
+            added: false,
+            folded: vec![],
+        }),
+        removed: vec![],
+        app_settings: false,
+    };
+    // The same profile again (an app's 2-minute pull): nothing reopens.
+    let open = h.lib().unwrap().profile().clone();
+    assert!(h.store(&applied(open.clone())).is_none());
+    // Edited on an app (pairing.rs wrote the newer one to profiles.json before the host stores the sync).
+    let edited = Profile {
+        user_agent: "Edited/1".into(),
+        updated_at: open.updated_at + 1,
+        ..open.clone()
+    };
+    library::put_profile(&h.cfg.dir, &edited).unwrap();
+    let lib = h
+        .store(&applied(edited))
+        .expect("an edited profile opens again");
+    assert_eq!(lib.profile().user_agent, "Edited/1");
+    // A host waiting without a profile: the one that comes opens and is handed over for its first catalogue sync.
+    let dir = std::env::temp_dir().join(format!("gerdtv-host-new-{}", pairing::new_device_id()));
+    let p = library::save_profile(
+        &dir,
+        Profile {
+            id: String::new(),
+            name: "Mock".into(),
+            source: SourceKind::Xtream,
+            server: mock.base(),
+            user_agent: String::new(),
+            max_connections: None,
+            updated_at: 0,
+            account: String::new(),
+            removed_at: 0,
+        },
+    )
+    .unwrap();
+    let waiting = Host::new(
+        gerdtv_host::Config {
+            dir: dir.clone(),
+            ..h.cfg.clone()
+        },
+        gerdtv_host::HostFile::default(),
+    );
+    assert!(waiting.lib().is_none());
+    let lib = waiting
+        .store(&applied(p))
+        .expect("the profile that came opens");
+    assert!(
+        lib.categories(Kind::Live, Sort::Provider)
+            .unwrap()
+            .is_empty()
+    );
+    gerdtv_host::refresh(&lib, true).await;
+    assert!(
+        !lib.categories(Kind::Live, Sort::Provider)
+            .unwrap()
+            .is_empty()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Bug: a removal that reached the host left it without a profile, and `serve` refused to start without one, so the
+/// next restart (the nightly update, a reboot) became a crash loop and a provider added again never reached the host.
+/// With a paired app it waits for that app's next sync instead; without any it still says to pair first.
+#[test]
+fn serve_without_a_profile_waits_for_a_paired_app() {
+    use std::io::BufRead;
+    let dir = std::env::temp_dir().join(format!("gerdtv-host-wait-{}", pairing::new_device_id()));
+    let mut f = gerdtv_host::HostFile::default();
+    f.peers.push(pairing::Peer {
+        device: pairing::Device {
+            id: "phone".into(),
+            name: "Phone".into(),
+            platform: "android".into(),
+        },
+        key: "00".repeat(32),
+        addr: String::new(),
+        web: String::new(),
+    });
+    std::fs::create_dir_all(&dir).unwrap();
+    f.save(&dir).unwrap();
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_gerdtv-host"))
+        .args(["serve", "--dir", dir.to_str().unwrap(), "--pair-port", "0"])
+        .args([
+            "--listen",
+            "127.0.0.1:0",
+            "--front",
+            "http://front.example.invalid",
+        ])
+        .args(["--player", "http://player.example.invalid"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Read its log until it says it waits, or until it exits (the bug: "run `gerdtv-host pair` first", exit 1).
+    let log = std::io::BufReader::new(child.stderr.take().unwrap());
+    let waits = log
+        .lines()
+        .map_while(Result::ok)
+        .any(|l| l.contains("waiting for a paired app"));
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(waits, "serve exited without a profile");
 }
 
 /// Bug: `pair` without `--front` paired with an empty web address, so the app hid its Web player entry until a later

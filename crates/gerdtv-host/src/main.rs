@@ -10,12 +10,13 @@
 //!   gerdtv-host --version                                 the installed binary's version
 //!
 //! `serve` keeps the profile in sync (at start, then every 12 h; the guide hourly when due), listens for paired apps'
-//! syncs (Sync now) and serves the web player. Logs go to stderr (the journal under systemd).
+//! syncs (on the LAN, and at its own doorbell on the relay for apps away from home) and serves the web player.
+//! Logs go to stderr (the journal under systemd).
 
 use gerdtv_core::pairing::{self, Event, Listener};
 use gerdtv_host::{Config, Host, HostFile};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// This binary's version (the workspace's, 0.YYMMDD.<PR#>; the same as the release tag without the v).
@@ -76,25 +77,23 @@ async fn main() {
     }
 }
 
-/// A listener for pairing events that stores what came; `code` also accepts a code (pairing) instead of only peers.
+/// A listener for pairing events that stores what came (gerdtv_host::listen; `serve` also answers its doorbell on
+/// the relay); `code` also accepts a code (pairing) instead of only peers.
 async fn listen(
     host: &Arc<Host>,
     code: bool,
     port: u16,
 ) -> (Listener, tokio::sync::mpsc::UnboundedReceiver<Event>) {
-    let local = Arc::new(Mutex::new(host.local(None)));
-    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    let l = Listener::start_on(local.clone(), tx, port)
+    let (l, rx) = gerdtv_host::listen(host, port, !code)
         .await
         .unwrap_or_else(|e| {
             eprintln!("host: can't listen for devices: {e}");
             std::process::exit(1)
         });
-    *local.lock().unwrap() = host.local(Some(l.port));
     if code {
         let c = l.new_code();
         let ip = pairing::local_ip().unwrap_or_else(|| "127.0.0.1".into());
-        // The host pairs on its own network only (it is the relay; it does not ring itself).
+        // The host pairs on its own network only (the QR names no relay; once paired, apps reach it there too).
         let link = pairing::qr_text(&format!("{ip}:{}", l.port), &c, None);
         println!("{}", qr_text_art(&link));
         println!(
@@ -102,30 +101,16 @@ async fn listen(
             pairing::format_code(&c)
         );
     }
-    // Kept up to date for the next connection.
-    let h = host.clone();
-    let port = l.port;
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(Duration::from_secs(5)).await;
-            *local.lock().unwrap() = h.local(Some(port));
-        }
-    });
     (l, rx)
 }
 
-/// Stores a finished sync and reopens the profile when its login or the profile changed.
-fn stored(host: &Host, e: Event) -> bool {
+/// Stores a finished sync (Host::store). `first_round`: a profile that opened anew gets its catalogue and guide at
+/// once (`serve`), not only at the loop's next 12-hour mark; `pair` exits right after, so it starts none.
+fn stored(host: &Host, e: Event, first_round: bool) -> bool {
     match e {
         Event::Applied(a) => {
-            let mut f = host.file.lock().unwrap();
-            f.store(&a);
-            if let Err(e) = f.save(&host.cfg.dir) {
-                eprintln!("host: can't write host.json: {e}");
-            }
-            drop(f);
-            if a.profile.is_some() {
-                host.reopen();
+            if let Some(lib) = host.store(&a).filter(|_| first_round) {
+                tokio::spawn(async move { gerdtv_host::refresh(&lib, true).await });
             }
             eprintln!("host: synced with {}", a.peer.name);
             true
@@ -147,7 +132,7 @@ async fn pair(cfg: Config, mut file: HostFile, port: u16) {
     let (_l, mut rx) = listen(&host, true, port).await;
     let _ad = pairing::advertise(&host.local(None).me, _l.port, Some(&host.cfg.front)).ok();
     while let Some(e) = rx.recv().await {
-        if stored(&host, e) {
+        if stored(&host, e, false) {
             println!("Paired. Start the service now.");
             return;
         }
@@ -160,15 +145,21 @@ async fn serve(cfg: Config, mut file: HostFile, port: u16) {
     file.device();
     let host = Host::new(cfg, file);
     if host.lib().is_none() {
-        eprintln!("host: no profile yet: run `gerdtv-host pair` first");
-        std::process::exit(1);
+        // Without a profile (a removal on an app took it, or it doesn't open) the host still listens: the next sync
+        // of a paired app with a provider brings one (Host::store opens it, and its catalogue syncs at once). Exiting would make every restart a crash
+        // loop. Only a host nobody paired with has nothing to wait for.
+        if host.file.lock().unwrap().peers.is_empty() {
+            eprintln!("host: no paired app yet: run `gerdtv-host pair` first");
+            std::process::exit(1);
+        }
+        eprintln!("host: no profile yet: waiting for a paired app to sync one");
     }
     let (l, mut rx) = listen(&host, false, port).await;
     let _ad = pairing::advertise(&host.local(None).me, l.port, Some(&host.cfg.front)).ok();
     let h = host.clone();
     tokio::spawn(async move {
         while let Some(e) = rx.recv().await {
-            stored(&h, e);
+            stored(&h, e, true);
         }
     });
     // The catalogue at start and every 12 h; the guide checked hourly (it refreshes only what is due).
@@ -177,15 +168,7 @@ async fn serve(cfg: Config, mut file: HostFile, port: u16) {
         let mut tick = 0u64;
         loop {
             if let Some(lib) = h.lib() {
-                if tick.is_multiple_of(12) {
-                    match lib.sync().await {
-                        Ok(r) => eprintln!("host: synced {} entries", r.stats.entries),
-                        Err(e) => eprintln!("host: sync failed: {e}"),
-                    }
-                }
-                if let Err(e) = lib.refresh_guide(7, false).await {
-                    eprintln!("host: guide refresh failed: {e}");
-                }
+                gerdtv_host::refresh(&lib, tick.is_multiple_of(12)).await;
             }
             tick += 1;
             tokio::time::sleep(Duration::from_secs(3600)).await;

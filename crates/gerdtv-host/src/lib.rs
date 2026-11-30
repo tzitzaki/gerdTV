@@ -4,10 +4,12 @@
 //!
 //! Two names, one port (the tunnel sends both here; routing is by the `Host` header):
 //! - the **front door** (`front`, HTTPS at the tunnel): `/l/<code>` (or the code typed on its page, `/go?c=`) turns a
-//!   one-time login link (8 characters, 10 minutes) into a session and hands the browser over to the player; `/app`
-//!   answers a paired app's sealed requests (a new link, the sessions, ending one; pairing.rs `app_request`);
-//!   `/relay/<key>` holds the mailboxes two devices on different networks pair and sync through (relay.rs: `POST`
-//!   drops a sealed frame, `GET` waits up to 25 s for one; the host can't open them).
+//!   one-time login link (6 digits, 10 minutes, all dropped after 5 wrong codes in a row) into a session and hands
+//!   the browser over to the player; `/app` answers a paired app's sealed requests (a new link, the sessions, ending
+//!   one; pairing.rs `app_request`);
+//!   `/relay/<key>` holds the mailboxes devices on different networks pair and sync through, the host's own doorbell
+//!   included ([listen]; relay.rs: `POST` drops a sealed frame, `GET` waits up to 25 s for one; the host can't open
+//!   them).
 //! - the **player** (`player`, plain HTTP, so the page may play the provider's http:// streams directly): `/h/<code>`
 //!   sets the session cookie, the page itself (web/), `/api/*` for the catalogue, and `/s/<key>`, which redirects to
 //!   the stream: to the provider's own redirect target where there is one (it carries a token, not the login).
@@ -43,6 +45,9 @@ pub const HANDOFF_TTL: i64 = 60;
 pub const SESSION_TTL: i64 = 3 * 3600;
 /// Failed link or app attempts per address within [FAIL_WINDOW] before it is refused for the rest of the window.
 const MAX_FAILS: u32 = 10;
+/// Wrong login codes in a row, from anywhere, while codes are open, before they are all dropped (the per-address limit
+/// alone would let many addresses share the million 6-digit codes between them). A new code starts the count again.
+const MAX_WRONG_CODES: u32 = 5;
 const FAIL_WINDOW: i64 = 10 * 60;
 /// Requests are small: the API only takes a key and a few numbers.
 const MAX_BODY: usize = 64 << 10;
@@ -131,8 +136,17 @@ impl HostFile {
     }
 
     /// Stores what a sync brought (the same rules as the app's services/devices.dart): the peer, the app keys, the
-    /// profile's login and services. The host keeps one profile: one that came under another id replaces it.
-    pub fn store(&mut self, a: &Applied) {
+    /// profile's login and services. The host keeps one profile: the same account under the id the sync chose
+    /// (`folded`: the host's id gave way, pairing.rs), another account replaces it, and one removed on the app goes.
+    /// Returns whether the open profile must open again: another id (or none any more), or another login.
+    pub fn store(&mut self, a: &Applied) -> bool {
+        let open = |f: &Self| {
+            f.secrets
+                .profile
+                .as_ref()
+                .map(|p| (p.id.clone(), p.login.clone()))
+        };
+        let before = open(self);
         let known = self.peers.iter().position(|p| p.device.id == a.peer.id);
         if let Some(key) = &a.new_key {
             if let Some(i) = known {
@@ -151,13 +165,26 @@ impl HostFile {
             self.secrets.app_keys = keys.clone();
             self.secrets.keys_updated_at = *at;
         }
+        let mine = self.secrets.profile.as_ref().map(|p| p.id.clone());
+        if mine.is_some_and(|id| a.removed.contains(&id)) {
+            self.secrets.profile = None;
+        }
         if let Some(p) = &a.profile {
             match &mut self.secrets.profile {
-                Some(mine) if mine.id == p.profile.id => {
+                Some(mine) if mine.id == p.profile.id || p.folded.contains(&mine.id) => {
+                    mine.id = p.profile.id.clone();
                     if let Some(login) = &p.login {
                         mine.login = login.clone();
                     }
-                    mine.services.extend(p.services.clone());
+                    // Newer-wins per service (pairing.rs merge_services): "" is an unlink there later.
+                    for (k, v) in &p.services {
+                        match v.is_empty() {
+                            true => mine.services.remove(k),
+                            false => mine.services.insert(k.clone(), v.clone()),
+                        };
+                    }
+                    mine.services_updated_at
+                        .extend(p.services_updated_at.clone());
                 }
                 // Another profile: the one that came replaces it, with the login that came (an app only stores a
                 // login for a newer or new profile, but the host has no other for this one).
@@ -165,11 +192,18 @@ impl HostFile {
                     self.secrets.profile = Some(ProfileSecrets {
                         id: p.profile.id.clone(),
                         login: p.login.clone().unwrap_or_else(|| p.incoming_login.clone()),
-                        services: p.services.clone(),
+                        services: p
+                            .services
+                            .clone()
+                            .into_iter()
+                            .filter(|(_, v)| !v.is_empty())
+                            .collect(),
+                        services_updated_at: p.services_updated_at.clone(),
                     })
                 }
             }
         }
+        open(self) != before
     }
 }
 
@@ -186,6 +220,8 @@ pub struct Session {
 #[derive(Default)]
 pub struct Auth {
     links: HashMap<String, i64>,
+    /// Wrong codes while one was open, since the last right one or new one ([MAX_WRONG_CODES]).
+    wrong_codes: u32,
     handoffs: HashMap<String, (String, i64)>,
     pub sessions: HashMap<String, Session>,
     fails: HashMap<IpAddr, (u32, i64)>,
@@ -197,37 +233,56 @@ fn token() -> String {
     pairing::hex(&pairing::random::<16>())
 }
 
-/// A login link's code alphabet: 32 characters without the look-alikes 0/O and 1/I, so a byte's low 5 bits pick one
-/// evenly. 8 of them are 40 bits: with one use, 10 minutes and [MAX_FAILS] tries per address, guessing is hopeless.
-const CODE_ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-
-/// A typed code as stored: upper case, letters and digits only ("k7qm 4xpa" and "K7QM-4XPA" are the same code).
+/// A typed code as stored: digits only ("123 456", "123-456" and "123456" are the same code; a browser's form sends
+/// the space as "+").
 fn normalize_code(typed: &str) -> String {
-    typed
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|c| c.to_ascii_uppercase())
-        .collect()
+    typed.chars().filter(char::is_ascii_digit).collect()
 }
 
 impl Auth {
-    /// A new login link's code, "XXXX-XXXX" (short enough to type: the link, or the code on the front page).
+    /// A new login link's code: 6 digits, shown by the app as "123 456" (easy to type, also on a TV remote's number
+    /// pad). A million codes are few, so they last: one use, 10 minutes, and [MAX_WRONG_CODES] wrong tries in a row
+    /// drop them all (open_link).
     pub fn new_link(&mut self, now: i64) -> String {
         self.links.retain(|_, made| now - *made <= LINK_TTL);
-        let code: String = pairing::random::<8>()
-            .iter()
-            .map(|b| CODE_ALPHABET[(b & 31) as usize] as char)
-            .collect();
+        // 8 random bytes modulo a million: the bias is below 1e-13, nothing a guesser can use.
+        let n = u64::from_le_bytes(pairing::random::<8>()) % 1_000_000;
+        let code = format!("{n:06}");
         self.links.insert(code.clone(), now);
-        format!("{}-{}", &code[..4], &code[4..])
+        // Each code made gets its own MAX_WRONG_CODES tries: wrong tries from before it (stale noise such as a crawler,
+        // a used link reopened by Back or a chat app's link preview) would otherwise make the owner's first typo on
+        // a fresh code drop it, and a stranger could keep every code dead with a few addresses.
+        self.wrong_codes = 0;
+        code
     }
 
     /// A link opened (its code as typed): a new session and its hand-over code; None when used, unknown or too old.
+    /// Wrong codes count while a code is open; the [MAX_WRONG_CODES]th in a row drops every open one (the owner makes
+    /// a new one in the app's Web player), a right one or a new code starts the count again.
     pub fn open_link(&mut self, typed: &str, agent: &str, now: i64) -> Option<String> {
-        let made = self.links.remove(&normalize_code(typed))?;
-        if now - made > LINK_TTL {
+        // Too old ones go first, so "open" below means still usable.
+        self.links.retain(|_, made| now - *made <= LINK_TTL);
+        // Used, unknown or too old: all the same to a guesser, so each is wrong (and None).
+        let right = self.links.remove(&normalize_code(typed)).is_some();
+        if !right {
+            // With nothing open there is nothing to guess, so the try doesn't count (the per-address limit still
+            // does, in the handler).
+            if self.links.is_empty() {
+                return None;
+            }
+            self.wrong_codes += 1;
+            if self.wrong_codes >= MAX_WRONG_CODES {
+                // In the host's log (journalctl -u gerdtv-host), so a code that stopped working can be explained.
+                eprintln!(
+                    "host: {MAX_WRONG_CODES} wrong login codes in a row, {} open code(s) dropped",
+                    self.links.len()
+                );
+                self.links.clear();
+                self.wrong_codes = 0;
+            }
             return None;
         }
+        self.wrong_codes = 0;
         let id = token();
         self.sessions.insert(
             id.clone(),
@@ -339,6 +394,34 @@ impl Host {
         self.library.read().unwrap().clone()
     }
 
+    /// Stores a finished sync ([HostFile::store], host.json) and opens the profile again when it changed: another id
+    /// or login, its settings edited on an app (server, User-Agent, connections: profiles.json, which the open
+    /// [Library] read once), or it didn't open before (a retry). Not after every sync: each app's 2-minute pull would
+    /// reopen it every minute. Returns the library it opened, so `serve` syncs its catalogue at once ([refresh]):
+    /// a profile that reached a host without one holds only user data, and the 12-hourly sync is far away.
+    pub fn store(&self, a: &Applied) -> Option<Arc<Library>> {
+        let mut f = self.file.lock().unwrap();
+        let changed = f.store(a);
+        if let Err(e) = f.save(&self.cfg.dir) {
+            eprintln!("host: can't write host.json: {e}");
+        }
+        let retry = f.secrets.profile.is_some() && self.lib().is_none();
+        drop(f);
+        // The profile as profiles.json holds it after the sync (pairing.rs `kept`) against the open one's copy: its
+        // `updated_at` moves only when a newer edit came, so an unchanged profile never reopens.
+        let edited = match (&a.profile, self.lib()) {
+            (Some(p), Some(lib)) => {
+                lib.profile().id == p.profile.id && lib.profile().updated_at != p.profile.updated_at
+            }
+            _ => false,
+        };
+        if !(changed || retry || edited) {
+            return None;
+        }
+        self.reopen();
+        self.lib()
+    }
+
     /// What a pairing listener needs: who this is, the secrets, the peers, the web address.
     pub fn local(&self, port: Option<u16>) -> pairing::Local {
         let mut f = self.file.lock().unwrap();
@@ -351,6 +434,58 @@ impl Host {
             web: Some(self.cfg.front.clone()),
         }
     }
+}
+
+/// The catalogue (when `catalogue`) and the guide's due days, with their log lines (journalctl -u gerdtv-host): the
+/// `serve` loop's work, and a profile's first round right after it opened ([Host::store]).
+pub async fn refresh(lib: &Library, catalogue: bool) {
+    if catalogue {
+        match lib.sync().await {
+            Ok(r) => eprintln!("host: synced {} entries", r.stats.entries),
+            Err(e) => eprintln!("host: sync failed: {e}"),
+        }
+    }
+    if let Err(e) = lib.refresh_guide(7, false).await {
+        eprintln!("host: guide refresh failed: {e}");
+    }
+}
+
+/// Listens for paired apps' syncs on `port` (0: any): a pairing listener over [Host::local], refreshed every 5 s from
+/// host.json (what a sync stored reaches the next device). `doorbell`: also waits at its own doorbell on its relay
+/// (`{front}/relay/bell/<host id>`, relay.rs), so an app on another network reaches it there; `serve` does, `pair`
+/// pairs on its own network only. The polls go out through the front (the tunnel) like any device's, because the
+/// front door is routed by its `Host` name.
+/// Debugging an app that syncs at home but not away: the journal shows no "synced with" for it; check that the
+/// front answers from outside (`curl {front}/`) and that the app knows the front (Devices & sync → relay).
+pub async fn listen(
+    host: &Arc<Host>,
+    port: u16,
+    doorbell: bool,
+) -> pairing::Result<(
+    pairing::Listener,
+    tokio::sync::mpsc::UnboundedReceiver<pairing::Event>,
+)> {
+    let local = Arc::new(Mutex::new(host.local(None)));
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let l = pairing::Listener::start_on(local.clone(), tx, port).await?;
+    *local.lock().unwrap() = host.local(Some(l.port));
+    if doorbell {
+        // The same bell an app rings for this host (gerdtv-api builds it from the peer's id and its relay address).
+        l.set_relay(Some(gerdtv_core::relay::Relay {
+            web: host.cfg.front.clone(),
+            bell: host.local(None).me.id,
+        }));
+    }
+    // Kept up to date for the next connection.
+    let h = host.clone();
+    let port = l.port;
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            *local.lock().unwrap() = h.local(Some(port));
+        }
+    });
+    Ok((l, rx))
 }
 
 // ---- HTTP ----
@@ -621,8 +756,8 @@ async fn front(host: &Host, req: Request) -> Response {
         ("GET", "/") => Response::page(
             200,
             "Open a login link from the gerdTV app (Settings → Devices → Web player), or type its code:</p>\
-             <form action=/go><input name=c required autocomplete=off autocapitalize=characters spellcheck=false \
-             placeholder=XXXX-XXXX style='font:inherit;padding:.4em;width:9em'> <button style='font:inherit;padding:.4em'>\
+             <form action=/go><input name=c required autocomplete=off inputmode=numeric spellcheck=false \
+             placeholder='123 456' style='font:inherit;padding:.4em;width:9em'> <button style='font:inherit;padding:.4em'>\
              Log in</button></form><p>",
         ),
         ("GET", p) if p.starts_with("/l/") || p == "/go" => {

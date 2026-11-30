@@ -386,6 +386,10 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
             child: Stack(
               fit: StackFit.expand,
               children: [
+                // gerdTV patch: a native view (PlatformVideoController.surface) in place of the texture below.
+                ClipRect(
+                  child: _surface(widget.controller, videoViewParameters),
+                ),
                 ClipRect(
                   child: FittedBox(
                     fit: videoViewParameters.fit,
@@ -470,6 +474,62 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
     );
   }
 }
+
+/// gerdTV patch: the native view of [controller]'s output (none for a texture output) at the size and place
+/// FittedBox gives the texture (fit, alignment, forced aspect ratio; the ClipRect around it crops a zoomed one), but
+/// laid out at that size instead of scaled to it: a scaled platform view renders at the video's full size, and
+/// Apple's Picture-in-Picture animates from the view's frame. Nothing before the video's size is known, like the
+/// texture.
+Widget _surface(VideoController controller, VideoViewParameters params) =>
+    ValueListenableBuilder<PlatformVideoController?>(
+      valueListenable: controller.notifier,
+      builder: (context, notifier, _) {
+        final surface = notifier?.surface;
+        if (notifier == null || surface == null) return const SizedBox.shrink();
+        return ValueListenableBuilder<Rect?>(
+          valueListenable: notifier.rect,
+          builder: (context, rect, _) {
+            if (rect == null || rect.isEmpty) return const SizedBox.shrink();
+            final aspect = params.aspectRatio;
+            final input = Size(
+              aspect == null ? rect.width : rect.height * aspect,
+              rect.height,
+            );
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                // Unbounded (FittedBox sizes itself to the texture; a native view has no size of its own) or a
+                // zero-sized box (0 / 0 below): nothing, as a NaN frame crashes UIKit (CALayerInvalidGeometry).
+                if (!constraints.hasBoundedWidth ||
+                    !constraints.hasBoundedHeight) {
+                  return const SizedBox.shrink();
+                }
+                // FittedBox's own maths: the part of the input shown (source) fills destination, so the whole
+                // input scales by destination / source, per axis (BoxFit.fill stretches).
+                final fitted =
+                    applyBoxFit(params.fit, input, constraints.biggest);
+                if (fitted.source.isEmpty || fitted.destination.isEmpty) {
+                  return const SizedBox.shrink();
+                }
+                final width = input.width *
+                    fitted.destination.width /
+                    fitted.source.width;
+                final height = input.height *
+                    fitted.destination.height /
+                    fitted.source.height;
+                return OverflowBox(
+                  alignment: params.alignment,
+                  minWidth: width,
+                  maxWidth: width,
+                  minHeight: height,
+                  maxHeight: height,
+                  child: surface(),
+                );
+              },
+            );
+          },
+        );
+      },
+    );
 
 typedef VideoControlsBuilder = Widget Function(VideoState state);
 

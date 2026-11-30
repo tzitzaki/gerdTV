@@ -17,6 +17,7 @@ use crate::tmdb;
 use crate::xtream::{self, Account, XcError, Xtream};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -64,6 +65,14 @@ pub struct Profile {
     pub max_connections: Option<u32>,
     #[serde(default)]
     pub updated_at: i64,
+    /// Which provider account this is ([account_key]; "" until it was opened with its login once): the same account on
+    /// two devices is one profile (owner decision), whatever its id. A hash, so profiles.json holds no username.
+    #[serde(default)]
+    pub account: String,
+    /// When it was removed (0: it wasn't). A removed profile stays in profiles.json as this mark only, so the removal
+    /// travels with every sync (pairing.rs) instead of the next one bringing it back; [load_profiles] skips it.
+    #[serde(default)]
+    pub removed_at: i64,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -95,58 +104,225 @@ fn now() -> i64 {
 
 // ---- profile store ----
 
-pub fn load_profiles(dir: &Path) -> Result<Vec<Profile>> {
-    match std::fs::read(dir.join("profiles.json")) {
+/// A JSON file in `dir`, or its default when there is none yet (profiles.json, app.json).
+fn load_json<V: serde::de::DeserializeOwned + Default>(dir: &Path, name: &str) -> Result<V> {
+    match std::fs::read(dir.join(name)) {
         Ok(bytes) => Ok(serde_json::from_slice(&bytes).map_err(std::io::Error::other)?),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(V::default()),
         Err(e) => Err(e.into()),
     }
 }
 
-fn store_profiles(dir: &Path, profiles: &[Profile]) -> Result<()> {
+/// Changes the JSON file `name` in `dir`: `f` gets its contents. The read, the change and the write happen under an
+/// exclusive lock on `<name>.lock` (flock, released when the file closes, also when the process dies): a sync (a Rust
+/// thread) and the app (Dart's thread), or the host's CLI and its service (two processes), may change it at the same
+/// moment, and without the lock one of the two changes was lost. Each opening of the file is its own lock, so threads
+/// of one process wait for each other too. Debugging a hang here: something holds the lock (`fuser <name>.lock`).
+fn edit_json<V, T>(dir: &Path, name: &str, f: impl FnOnce(&mut V) -> T) -> Result<T>
+where
+    V: Serialize + serde::de::DeserializeOwned + Default,
+{
     std::fs::create_dir_all(dir)?;
-    let tmp = dir.join("profiles.json.tmp");
-    std::fs::write(
-        &tmp,
-        serde_json::to_vec_pretty(profiles).map_err(std::io::Error::other)?,
-    )?;
-    std::fs::rename(tmp, dir.join("profiles.json"))?; // atomic on the same filesystem
-    Ok(())
-}
-
-// ---- app settings ----
-// App-wide (not per-profile) settings, e.g. `app_logo`: a flat string map in `<app-support>/app.json`, rewritten
-// atomically like profiles.json. They exist before any profile does (the logo shows on the setup screen).
-
-fn load_app_settings(dir: &Path) -> Result<std::collections::BTreeMap<String, String>> {
-    match std::fs::read(dir.join("app.json")) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes).map_err(std::io::Error::other)?),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
-        Err(e) => Err(e.into()),
-    }
-}
-
-/// An app-wide setting, or None when never set.
-pub fn app_setting(dir: &Path, key: &str) -> Result<Option<String>> {
-    Ok(load_app_settings(dir)?.remove(key))
-}
-
-pub fn set_app_setting(dir: &Path, key: &str, value: &str) -> Result<()> {
-    let mut all = load_app_settings(dir)?;
-    all.insert(key.to_string(), value.to_string());
-    std::fs::create_dir_all(dir)?;
-    let tmp = dir.join("app.json.tmp");
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(format!("{name}.lock")))?;
+    lock.lock()?;
+    let mut all = load_json(dir, name)?;
+    let out = f(&mut all);
+    // A name of its own per write: another process (the host's CLI beside its service) never writes into this one.
+    let tmp = dir.join(format!("{name}.tmp-{}", std::process::id()));
     std::fs::write(
         &tmp,
         serde_json::to_vec_pretty(&all).map_err(std::io::Error::other)?,
     )?;
-    std::fs::rename(tmp, dir.join("app.json"))?; // atomic on the same filesystem
-    Ok(())
+    std::fs::rename(tmp, dir.join(name))?; // atomic on the same filesystem
+    Ok(out)
+}
+
+/// Every entry, the removal marks included.
+fn load_all(dir: &Path) -> Result<Vec<Profile>> {
+    load_json(dir, "profiles.json")
+}
+
+/// The profiles (removed ones are left out).
+pub fn load_profiles(dir: &Path) -> Result<Vec<Profile>> {
+    Ok(load_all(dir)?
+        .into_iter()
+        .filter(|p| p.removed_at == 0)
+        .collect())
+}
+
+/// The removal marks: profiles removed here or on a device this one synced with.
+pub fn removed_profiles(dir: &Path) -> Result<Vec<Profile>> {
+    Ok(load_all(dir)?
+        .into_iter()
+        .filter(|p| p.removed_at != 0)
+        .collect())
+}
+
+/// Changes profiles.json: `f` gets every entry, removal marks included (under its lock, [edit_json]).
+fn edit_profiles<T>(dir: &Path, f: impl FnOnce(&mut Vec<Profile>) -> T) -> Result<T> {
+    edit_json(dir, "profiles.json", f)
+}
+
+/// Adds or replaces `p` by id (a removal mark of that id too).
+fn upsert(all: &mut Vec<Profile>, p: &Profile) {
+    match all.iter_mut().find(|x| x.id == p.id) {
+        Some(x) => *x = p.clone(),
+        None => all.push(p.clone()),
+    }
+}
+
+/// Which provider account a profile with this login is (owner decision: the same provider is one account on every
+/// device): Xtream Codes by its normalised server and username, an M3U by its normalised URL; "" for an M3U file
+/// (a path on one device) and no provider. Hashed: it is stored in profiles.json beside the server.
+/// Debugging: two profiles of one provider that don't merge differ here; compare `account` in profiles.json.
+pub fn account_key(p: &Profile, login: &[String]) -> String {
+    let first = login.first().map(|s| s.trim()).filter(|s| !s.is_empty());
+    let key = match (p.source, first) {
+        (SourceKind::Xtream, Some(user)) => format!("xtream\n{}\n{user}", normal_url(&p.server)),
+        (SourceKind::M3uUrl, Some(url)) => format!("m3u\n{}", normal_url(url)),
+        _ => return String::new(),
+    };
+    use sha2::Digest;
+    crate::pairing::hex(&sha2::Sha256::digest(key.as_bytes())[..16])
+}
+
+/// One spelling per address: scheme and host lower case, no default port, no trailing slash ("HTTP://Panel.example:80/"
+/// and "http://panel.example" are one server). The path and query stay as they are (an M3U URL's login is in them).
+fn normal_url(u: &str) -> String {
+    let Ok(url) = reqwest::Url::parse(u.trim()) else {
+        return u.trim().trim_end_matches('/').to_ascii_lowercase();
+    };
+    let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
+    let query = url.query().map(|q| format!("?{q}")).unwrap_or_default();
+    format!(
+        "{}://{}{port}{}{query}",
+        url.scheme(),
+        url.host_str().unwrap_or(""),
+        url.path().trim_end_matches('/')
+    )
+}
+
+// ---- app settings ----
+// App-wide (not per-profile) settings, e.g. `app_logo`: a flat string map in `<app-support>/app.json`, changed under
+// a lock like profiles.json ([edit_json]). They exist before any profile does (the logo shows on the setup screen).
+// Some travel with a sync (owner decision: everything syncs but the device's own): [SYNCED_APP_SETTINGS], each with
+// its own change time (`settings_at.<key>`, like the services' `service_at.<id>.<service>`), so the newer value wins
+// per setting ([merge_synced_app_settings]). Not one time for the whole set: a device that only opened a profile
+// (writing `last_profile`) would then hand over its older look too, and wipe the theme, logo and relay everywhere.
+
+/// The app settings that travel, by their app.json name (their owners: app/lib/services/session.dart for the look,
+/// the logo, the banner, the last and the always-opened profile; platform/menu_bar.dart, services/casting.dart's
+/// cast notice, services/devices.dart's typed relay; the test `synced_app_settings_have_their_dart_owner` checks
+/// each name is still spelled there). Everything else stays on its device: its id, the pairing list, the recordings
+/// folder (a local path), the window sizes, the keys' and services' times. The list modes and the other per-profile
+/// settings travel with the profile's user data instead (userdata.rs).
+pub const SYNCED_APP_SETTINGS: &[&str] = &[
+    "always_profile",
+    "app_logo",
+    "cast_noted",
+    "last_profile",
+    "menu_bar",
+    "overlay_translucency",
+    "relay_web",
+    "theme_accent",
+    "theme_black",
+    "theme_mode",
+    "theme_tinted",
+];
+
+/// The newest change time of any of [SYNCED_APP_SETTINGS] here (unix seconds). Not used to merge: the app's
+/// auto-sync fingerprints it (devices.dart `settingSettingsUpdatedAt`), so a changed look is sent soon.
+const SETTINGS_UPDATED_AT: &str = "settings_updated_at";
+
+/// The app.json key holding a synced setting's change time (missing = never: set before settings had times; such a
+/// value only fills a gap on the other side and loses to any timed one).
+fn setting_at_key(key: &str) -> String {
+    format!("settings_at.{key}")
+}
+
+/// An app-wide setting, or None when never set.
+pub fn app_setting(dir: &Path, key: &str) -> Result<Option<String>> {
+    Ok(load_json::<BTreeMap<String, String>>(dir, "app.json")?.remove(key))
+}
+
+/// Stores an app-wide setting; one that travels and changed gets the time, so it wins at the next sync.
+pub fn set_app_setting(dir: &Path, key: &str, value: &str) -> Result<()> {
+    edit_json(dir, "app.json", |all: &mut BTreeMap<String, String>| {
+        let old = all.insert(key.to_string(), value.to_string());
+        if SYNCED_APP_SETTINGS.contains(&key) && old.as_deref() != Some(value) {
+            let t = now().to_string();
+            all.insert(setting_at_key(key), t.clone());
+            all.insert(SETTINGS_UPDATED_AT.into(), t);
+        }
+    })
+}
+
+/// The app settings that travel ([SYNCED_APP_SETTINGS]) as set here, and the change time of each that has one.
+pub fn synced_app_settings(
+    dir: &Path,
+) -> Result<(BTreeMap<String, String>, BTreeMap<String, i64>)> {
+    let all: BTreeMap<String, String> = load_json(dir, "app.json")?;
+    let mut set = BTreeMap::new();
+    let mut at = BTreeMap::new();
+    for key in SYNCED_APP_SETTINGS {
+        if let Some(v) = all.get(*key) {
+            set.insert(key.to_string(), v.clone());
+        }
+        if let Some(t) = all.get(&setting_at_key(key)).and_then(|t| t.parse().ok()) {
+            at.insert(key.to_string(), t);
+        }
+    }
+    Ok((set, at))
+}
+
+/// Merges the other side's synced app settings into app.json (pairing.rs apply): per setting, theirs is taken when
+/// this side has none, or theirs changed later; at the same (known) time the larger value wins, so both sides of one
+/// exchange end alike. This device's own settings and anything else that came stay as they are. The read, the merge
+/// and the write happen under app.json's one lock ([edit_json]): a setting the app changes meanwhile (Dart's thread)
+/// can't be overwritten with an older one. True when something changed here.
+pub fn merge_synced_app_settings(
+    dir: &Path,
+    theirs: &BTreeMap<String, String>,
+    their_at: &BTreeMap<String, i64>,
+) -> Result<bool> {
+    edit_json(dir, "app.json", |all: &mut BTreeMap<String, String>| {
+        let mut changed = false;
+        for (k, v) in theirs {
+            if !SYNCED_APP_SETTINGS.contains(&k.as_str()) {
+                continue;
+            }
+            let t = their_at.get(k).copied().unwrap_or(0);
+            let at_key = setting_at_key(k);
+            let mine = all.get(k);
+            let m: i64 = all.get(&at_key).and_then(|t| t.parse().ok()).unwrap_or(0);
+            let take = match mine {
+                None => true,
+                Some(mine) => t > m || (t == m && t > 0 && v > mine),
+            };
+            if !take || (mine == Some(v) && t == m) {
+                continue;
+            }
+            all.insert(k.clone(), v.clone());
+            if t > 0 {
+                all.insert(at_key, t.to_string());
+                let newest = all
+                    .get(SETTINGS_UPDATED_AT)
+                    .and_then(|t| t.parse().ok())
+                    .unwrap_or(0);
+                all.insert(SETTINGS_UPDATED_AT.into(), newest.max(t).to_string());
+            }
+            changed = true;
+        }
+        changed
+    })
 }
 
 /// Adds or replaces a profile (by id); an empty id gets a new one. Returns the stored profile.
 pub fn save_profile(dir: &Path, mut p: Profile) -> Result<Profile> {
-    let mut all = load_profiles(dir)?;
     if p.id.is_empty() {
         p.id = format!(
             "p{:x}",
@@ -157,37 +333,157 @@ pub fn save_profile(dir: &Path, mut p: Profile) -> Result<Profile> {
     p.user_agent.retain(|c| (' '..='~').contains(&c));
     p.user_agent = p.user_agent.trim().to_string();
     p.updated_at = now();
-    match all.iter_mut().find(|x| x.id == p.id) {
-        Some(x) => *x = p.clone(),
-        None => all.push(p.clone()),
-    }
-    store_profiles(dir, &all)?;
+    p.removed_at = 0;
+    edit_profiles(dir, |all| {
+        // The app doesn't know the account (it needs the login, which Library::open sees): keep the one stored.
+        if p.account.is_empty() {
+            let old = all.iter().find(|x| x.id == p.id);
+            p.account = old.map(|x| x.account.clone()).unwrap_or_default();
+        }
+        upsert(all, &p);
+    })?;
     Ok(p)
 }
 
 /// Adds or replaces a profile exactly as given, `updated_at` included: a profile from another device (pairing.rs)
 /// keeps its time, so the next sync between the two compares the real edit times and doesn't bounce back and forth.
 pub fn put_profile(dir: &Path, p: &Profile) -> Result<()> {
-    let mut all = load_profiles(dir)?;
-    match all.iter_mut().find(|x| x.id == p.id) {
-        Some(x) => *x = p.clone(),
-        None => all.push(p.clone()),
-    }
-    store_profiles(dir, &all)
+    edit_profiles(dir, |all| upsert(all, p))
 }
 
 /// Removes a profile, its database and the database's backups (inside the app's own folder; the app confirms first).
+/// A profile with a provider leaves its removal mark (now), so the removal travels; see [remove_profile_at].
 pub fn delete_profile(dir: &Path, id: &str) -> Result<()> {
-    let mut all = load_profiles(dir)?;
-    all.retain(|p| p.id != id);
-    store_profiles(dir, &all)?;
+    remove_profile_at(dir, id, now())
+}
+
+/// [delete_profile] with the removal's time: a removal that came from another device keeps that device's time.
+pub fn remove_profile_at(dir: &Path, id: &str, at: i64) -> Result<()> {
+    edit_profiles(dir, |all| {
+        for p in all.iter_mut().filter(|p| p.id == id) {
+            p.removed_at = at.max(p.removed_at);
+        }
+        // Nobody else has a profile without provider (it never travels): no mark needed.
+        all.retain(|p| !(p.id == id && p.source == SourceKind::None));
+    })?;
+    remove_db_files(dir, id);
+    Ok(())
+}
+
+/// Removes a profile that never reached another device (its first sync failed, so it never synced: the app's add
+/// form), its database and backups, without a removal mark. A mark would carry the account to every device and remove
+/// its copies there (the same login under a typo'd password still has the same account key), data and all.
+pub fn discard_profile(dir: &Path, id: &str) -> Result<()> {
+    edit_profiles(dir, |all| all.retain(|p| p.id != id))?;
+    remove_db_files(dir, id);
+    Ok(())
+}
+
+/// Keeps a removal mark that came from another device (and has nothing here to remove), so it travels on.
+pub fn note_removed(dir: &Path, mark: &Profile) -> Result<()> {
+    edit_profiles(dir, |all| match all.iter_mut().find(|x| x.id == mark.id) {
+        Some(x) if x.removed_at != 0 => x.removed_at = x.removed_at.max(mark.removed_at),
+        Some(_) => {} // a live profile here: the caller compares times and removes it when the mark is newer
+        None => all.push(mark.clone()),
+    })
+}
+
+/// Stores a profile's account once its login is known (opening it, a sync), without touching `updated_at`.
+fn set_account(dir: &Path, id: &str, account: &str) -> Result<()> {
+    edit_profiles(dir, |all| {
+        for p in all.iter_mut().filter(|p| p.id == id) {
+            p.account = account.to_string();
+        }
+    })
+}
+
+fn remove_db_files(dir: &Path, id: &str) {
     for suffix in ["", "-wal", "-shm"] {
         let _ = std::fs::remove_file(db_path(dir, id).with_extension(format!("db{suffix}")));
     }
     for backup in db::backups(&db_path(dir, id)) {
         let _ = std::fs::remove_file(backup);
     }
-    Ok(())
+    for (_, copy) in db::fold_copies(&db_path(dir, id)) {
+        let _ = std::fs::remove_file(copy);
+    }
+}
+
+/// Folds profile `from` into `into`, the same account under two ids (a sync, pairing.rs; or [fold_duplicates]): the
+/// user data of `from` moves into `into`'s database, then `from` goes without a removal mark (that would remove the
+/// account itself on the other devices). When `into` has no database yet, `from`'s is copied whole (catalogue, guide
+/// and user data: nothing to fetch again); else only its user data is merged in, and `from`'s database is first copied
+/// to `profiles/<into>.db.fold-<from>-<time>` (data safety; kept 30 days, db.rs fold_copies). Not a `.bak-` backup:
+/// `into` may migrate as it opens here (its first start after an update), and only its newest backup is kept, so the
+/// migration's copy would replace `from`'s. `into` opens (and so migrates) before the copy is written, and the copy's
+/// name holds `from`, so two folds within a second don't collide. Nothing else of `from` stays: its own backups go too,
+/// since `from` never opens again to prune them. `into`'s entry in profiles.json is the caller's to write first.
+pub fn fold_profile(dir: &Path, from: &str, into: &str) -> Result<()> {
+    let (src_path, dst_path) = (db_path(dir, from), db_path(dir, into));
+    if src_path.exists() {
+        let src = db::open(&src_path)?;
+        if dst_path.exists() {
+            let mut dst = db::open(&dst_path)?; // migrates first, so its own backup is written before the copy
+            let copy = dst_path.with_extension(format!("db.fold-{from}-{}", now()));
+            src.execute("VACUUM INTO ?1", [copy.to_string_lossy()])?;
+            crate::userdata::import(&mut dst, &crate::userdata::export(&src)?)
+                .map_err(std::io::Error::other)?;
+        } else {
+            // VACUUM INTO writes a consistent copy, the WAL included, while the app may still have `from` open.
+            src.execute("VACUUM INTO ?1", [dst_path.to_string_lossy()])?;
+        }
+    }
+    discard_profile(dir, from)
+}
+
+/// Self-heal at start: profiles of one account under several ids (made before accounts were matched, or two set up on
+/// one device) become one. `logins` are the app's stored logins by profile id (they give the account of a profile
+/// never opened since). The smallest id survives, as in a sync (pairing.rs `apply`), with the newest settings; the
+/// others are folded into it ([fold_profile]). Returns (from, into, newest) per folded profile, for the app to move
+/// its secrets: `newest` when `from` gave the settings, so its login goes with them (one account, but the password
+/// may have been changed on that copy only; the old one would be refused). Debugging: nothing folds while `account`
+/// stays "" (no login stored for that profile). A fold that fails is logged and left for the next start, and the
+/// others still go ahead and are returned: the app must move the secrets of every fold that happened.
+pub fn fold_duplicates(
+    dir: &Path,
+    logins: &std::collections::BTreeMap<String, Vec<String>>,
+) -> Result<Vec<(String, String, bool)>> {
+    let mut profiles = load_profiles(dir)?;
+    for p in profiles.iter_mut() {
+        let account = logins.get(&p.id).map(|l| account_key(p, l));
+        if let Some(a) = account.filter(|a| !a.is_empty() && *a != p.account) {
+            set_account(dir, &p.id, &a)?;
+            p.account = a;
+        }
+    }
+    let mut folded = Vec::new();
+    let mut accounts: Vec<String> = profiles
+        .iter()
+        .map(|p| p.account.clone())
+        .filter(|a| !a.is_empty())
+        .collect();
+    accounts.sort();
+    accounts.dedup();
+    for account in accounts {
+        let mut same: Vec<&Profile> = profiles.iter().filter(|p| p.account == account).collect();
+        if same.len() < 2 {
+            continue;
+        }
+        same.sort_by(|x, y| x.id.cmp(&y.id));
+        let into = same[0].id.clone();
+        // The newest settings; on a tie `into`'s own (max_by_key takes the last maximum, so search from the end).
+        let newest = (*same.iter().rev().max_by_key(|p| p.updated_at).unwrap()).clone();
+        let mut kept = newest.clone();
+        kept.id = into.clone();
+        put_profile(dir, &kept)?;
+        for p in &same[1..] {
+            match fold_profile(dir, &p.id, &into) {
+                Ok(()) => folded.push((p.id.clone(), into.clone(), p.id == newest.id)),
+                Err(e) => tracing::warn!("profile {} not folded into {into}: {e}", p.id),
+            }
+        }
+    }
+    Ok(folded)
 }
 
 /// Tests a login before it replaces a profile's working one (Settings → Streaming → Edit): Xtream Codes asks for the
@@ -292,6 +588,11 @@ impl Library {
         };
         if secrets.len() < need {
             return Err(LibraryError::Secrets(need));
+        }
+        // The account is known from the login, which only reaches the core here (and in a sync).
+        let account = account_key(&profile, &secrets);
+        if !account.is_empty() && account != profile.account {
+            set_account(dir, profile_id, &account)?;
         }
         let path = db_path(dir, profile_id);
         std::fs::create_dir_all(path.parent().unwrap())?;
@@ -1065,7 +1366,12 @@ impl Library {
     /// Reminders still to come (with the channel), soonest first; past ones are dropped on the way.
     pub fn reminders(&self) -> Result<Vec<Reminder>> {
         let conn = self.conn.lock().unwrap();
+        // Every device prunes by itself, so past ones aren't recorded as removed; their old removals go too.
         conn.execute("DELETE FROM reminders WHERE start < ?1", [now() - 3600])?;
+        conn.execute(
+            "DELETE FROM removed WHERE tbl = 'reminders' AND CAST(k2 AS INTEGER) < ?1",
+            [now() - 3600],
+        )?;
         let mut st = conn.prepare_cached(
             "SELECT item_key, start, stop, title FROM reminders WHERE start >= ?1 ORDER BY start",
         )?;
@@ -1089,10 +1395,14 @@ impl Library {
                  ON CONFLICT (item_key, start) DO UPDATE SET stop = ?3, title = ?4, updated_at = ?5",
                 params![r.item_key, r.start, r.stop, r.title, now()],
             )?;
+            db::unmark_removed(&conn, "reminders", &r.item_key, &r.start.to_string())?;
         } else {
-            conn.execute(
-                "DELETE FROM reminders WHERE item_key = ?1 AND start = ?2",
-                params![r.item_key, r.start],
+            db::remove_user_row(
+                &conn,
+                "DELETE FROM reminders WHERE item_key = ?1 AND start = CAST(?2 AS INTEGER)",
+                "reminders",
+                &r.item_key,
+                Some(&r.start.to_string()),
             )?;
         }
         Ok(())
@@ -1517,12 +1827,19 @@ impl Library {
         Ok(crate::userdata::export(&self.conn.lock().unwrap())?)
     }
 
-    /// Merges an exported file into this profile (newer rows win, nothing is deleted).
+    /// Merges an exported file into this profile (newer rows win, a newer recorded removal removes a row). A guide
+    /// mapping that came or went rebuilds the guide's matches (item_epg, what the guide, the player and the host's web
+    /// API read), as map_channel does; else the old match showed until the next guide refresh.
     pub fn import_user_data(
         &self,
         json: &str,
     ) -> std::result::Result<crate::userdata::ImportCounts, crate::userdata::UserDataError> {
-        crate::userdata::import(&mut self.conn.lock().unwrap(), json)
+        let mut conn = self.conn.lock().unwrap();
+        let n = crate::userdata::import(&mut conn, json)?;
+        if n.guide_map > 0 || n.guide_map_removed > 0 {
+            epg::rebuild_matches(&mut conn, now())?;
+        }
+        Ok(n)
     }
 
     /// A profile setting, or None when never set.
@@ -1663,6 +1980,8 @@ mod tests {
             user_agent: String::new(),
             max_connections: None,
             updated_at: 0,
+            account: String::new(),
+            removed_at: 0,
         }
     }
 
@@ -1678,6 +1997,131 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// One provider is one account (owner decision), however its address was typed; another user or list isn't.
+    #[test]
+    fn account_keys_name_one_provider() {
+        let xc = |server: &str, user: &str| {
+            account_key(
+                &profile(SourceKind::Xtream, server),
+                &[user.into(), "pass".into()],
+            )
+        };
+        let m3u = |url: &str| account_key(&profile(SourceKind::M3uUrl, ""), &[url.into()]);
+        let one = xc("http://panel.example.invalid", "bob");
+        for same in [
+            xc("HTTP://Panel.Example.invalid:80/", "bob"),
+            xc(" http://panel.example.invalid/ ", " bob "),
+        ] {
+            assert_eq!(same, one);
+        }
+        for other in [
+            xc("http://panel.example.invalid", "Bob"),
+            xc("http://panel.example.invalid:8080", "bob"),
+            xc("https://panel.example.invalid", "bob"),
+            m3u("http://panel.example.invalid/get.php?username=bob"),
+        ] {
+            assert_ne!(other, one);
+        }
+        assert_eq!(
+            m3u("http://Panel.example.invalid:80/get.php?username=bob&password=x"),
+            m3u("http://panel.example.invalid/get.php?username=bob&password=x")
+        );
+        assert_ne!(
+            m3u("http://panel.example.invalid/get.php?username=bob&password=x"),
+            m3u("http://panel.example.invalid/get.php?username=amy&password=x")
+        );
+        // No login, a local file or no provider: no account, so nothing is matched by it.
+        assert_eq!(xc("http://panel.example.invalid", ""), "");
+        assert_eq!(
+            account_key(&profile(SourceKind::M3uFile, "/x.m3u"), &[]),
+            ""
+        );
+    }
+
+    /// Self-heal at start: three profiles of one account become the smaller id with the newest settings and all
+    /// databases' user data; the others' databases are copied aside first. Another account stays. The kept one is
+    /// still at schema 11 (the first start after the update): its migration copy and both fold copies all survive.
+    #[test]
+    fn duplicates_fold_into_one_profile() {
+        let dir = tempdir("fold");
+        let server = "http://xc.example.invalid";
+        let login = vec!["bob".to_string(), "pw".to_string()];
+        for (id, name, at, fav) in [
+            ("pb", "Newer", 20, "live:2"),
+            ("pa", "Older", 10, "live:1"),
+            ("pc", "Oldest", 5, "live:3"),
+        ] {
+            let p = Profile {
+                id: id.into(),
+                name: name.into(),
+                updated_at: at,
+                ..profile(SourceKind::Xtream, server)
+            };
+            put_profile(&dir, &p).unwrap();
+            // pb was last opened with another login: the stored logins tell its account now.
+            let opened_with = if id == "pa" {
+                login.clone()
+            } else {
+                vec!["x".into(), "y".into()]
+            };
+            let lib = Library::open(&dir, id, opened_with).unwrap();
+            lib.set_favourite(fav, true).unwrap();
+        }
+        {
+            // pa as version 11 left it: no `removed` table yet (12 adds it).
+            let c = rusqlite::Connection::open(dir.join("profiles/pa.db")).unwrap();
+            c.execute_batch(
+                "DROP TABLE removed; UPDATE meta SET value = '11' WHERE key = 'schema'",
+            )
+            .unwrap();
+        }
+        // pb's migration backup from an older version: pb never opens again, so the fold must not leave it behind.
+        std::fs::copy(dir.join("profiles/pb.db"), dir.join("profiles/pb.db.bak-1")).unwrap();
+        let other = save_profile(&dir, profile(SourceKind::Xtream, server)).unwrap();
+        let logins = std::collections::BTreeMap::from([
+            ("pa".to_string(), login.clone()),
+            ("pb".to_string(), login.clone()),
+            ("pc".to_string(), login.clone()),
+            (other.id.clone(), vec!["amy".to_string(), "pw".to_string()]),
+        ]);
+        let folded = fold_duplicates(&dir, &logins).unwrap();
+        // pb gave the newest settings, so the app takes its login along (Session.moveSecrets); pc's only fills gaps.
+        assert_eq!(
+            folded,
+            [
+                ("pb".to_string(), "pa".to_string(), true),
+                ("pc".to_string(), "pa".to_string(), false)
+            ]
+        );
+        let all = load_profiles(&dir).unwrap();
+        let pa = all.iter().find(|p| p.id == "pa").unwrap();
+        assert_eq!((pa.name.as_str(), pa.updated_at), ("Newer", 20));
+        assert_eq!(all.len(), 2, "amy's account stays");
+        assert!(
+            removed_profiles(&dir).unwrap().is_empty(),
+            "a fold removes no account"
+        );
+        let data = Library::open(&dir, "pa", login.clone())
+            .unwrap()
+            .export_user_data()
+            .unwrap();
+        assert!(
+            ["live:1", "live:2", "live:3"]
+                .iter()
+                .all(|f| data.contains(f))
+        );
+        assert!(!dir.join("profiles/pb.db").exists() && !dir.join("profiles/pc.db").exists());
+        // pa's migration copy, and pb's and pc's fold copies (all within one second), and nothing else of pb.
+        assert!(db::backups(&dir.join("profiles/pb.db")).is_empty());
+        assert_eq!(db::backups(&dir.join("profiles/pa.db")).len(), 1);
+        assert_eq!(db::fold_copies(&dir.join("profiles/pa.db")).len(), 2);
+        assert!(fold_duplicates(&dir, &logins).unwrap().is_empty(), "once");
+        // Removing pa takes its fold copies along.
+        delete_profile(&dir, "pa").unwrap();
+        assert!(db::fold_copies(&dir.join("profiles/pa.db")).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1711,11 +2155,35 @@ mod tests {
         delete_profile(&dir, &b.id).unwrap();
         assert!(backup(&a.id).exists() && !backup(&b.id).exists());
         assert_eq!(load_profiles(&dir).unwrap().len(), 1);
+        // The removal stays as a mark, so it travels with a sync (pairing.rs); a profile without provider leaves none.
+        assert_eq!(removed_profiles(&dir).unwrap()[0].id, b.id);
+        let none = save_profile(&dir, profile(SourceKind::None, "")).unwrap();
+        delete_profile(&dir, &none.id).unwrap();
+        assert_eq!(removed_profiles(&dir).unwrap().len(), 1);
+        // A profile whose first sync failed goes without a mark: it opened (so its account is known) but never
+        // reached another device, where a mark would remove that account's copies.
+        let failed = save_profile(
+            &dir,
+            profile(SourceKind::Xtream, "http://new.example.invalid"), // another id than a's
+        )
+        .unwrap();
+        drop(Library::open(&dir, &failed.id, vec!["bob".into(), "typo".into()]).unwrap());
+        discard_profile(&dir, &failed.id).unwrap();
+        assert_eq!(removed_profiles(&dir).unwrap().len(), 1, "no new mark");
+        assert_eq!(load_profiles(&dir).unwrap().len(), 1);
+        assert!(!dir.join(format!("profiles/{}.db", failed.id)).exists());
         assert!(
             !std::fs::read_to_string(dir.join("profiles.json"))
                 .unwrap()
                 .contains(PASS)
         );
+        // Every change holds a lock on a file, so another process (the host's CLI beside its service) waits for it
+        // instead of overwriting the change with what it read before.
+        edit_profiles(&dir, |_| {
+            let other = std::fs::File::open(dir.join("profiles.json.lock")).unwrap();
+            assert!(other.try_lock().is_err(), "held while changing");
+        })
+        .unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1731,8 +2199,75 @@ mod tests {
             Some("frame")
         );
         assert_eq!(app_setting(&dir, "other").unwrap().as_deref(), Some("1"));
-        assert!(!dir.join("app.json.tmp").exists());
+        assert!(
+            !dir.join(format!("app.json.tmp-{}", std::process::id()))
+                .exists()
+        );
+        // The settings that travel (SYNCED_APP_SETTINGS) get a time when one changes here; others don't.
+        let at = |k: &str| synced_app_settings(&dir).unwrap().1.get(k).copied();
+        assert!(
+            at("app_logo").unwrap() >= now() - 5,
+            "app_logo changed above"
+        );
+        assert_eq!(at("other"), None);
+        let merge = |k: &str, v: &str, t| {
+            merge_synced_app_settings(
+                &dir,
+                &BTreeMap::from([(k.to_string(), v.to_string())]),
+                &BTreeMap::from([(k.to_string(), t)]),
+            )
+            .unwrap()
+        };
+        assert!(!merge("app_logo", "signal", 7), "older than the one here");
+        assert!(merge("theme_mode", "dark", 7), "none here");
+        assert!(!merge("device_id", "x", 9), "this device's own never comes");
+        assert_eq!(
+            synced_app_settings(&dir).unwrap().0,
+            BTreeMap::from([
+                ("app_logo".into(), "frame".into()),
+                ("theme_mode".into(), "dark".into())
+            ]),
+        );
+        assert_eq!(at("theme_mode"), Some(7), "with its time");
+        assert_eq!(app_setting(&dir, "other").unwrap().as_deref(), Some("1"));
+        set_app_setting(&dir, "other", "2").unwrap();
+        set_app_setting(&dir, "theme_mode", "dark").unwrap();
+        assert_eq!(
+            at("theme_mode"),
+            Some(7),
+            "an unchanged value or a setting that stays here is no change"
+        );
+        set_app_setting(&dir, "theme_mode", "light").unwrap();
+        assert!(at("theme_mode").unwrap() >= now() - 5);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The synced settings are named twice: in [SYNCED_APP_SETTINGS] and as the Dart constant of the setting's owner
+    /// (Session.settingThemeMode, Devices.settingRelay, …). A Dart constant renamed alone would silently stop that
+    /// setting from travelling, so each name must still be spelled as a quoted string somewhere in the app's code.
+    #[test]
+    fn synced_app_settings_have_their_dart_owner() {
+        fn dart(dir: &Path, out: &mut String) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() && !p.ends_with("src/rust") && !p.ends_with("l10n") {
+                    dart(&p, out);
+                } else if p.extension().is_some_and(|x| x == "dart") {
+                    out.push_str(&std::fs::read_to_string(&p).unwrap());
+                }
+            }
+        }
+        let mut code = String::new();
+        dart(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/lib"),
+            &mut code,
+        );
+        for key in SYNCED_APP_SETTINGS {
+            assert!(
+                code.contains(&format!("'{key}'")),
+                "no Dart constant spells '{key}'"
+            );
+        }
     }
 
     /// A tiny server for one guide file: answers each request with the next response, remembering what was asked.
@@ -1819,7 +2354,18 @@ mod tests {
             assert!(!own().status.is_empty(), "{what}");
             assert_eq!(show().last().unwrap().title, "Own show", "{what}");
         }
-        lib.map_channel(key, None).unwrap();
+        // Bug: the mapping removed on another device left the guide on the removed mapping's programmes (item_epg
+        // was only rebuilt by map_channel) until the next guide refresh. Its removal coming with a sync rebuilds it.
+        let mut theirs: serde_json::Value =
+            serde_json::from_str(&lib.export_user_data().unwrap()).unwrap();
+        theirs["guide_map"] = serde_json::json!([]);
+        theirs["removed"] =
+            serde_json::json!([{"table": "epg_map", "key": key, "updated_at": now() + 10}]);
+        lib.import_user_data(&theirs.to_string()).unwrap();
+        assert!(
+            show().iter().all(|p| p.title != "Own show"),
+            "the removed mapping's guide is gone"
+        );
         lib.remove_guide_source(own().id).unwrap();
     }
 
