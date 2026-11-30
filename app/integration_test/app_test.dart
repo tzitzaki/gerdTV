@@ -801,17 +801,18 @@ void main() {
     expect(session.recordings.list(), isEmpty);
     await recDir.delete(recursive: true);
     debugPrint('JOURNEY: a recording ran, stopped and was deleted');
-    // The guide grid: it opens on the favourites (the channel starred above), Now, a running programme's sheet, Watch
-    // plays its channel.
+    // The guide grid: it opens on the favourites, with their programmes (a channel with a guide joins the one starred
+    // above), Now, a running programme's sheet, Watch plays its channel.
+    if (!session.favourites.contains(onChannel!.key)) {
+      session.toggleFavourite(onChannel);
+    }
     await tapReady(tester, find.byKey(const Key('tv.guide')));
-    expect(
-      tester
-          .widget<DropdownButton<CategoryInfo>>(
-            find.byKey(const Key('guide.group')),
-          )
-          .value
-          ?.name,
-      'Favourites',
+    await waitFor(
+      tester,
+      find.byWidgetPredicate(
+        (w) =>
+            w is DropdownButton<CategoryInfo> && w.value?.name == 'Favourites',
+      ),
     );
     await tapReady(tester, find.byKey(const Key('guide.now')));
     // The order, in the ⋮: it is Live TV's too; back to the provider's.
