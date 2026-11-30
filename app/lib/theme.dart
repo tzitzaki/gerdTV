@@ -2,11 +2,14 @@
 // contrast, one font (the platform's), a small type scale, generous spacing, visible focus. Widgets read these, never
 // raw values. The look the user chose (Settings → Appearance → Theme) is a [ThemePrefs], applied by gerdTheme.
 
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoPageTransitionsBuilder;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show kBackMouseButton;
-import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
+import 'package:flutter/services.dart'
+    show KeyDownEvent, KeyEvent, LogicalKeyboardKey, SystemChannels;
 import 'package:material_ui/material_ui.dart';
 
 class Tokens {
@@ -273,9 +276,18 @@ class BackKeys extends StatelessWidget {
 /// player's zap keys, a search's own shortcuts) still win over these.
 /// Debugging: arrows stuck in a field again usually means a page built outside the app's navigator (its own
 /// Navigator or an Overlay) or a multi-line field, which wants the arrows for its lines.
-class FieldDpadKeys extends StatelessWidget {
-  const FieldDpadKeys({super.key, required this.child});
+///
+/// [tv] (Android TV): the soft keyboard opens on OK, not when the D-pad merely lands on a field (owner decision).
+/// Flutter's EditableText shows the keyboard whenever a field gains focus, and on a TV the keyboard then covers the
+/// screen and takes the remote, so walking past a field (or an autofocused one) looked like a hang and cost a Back.
+/// Here a field reached by keys (FocusHighlightMode.traditional) hides the keyboard right after its first frame, and
+/// OK (select, or a game pad's A) shows it again; a tap still opens it at once. Debugging: a keyboard that flashes
+/// up and goes again on focus is this hide; one that never comes on OK means the key arrives as something else
+/// (log the KeyDownEvent's logicalKey here).
+class FieldDpadKeys extends StatefulWidget {
+  const FieldDpadKeys({super.key, required this.child, this.tv = false});
   final Widget child;
+  final bool tv;
 
   static const _keys = <ShortcutActivator, Intent>{
     SingleActivator(LogicalKeyboardKey.arrowUp): DirectionalFocusIntent(
@@ -295,11 +307,67 @@ class FieldDpadKeys extends StatelessWidget {
   };
 
   @override
+  State<FieldDpadKeys> createState() => _FieldDpadKeysState();
+}
+
+class _FieldDpadKeysState extends State<FieldDpadKeys> {
+  static final _okKeys = {
+    LogicalKeyboardKey.select,
+    LogicalKeyboardKey.gameButtonA,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.tv) FocusManager.instance.addListener(_focusChanged);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_focusChanged);
+    super.dispose();
+  }
+
+  static bool _inField() =>
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorStateOfType<EditableTextState>() !=
+      null;
+
+  void _focusChanged() {
+    if (!_inField() ||
+        FocusManager.instance.highlightMode != FocusHighlightMode.traditional) {
+      return;
+    }
+    // After the frame: the field opens its input connection (and asks for the keyboard) as it gains focus.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_inField()) {
+        unawaited(
+          SystemChannels.textInput.invokeMethod<void>('TextInput.hide'),
+        );
+      }
+    });
+  }
+
+  KeyEventResult _key(FocusNode _, KeyEvent e) {
+    if (!widget.tv || e is! KeyDownEvent || !_okKeys.contains(e.logicalKey)) {
+      return KeyEventResult.ignored;
+    }
+    if (!_inField()) return KeyEventResult.ignored;
+    unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.show'));
+    return KeyEventResult.handled;
+  }
+
+  @override
   Widget build(BuildContext context) => Shortcuts(
-    shortcuts: _keys,
+    shortcuts: FieldDpadKeys._keys,
     child: Actions(
       actions: {_FieldEdgeIntent: _FieldEdgeAction()},
-      child: child,
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _key,
+        child: widget.child,
+      ),
     ),
   );
 }
