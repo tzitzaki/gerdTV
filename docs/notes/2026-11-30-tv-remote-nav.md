@@ -17,3 +17,4 @@ Settings cards for Devices and About (4b), guide import outside the lock in chun
 - 13:33 step 2 done (Back ladder); step 3 started.
 - 13:34 step 3 done (Left/Right at the edge); step 4 started.
 - 13:36 step 4 done (TV keyboard on OK); step 4b (Settings cards) started.
+- 13:43 step 4b done (Settings cards); step 5 (guide import lock) started.

@@ -1655,18 +1655,7 @@ impl Library {
                 Ok(Some(d)) => {
                     let r = std::fs::File::open(&d.file)
                         .map_err(LibraryError::from)
-                        .and_then(|f| {
-                            epg::import(
-                                &mut self.conn.lock().unwrap(),
-                                src.id,
-                                f,
-                                now(),
-                                2,
-                                days_ahead,
-                                src.offset_hours * 3600,
-                            )
-                            .map_err(LibraryError::from)
-                        });
+                        .and_then(|f| self.import_guide(src.id, f, days_ahead, src.offset_hours));
                     let _ = std::fs::remove_file(&d.file);
                     r.map(|st| Some((st, d)))
                 }
@@ -1695,6 +1684,23 @@ impl Library {
             epg::rebuild_matches(&mut conn, now())?;
         }
         self.guide_sources()
+    }
+
+    /// Imports one downloaded guide file (epg::import's steps), holding the database lock only for the first read and
+    /// for each write step, never while parsing: the app's sync calls (settings, now/next) run on its UI thread and
+    /// waited for whole imports before, which froze a TV box for many seconds. Between the steps the guide is
+    /// half-updated (owner decision). Debugging a slow import: time the parse and the write steps separately.
+    fn import_guide(
+        &self,
+        source: i64,
+        file: std::fs::File,
+        days_ahead: i64,
+        offset_hours: i64,
+    ) -> Result<epg::ImportStats> {
+        let plan = epg::ImportPlan::read(&self.conn.lock().unwrap(), source, now())?;
+        let mut guide = plan.parse(file, 2, days_ahead, offset_hours * 3600)?;
+        while !guide.write_step(&mut self.conn.lock().unwrap())? {}
+        Ok(guide.stats)
     }
 
     /// Whether a guide source was never imported or is too old (the app checks hourly and after each sync).
