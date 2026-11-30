@@ -1,6 +1,7 @@
 // New, because nothing owned the shell's remote navigation: after a section switch the D-pad must still reach a
 // control (focus sat on the shell's own full-window node, where no arrow finds a target: the Shield looked frozen in
-// Settings).
+// Settings); and the remote's Back ladder: a section's content → the menu → on Android "press Back again" → exit.
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
@@ -93,4 +94,54 @@ void main() {
       },
     );
   }
+
+  testWidgets('Back: content → menu → on Android twice to exit', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        calls.add(call.method);
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await pump(tester, const Size(1280, 800));
+    final rail = find.byType(NavigationRail);
+    final hint = find.text('Press Back again to exit');
+    Future<void> back() async {
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+    }
+
+    // Into a section's content, then Back: the menu has the focus again.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(focusIn(rail), isFalse, reason: 'the arrow left the menu');
+    await back();
+    expect(focusIn(rail), isTrue, reason: 'Back leads to the menu');
+
+    // Not Android: Back on the menu does nothing (flutter_test runs as Android by default).
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await back();
+    expect(hint, findsNothing);
+    expect(calls, isNot(contains('SystemNavigator.pop')));
+
+    // Android: the first Back on the menu asks, the second one within the window closes the app.
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await back();
+    expect(hint, findsOneWidget);
+    expect(calls, isNot(contains('SystemNavigator.pop')));
+    await back();
+    expect(calls, contains('SystemNavigator.pop'));
+    debugDefaultTargetPlatformOverride = null;
+    await tester.pumpAndSettle(); // the hint times out
+  });
 }

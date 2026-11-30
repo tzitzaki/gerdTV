@@ -13,3 +13,4 @@ Settings cards for Devices and About (4b), guide import outside the lock in chun
 
 ## Open questions
 - None.
+- 13:31 step 1 done (menu focus); step 2 started.
