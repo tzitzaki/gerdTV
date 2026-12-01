@@ -122,6 +122,8 @@ jobs:
             "$RUNNER_TEMP/release.jks" "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > app/android/key.properties
           define="$(scripts/bundle-libmpv-android.sh arm64-v8a)"
           [[ -n "$define" ]] || { echo "no own libmpv for Android"; exit 1; }
+          # media_kit's libmpv jars with retries: Gradle's own download has one attempt (an HTTP 618 failed a release).
+          scripts/fetch-media-kit-android.sh
           cd app && flutter build apk --release --target-platform android-arm64 $define
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
           "$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | grep -i 'certificate DN'
