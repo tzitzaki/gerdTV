@@ -32,7 +32,11 @@ class WatchdogAdapter {
     this.onRememberHls,
     this.onRaiseBuffer,
     this.onBitrate,
+    this.cacheDir,
   });
+
+  /// The folder for a buffer kept on disk (large presets); without one mpv keeps it in RAM.
+  final Future<String> Function()? cacheDir;
 
   /// Adaptive mode asked for more buffer on this channel; returns the new target seconds (applied at once).
   final int Function()? onRaiseBuffer;
@@ -77,6 +81,7 @@ class WatchdogAdapter {
       preset: preset,
       customSeconds: customSeconds,
       bitrateBps: bitrate == null || bitrate <= 0 ? null : BigInt.from(bitrate),
+      cacheDir: await cacheDir?.call() ?? '',
     );
     for (final o in options) {
       await native.setProperty(o.name, o.value);
