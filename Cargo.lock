@@ -893,7 +893,7 @@ dependencies = [
 
 [[package]]
 name = "gerdtv-core"
-version = "0.261201.82"
+version = "0.261201.83"
 dependencies = [
  "chacha20poly1305",
  "criterion",
@@ -920,7 +920,7 @@ dependencies = [
 
 [[package]]
 name = "gerdtv-host"
-version = "0.261201.82"
+version = "0.261201.83"
 dependencies = [
  "gerdtv-core",
  "gerdtv-testkit",
@@ -932,7 +932,7 @@ dependencies = [
 
 [[package]]
 name = "gerdtv-release"
-version = "0.261201.82"
+version = "0.261201.83"
 dependencies = [
  "ed25519-dalek",
  "serde_json",
@@ -941,7 +941,7 @@ dependencies = [
 
 [[package]]
 name = "gerdtv-testkit"
-version = "0.261201.82"
+version = "0.261201.83"
 dependencies = [
  "ed25519-dalek",
  "gerdtv-core",
@@ -953,7 +953,7 @@ dependencies = [
 
 [[package]]
 name = "gerdtv_api"
-version = "0.261201.82"
+version = "0.261201.83"
 dependencies = [
  "flutter_rust_bridge",
  "gerdtv-core",
