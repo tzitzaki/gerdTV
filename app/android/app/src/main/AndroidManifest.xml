@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Recordings: the start's notification to the minute while gerdTV is closed (services/recordings.dart). -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- The same on Android 12/12L, where USE_EXACT_ALARM doesn't exist yet (without it the alarm threw there). -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <!-- Reminders: re-scheduled after a reboot (flutter_local_notifications). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Updates: hand the downloaded APK to the system's installer (MainActivity.installApk). -->

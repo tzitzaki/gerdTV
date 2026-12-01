@@ -9,6 +9,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 
@@ -148,16 +149,24 @@ class Reminders {
       return;
     }
     await _askPermission();
-    await _plugin.zonedSchedule(
+    Future<void> schedule(AndroidScheduleMode mode) => _plugin.zonedSchedule(
       id: idFor('recording:$title', at.millisecondsSinceEpoch ~/ 1000),
       scheduledDate: tz.TZDateTime.from(at.toUtc(), tz.UTC),
       notificationDetails: _details,
-      // To the minute (USE_EXACT_ALARM in the manifest: gerdTV isn't in the Play Store, whose policy limits it).
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      androidScheduleMode: mode,
       title: title,
       body: 'Recording: open gerdTV to start it',
       payload: 'recording',
     );
+    try {
+      // To the minute (USE_EXACT_ALARM, Android 13+, and SCHEDULE_EXACT_ALARM, 12/12L, in the manifest: gerdTV isn't
+      // in the Play Store, whose policy limits them).
+      await schedule(AndroidScheduleMode.exactAllowWhileIdle);
+    } on PlatformException catch (e) {
+      // The user took exact alarms away (Android 12+ settings): a few minutes late beats no notification at all.
+      if (e.code != 'exact_alarms_not_permitted') rethrow;
+      await schedule(AndroidScheduleMode.inexactAllowWhileIdle);
+    }
   }
 
   /// Linux only: a timer for the soonest reminder while the app runs, which shows it then.
