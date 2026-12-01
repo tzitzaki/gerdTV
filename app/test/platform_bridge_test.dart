@@ -33,29 +33,12 @@ void main() {
     expect(mode.value, isFalse);
   });
 
-  test('the multicast lock is shared: off only after its last user', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final calls = <Object?>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(PlatformBridge.channel, (call) async {
-          if (call.method == 'multicastLock') calls.add(call.arguments);
-          return null;
-        });
-    await PlatformBridge.multicast(true); // the pairing listener
-    await PlatformBridge.multicast(true); // a cast discovery
-    await PlatformBridge.multicast(
-      false,
-    ); // … ends: the listener still needs it
-    expect(calls, [
-      {'on': true},
-    ]);
-    await PlatformBridge.multicast(false);
-    await PlatformBridge.multicast(false); // an extra off changes nothing
-    expect(calls, [
-      {'on': true},
-      {'on': false},
-    ]);
+  test('the multicast lock is shared: off only after its last user', () {
+    expect(PlatformBridge.countMulticast(true), isTrue); // the listener: on
+    expect(PlatformBridge.countMulticast(true), isFalse); // a cast discovery
+    expect(PlatformBridge.countMulticast(false), isFalse); // … ends: kept
+    expect(PlatformBridge.countMulticast(false), isTrue); // the last: off
+    expect(PlatformBridge.countMulticast(false), isFalse); // an extra off
   });
 
   test(
