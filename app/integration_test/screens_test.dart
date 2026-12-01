@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/main.dart';
 import 'package:gerdtv/screens/guide_settings.dart';
 import 'package:gerdtv/screens/list_modes.dart';
+import 'package:gerdtv/screens/player_screen.dart';
 import 'package:gerdtv/theme.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
@@ -260,7 +261,11 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await waitFor(tester, find.byKey(const Key('player.panel')));
       await checkScreen(tester, form, 'player-channels', size);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      // A remote's Back (the system's pop, not Escape) closes the channel list first and leaves the player open.
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(find.byKey(const Key('player.panel')), findsNothing);
+      expect(find.byType(PlayerScreen), findsOneWidget);
       await tapStop(tester);
       await waitFor(tester, find.byType(ItemRow).hitTestable());
       await settle(
