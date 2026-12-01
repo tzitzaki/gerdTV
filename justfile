@@ -219,6 +219,7 @@ build-android:
     #!/usr/bin/env bash
     set -euo pipefail
     define="$(scripts/bundle-libmpv-android.sh arm64-v8a)"
+    scripts/fetch-media-kit-android.sh # media_kit's libmpv jars with retries, so Gradle's one-shot download is skipped
     cd app && GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx2g" {{heavy}} flutter build apk --debug --target-platform android-arm64 $define
 
 # gerdTV's own libmpv for Android (arm64-v8a, x86_64) into build/libmpv-android (needs docker and the NDK).
