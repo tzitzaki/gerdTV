@@ -568,15 +568,14 @@ impl LocalHls {
         max_secs: f64,
         max_bytes: u64,
     ) -> io::Result<LocalHls> {
-        crate::xtream::ensure_tls_provider();
-        let client = reqwest::Client::builder()
+        let client = crate::net::client_builder()
             .user_agent(if user_agent.is_empty() {
                 "gerdTV"
             } else {
                 user_agent
             })
             .build()
-            .map_err(|e| io::Error::other(e.without_url()))?;
+            .map_err(|e| io::Error::other(crate::net::error_text(e)))?;
         let token = random_token()?;
         let shared = Arc::new(Mutex::new(Shared {
             window: Window::new(dir.clone(), max_secs, max_bytes)?,

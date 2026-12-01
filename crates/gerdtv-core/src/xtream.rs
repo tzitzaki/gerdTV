@@ -2,7 +2,7 @@
 //! account info first (auth, status, expiry, max_connections), then the three category lists (shown at once), then
 //! the three stream lists, written into the profile database in one transaction (db::Sync).
 //!
-//! Credentials never leave this struct: error messages drop the request URL (reqwest's `without_url`), stream URLs
+//! Credentials never leave this struct: error messages drop the request URL (`net::error_text`), stream URLs
 //! are built on demand (`stream_url`) and never stored. Panel quirks handled: numbers sent as strings, empty strings
 //! for missing values, `null` EPG ids, unknown ids answered with `[]`.
 //!
@@ -50,14 +50,6 @@ pub struct Xtream {
     base: String,
     user: String,
     pass: String,
-}
-
-/// reqwest is built without a TLS provider; install rustls' ring provider once per process.
-pub fn ensure_tls_provider() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default(); // Err = another one is installed: fine
-    });
 }
 
 /// A number the panel may send as a number, a numeric string, or "".
@@ -150,13 +142,12 @@ fn details(info: &Value) -> Details {
 impl Xtream {
     /// `base` as the user typed it ("http://host:port", trailing slash and path tolerated).
     pub fn new(base: &str, user: &str, pass: &str, user_agent: Option<&str>) -> Xtream {
-        ensure_tls_provider();
         let base = base
             .trim()
             .trim_end_matches('/')
             .trim_end_matches("/player_api.php")
             .to_string();
-        let mut b = reqwest::Client::builder()
+        let mut b = crate::net::client_builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(120));
         if let Some(ua) = user_agent.filter(|u| !u.is_empty()) {
@@ -185,14 +176,14 @@ impl Xtream {
             .query(&query)
             .send()
             .await
-            .map_err(|e| XcError::Network(e.without_url().to_string()))?;
+            .map_err(|e| XcError::Network(crate::net::error_text(e)))?;
         if !res.status().is_success() {
             return Err(XcError::Http(res.status().as_u16()));
         }
         let bytes = res
             .bytes()
             .await
-            .map_err(|e| XcError::Network(e.without_url().to_string()))?;
+            .map_err(|e| XcError::Network(crate::net::error_text(e)))?;
         serde_json::from_slice(&bytes).map_err(|_| XcError::Parse(action.unwrap_or("account info")))
     }
 

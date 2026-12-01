@@ -143,12 +143,11 @@ fn io(e: impl std::fmt::Display) -> std::io::Error {
 }
 
 fn client() -> std::io::Result<reqwest::Client> {
-    crate::xtream::ensure_tls_provider();
-    reqwest::Client::builder()
+    crate::net::client_builder()
         // Above the host's long poll, and enough for a big profile's message through the tunnel.
         .timeout(POLL_WAIT + Duration::from_secs(60))
         .build()
-        .map_err(|e| io(e.without_url()))
+        .map_err(|e| io(crate::net::error_text(e)))
 }
 
 fn url(web: &str, key: &str) -> String {
@@ -162,7 +161,7 @@ async fn post(c: &reqwest::Client, web: &str, key: &str, body: Vec<u8>) -> std::
         .body(body)
         .send()
         .await
-        .map_err(|e| io(e.without_url()))?;
+        .map_err(|e| io(crate::net::error_text(e)))?;
     if !res.status().is_success() {
         return Err(io(format!(
             "the relay answered HTTP {}",
@@ -178,10 +177,13 @@ async fn get(c: &reqwest::Client, web: &str, key: &str) -> std::io::Result<Optio
         .get(url(web, key))
         .send()
         .await
-        .map_err(|e| io(e.without_url()))?;
+        .map_err(|e| io(crate::net::error_text(e)))?;
     match res.status().as_u16() {
         200 => Ok(Some(
-            res.bytes().await.map_err(|e| io(e.without_url()))?.to_vec(),
+            res.bytes()
+                .await
+                .map_err(|e| io(crate::net::error_text(e)))?
+                .to_vec(),
         )),
         204 => Ok(None),
         s => Err(io(format!("the relay answered HTTP {s}"))),

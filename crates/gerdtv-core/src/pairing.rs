@@ -1287,17 +1287,16 @@ pub async fn app_request(
     req: &AppRequest,
 ) -> Result<serde_json::Value> {
     let (env, nonce) = seal_app_request(me, &peer.key, req).ok_or(PairError::UnknownPeer)?;
-    crate::xtream::ensure_tls_provider();
-    let res = reqwest::Client::builder()
+    let res = crate::net::client_builder()
         .timeout(Duration::from_secs(20))
         .build()
-        .map_err(|e| PairError::Io(std::io::Error::other(e.without_url())))?
+        .map_err(|e| PairError::Io(std::io::Error::other(crate::net::error_text(e))))?
         .post(format!("{}/app", web.trim_end_matches('/')))
         .header("content-type", "application/json")
         .body(serde_json::to_vec(&env).map_err(|_| PairError::Protocol)?)
         .send()
         .await
-        .map_err(|e| PairError::Io(std::io::Error::other(e.without_url())))?;
+        .map_err(|e| PairError::Io(std::io::Error::other(crate::net::error_text(e))))?;
     if !res.status().is_success() {
         return Err(PairError::Io(std::io::Error::other(format!(
             "the host answered HTTP {}",

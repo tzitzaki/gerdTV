@@ -74,9 +74,8 @@ pub struct OpenSubtitles {
 
 impl OpenSubtitles {
     pub fn new(base: &str, key: &str) -> OpenSubtitles {
-        crate::xtream::ensure_tls_provider();
         OpenSubtitles {
-            http: reqwest::Client::builder()
+            http: crate::net::client_builder()
                 .connect_timeout(Duration::from_secs(10))
                 .timeout(Duration::from_secs(30))
                 // Its API asks for "<app name> v<version>".
@@ -94,12 +93,12 @@ impl OpenSubtitles {
             .header("Accept", "application/json")
             .send()
             .await
-            .map_err(|e| SubsError::Network(e.without_url().to_string()))?;
+            .map_err(|e| SubsError::Network(crate::net::error_text(e)))?;
         let status = res.status().as_u16();
         let bytes = res
             .bytes()
             .await
-            .map_err(|e| SubsError::Network(e.without_url().to_string()))?;
+            .map_err(|e| SubsError::Network(crate::net::error_text(e)))?;
         let v: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         match status {
             200 => Ok(v),
@@ -224,14 +223,14 @@ impl OpenSubtitles {
             .get(link)
             .send()
             .await
-            .map_err(|e| SubsError::Network(e.without_url().to_string()))?;
+            .map_err(|e| SubsError::Network(crate::net::error_text(e)))?;
         if !res.status().is_success() {
             return Err(SubsError::Http(res.status().as_u16()));
         }
         let bytes = res
             .bytes()
             .await
-            .map_err(|e| SubsError::Network(e.without_url().to_string()))?;
+            .map_err(|e| SubsError::Network(crate::net::error_text(e)))?;
         std::fs::create_dir_all(dir)?;
         // Always UTF-8 SubRip from the API; named by its id, so a second download replaces the first.
         let path = dir.join(format!("opensubtitles-{file_id}.srt"));

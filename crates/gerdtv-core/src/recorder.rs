@@ -51,8 +51,7 @@ impl Recording {
         file: std::fs::File,
         until: i64,
     ) -> std::io::Result<Recording> {
-        crate::xtream::ensure_tls_provider();
-        let client = reqwest::Client::builder()
+        let client = crate::net::client_builder()
             .connect_timeout(Duration::from_secs(STALL_SECS))
             .user_agent(if user_agent.is_empty() {
                 "gerdTV"
@@ -60,7 +59,7 @@ impl Recording {
                 user_agent
             })
             .build()
-            .map_err(|e| std::io::Error::other(e.without_url()))?;
+            .map_err(|e| std::io::Error::other(crate::net::error_text(e)))?;
         let status = Arc::new(Mutex::new(Status::default()));
         let stop = Arc::new(tokio::sync::Notify::new());
         let task = tokio::spawn(run(

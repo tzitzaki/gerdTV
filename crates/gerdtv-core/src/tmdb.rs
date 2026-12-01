@@ -52,9 +52,8 @@ pub struct Wanted<'a> {
 
 impl Tmdb {
     pub fn new(base: &str, key: &str) -> Tmdb {
-        crate::xtream::ensure_tls_provider();
         Tmdb {
-            http: reqwest::Client::builder()
+            http: crate::net::client_builder()
                 .connect_timeout(Duration::from_secs(10))
                 .timeout(Duration::from_secs(20))
                 .user_agent(concat!("gerdTV/", env!("CARGO_PKG_VERSION")))
@@ -80,13 +79,13 @@ impl Tmdb {
                 .query(query)
                 .send()
                 .await
-                .map_err(|e| TmdbError::Network(e.without_url().to_string()))?;
+                .map_err(|e| TmdbError::Network(crate::net::error_text(e)))?;
             match res.status().as_u16() {
                 200 => {
                     let body = res
                         .bytes()
                         .await
-                        .map_err(|e| TmdbError::Network(e.without_url().to_string()))?;
+                        .map_err(|e| TmdbError::Network(crate::net::error_text(e)))?;
                     // Garbage is a server error, not a reason to stop: the page keeps the panel's facts.
                     return serde_json::from_slice(&body).map_err(|_| TmdbError::Http(200));
                 }

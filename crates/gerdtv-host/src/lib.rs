@@ -358,14 +358,13 @@ pub struct Host {
 
 impl Host {
     pub fn new(cfg: Config, file: HostFile) -> Arc<Host> {
-        gerdtv_core::xtream::ensure_tls_provider();
         let host = Arc::new(Host {
             cfg,
             file: Mutex::new(file),
             library: RwLock::new(None),
             auth: Mutex::new(Auth::default()),
             relay: Default::default(),
-            http: reqwest::Client::builder()
+            http: gerdtv_core::net::client_builder()
                 // Only the provider's first answer is wanted (its redirect target), never the stream itself.
                 .redirect(reqwest::redirect::Policy::none())
                 .connect_timeout(std::time::Duration::from_secs(10))
@@ -1105,7 +1104,7 @@ enum Answer {
 async fn resolve(http: &reqwest::Client, url: &str) -> Answer {
     let res = match http.get(url).send().await {
         Ok(r) => r,
-        Err(e) => return Answer::Refused(e.without_url().to_string()),
+        Err(e) => return Answer::Refused(gerdtv_core::net::error_text(e)),
     };
     let status = res.status();
     if status.is_redirection()
