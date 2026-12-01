@@ -9,3 +9,4 @@ Started 10:55.
 6. iPad share origin, secure storage backup, FAT32 recording error · 7. docs, ready, PR, wrap-up release
 
 ## Progress
+- 10:55–11:08 steps 1–6 committed (pairing IP fallback waits for a dependency answer)

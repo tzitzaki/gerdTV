@@ -1330,11 +1330,26 @@ pub fn unix_now() -> i64 {
 }
 
 /// This device's address on the local network (the one a route to the internet would use), for the QR. A UDP
-/// "connection" sends nothing; it only makes the system pick the outgoing interface.
+/// "connection" sends nothing; it only makes the system pick the outgoing interface. A LAN without internet has no
+/// default route, so that fails: then the first private IPv4 address of an interface that's up (no QR at all before).
 pub fn local_ip() -> Option<String> {
-    let s = std::net::UdpSocket::bind(("0.0.0.0", 0)).ok()?;
-    s.connect(("192.0.2.1", 9)).ok()?;
-    Some(s.local_addr().ok()?.ip().to_string())
+    let routed = || {
+        let s = std::net::UdpSocket::bind(("0.0.0.0", 0)).ok()?;
+        s.connect(("192.0.2.1", 9)).ok()?;
+        Some(s.local_addr().ok()?.ip())
+    };
+    routed()
+        .or_else(|| {
+            let interfaces = if_addrs::get_if_addrs().ok()?;
+            first_private(interfaces.iter().filter(|i| i.is_oper_up()).map(|i| i.ip()))
+        })
+        .map(|ip| ip.to_string())
+}
+
+/// The first private (RFC 1918) IPv4 address: what other devices on a home LAN can reach.
+fn first_private(ips: impl Iterator<Item = std::net::IpAddr>) -> Option<std::net::IpAddr> {
+    ips.into_iter()
+        .find(|ip| matches!(ip, std::net::IpAddr::V4(v4) if v4.is_private()))
 }
 
 // ---- mDNS ----
@@ -1507,6 +1522,25 @@ mod tests {
                 Event::Failed(e) => panic!("{e}"),
             }
         }
+    }
+
+    #[test]
+    fn without_a_route_the_qr_takes_the_first_private_lan_address() {
+        let ips = [
+            "127.0.0.1",
+            "fd00::5",
+            "169.254.3.4",
+            "100.64.0.1",
+            "192.168.1.5",
+            "10.0.0.2",
+        ];
+        let ips = ips.map(|s| s.parse::<std::net::IpAddr>().unwrap());
+        assert_eq!(
+            first_private(ips.into_iter()),
+            Some(ips[4]),
+            "loopback, IPv6, link-local, CGNAT skipped"
+        );
+        assert_eq!(first_private(ips[..4].iter().copied()), None);
     }
 
     #[test]

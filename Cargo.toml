@@ -37,6 +37,7 @@ chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["
 spake2 = "=0.4.0"
 qrcode = { version = "0.15.0", default-features = false, features = ["std"] }
 mdns-sd = "0.20.3"
+if-addrs = "0.15.0" # pairing: this device's LAN address when there is no default route (already pulled in by mdns-sd)
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros", "signal"] }
 
 [workspace.lints.clippy]

@@ -11,6 +11,7 @@ ed25519-dalek.workspace = true
 flate2.workspace = true
 lzma-rust2.workspace = true
 mdns-sd.workspace = true
+if-addrs.workspace = true
 oxicast.workspace = true
 qrcode.workspace = true
 spake2.workspace = true

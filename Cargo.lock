@@ -900,6 +900,7 @@ dependencies = [
  "ed25519-dalek",
  "flate2",
  "gerdtv-testkit",
+ "if-addrs",
  "lzma-rust2",
  "mdns-sd",
  "oxicast",
