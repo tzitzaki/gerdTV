@@ -156,12 +156,22 @@ async fn read_once(
     }
     while let Ok(Ok(Some(chunk))) = tokio::time::timeout(stall, resp.chunk()).await {
         if let Err(e) = file.write_all(&chunk) {
-            return Outcome::Failed(e.to_string());
+            return Outcome::Failed(write_failure(&e));
         }
         status.lock().unwrap().bytes += chunk.len() as u64;
         *failures = 0; // data flows again: the next drop starts the backoff from 1 s
     }
     Outcome::Retry
+}
+
+/// Why a recording stopped writing, for the user. A USB drive or SD card formatted FAT32 (common on TV boxes) can't
+/// hold a file above 4 GiB, which a few hours of HD reach; the system's own text ("File too large") doesn't say so.
+fn write_failure(e: &std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::FileTooLarge {
+        "the drive can't hold a larger file (FAT32 stops at 4 GiB): format it as exFAT".to_string()
+    } else {
+        e.to_string()
+    }
 }
 
 #[cfg(test)]
@@ -175,6 +185,14 @@ mod tests {
     }
 
     /// New, because nothing owns recording: it writes until its stop time across a drop, and the file is MPEG-TS.
+    #[test]
+    fn a_full_fat32_file_says_so() {
+        let e = std::io::Error::from_raw_os_error(27); // EFBIG on Linux, Android and Apple platforms
+        assert!(write_failure(&e).contains("exFAT"));
+        let other = std::io::Error::from(std::io::ErrorKind::StorageFull);
+        assert_eq!(write_failure(&other), other.to_string());
+    }
+
     #[tokio::test]
     async fn records_until_the_stop_time_across_a_drop() {
         let server = FaultServer::start().await;
