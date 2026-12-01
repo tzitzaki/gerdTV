@@ -10,7 +10,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../platform/platform_bridge.dart';
@@ -54,20 +53,11 @@ class Casting {
           ),
       ];
     }
-    await _multicast(true);
+    await PlatformBridge.multicast(true);
     try {
       return await castDiscover(secs: 3);
     } finally {
-      await _multicast(false);
-    }
-  }
-
-  Future<void> _multicast(bool on) async {
-    if (kIsWeb || !Platform.isAndroid) return;
-    try {
-      await PlatformBridge.channel.invokeMethod('multicastLock', {'on': on});
-    } on MissingPluginException {
-      // Tests.
+      await PlatformBridge.multicast(false);
     }
   }
 

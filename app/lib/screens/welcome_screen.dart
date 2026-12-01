@@ -109,9 +109,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
     // The one instruction; the path names the same labels Settings shows.
     final instruction = Text(
-      l10n.welcomeScan(
-        '${l10n.navSettings} → ${l10n.settingsDevices}',
-      ),
+      l10n.welcomeScan('${l10n.navSettings} → ${l10n.settingsDevices}'),
       style: theme.textTheme.titleMedium,
     );
 

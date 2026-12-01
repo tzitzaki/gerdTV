@@ -1,4 +1,4 @@
-// Owns: the platform channel: picture mode follows the system's Picture-in-Picture, every start and stop of
+// Owns: the platform channel: the multicast lock is counted across its users, picture mode follows the system's Picture-in-Picture, every start and stop of
 // playback reaches the native side (Android's foreground service and auto-PiP depend on it), setLogo hands it the
 // logo's name plus, on desktop, its PNG, openUrl reaches the phone side, the macOS menu bar
 // gets its setting and calls back, iOS PiP's window buttons (and its X) come back as commands, and voice search exists only on Android and returns what was heard.
@@ -31,6 +31,31 @@ void main() {
     expect(mode.value, isTrue);
     await send(false);
     expect(mode.value, isFalse);
+  });
+
+  test('the multicast lock is shared: off only after its last user', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final calls = <Object?>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(PlatformBridge.channel, (call) async {
+          if (call.method == 'multicastLock') calls.add(call.arguments);
+          return null;
+        });
+    await PlatformBridge.multicast(true); // the pairing listener
+    await PlatformBridge.multicast(true); // a cast discovery
+    await PlatformBridge.multicast(
+      false,
+    ); // … ends: the listener still needs it
+    expect(calls, [
+      {'on': true},
+    ]);
+    await PlatformBridge.multicast(false);
+    await PlatformBridge.multicast(false); // an extra off changes nothing
+    expect(calls, [
+      {'on': true},
+      {'on': false},
+    ]);
   });
 
   test(

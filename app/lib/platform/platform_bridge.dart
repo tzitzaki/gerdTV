@@ -130,6 +130,18 @@ class PlatformBridge {
     }
   }
 
+  /// Android drops multicast on Wi-Fi (mDNS: cast discovery, the pairing listener's announcements, device discovery)
+  /// unless the app holds a lock. Those users share the one native lock, so it's counted: on with the first
+  /// `multicast(true)`, off after the matching last `multicast(false)` (one user's off no longer cuts another's).
+  static int _multicastHolds = 0;
+  static Future<void> multicast(bool on) async {
+    if (!on && _multicastHolds == 0) return;
+    _multicastHolds += on ? 1 : -1;
+    if (_multicastHolds == (on ? 1 : 0)) {
+      await _android<void>('multicastLock', {'on': on});
+    }
+  }
+
   /// Android: keeps the background service while a recording runs ([title]; null: none runs).
   static Future<void> setRecording(String? title) =>
       _android<void>('setRecording', {'title': title});
