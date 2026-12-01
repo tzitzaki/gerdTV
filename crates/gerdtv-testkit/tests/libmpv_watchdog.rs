@@ -40,7 +40,7 @@ impl Harness {
             Ok(())
         })
         .expect("libmpv");
-        for (k, v) in mpv_options(preset, 1_000_000) {
+        for (k, v) in mpv_options(preset, 1_000_000, "") {
             mpv.set_property(&k, v.as_str())
                 .unwrap_or_else(|e| panic!("mpv option {k}={v}: {e:?}"));
         }

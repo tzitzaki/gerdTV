@@ -622,6 +622,7 @@ abstract class RustLibApi extends BaseApi {
     required BufferPreset preset,
     required int customSeconds,
     BigInt? bitrateBps,
+    required String cacheDir,
   });
 
   Future<List<CastDeviceInfo>> crateApiCastCastDiscover({required int secs});
@@ -4591,6 +4592,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required BufferPreset preset,
     required int customSeconds,
     BigInt? bitrateBps,
+    required String cacheDir,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -4599,6 +4601,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_buffer_preset(preset, serializer);
           sse_encode_u_32(customSeconds, serializer);
           sse_encode_opt_box_autoadd_u_64(bitrateBps, serializer);
+          sse_encode_String(cacheDir, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -4610,7 +4613,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiPlaybackBufferOptionsConstMeta,
-        argValues: [preset, customSeconds, bitrateBps],
+        argValues: [preset, customSeconds, bitrateBps, cacheDir],
         apiImpl: this,
       ),
     );
@@ -4619,7 +4622,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPlaybackBufferOptionsConstMeta =>
       const TaskConstMeta(
         debugName: "buffer_options",
-        argNames: ["preset", "customSeconds", "bitrateBps"],
+        argNames: ["preset", "customSeconds", "bitrateBps", "cacheDir"],
       );
 
   @override

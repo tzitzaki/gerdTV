@@ -180,8 +180,7 @@ pub fn clean_title(name: &str) -> (String, Option<u32>) {
 }
 
 fn http() -> reqwest::Client {
-    crate::xtream::ensure_tls_provider();
-    reqwest::Client::builder()
+    crate::net::client_builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(30))
         .user_agent(concat!("gerdTV/", env!("CARGO_PKG_VERSION")))
@@ -247,12 +246,12 @@ async fn post(c: &Client, path: &str, body: Value, bearer: Option<&str>) -> Resu
     let res = req
         .send()
         .await
-        .map_err(|e| TrackError::Network(e.without_url().to_string()))?;
+        .map_err(|e| TrackError::Network(crate::net::error_text(e)))?;
     let status = res.status().as_u16();
     let bytes = res
         .bytes()
         .await
-        .map_err(|e| TrackError::Network(e.without_url().to_string()))?;
+        .map_err(|e| TrackError::Network(crate::net::error_text(e)))?;
     Ok((
         status,
         serde_json::from_slice(&bytes).unwrap_or(Value::Null),
@@ -401,7 +400,7 @@ async fn simkl_get(c: &Client, t: &Token, path: &str, query: &[(&str, String)]) 
         .bearer_auth(&t.access)
         .send()
         .await
-        .map_err(|e| TrackError::Network(e.without_url().to_string()))?;
+        .map_err(|e| TrackError::Network(crate::net::error_text(e)))?;
     let status = res.status().as_u16();
     if status != 200 {
         return Err(TrackError::Http("Simkl", status));
@@ -409,7 +408,7 @@ async fn simkl_get(c: &Client, t: &Token, path: &str, query: &[(&str, String)]) 
     let bytes = res
         .bytes()
         .await
-        .map_err(|e| TrackError::Network(e.without_url().to_string()))?;
+        .map_err(|e| TrackError::Network(crate::net::error_text(e)))?;
     serde_json::from_slice(&bytes).map_err(|_| TrackError::Parse("Simkl"))
 }
 

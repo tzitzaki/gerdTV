@@ -88,8 +88,7 @@ fn text(v: &Value) -> String {
 }
 
 fn client() -> reqwest::Client {
-    crate::xtream::ensure_tls_provider();
-    reqwest::Client::builder()
+    crate::net::client_builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(60))
         .build()
@@ -97,7 +96,7 @@ fn client() -> reqwest::Client {
 }
 
 fn network(e: reqwest::Error) -> PmError {
-    PmError::Network(e.without_url().to_string())
+    PmError::Network(crate::net::error_text(e))
 }
 
 /// A form body (reqwest's `form` needs a feature the workspace doesn't enable for two calls); everything but

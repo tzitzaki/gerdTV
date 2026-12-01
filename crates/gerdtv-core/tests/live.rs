@@ -193,7 +193,7 @@ async fn live_library_and_one_playback_probe() {
         .collect();
     println!("catch-up: {} live channels have an archive", archive.len());
     let start = (now_secs() - 7200) / 1800 * 1800;
-    let http = reqwest::Client::builder()
+    let http = gerdtv_core::net::client_builder()
         .timeout(std::time::Duration::from_secs(20))
         .build()
         .unwrap();

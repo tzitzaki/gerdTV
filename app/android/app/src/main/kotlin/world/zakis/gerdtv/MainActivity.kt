@@ -50,19 +50,27 @@ class MainActivity : FlutterActivity() {
     private fun updateService() {
         val title = if (playing) playingTitle else recording ?: ""
         val service = Intent(this, PlaybackService::class.java).putExtra("title", title)
-        if (playing || recording != null) startForegroundServiceCompat(service) else stopService(service)
+        when {
+            !playing && recording == null -> stopService(service)
+            // Running already: only its title changes. Starting it again from the background (a new episode, the
+            // recordings check every 20 s) throws ForegroundServiceStartNotAllowedException on Android 12+.
+            PlaybackService.retitle(title) -> {}
+            else -> startForegroundServiceCompat(service)
+        }
     }
 
     @Suppress("DEPRECATION") // FlutterActivity is no ComponentActivity: no Activity Result API here
     private fun pickFolder(result: MethodChannel.Result) {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-        if (intent.resolveActivity(packageManager) == null) {
-            result.success(null)
-            return
-        }
+        // Tried rather than checked with resolveActivity: since Android 11 package visibility hides the picker from
+        // that check without a <queries> entry, so the system picker was never offered.
         picking?.success(null)
         picking = result
-        startActivityForResult(intent, FOLDER_REQUEST)
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), FOLDER_REQUEST)
+        } catch (e: android.content.ActivityNotFoundException) {
+            picking = null
+            result.success(null)
+        }
     }
 
     /// Leaving the app floats the picture (Dart decides: lib/player/floating.dart).
@@ -360,9 +368,14 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
     }
 
+    /// Picture-in-Picture exists here: Android 8+ and the device has it. Low-RAM phones and many TV sticks don't, and
+    /// there the PiP calls throw IllegalStateException.
+    private fun hasPip() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
     /// Android 12+: enter PiP automatically when the user leaves while floating is on (smoother than onUserLeaveHint).
     private fun updatePipParams() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (!hasPip()) return
         val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(floating)
         setPictureInPictureParams(builder.build())
@@ -371,7 +384,7 @@ class MainActivity : FlutterActivity() {
     /// Android 8–11: enter PiP by hand when the user leaves (Home, recents) while floating is on.
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (floating && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        if (floating && hasPip() && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
         }
     }

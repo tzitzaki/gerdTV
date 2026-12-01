@@ -17,7 +17,17 @@ Future<void> waitFor(
 }) async {
   final end = DateTime.now().add(timeout);
   while (found.evaluate().isEmpty) {
-    if (DateTime.now().isAfter(end)) fail('timed out waiting for $found');
+    if (DateTime.now().isAfter(end)) {
+      // What was on screen instead (every tappable keyed widget, e.g. player.back or player.mini): a CI log of a
+      // macOS-only hang otherwise only says what was missing.
+      final shown = find
+          .byWidgetPredicate((w) => w.key is ValueKey<String>)
+          .hitTestable()
+          .evaluate()
+          .map((e) => (e.widget.key! as ValueKey<String>).value)
+          .toSet();
+      fail('timed out waiting for $found; on screen: ${shown.join(', ')}');
+    }
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 100)),
     );

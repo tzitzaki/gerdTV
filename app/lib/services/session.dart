@@ -316,6 +316,7 @@ class Session extends ChangeNotifier {
         );
   WatchdogAdapter get adapter => _adapter ??= WatchdogAdapter(
     _mpv,
+    cacheDir: _mpvCacheDir,
     onHealth: (trigger, attempts, recovered, secs) {
       final key = _playingKey;
       if (key != null) {
@@ -1492,7 +1493,7 @@ class Session extends ChangeNotifier {
             bitrateBps: bitrate > 0 ? BigInt.from(bitrate) : null,
             // The back buffer's disk budget: a quarter of this. A free-space query per platform is a follow-up.
             freeDiskBytes: BigInt.from(isDesktop ? 16000000000 : 4000000000),
-            cacheDir: await _timeshiftDir(),
+            cacheDir: await _mpvCacheDir(),
           ),
       ],
     );
@@ -1614,7 +1615,9 @@ class Session extends ChangeNotifier {
     }
   }
 
-  Future<String> _timeshiftDir() async {
+  /// mpv's disk cache (timeshift's back buffer and large buffer presets): embedded libmpv has no folder of its own on
+  /// Android and iOS. The folder is named after its first user.
+  Future<String> _mpvCacheDir() async {
     final dir = Directory('${(await getTemporaryDirectory()).path}/timeshift');
     await dir.create(recursive: true);
     return dir.path;

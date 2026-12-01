@@ -33,10 +33,9 @@ fn fnv1a(s: &str) -> u64 {
 
 impl LogoCache {
     pub fn new(dir: PathBuf) -> LogoCache {
-        crate::xtream::ensure_tls_provider();
         LogoCache {
             dir,
-            client: reqwest::Client::builder()
+            client: crate::net::client_builder()
                 .user_agent("gerdTV")
                 .timeout(TIMEOUT)
                 .build()

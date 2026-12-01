@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android auto-backup (up to Android 11): everything except the shared preferences, where only
+     flutter_secure_storage keeps the encrypted secrets (logins, keys, tokens). Their key lives in this device's
+     Keystore and isn't backed up, so restored on another device or after a reinstall they can't be decrypted
+     ("Failed to unwrap key"). The secrets come back by device sync or by entering them again. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="." />
+</full-backup-content>

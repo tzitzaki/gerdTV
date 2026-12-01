@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 0.261130.79: the TV remote never gets stuck (Back to the menu, twice to exit); cards in all of Settings; guide import in steps; with .78's Favourites.
+- Version 0.261201.81: guides and every HTTPS call work on Android (system CA folder, no temp folder); Back in the player; Android and iPad crash fixes.
 - Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
@@ -18,7 +18,7 @@
 - Enter your TMDB key and, if you want subtitles online, an OpenSubtitles key (opensubtitles.com → API consumers) in Settings → Services.
 - Move the signing files from the private config folder into the password manager, then delete them there.
 - Update the host to this release (by hand or nightly): one account, sync away from home and the 6-digit code need it; then pair each device once.
-- Install this release on the Mac (DMG), iPhone and Shield, then docs/DEVICE_CHECKS.md (new: the Shield's remote, Back and keyboard, Settings cards).
+- Install this release on the Shield by hand (its old in-app update can't reach GitHub over HTTPS), the Mac and iPhone; then docs/DEVICE_CHECKS.md.
 
 ## Open work
 - [MAC] AirPlay: on AVPlayer's external playback, restart live with the local HLS on the network address (back to 127.0.0.1 after); needs a video receiver.
@@ -51,7 +51,7 @@
 - flutter_secure_storage_linux crashes the app when deleting a key that was never written: delete only what exists (Session.removeProfile).
 
 ## Ideas not chosen
-- Sleep timer, playback speed, search across accounts, multiview, downloads and skip intro (session 7's comparison).
+- Sleep timer, playback speed, search across accounts, multiview, downloads, skip intro (session 7's comparison); a 32-bit Android build for older TV boxes.
 - What's new after updating: the release notes once on the first start of a new version.
 - Web player: an HTTPS relay for Firefox and .ts-only channels; a real offline PWA (needs HTTPS for the player page).
 - Apple Developer ID (99 USD a year): Keychain tied to the team ID, notarized; possible later step (docs/RELEASING.md).

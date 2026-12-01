@@ -69,12 +69,12 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Movie page: OK on a movie opens its page with the muted trailer; OK plays, Trailer plays it with sound, Back returns.
 - Live TV: a channel plays with picture and sound; hardware decoding keeps HD channels smooth.
 - PiP: Home while a channel plays shows it in a corner window over the launcher; it keeps playing until Stop.
-- Guide: the D-pad reaches every row of Settings → Guide, its chips and lists; during Refresh now lists and Settings stay responsive.
+- Guide: D-pad reaches every row, chip and list of Settings → Guide; Refresh now updates every source (http, https) with no error, the app stays responsive.
 - Plain HTTP: with a provider on http://, sync, logos, the guide and playback all still work (the cleartext config is gone).
 - Lists: the D-pad moves through tiles row by row, the mode toggle is reachable; holding OK on a channel adds it to Favourites, a short OK plays.
 - Search: Up reaches the section's search field; typed or spoken (its mic) words find channels of every group.
 - Guide grid: the D-pad moves between programme cells in all four directions, the focused one stays in view, OK opens its sheet.
-- Zapping: Up/Down, banner at the bottom; OK opens the list, Left from it Stop; Left skips 10 s back, Right to now; the top bar fades after 3 s.
+- Zapping: Up/Down, banner at the bottom; OK opens the list, Back closes just it, Left from it Stop; Left skips 10 s back, Right to now; top bar fades in 3 s.
 - Updates: on an older release the bar's Install (after its background download) opens the system's installer and the new version starts.
 - Logo: picking another logo in Settings → Appearance changes the banner in the launcher row (if not, the banner stays the gTV wordmark).
 - Your data: Export says Downloads/gerdtv-….json; Import opens a file picker that reaches that file (if none opens, note the error shown).

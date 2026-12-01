@@ -391,6 +391,44 @@ fn heavy_lock_is_not_inherited() {
     }
 }
 
+/// Rust code that runs on phones and TVs avoids what only works on the Linux desktop the tests run on:
+/// `std::env::temp_dir()` is /data/local/tmp on Android, which an app can't write (use a folder the app passes in),
+/// and an HTTP client not built by `net::client_builder` can't verify HTTPS on Android. Test modules are exempt.
+#[test]
+fn rust_code_avoids_desktop_only_shortcuts() {
+    fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+        for e in fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+            if e.is_dir() {
+                rust_files(&e, out);
+            } else if e.extension().is_some_and(|x| x == "rs") {
+                out.push(e);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    for krate in fs::read_dir(repo_root().join("crates")).unwrap() {
+        let src = krate.unwrap().path().join("src");
+        if src.is_dir() {
+            rust_files(&src, &mut files);
+        }
+    }
+    let rules = [
+        ("std::env::temp_dir()", "a folder the app passes in", ""),
+        ("Client::builder()", "net::client_builder()", "net.rs"),
+        ("reqwest::get(", "net::client_builder()", ""),
+    ];
+    for file in files {
+        let text = fs::read_to_string(&file).unwrap();
+        // Everything from the first test module on is test code.
+        let code = text.split("#[cfg(test)]").next().unwrap();
+        for (bad, instead, home) in rules {
+            if code.contains(bad) && !(file.ends_with(home) && !home.is_empty()) {
+                panic!("{}: uses `{bad}`; use {instead}", name(&file));
+            }
+        }
+    }
+}
+
 /// Every platform shows the exact name "gerdTV" (lowercase `gerdtv` only for ids and binaries).
 #[test]
 fn platforms_show_the_name_gerdtv() {

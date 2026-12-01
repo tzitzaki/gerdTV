@@ -20,15 +20,18 @@ String bufferKey({required BufferPreset preset, required int customSeconds}) =>
 BufferChoice parseBuffer({required String key}) =>
     RustLib.instance.api.crateApiPlaybackParseBuffer(key: key);
 
-/// The mpv options to set before opening a stream (bitrate unknown → the core's default estimate).
+/// The mpv options to set before opening a stream (bitrate unknown → the core's default estimate; `cache_dir`: the
+/// app's cache folder for a buffer on disk, empty = in RAM).
 List<MpvOption> bufferOptions({
   required BufferPreset preset,
   required int customSeconds,
   BigInt? bitrateBps,
+  required String cacheDir,
 }) => RustLib.instance.api.crateApiPlaybackBufferOptions(
   preset: preset,
   customSeconds: customSeconds,
   bitrateBps: bitrateBps,
+  cacheDir: cacheDir,
 );
 
 /// Options for pausing/rewinding live TV (window 0 = off; the window comes from settings, default below).

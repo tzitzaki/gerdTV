@@ -86,7 +86,12 @@ const READAHEAD_EXTRA_SECS: u32 = 5;
 
 /// The mpv options for a preset, as (name, value) pairs to set before `open()`.
 /// `bitrate_bps`: the stream's estimated bitrate, used to size the demuxer cache (target × bitrate × 1.5 headroom).
-pub fn mpv_options(preset: BufferPreset, bitrate_bps: u64) -> Vec<(String, String)> {
+/// `cache_dir`: where a large buffer goes on disk (the app's cache folder; empty = keep it in RAM).
+pub fn mpv_options(
+    preset: BufferPreset,
+    bitrate_bps: u64,
+    cache_dir: &str,
+) -> Vec<(String, String)> {
     let secs = preset.seconds();
     let bytes = (secs as u64 * bitrate_bps / 8 * 3 / 2).max(MIN_DEMUXER_BYTES);
     let mut opts =
@@ -110,11 +115,13 @@ pub fn mpv_options(preset: BufferPreset, bitrate_bps: u64) -> Vec<(String, Strin
         ("network-timeout", "10".to_string()),
     ];
     // Large buffers go to disk instead of RAM (media_kit enables cache-on-disk by default; set it explicitly so the
-    // behaviour doesn't depend on that default).
-    opts.push((
-        "cache-on-disk",
-        if secs >= 30 { "yes" } else { "no" }.to_string(),
-    ));
+    // behaviour doesn't depend on that default). Only with a folder: embedded libmpv has no default cache location
+    // on Android and iOS (no HOME), fails to create the file and silently keeps the whole buffer in RAM.
+    let disk = secs >= 30 && !cache_dir.is_empty();
+    opts.push(("cache-on-disk", if disk { "yes" } else { "no" }.to_string()));
+    if disk {
+        opts.push(("demuxer-cache-dir", cache_dir.to_string()));
+    }
     opts.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
 }
 
@@ -547,7 +554,7 @@ mod tests {
             (BufferPreset::Custom(0), 1, MIN_DEMUXER_BYTES, "no"),
         ];
         for (preset, secs, bytes, disk) in table {
-            let o = mpv_options(preset, DEFAULT_BITRATE_BPS);
+            let o = mpv_options(preset, DEFAULT_BITRATE_BPS, "/cache");
             assert_eq!(opt(&o, "cache-pause-wait"), secs.to_string(), "{preset:?}");
             // Reading ahead stops later than mpv's wait: equal, mpv waited for data the demuxer no longer fetched
             // and froze (paused for cache at 83–89 %, demuxer idle; the app journey's "keeps playing" step).
@@ -560,6 +567,11 @@ mod tests {
                 "{preset:?}"
             );
             assert_eq!(opt(&o, "cache-on-disk"), disk, "{preset:?}");
+            // On disk always names its folder (mpv has none of its own on Android/iOS); without one it stays in RAM.
+            let dir = o.iter().find(|(k, _)| k == "demuxer-cache-dir");
+            assert_eq!(dir.is_some(), disk == "yes", "{preset:?}");
+            let no_dir = mpv_options(preset, DEFAULT_BITRATE_BPS, "");
+            assert_eq!(opt(&no_dir, "cache-on-disk"), "no", "{preset:?}");
             assert_eq!(opt(&o, "cache-pause-initial"), "yes");
             assert!(opt(&o, "stream-lavf-o").contains("reconnect_streamed=1"));
         }

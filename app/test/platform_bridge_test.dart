@@ -1,4 +1,4 @@
-// Owns: the platform channel: picture mode follows the system's Picture-in-Picture, every start and stop of
+// Owns: the platform channel: the multicast lock is counted across its users, picture mode follows the system's Picture-in-Picture, every start and stop of
 // playback reaches the native side (Android's foreground service and auto-PiP depend on it), setLogo hands it the
 // logo's name plus, on desktop, its PNG, openUrl reaches the phone side, the macOS menu bar
 // gets its setting and calls back, iOS PiP's window buttons (and its X) come back as commands, and voice search exists only on Android and returns what was heard.
@@ -31,6 +31,14 @@ void main() {
     expect(mode.value, isTrue);
     await send(false);
     expect(mode.value, isFalse);
+  });
+
+  test('the multicast lock is shared: off only after its last user', () {
+    expect(PlatformBridge.countMulticast(true), isTrue); // the listener: on
+    expect(PlatformBridge.countMulticast(true), isFalse); // a cast discovery
+    expect(PlatformBridge.countMulticast(false), isFalse); // … ends: kept
+    expect(PlatformBridge.countMulticast(false), isTrue); // the last: off
+    expect(PlatformBridge.countMulticast(false), isFalse); // an extra off
   });
 
   test(

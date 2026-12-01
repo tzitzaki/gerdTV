@@ -506,14 +506,13 @@ pub async fn check_login(p: &Profile, secrets: &[String]) -> Result<()> {
                 .await?;
         }
         SourceKind::M3uUrl => {
-            xtream::ensure_tls_provider();
-            let net = |e: reqwest::Error| XcError::Network(e.without_url().to_string());
+            let net = |e: reqwest::Error| XcError::Network(crate::net::error_text(e));
             let ua = if p.user_agent.is_empty() {
                 "gerdTV"
             } else {
                 &p.user_agent
             };
-            let client = reqwest::Client::builder()
+            let client = crate::net::client_builder()
                 .user_agent(ua)
                 .connect_timeout(CONNECT_TIMEOUT)
                 .read_timeout(READ_TIMEOUT)
@@ -652,14 +651,13 @@ impl Library {
         etag: &str,
         modified: &str,
     ) -> Result<Option<Download>> {
-        xtream::ensure_tls_provider();
-        let net = |e: reqwest::Error| XcError::Network(e.without_url().to_string());
+        let net = |e: reqwest::Error| XcError::Network(crate::net::error_text(e));
         let ua = if self.profile.user_agent.is_empty() {
             "gerdTV"
         } else {
             &self.profile.user_agent
         };
-        let client = reqwest::Client::builder()
+        let client = crate::net::client_builder()
             .user_agent(ua)
             // A server that hangs must not hold the guide refresh (or sync) forever; no total limit: big files are fine.
             .connect_timeout(CONNECT_TIMEOUT)
@@ -685,8 +683,17 @@ impl Library {
         if !res.status().is_success() {
             return Err(XcError::Http(res.status().as_u16()).into());
         }
-        let tmp = std::env::temp_dir()
-            .join("gerdtv")
+        // Next to the profile database, never the system temp folder: on Android Rust picks /data/local/tmp, which an app
+        // may not write ("Permission denied (os error 13)"). The app's data folder is always writable.
+        let db = self
+            .conn
+            .lock()
+            .unwrap()
+            .path()
+            .unwrap_or_default()
+            .to_string();
+        let tmp = Path::new(&db)
+            .with_file_name("downloads")
             .join(format!("{}-{name}", self.profile.id));
         std::fs::create_dir_all(tmp.parent().unwrap())?;
         use std::io::Write;

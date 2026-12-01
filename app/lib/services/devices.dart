@@ -441,6 +441,9 @@ class Devices {
         announce: _announce,
       );
       _listener = listener;
+      // Held as long as the listener runs (for the app's life): without it, Android on Wi-Fi drops the mDNS
+      // queries of other devices, which then can't find this one outside its pairing screen.
+      if (_announce) await PlatformBridge.multicast(true);
       listener.setRelay(web: relay.value);
       await refresh(); // now with its port
       unawaited(_events(listener));
@@ -474,7 +477,6 @@ class Devices {
 
   /// The pairing screen opens: listen (and announce), with a fresh code; returns the QR's text.
   Future<String> startPairing() async {
-    await _multicast(true);
     final l = await _listen();
     code.value = l.newCode();
     return qrText()!;
@@ -483,7 +485,6 @@ class Devices {
   void stopPairing() {
     _listener?.clearCode();
     code.value = null;
-    unawaited(_multicast(false));
   }
 
   /// The QR's text for the code shown (null while not pairing).
@@ -499,18 +500,10 @@ class Devices {
     );
   }
 
-  /// Android drops multicast (mDNS) unless the app holds a lock; the pairing screen and a discovery take it.
-  Future<void> _multicast(bool on) async {
-    if (!Platform.isAndroid) return;
-    try {
-      await PlatformBridge.channel.invokeMethod('multicastLock', {'on': on});
-    } catch (_) {}
-  }
-
   /// gerdTV devices on the network (not on iOS, which can't browse without an entitlement: scan their QR there).
   Future<List<FoundDevice>> discover() async {
     if (Platform.isIOS) return const [];
-    await _multicast(true);
+    await PlatformBridge.multicast(true);
     try {
       final found = await pairDiscover(meId: me.id, waitMs: 2500);
       // A host at home announces its front address: the relay, without typing.
@@ -521,7 +514,7 @@ class Devices {
       }
       return found;
     } finally {
-      if (code.value == null) await _multicast(false);
+      await PlatformBridge.multicast(false);
     }
   }
 

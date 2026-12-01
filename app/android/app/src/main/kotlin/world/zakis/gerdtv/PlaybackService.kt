@@ -161,6 +161,15 @@ class PlaybackService : Service() {
         /// "play" or "pause" from the card or a headset, to Dart (set by MainActivity).
         var onCommand: ((String) -> Unit)? = null
 
+        /// A running service takes a new notification title in place; false when none runs (the caller starts it).
+        fun retitle(next: String): Boolean {
+            val service = instance ?: return false
+            service.title = next
+            (service.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                .notify(NOTIFICATION_ID, service.buildNotification())
+            return true
+        }
+
         /// What the card shows; null when playback stopped. Before the service runs it only remembers.
         fun show(next: Card?) {
             card = next

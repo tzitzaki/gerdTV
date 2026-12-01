@@ -64,16 +64,19 @@ pub struct MpvOption {
     pub value: String,
 }
 
-/// The mpv options to set before opening a stream (bitrate unknown → the core's default estimate).
+/// The mpv options to set before opening a stream (bitrate unknown → the core's default estimate; `cache_dir`: the
+/// app's cache folder for a buffer on disk, empty = in RAM).
 #[flutter_rust_bridge::frb(sync)]
 pub fn buffer_options(
     preset: BufferPreset,
     custom_seconds: u32,
     bitrate_bps: Option<u64>,
+    cache_dir: String,
 ) -> Vec<MpvOption> {
     core::mpv_options(
         self::preset(preset, custom_seconds),
         bitrate_bps.unwrap_or(core::DEFAULT_BITRATE_BPS),
+        &cache_dir,
     )
     .into_iter()
     .map(|(name, value)| MpvOption { name, value })

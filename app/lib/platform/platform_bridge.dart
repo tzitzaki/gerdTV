@@ -130,6 +130,30 @@ class PlatformBridge {
     }
   }
 
+  /// Android drops multicast on Wi-Fi (mDNS: cast discovery, the pairing listener's announcements, device discovery)
+  /// unless the app holds a lock. Those users share the one native lock, so it's counted: on with the first
+  /// `multicast(true)`, off after the matching last `multicast(false)` (one user's off no longer cuts another's).
+  /// Only on a real Android device (not by defaultTargetPlatform, which widget tests set to Android: there the
+  /// channel's reply never comes inside their fake time, and pairing and discovery would wait forever).
+  static Future<void> multicast(bool on) async {
+    if (!countMulticast(on) || kIsWeb || !Platform.isAndroid) return;
+    try {
+      await channel.invokeMethod<void>('multicastLock', {'on': on});
+    } on MissingPluginException {
+      // No native side (tests).
+    }
+  }
+
+  /// Counts one user more ([on]) or fewer; true when the native lock has to switch.
+  @visibleForTesting
+  static bool countMulticast(bool on) {
+    if (!on && _multicastHolds == 0) return false;
+    _multicastHolds += on ? 1 : -1;
+    return _multicastHolds == (on ? 1 : 0);
+  }
+
+  static int _multicastHolds = 0;
+
   /// Android: keeps the background service while a recording runs ([title]; null: none runs).
   static Future<void> setRecording(String? title) =>
       _android<void>('setRecording', {'title': title});

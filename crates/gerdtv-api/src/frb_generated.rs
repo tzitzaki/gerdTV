@@ -5438,12 +5438,14 @@ fn wire__crate__api__playback__buffer_options_impl(
             let api_preset = <crate::api::playback::BufferPreset>::sse_decode(&mut deserializer);
             let api_custom_seconds = <u32>::sse_decode(&mut deserializer);
             let api_bitrate_bps = <Option<u64>>::sse_decode(&mut deserializer);
+            let api_cache_dir = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(crate::api::playback::buffer_options(
                     api_preset,
                     api_custom_seconds,
                     api_bitrate_bps,
+                    api_cache_dir,
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())

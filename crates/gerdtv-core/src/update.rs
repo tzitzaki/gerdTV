@@ -130,8 +130,7 @@ pub fn newer_release(
 }
 
 fn client() -> Result<reqwest::Client> {
-    crate::xtream::ensure_tls_provider();
-    reqwest::Client::builder()
+    crate::net::client_builder()
         .user_agent("gerdTV")
         .timeout(Duration::from_secs(120))
         .build()
@@ -143,7 +142,7 @@ async fn get(client: &reqwest::Client, url: &str) -> Result<reqwest::Response> {
         .get(url)
         .send()
         .await
-        .map_err(|e| UpdateError::Network(e.without_url().to_string()))?;
+        .map_err(|e| UpdateError::Network(crate::net::error_text(e)))?;
     if !res.status().is_success() {
         return Err(UpdateError::Network(format!(
             "HTTP {}",
@@ -165,12 +164,12 @@ pub async fn check(
         .await?
         .bytes()
         .await
-        .map_err(|e| UpdateError::Network(e.without_url().to_string()))?;
+        .map_err(|e| UpdateError::Network(crate::net::error_text(e)))?;
     let sig = get(&client, &format!("{base}/latest.json.sig"))
         .await?
         .text()
         .await
-        .map_err(|e| UpdateError::Network(e.without_url().to_string()))?;
+        .map_err(|e| UpdateError::Network(crate::net::error_text(e)))?;
     verify(&manifest, &sig, public_key_hex)?;
     newer_release(&manifest, base, current, platform)
 }
@@ -190,7 +189,7 @@ pub async fn download(release: &Release, dir: &Path) -> Result<PathBuf> {
         while let Some(chunk) = res
             .chunk()
             .await
-            .map_err(|e| UpdateError::Network(e.without_url().to_string()))?
+            .map_err(|e| UpdateError::Network(crate::net::error_text(e)))?
         {
             hash.update(&chunk);
             size += chunk.len() as u64;
