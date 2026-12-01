@@ -60,6 +60,11 @@ class _UserDataSettingsState extends State<UserDataSettings> {
   /// Returns the line to show, or null when the user cancelled.
   Future<String?> _export() async {
     final l10n = AppLocalizations.of(context);
+    // iPad shows the share sheet as a popover, which needs a rectangle to point at (without one share_plus throws).
+    final box = context.findRenderObject() as RenderBox?;
+    final origin = box == null
+        ? null
+        : box.localToGlobal(Offset.zero) & box.size;
     final json = await widget.session.library!.exportUserData();
     final name = userDataFileName(
       widget.session.profile?.name ?? '',
@@ -74,7 +79,10 @@ class _UserDataSettingsState extends State<UserDataSettings> {
       final file = File('${(await getTemporaryDirectory()).path}/$name');
       await file.writeAsString(json);
       await SharePlus.instance.share(
-        ShareParams(files: [XFile(file.path, mimeType: 'application/json')]),
+        ShareParams(
+          files: [XFile(file.path, mimeType: 'application/json')],
+          sharePositionOrigin: origin,
+        ),
       );
       return null; // the share sheet says itself whether it was saved
     }
