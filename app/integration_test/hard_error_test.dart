@@ -2,23 +2,13 @@
 // retrying forever. In its own file (own process): a second media_kit Player created in the same process after
 // the first was disposed delivered no events (watch item in docs/HANDOVER.md).
 // Needs the fault server: `just test-integration` starts it and passes its URL as GERDTV_FAULT_SERVER.
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/player/watchdog_adapter.dart';
 import 'package:gerdtv/src/rust/frb_generated.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit/media_kit.dart';
 
-const faultServer = String.fromEnvironment('GERDTV_FAULT_SERVER');
-
-Future<void> control(String path) async {
-  final client = HttpClient();
-  final res = await (await client.getUrl(Uri.parse('$faultServer$path')))
-      .close();
-  expect(res.statusCode, 200, reason: path);
-  client.close();
-}
+import 'support.dart' show control, faultServer;
 
 void main() {
   // A hang fails the test after 5 minutes, with its name and output, instead of running into CI's job limit

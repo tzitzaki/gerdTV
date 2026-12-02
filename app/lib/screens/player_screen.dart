@@ -18,7 +18,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:media_kit/media_kit.dart' show Tracks;
+import 'package:media_kit/media_kit.dart' show PlayerState, Tracks;
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../l10n/gen/app_localizations.dart';
@@ -118,6 +118,16 @@ Future<void> closeFromOutside(NavigatorState nav, Route<dynamic> route) async {
   if (route.isCurrent) await nav.maybePop();
 }
 
+/// Seconds buffered ahead of the position: mpv's cache end (`demuxer-cache-time`) or AVPlayer's seek end, minus
+/// where playback is. The buffer readout and the buffering bar both show it against the buffer's target.
+int bufferedSeconds(PlayerState s) {
+  final ahead = (s.buffer - s.position).inSeconds;
+  return ahead < 0 ? 0 : ahead;
+}
+
+/// media_kit's centre spinner is replaced by the buffering bar at the bottom edge (owner decision).
+Widget _noSpinner(BuildContext context) => const SizedBox.shrink();
+
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({super.key, required this.session, required this.item});
   final Session session;
@@ -142,6 +152,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Timer? _shiftTick;
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<Duration>? _bufferSub;
+
+  /// Waiting for the buffer (a channel's start, or mpv/AVPlayer pausing on a slow line): the bar and its label show.
+  late bool _buffering = widget.session.player.state.buffering;
+  StreamSubscription<bool>? _bufferingSub;
 
   /// Desktop: the picture's size, which the window's ratio follows (VideoWindow).
   StreamSubscription<int?>? _widthSub;
@@ -177,6 +191,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _bufferSub = session.player.stream.buffer.listen(
       (b) => _liveEdge.cache(b.inMilliseconds / 1000, DateTime.now()),
     );
+    _bufferingSub = session.player.stream.buffering.listen((b) {
+      if (mounted) setState(() => _buffering = b);
+    });
     _positionSub = session.player.stream.position.listen(
       (p) => _liveEdge.position(p.inMilliseconds / 1000),
     );
@@ -436,6 +453,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _shiftTick?.cancel();
     _positionSub?.cancel();
     _bufferSub?.cancel();
+    _bufferingSub?.cancel();
     _widthSub?.cancel();
     _heightSub?.cancel();
     widget.session.pictureFormat.removeListener(_followPicture);
@@ -605,6 +623,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         ? _shift(secs.toDouble())
         : p.seek(p.state.position + Duration(seconds: secs));
     return MaterialDesktopVideoControlsThemeData(
+      bufferingIndicatorBuilder: _noSpinner,
       displaySeekBar: !_shiftable,
       bottomButtonBar: _shiftable
           ? [
@@ -644,6 +663,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return withGestures(
       _shiftable
           ? MaterialVideoControlsThemeData(
+              bufferingIndicatorBuilder: _noSpinner,
               displaySeekBar: false,
               // Play/pause and Stop sit at the bottom left, as on desktop; media_kit hides the centre while buffering.
               primaryButtonBar: const [],
@@ -655,6 +675,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ],
             )
           : MaterialVideoControlsThemeData(
+              bufferingIndicatorBuilder: _noSpinner,
               primaryButtonBar: const [],
               bottomButtonBar: [
                 const MaterialPlayOrPauseButton(),
@@ -974,7 +995,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               // Above the controls and the buffer readout, so all can show at once.
                               bottom:
                                   _controlsHeight +
-                                  (_readout ? Tokens.space * 3 : 0) +
+                                  (_readout || _buffering
+                                      ? Tokens.space * 3
+                                      : 0) +
                                   MediaQuery.paddingOf(context).bottom,
                               left: Tokens.space * 2,
                               right: Tokens.space * 2,
@@ -1005,40 +1028,53 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 },
                               ),
                             ),
-                          // If switched on: buffered seconds vs. the target (above the controls: on them it took Stop's clicks). Hidden under the
+                          // Buffered seconds vs. the target: while buffering always ("Buffering 3 / 8 s"), else if switched
+                          // on ("Buffer 9 / 8 s"). Above the controls: on them it took Stop's clicks. Hidden under the
                           // channel list, which reaches that corner on a phone (the screen check found them overlapping).
-                          if (_readout && !_panel)
+                          if ((_readout || _buffering) && !_panel)
                             Positioned(
                               left: Tokens.space * 2,
                               bottom:
                                   _controlsHeight +
                                   MediaQuery.paddingOf(context).bottom,
-                              child: StreamBuilder<Duration>(
-                                stream: widget.session.player.stream.buffer,
-                                builder: (context, snap) {
-                                  final buffered =
-                                      ((snap.data ?? Duration.zero) -
-                                              widget
-                                                  .session
-                                                  .player
-                                                  .state
-                                                  .position)
-                                          .inSeconds;
-                                  return ValueListenableBuilder<int>(
-                                    valueListenable: adapter.target,
-                                    builder: (context, target, _) => Text(
-                                      l10n.bufferReadout(
-                                        buffered < 0 ? 0 : buffered,
-                                        target,
+                              child: _BufferBuilder(
+                                session: widget.session,
+                                builder: (context, buffered, target) => Text(
+                                  _buffering
+                                      ? l10n.bufferingProgress(buffered, target)
+                                      : l10n.bufferReadout(buffered, target),
+                                  key: Key(
+                                    _buffering
+                                        ? 'player.bufferingLabel'
+                                        : 'player.bufferReadout',
+                                  ),
+                                  style: Theme.of(context).textTheme.labelMedium
+                                      ?.copyWith(color: Colors.white70),
+                                ),
+                              ),
+                            ),
+                          // The buffering bar along the bottom edge, filling toward the target (in place of media_kit's
+                          // spinner). Clicks go through to the controls underneath.
+                          if (_buffering)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              child: IgnorePointer(
+                                child: _BufferBuilder(
+                                  session: widget.session,
+                                  builder: (context, buffered, target) =>
+                                      LinearProgressIndicator(
+                                        key: const Key('player.bufferingBar'),
+                                        value: target > 0
+                                            ? (buffered / target).clamp(
+                                                0.0,
+                                                1.0,
+                                              )
+                                            : null,
+                                        minHeight: 4,
                                       ),
-                                      key: const Key('player.bufferReadout'),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelMedium
-                                          ?.copyWith(color: Colors.white70),
-                                    ),
-                                  );
-                                },
+                                ),
                               ),
                             ),
                           // Centred: the banner is at the bottom (both show when a channel fails right after zapping).
@@ -1668,4 +1704,21 @@ class NextUpCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Rebuilds with the seconds buffered ahead ([bufferedSeconds]) and the buffer's target whenever either changes.
+class _BufferBuilder extends StatelessWidget {
+  const _BufferBuilder({required this.session, required this.builder});
+  final Session session;
+  final Widget Function(BuildContext context, int buffered, int target) builder;
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<Duration>(
+    stream: session.player.stream.buffer,
+    builder: (context, _) => ValueListenableBuilder<int>(
+      valueListenable: session.adapter.target,
+      builder: (context, target, _) =>
+          builder(context, bufferedSeconds(session.player.state), target),
+    ),
+  );
 }

@@ -2,8 +2,6 @@
 // the Balanced preset is applied and a cut live stream comes back by itself (and the recovery is logged).
 // The refused-stream case is hard_error_test.dart (own process).
 // Needs the fault server: `just test-integration` starts it and passes its URL as GERDTV_FAULT_SERVER.
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/player/picture.dart';
 import 'package:gerdtv/player/track_prefs.dart';
@@ -12,15 +10,7 @@ import 'package:gerdtv/src/rust/frb_generated.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit/media_kit.dart';
 
-const faultServer = String.fromEnvironment('GERDTV_FAULT_SERVER');
-
-Future<void> control(String path) async {
-  final client = HttpClient();
-  final res = await (await client.getUrl(Uri.parse('$faultServer$path')))
-      .close();
-  expect(res.statusCode, 200, reason: path);
-  client.close();
-}
+import 'support.dart' show control, faultServer;
 
 /// Polls [check] every 100 ms until it holds or [timeout] passes.
 Future<void> waitFor(

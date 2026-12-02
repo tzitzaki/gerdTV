@@ -72,6 +72,17 @@
   "bufferSmooth": "Smooth (about 30 s)",
   "bufferThisChannel": "Buffer for this channel",
   "bufferUseDefault": "Use the default",
+  "bufferingProgress": "Buffering {buffered} / {target} s",
+  "@bufferingProgress": {
+    "placeholders": {
+      "buffered": {
+        "type": "int"
+      },
+      "target": {
+        "type": "int"
+      }
+    }
+  },
   "cancel": "Cancel",
   "castNone": "No Cast device found on this network.",
   "castNotice": "The device gets the provider's address, which includes your login.",
