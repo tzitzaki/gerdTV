@@ -9,7 +9,7 @@
 - Once per clone: `git config core.hooksPath .githooks` (the pre-push hook: denylist check + `just test-affected`).
 
 ## macOS (for `[MAC]` sessions only)
-Full Xcode (opened once), `brew install rustup just cocoapods`, rustup as above, Flutter as above, then `just mac-check`.
+Full Xcode (opened once), `brew install rustup just cocoapods`, rustup as above, Flutter as above, then `just mac-check` (CI's macos job runs it too; a failure prints gerdTV's newest crash report and its last 10 minutes of system log, `scripts/mac-failure-logs.sh`).
 
 ## Live tests
 `just test-live` runs the opt-in checks against a real Xtream Codes account from `GERDTV_XC_SERVER`, `GERDTV_XC_USER` and `GERDTV_XC_PASS` (and `GERDTV_TMDB_KEY` once TMDB lands). It prints counts and timings only. Never paste its environment anywhere.

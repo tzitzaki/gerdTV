@@ -244,4 +244,6 @@ licences:
 # [MAC] sessions only: build and run the integration tests on a Mac.
 mac-check:
     cd app && flutter build macos --debug
-    scripts/with-fault-server.sh bash -c 'cd app && flutter test integration_test -d macos --reporter expanded --dart-define=GERDTV_SOFTWARE_VIDEO=true --dart-define=GERDTV_FAULT_SERVER="$GERDTV_FAULT_SERVER" --dart-define=GERDTV_MOCK_XC="$GERDTV_MOCK_XC"'
+    # On failure: gerdTV's crash report and system log (scripts/mac-failure-logs.sh), then the failure itself.
+    scripts/with-fault-server.sh bash -c 'cd app && flutter test integration_test -d macos --reporter expanded --dart-define=GERDTV_SOFTWARE_VIDEO=true --dart-define=GERDTV_FAULT_SERVER="$GERDTV_FAULT_SERVER" --dart-define=GERDTV_MOCK_XC="$GERDTV_MOCK_XC"' \
+      || { scripts/mac-failure-logs.sh; exit 1; }
