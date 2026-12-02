@@ -35,6 +35,17 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q clang cmake ninja-build pkg-config libgtk-3-dev libmpv-dev \
             libayatana-appindicator3-dev libsecret-1-dev xvfb xauth just jq
+      # gerdTV's own libmpv, as in ci.yml's linux job (`just ci-linux` runs the harness and the integration tests on
+      # it): restored from the cache main's runs keep warm, built only when the build scripts changed.
+      - id: libmpv
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/libmpv/libgerdmpv.so
+            build/libmpv/libgerdmpv.txt
+          key: libmpv-linux-${{ hashFiles('scripts/build-libmpv.sh', 'scripts/build-libmpv-container.sh') }}
+      - if: steps.libmpv.outputs.cache-hit != 'true'
+        run: scripts/build-libmpv-container.sh build/libmpv
       - run: scripts/ci-install-flutter.sh
       - run: just ci-linux
       - run: just build-linux   # PR CI leaves it to release.yml; the nightly keeps it checked daily
