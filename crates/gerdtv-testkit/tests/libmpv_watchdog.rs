@@ -25,6 +25,8 @@ struct Harness {
     failed: Option<String>,
     reloads: u32,
     health: Vec<(String, bool)>,
+    /// mpv's "Audio device underrun" warnings: sound cutting out without a real pause to buffer.
+    underruns: u32,
 }
 
 impl Harness {
@@ -59,6 +61,7 @@ impl Harness {
             failed: None,
             reloads: 0,
             health: vec![],
+            underruns: 0,
         }
     }
 
@@ -146,6 +149,9 @@ impl Harness {
                         ..
                     }) if text.starts_with("http: HTTP error") => {
                         events.push(PlayerEvent::Error(text.trim().to_string()));
+                    }
+                    Ok(Event::LogMessage { text, .. }) if text.contains("underrun detected") => {
+                        self.underruns += 1;
                     }
                     Ok(Event::LogMessage { prefix, text, .. })
                         if std::env::var("GERDTV_HARNESS_LOG").is_ok() =>
@@ -316,7 +322,9 @@ fn recovers_from_a_live_end_of_file() {
 #[ignore = "libmpv harness: just test-harness"]
 fn plays_through_a_throttled_line_with_a_bigger_buffer() {
     let _serial = serial();
-    // 25 kB/s is below the clip's ~33 kB/s: playback stutters but must not fail or loop reloads.
+    // 25 kB/s is below the clip's ~33 kB/s: playback must not fail or loop reloads, and it pauses to buffer in whole
+    // pauses (mpv's cache-pause, each one in Stream health) instead of stuttering with the sound cutting out. Also
+    // measured at 31 and 32.5 kB/s (94 and 98 % of real time): whole pauses, no underruns.
     let rt = runtime();
     let srv = rt.block_on(FaultServer::start());
     srv.set(Fault::Throttle {
@@ -325,12 +333,21 @@ fn plays_through_a_throttled_line_with_a_bigger_buffer() {
     let mut h = Harness::new(srv.url("/live/slow"), true, BufferPreset::FastZap);
     h.open(false);
     let t = h.playing_for(3.0, Duration::from_secs(60));
+    h.run_for(Duration::from_secs(20));
+    let pauses = h
+        .health
+        .iter()
+        .filter(|(t, ok)| t == "buffer" && *ok)
+        .count();
     println!(
-        "throttled: 3 s played within {:.1} s, {} reload(s)",
+        "throttled: 3 s played within {:.1} s, {} reload(s), {pauses} pause(s) to buffer, {} underrun(s)",
         t.as_secs_f64(),
-        h.reloads
+        h.reloads,
+        h.underruns
     );
     assert!(h.failed.is_none());
+    assert!(pauses >= 1, "paused to buffer: {:?}", h.health);
+    assert_eq!(h.underruns, 0, "sound cut out without a pause");
 }
 
 #[test]
