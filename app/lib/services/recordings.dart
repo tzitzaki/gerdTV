@@ -38,12 +38,21 @@ String recordingFileName(String title, DateTime start) {
   return '${safe.isEmpty ? 'gerdTV' : safe} $when.ts';
 }
 
-/// The connections a start would use against the account's limit (null: unknown, so no check).
+/// Free TV (public broadcasters, Pluto TV; gerdtv_core::free) streams from its own servers, never the provider's.
+bool isFreeTv(String key) => key.startsWith('free:');
+
+/// Whether starting [key] needs a provider connection that the running [recording]s and what is [playing] (item keys)
+/// already hold, against the account's [limit] (null: unknown, so no check). Free TV counts on neither side.
 bool needsConnection({
   required int? limit,
-  required int running,
-  required bool playing,
-}) => limit != null && running + (playing ? 1 : 0) >= limit;
+  required String key,
+  required Iterable<String> recording,
+  required String? playing,
+}) {
+  if (limit == null || isFreeTv(key)) return false;
+  final held = [...recording, ?playing].where((k) => !isFreeTv(k)).length;
+  return held >= limit;
+}
 
 class Recordings extends ChangeNotifier {
   Recordings(this._session);
@@ -145,14 +154,18 @@ class Recordings extends ChangeNotifier {
     try {
       _running = lib.checkRecordings();
     } catch (_) {}
-    for (final r in list()) {
+    final all = list();
+    for (final r in all) {
       if (r.state != 'scheduled' || r.stop <= now || _skipped.contains(r.id)) {
         continue;
       }
       final busy = needsConnection(
         limit: _limit,
-        running: _running,
-        playing: _session.nowPlaying.value != null,
+        key: r.itemKey,
+        recording: all
+            .where((o) => o.state == 'recording')
+            .map((o) => o.itemKey),
+        playing: _session.nowPlaying.value?.key,
       );
       if (r.start > now) {
         if (busy && r.start - now <= 60) {

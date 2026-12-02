@@ -828,6 +828,15 @@ class Session extends ChangeNotifier {
       syncing = false;
       notifyListeners();
     }
+    // Pluto TV's channels (free TV, gerdtv_core::free): after the provider's, never failing the sync; before the
+    // guide refresh, so Pluto's guide (added with its first channels) comes in the same round.
+    try {
+      await lib.syncPluto();
+      generation++;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Pluto TV: $e');
+    }
     await refreshGuide();
     await importSimkl();
   }
@@ -1458,6 +1467,8 @@ class Session extends ChangeNotifier {
   /// live channels the timeshift back buffer (pause/rewind) from settings.
   Future<void> _start(ItemInfo item, Library lib) async {
     final live = item.kind == ItemKind.live;
+    // A Pluto TV channel needs a session before its URL exists (gerdtv_core::free); nothing for anything else.
+    await lib.prepareStream(key: item.key);
     if (live && _avForLive && !_avFailed.contains(item.key)) {
       await _startAv(item, lib);
       return;

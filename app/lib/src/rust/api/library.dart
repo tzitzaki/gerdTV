@@ -204,6 +204,9 @@ abstract class Library implements RustOpaqueInterface {
 
   bool preferHls({required String key});
 
+  /// Call before [stream_url] when playing: a Pluto TV channel needs a fresh session first (gerdtv_core::free).
+  Future<void> prepareStream({required String key});
+
   Future<ProgrammeInfo?> programme({required PlatformInt64 id});
 
   /// Adaptive mode: one step more buffer for this item; returns the new choice.
@@ -388,6 +391,9 @@ abstract class Library implements RustOpaqueInterface {
   });
 
   Future<SyncSummary> sync_();
+
+  /// Fetches Pluto TV's channels into the catalogue; the app calls it after each sync (keeps the old ones on failure).
+  Future<void> syncPluto();
 
   /// Something started playing: search ranks recently watched items first.
   void touchRecent({required String key});

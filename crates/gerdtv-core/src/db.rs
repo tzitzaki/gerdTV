@@ -539,6 +539,9 @@ pub struct NewItem {
     pub rating: Option<f64>,
 }
 
+/// Where the free TV groups start in the categories' order: after any provider's (no provider has a million groups).
+const FREE_POSITION: i64 = 1_000_000;
+
 /// One sync of a profile's catalogue: everything inside one transaction (diff + upsert by key), so readers see the
 /// old catalogue until `finish` commits and an error anywhere leaves it untouched (the transaction rolls back).
 pub struct Sync<'c> {
@@ -619,19 +622,44 @@ impl<'c> Sync<'c> {
         s.tx.commit()
     }
 
-    /// Removes rows the provider no longer has, replaces the categories, commits. Returns rows removed.
+    /// Removes rows the provider no longer has, replaces the categories, commits. Returns rows removed. The free TV
+    /// rows and groups (free.rs, keys and ids starting with `free:`) aren't the provider's: they stay.
     pub fn finish(self) -> Result<usize> {
+        self.replace(false, 0)
+    }
+
+    /// [finish] for free.rs's own write: replaces only the free rows and groups, keeping the provider's. `keep`: a key
+    /// prefix whose rows stay as they are (Pluto unreachable this time). Free groups come after the provider's.
+    pub fn finish_free(self, keep: Option<&str>) -> Result<usize> {
+        if let Some(prefix) = keep {
+            self.tx.execute(
+                "UPDATE items SET seen = ?1 WHERE key LIKE ?2 || '%'",
+                params![self.generation, prefix],
+            )?;
+        }
+        self.replace(true, FREE_POSITION)
+    }
+
+    /// Deletes the stale rows and replaces the categories of one side (the provider's or the free ones), commits.
+    fn replace(self, free: bool, first_position: i64) -> Result<usize> {
         let g = self.generation;
+        // "free" is 1 for the free side: `(key LIKE 'free:%') = ?2` picks that side's rows only.
         self.tx.execute(
-            "DELETE FROM items_fts WHERE rowid IN (SELECT rowid FROM items WHERE seen < ?1)",
-            [g],
+            "DELETE FROM items_fts WHERE rowid IN (SELECT rowid FROM items WHERE seen < ?1 AND (key LIKE 'free:%') = ?2)",
+            params![g, free],
         )?;
-        let removed = self.tx.execute("DELETE FROM items WHERE seen < ?1", [g])?;
-        self.tx.execute("DELETE FROM categories", [])?;
+        let removed = self.tx.execute(
+            "DELETE FROM items WHERE seen < ?1 AND (key LIKE 'free:%') = ?2",
+            params![g, free],
+        )?;
+        self.tx.execute(
+            "DELETE FROM categories WHERE (id LIKE 'free:%') = ?1",
+            [free],
+        )?;
         for (i, (kind, id, name)) in self.categories.iter().enumerate() {
             self.tx.execute(
                 "INSERT OR IGNORE INTO categories (kind, id, name, position) VALUES (?1, ?2, ?3, ?4)",
-                params![*kind as i64, id, name, i as i64],
+                params![*kind as i64, id, name, first_position + i as i64],
             )?;
         }
         crate::groups::apply(&self.tx)?;
