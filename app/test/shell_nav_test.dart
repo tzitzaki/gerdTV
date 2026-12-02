@@ -1,11 +1,16 @@
 // New, because nothing owned the shell's remote navigation: after a section switch the D-pad must still reach a
 // control (focus sat on the shell's own full-window node, where no arrow finds a target: the Shield looked frozen in
 // Settings); and the remote's Back ladder: a section's content → the menu → on Android "press Back again" → exit.
+// Extended: a player closed from outside while it is already leaving never reaches the shell's Back (its loop kept
+// popping, and on Android three pops within 2 s would have closed the app).
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/main.dart' show revealFocus;
+import 'package:gerdtv/screens/player_screen.dart' show closeFromOutside;
 import 'package:gerdtv/screens/settings_screen.dart';
 import 'package:gerdtv/screens/shell.dart';
 import 'package:gerdtv/services/session.dart';
@@ -142,5 +147,47 @@ void main() {
     expect(calls, contains('SystemNavigator.pop'));
     debugDefaultTargetPlatformOverride = null;
     await tester.pumpAndSettle(); // the hint times out
+  });
+
+  testWidgets('a player closed from outside while leaving stays out of Back', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        calls.add(call.method);
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final session = await pump(tester, const Size(1280, 800));
+    // Focus in a section's content, as when a channel was started from a list.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    final rail = find.byType(NavigationRail);
+    expect(focusIn(rail), isFalse);
+    // The player (a plain page here) is leaving when the stream ends from outside.
+    final nav = session.navigatorKey.currentState!;
+    final player = MaterialPageRoute<void>(
+      builder: (_) => const Scaffold(body: Text('player')),
+    );
+    unawaited(nav.push(player));
+    await tester.pumpAndSettle();
+    nav.pop();
+    await tester.pump();
+    await closeFromOutside(nav, player);
+    await tester.pumpAndSettle();
+    expect(find.text('Press Back again to exit'), findsNothing);
+    expect(calls, isNot(contains('SystemNavigator.pop')));
+    expect(focusIn(rail), isFalse, reason: 'the focus stays where it was');
+    debugDefaultTargetPlatformOverride = null;
   });
 }

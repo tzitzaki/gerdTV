@@ -105,6 +105,19 @@ Video playerVideo(
   },
 );
 
+/// Closes [route] and what lies above it (media_kit's fullscreen, a sheet), each by maybePop so media_kit leaves its
+/// native fullscreen too; never a route below it. A route already on its way out (popped, still animating) isn't
+/// active: then nothing is left to close. Without that check the loop went on popping the routes below, and at the
+/// shell each pop is the remote's Back (shell.dart), so on Android a stream ending while the player was leaving
+/// could close the app.
+Future<void> closeFromOutside(NavigatorState nav, Route<dynamic> route) async {
+  // At most a few: fullscreen and a sheet (a pop that is held back must not loop).
+  for (var i = 0; i < 3 && route.isActive && !route.isCurrent; i++) {
+    if (!await nav.maybePop()) return;
+  }
+  if (route.isCurrent) await nav.maybePop();
+}
+
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({super.key, required this.session, required this.item});
   final Session session;
@@ -225,16 +238,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (widget.session.nowPlaying.value != null || _closing || !mounted) return;
     _closing = true;
     final route = ModalRoute.of(context);
-    final nav = Navigator.of(context);
-    // At most a few: fullscreen and a sheet (a pop that is held back must not loop).
-    for (
-      var i = 0;
-      i < 3 && mounted && route != null && !route.isCurrent;
-      i++
-    ) {
-      if (!await nav.maybePop()) return;
-    }
-    if (mounted) await nav.maybePop();
+    if (route != null) await closeFromOutside(Navigator.of(context), route);
   }
 
   void _onFloating() {
