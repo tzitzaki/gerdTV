@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 0.261201.83: Android guides and HTTPS work (from .82), Back in the player, crash fixes; a disk-space warning at session start.
+- Version 0.261202.84: the nightly runs on gerdTV's own libmpv again; a stop during the player's exit can't close the app; flakes report their cause.
 - Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
@@ -30,7 +30,7 @@
 - The TV-layout focus polish; lazy VOD details; the menu bar's tray on Linux.
 
 ## Things to watch
-- Flaky: app_test sometimes doesn't complete (#70, nightly; macOS once in #79, green on rerun); swap_macos_test times out at 30 s in pre-push under load.
+- Flaky: macOS journey after leaving the player (#79, #81): mac-check now prints the crash report and system log; swap_macos_test reports its hang's state.
 - Host memory: web sessions and relay mailboxes (256 boxes, 96 MiB, 10 min; full = 503) end with a restart; a new link or pairing starts over.
 - The host hands browsers the provider's tokenised redirect; if the provider binds it to the host's IP, the page retries the plain address.
 - oxicast is pre-1.0 and pinned exactly: an update may change its API; Cast is checked by hand only (no fake receiver, owner decision).
