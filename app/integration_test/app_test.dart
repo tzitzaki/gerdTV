@@ -67,6 +67,8 @@ void main() {
     tester.platformDispatcher.localesTestValue = [const Locale('en')];
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     final dir = await Directory.systemTemp.createTemp('gerdtv-journey');
+    // Also after a failure: a failed or killed run left its 50 MB folder in /tmp (96 of them filled a disk).
+    addTearDown(() => dir.delete(recursive: true));
     final session = Session(secrets: MemorySecrets(), appDir: dir.path);
     await tester.runAsync(() async {
       await session.start();
@@ -933,7 +935,6 @@ void main() {
     await tester.tap(find.text('Remove'));
     await waitFor(tester, find.text('Welcome to gerdTV'));
     debugPrint('JOURNEY: account removed');
-    await tester.runAsync(() => dir.delete(recursive: true));
     debugPrint('JOURNEY: done');
   });
 }

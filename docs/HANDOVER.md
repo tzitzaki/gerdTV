@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 0.261201.82: guides and every HTTPS call work on Android (system CA folder, no temp folder); Back in the player; Android and iPad crash fixes.
+- Version 0.261201.83: Android guides and HTTPS work (from .82), Back in the player, crash fixes; a disk-space warning at session start.
 - Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.

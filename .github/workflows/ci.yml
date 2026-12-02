@@ -151,6 +151,13 @@ jobs:
       - if: steps.scope.outputs.macos == 'true'
         # The main target on every PR: macOS build + integration tests in the runner's GUI session.
         run: just mac-check
+      # When the journey "did not complete" (the app vanished without a Dart error), macOS's crash report says why.
+      - if: failure() && steps.scope.outputs.macos == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-crash-reports
+          path: ~/Library/Logs/DiagnosticReports/*gerdTV*
+          if-no-files-found: warn
       - if: steps.scope.outputs.macos == 'true'
         # The release's first-install DMG, from this build: the packaging script is checked on every PR.
         run: scripts/macos-dmg.sh app/build/macos/Build/Products/Debug/gerdTV.app "$RUNNER_TEMP/check.dmg"
