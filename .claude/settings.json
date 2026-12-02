@@ -2,7 +2,8 @@
   "hooks": {
     "SessionStart": [
       { "hooks": [{ "type": "command", "command": "date '+[%H:%M]'" }] },
-      { "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/prune-merged-branches.js\"" }] }
+      { "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/prune-merged-branches.js\"" }] },
+      { "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/disk-space.js\"" }] }
     ],
     "PostToolUse": [
       {
