@@ -25,7 +25,9 @@ struct Harness {
     failed: Option<String>,
     reloads: u32,
     health: Vec<(String, bool)>,
-    /// mpv's "Audio device underrun" warnings: sound cutting out without a real pause to buffer.
+    /// mpv's "Audio device underrun" warnings. mpv enters a pause to buffer only after an output underrun
+    /// (playloop.c: `need_wait = demux_underrun && output_underrun`), so one per pause is how a pause starts; more than
+    /// that is sound cutting out without a pause.
     underruns: u32,
 }
 
@@ -323,8 +325,9 @@ fn recovers_from_a_live_end_of_file() {
 fn plays_through_a_throttled_line_with_a_bigger_buffer() {
     let _serial = serial();
     // 25 kB/s is below the clip's ~33 kB/s: playback must not fail or loop reloads, and it pauses to buffer in whole
-    // pauses (mpv's cache-pause, each one in Stream health) instead of stuttering with the sound cutting out. Also
-    // measured at 31 and 32.5 kB/s (94 and 98 % of real time): whole pauses, no underruns.
+    // pauses (mpv's cache-pause, each one in Stream health) instead of stuttering with the sound cutting out: at most
+    // the one underrun that starts each pause (0 on the dev machine, 1 per pause on CI's runner). Also measured at 31
+    // and 32.5 kB/s (94 and 98 % of real time): whole pauses.
     let rt = runtime();
     let srv = rt.block_on(FaultServer::start());
     srv.set(Fault::Throttle {
@@ -347,7 +350,11 @@ fn plays_through_a_throttled_line_with_a_bigger_buffer() {
     );
     assert!(h.failed.is_none());
     assert!(pauses >= 1, "paused to buffer: {:?}", h.health);
-    assert_eq!(h.underruns, 0, "sound cut out without a pause");
+    assert!(
+        h.underruns as usize <= pauses,
+        "sound cut out without a pause: {} underruns, {pauses} pauses",
+        h.underruns
+    );
 }
 
 #[test]
