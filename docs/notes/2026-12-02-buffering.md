@@ -12,3 +12,9 @@ Started 21:22. Owner wants: a stalling stream pauses to buffer (no choppy pictur
 
 ## Open
 - AVPlayer halting when floating / coming back: deferred by the owner, goes to HANDOVER open work.
+
+## Progress
+- 22:28 Committed: watchdog health, bar + label, docs, journey + screen-check steps. Green: denylist, fmt, clippy,
+  analyze, just test (Rust 9 min, Flutter 8.5 min), harness (154 s), licences, screens_test alone (8.6 min).
+- The app journey failed locally at `player.behind` (and with main's player screen even at "no playback"): load 28–31
+  from other sessions. Next: rerun `just test-integration` and `just bench` once the load is low, then PR.
