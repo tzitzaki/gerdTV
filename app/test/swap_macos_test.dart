@@ -66,11 +66,27 @@ Future<int> swap(
       '-p',
       '$waitedFor',
     ]);
+    // The script itself and what it runs at the moment (its log's last step says where it is); `ps -A` and a
+    // filter here, as macOS's ps has no --ppid.
+    final all = await Process.run('ps', [
+      '-A',
+      '-o',
+      'pid,ppid,stat,etime,args',
+    ]);
+    final scriptPs = (all.stdout as String)
+        .split('\n')
+        .where((l) {
+          final f = l.trim().split(RegExp(r'\s+'));
+          return f.length > 1 &&
+              (f[0] == '${script.pid}' || f[1] == '${script.pid}');
+        })
+        .join('\n');
     script.kill();
     app?.kill();
     final log = File('${root.path}/swap.log');
     fail(
       'swap still running after ${swapLimit.inSeconds} s; waited-for pid $waitedFor:\n${ps.stdout}'
+      'the script and its children:\n$scriptPs'
       'swap.log:\n${log.existsSync() ? log.readAsStringSync() : '(none)'}',
     );
   }
