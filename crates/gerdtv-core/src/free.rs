@@ -71,6 +71,12 @@ pub const PUBLIC_DE: &[(&str, &str, &str)] = &[
         "arte",
         "https://artesimulcast.akamaized.net/hls/live/2030993/artelive_de/index.m3u8",
     ),
+    // arte's French feed too (French sound and programme); "(FR)" lets French guides match it, not German ones.
+    (
+        "artefr",
+        "arte (FR)",
+        "https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/index.m3u8",
+    ),
     (
         "kika",
         "KiKA",

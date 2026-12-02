@@ -41,6 +41,7 @@ Item kinds are stored as numbers: 0 live, 1 movie, 2 episode, 3 series (never re
 ## Keys
 - Xtream Codes: `live:<stream_id>`, `movie:<stream_id>`, `series:<series_id>`.
 - M3U: the same forms when the URL has the Xtream Codes path (`…/live/<user>/<pass>/<id>.ts`), otherwise `url:<FNV-1a 64 of the credential-free URL>`.
+- Free TV (gerdtv_core::free): `free:de:<channel>` (the URL stored in the row) and `free:pluto:<Pluto channel id>` (the URL built at play time from a session); their groups `free:de` and `free:pluto` sort after the provider's, and a provider sync keeps the `free:` rows and groups (free.rs replaces them itself).
 - User data refers to items only by key, so a re-sync never orphans favourites or recents (sync-ready for a later hub).
 
 ## Export and import

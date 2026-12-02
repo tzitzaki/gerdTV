@@ -463,3 +463,49 @@ async fn live_tmdb_matching() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Free TV (gerdtv_core::free): every public broadcaster's playlist answers, and Pluto's channels list and play.
+/// Fetches playlists only (no stream is read). A failing public channel: its broadcaster moved the URL (fix PUBLIC_DE).
+#[tokio::test]
+#[ignore = "needs the internet: just test-live"]
+async fn live_free_tv() {
+    use gerdtv_core::free;
+    let http = gerdtv_core::net::client_builder().build().unwrap();
+    let playlist = |url: String| {
+        let http = http.clone();
+        async move {
+            let body = http.get(&url).send().await.ok()?.text().await.ok()?;
+            body.starts_with("#EXTM3U").then_some(())
+        }
+    };
+    let mut broken = Vec::new();
+    for (id, _, url) in free::PUBLIC_DE {
+        if playlist(url.to_string()).await.is_none() {
+            broken.push(*id);
+        }
+    }
+    println!(
+        "public TV: {} of {} answer",
+        free::PUBLIC_DE.len() - broken.len(),
+        free::PUBLIC_DE.len()
+    );
+    assert!(broken.is_empty(), "no playlist from: {broken:?}");
+
+    let conn = std::sync::Mutex::new(db::open(std::path::Path::new(":memory:")).unwrap());
+    free::sync(&conn).await.unwrap();
+    let key: String = conn
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT key FROM items WHERE key LIKE 'free:pluto:%' LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .expect("Pluto TV listed no channel");
+    free::prepare(&key).await.unwrap();
+    assert!(
+        playlist(free::pluto_url(&key).unwrap()).await.is_some(),
+        "Pluto TV's stream answers"
+    );
+    println!("Pluto TV: channels listed, one plays");
+}
