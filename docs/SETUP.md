@@ -9,7 +9,7 @@
 - Once per clone: `git config core.hooksPath .githooks` (the pre-push hook: denylist check + `just test-affected`).
 
 ## macOS (for `[MAC]` sessions only)
-Full Xcode (opened once), `brew install rustup just cocoapods`, rustup as above, Flutter as above, then `just mac-check`.
+Full Xcode (opened once), `brew install rustup just cocoapods`, rustup as above, Flutter as above, then `just mac-check` (CI's macos job runs it too; a failure prints gerdTV's newest crash report and its last 10 minutes of system log, `scripts/mac-failure-logs.sh`).
 
 ## Live tests
 `just test-live` runs the opt-in checks against a real Xtream Codes account from `GERDTV_XC_SERVER`, `GERDTV_XC_USER` and `GERDTV_XC_PASS` (and `GERDTV_TMDB_KEY` once TMDB lands). It prints counts and timings only. Never paste its environment anywhere.
@@ -22,6 +22,6 @@ Full Xcode (opened once), `brew install rustup just cocoapods`, rustup as above,
 
 ## CI
 - `.github/workflows/ci.yml` on every pull request push (a newer push cancels the older run): jobs `linux` (fmt, clippy, Rust tests, libmpv harnesses, analyze, Flutter tests, licences, integration tests under Xvfb), `libmpv-apple` (gerdTV's own libmpv for macOS and iOS, built when its script changes, also on pushes to main), `macos` (after it: macOS build with it embedded + integration tests, DMG, iOS compile; on failure the app's crash reports as the artifact `macos-crash-reports`), `android` (debug APK; when its scripts change, gerdTV's own Android libmpv is built and played on an emulator). Each job runs only the areas the change touches, from `scripts/ci-scope.sh` (the pre-push hook uses the same map): `*.md` and a wrap-up's version bump run only the repo rules; `crates/` runs everything; Dart in `app/` skips the Rust checks; `app/linux`, `app/macos` and `app/ios`, `app/android` run only their platform; unknown paths run everything. The Linux release build is left to `release.yml` and the nightly. Pushes to `main` run `android`, which saves its Gradle, pub and cargo cache where release tags can restore it (`release.yml` restores it before the APK build), and `warm-caches`, which saves the libmpv and linux caches where new branches restore them.
-- `.github/workflows/nightly.yml` (02:30 UTC + manual): everything long: the linux CI job's checks, the Linux release build, `just soak` (30 min of random faults), the full-scale guide import budget and `just bench`.
+- `.github/workflows/nightly.yml` (02:30 UTC + manual): everything long: the linux CI job's checks (gerdTV's own libmpv restored from main's cache first, as in that job), the Linux release build, `just soak` (30 min of random faults), the full-scale guide import budget and `just bench`.
 - Hardening: only `ubuntu-latest`/`macos-latest` (free standard runners); only GitHub-owned actions pinned by commit SHA; `permissions: contents: read` by default; `pull_request`, never `pull_request_target`; no secrets outside the `release` environment. `just test-docs` enforces the runner and action rules.
 - Flutter is installed in CI by cloning the pinned tag (no third-party setup action); the Rust toolchain comes from `rust-toolchain.toml` via the runner's rustup.

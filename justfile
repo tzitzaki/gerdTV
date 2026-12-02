@@ -89,11 +89,14 @@ test-harness-gerdmpv: _gerdmpv-links
 # first proof that the plugin really resolves it, so a silent fallback to the system's libmpv can't pass.
 test-integration-gerdmpv: _gerdmpv-links
     cd app && flutter build linux --debug >/dev/null
-    LD_LIBRARY_PATH="$PWD/build/libmpv/as-system" ldd app/build/linux/x64/debug/bundle/lib/libmedia_kit_video_plugin.so \
-      | grep -q "libmpv.so.2 => $PWD/build/libmpv/as-system/" || { echo "the video plugin doesn't resolve libgerdmpv"; exit 1; }
+    resolved="$(LD_LIBRARY_PATH="$PWD/build/libmpv/as-system" ldd app/build/linux/x64/debug/bundle/lib/libmedia_kit_video_plugin.so | grep libmpv)"; \
+      grep -q "libmpv.so.2 => $PWD/build/libmpv/as-system/" <<<"$resolved" || { echo "the video plugin doesn't resolve libgerdmpv: $resolved"; exit 1; }
     LD_LIBRARY_PATH="$PWD/build/libmpv/as-system" just test-integration
 
+# The links need the library itself (just libmpv; CI restores it from its cache before `just ci-linux`): without it
+# they point nowhere and everything silently loads the system's libmpv.
 _gerdmpv-links:
+    @test -f build/libmpv/libgerdmpv.so || { echo "build/libmpv/libgerdmpv.so is missing: run just libmpv (CI: its libmpv cache step)"; exit 1; }
     mkdir -p build/libmpv/as-system
     ln -sfn ../libgerdmpv.so build/libmpv/as-system/libmpv.so.2
     ln -sfn ../libgerdmpv.so build/libmpv/as-system/libmpv.so
@@ -244,4 +247,6 @@ licences:
 # [MAC] sessions only: build and run the integration tests on a Mac.
 mac-check:
     cd app && flutter build macos --debug
-    scripts/with-fault-server.sh bash -c 'cd app && flutter test integration_test -d macos --reporter expanded --dart-define=GERDTV_SOFTWARE_VIDEO=true --dart-define=GERDTV_FAULT_SERVER="$GERDTV_FAULT_SERVER" --dart-define=GERDTV_MOCK_XC="$GERDTV_MOCK_XC"'
+    # On failure: gerdTV's crash report and system log (scripts/mac-failure-logs.sh), then the failure itself.
+    scripts/with-fault-server.sh bash -c 'cd app && flutter test integration_test -d macos --reporter expanded --dart-define=GERDTV_SOFTWARE_VIDEO=true --dart-define=GERDTV_FAULT_SERVER="$GERDTV_FAULT_SERVER" --dart-define=GERDTV_MOCK_XC="$GERDTV_MOCK_XC"' \
+      || { scripts/mac-failure-logs.sh; exit 1; }

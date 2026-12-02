@@ -1,8 +1,11 @@
 // New, because nothing owned the macOS update swap: it waits until gerdTV has quit, installs the new bundle, and
 // puts the old one back when copying fails; extended: the download is deleted once installed, kept after a failure;
 // extended: gerdTV starts again only when Install and restart asked for it (the "reopen" file), not after a quit;
-// extended: an ended gerdTV that nobody reaped yet (a zombie) counts as quit (the wait has no time limit any more).
+// extended: an ended gerdTV that nobody reaped yet (a zombie) counts as quit (the wait has no time limit any more);
+// extended: a swap that doesn't end within [swapLimit] fails with the script's log and the waited-for process's state
+// (a 30 s timeout was seen twice in the pre-push hook under load and never reproduced: the next one names its cause).
 // Run on any platform with cp standing in for ditto.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -23,6 +26,9 @@ Future<(Directory, String)> setUp(String version) async {
   return (root, '${root.path}/Applications/gerdTV.app');
 }
 
+/// A swap takes about 2 s (the stand-in's life); far more means the script's wait didn't end.
+const swapLimit = Duration(seconds: 20);
+
 Future<int> swap(
   Directory root,
   String old, {
@@ -33,11 +39,12 @@ Future<int> swap(
   if (reopen) File('${root.path}/reopen').writeAsStringSync('');
   // A stand-in for gerdTV that quits after 2 s: the swap must wait for it.
   final app = pid == null ? await Process.start('sleep', ['2']) : null;
-  final r = await Process.run(
+  final waitedFor = pid ?? app!.pid;
+  final script = await Process.start(
     'bash',
     [
       '${root.path}/swap-macos.sh',
-      '${pid ?? app!.pid}',
+      '$waitedFor',
       old,
       '${root.path}/new/gerdTV.app',
       '${root.path}/Downloads/gerdTV-macos.zip',
@@ -48,7 +55,25 @@ Future<int> swap(
       'GERDTV_OPEN': 'touch ${root.path}/opened',
     },
   );
-  return r.exitCode;
+  try {
+    return await script.exitCode.timeout(swapLimit);
+  } on TimeoutException {
+    // Debugging aid: what the script was waiting for (`ps` state Z = a zombie, which counts as quit) and what it
+    // logged. The script and the stand-in are ended so the next test starts clean.
+    final ps = await Process.run('ps', [
+      '-o',
+      'pid,stat,etime,args',
+      '-p',
+      '$waitedFor',
+    ]);
+    script.kill();
+    app?.kill();
+    final log = File('${root.path}/swap.log');
+    fail(
+      'swap still running after ${swapLimit.inSeconds} s; waited-for pid $waitedFor:\n${ps.stdout}'
+      'swap.log:\n${log.existsSync() ? log.readAsStringSync() : '(none)'}',
+    );
+  }
 }
 
 void main() {
@@ -101,15 +126,7 @@ void main() {
           .trim(),
     );
     await Future<void>.delayed(const Duration(milliseconds: 500));
-    expect(
-      await swap(
-        root,
-        old,
-        copy: 'cp -R',
-        pid: zombie,
-      ).timeout(const Duration(seconds: 10)),
-      0,
-    );
+    expect(await swap(root, old, copy: 'cp -R', pid: zombie), 0);
     expect(File('$old/Contents/version').readAsStringSync(), 'v2');
   });
 
