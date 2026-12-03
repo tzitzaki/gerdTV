@@ -2,12 +2,21 @@
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gerdtv/src/rust/api/library.dart' show setPlutoBootUrl;
+import 'package:gerdtv/src/rust/frb_generated.dart';
 import 'package:material_ui/material_ui.dart';
 
 // The one in-memory Secrets, shared with the widget tests.
 export '../test/support/memory_secrets.dart';
 
 const mockXc = String.fromEnvironment('GERDTV_MOCK_XC');
+
+/// Loads the core for a test file. Pluto TV (free TV, gerdtv_core::free) is pointed at the mock panel, which refuses
+/// it: the tests' catalogue and guide sources stay the mock's, and no test reaches Pluto over the network.
+Future<void> initCore() async {
+  await RustLib.init();
+  setPlutoBootUrl(url: '$mockXc/no-pluto');
+}
 
 /// Pumps frames in real time until [found] appears.
 Future<void> waitFor(

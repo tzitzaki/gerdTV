@@ -185,6 +185,16 @@ struct Session {
 /// One session per process, shared by every profile (Pluto's channels don't depend on the provider).
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 
+/// Where Pluto's boot call goes; None: Pluto's own. Tests point it at their mock (no real network in tests).
+static BOOT_URL: Mutex<Option<String>> = Mutex::new(None);
+
+/// Points Pluto's boot call at `url` for this process (the integration tests' mock panel, which refuses it, so the
+/// tests run without Pluto and without the network). Drops the cached session.
+pub fn set_boot_url(url: &str) {
+    *BOOT_URL.lock().unwrap() = Some(url.to_string());
+    *SESSION.lock().unwrap() = None;
+}
+
 /// Pluto expects a device id; a random one per process (never anything about the device).
 fn device_id() -> &'static str {
     static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -230,7 +240,9 @@ async fn session() -> Result<Boot, FreeError> {
         return Ok(s.boot.clone());
     }
     let id = device_id();
-    let boot: Boot = get_json(client()?.get("https://boot.pluto.tv/v4/start").query(&[
+    let url = BOOT_URL.lock().unwrap().clone();
+    let url = url.as_deref().unwrap_or("https://boot.pluto.tv/v4/start");
+    let boot: Boot = get_json(client()?.get(url).query(&[
         ("appName", "web"),
         ("appVersion", "8.0.0"),
         ("deviceVersion", "1"),

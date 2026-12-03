@@ -67,6 +67,11 @@ Future<void> deleteProfile({required String dir, required String id}) =>
 Future<void> discardProfile({required String dir, required String id}) =>
     RustLib.instance.api.crateApiLibraryDiscardProfile(dir: dir, id: id);
 
+/// Points Pluto TV's boot call elsewhere for this process (gerdtv_core::free): the integration tests use their mock
+/// panel, so they never reach Pluto over the network.
+void setPlutoBootUrl({required String url}) =>
+    RustLib.instance.api.crateApiLibrarySetPlutoBootUrl(url: url);
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Library>>
 abstract class Library implements RustOpaqueInterface {
   Future<void> addGuideUrl({required String url});

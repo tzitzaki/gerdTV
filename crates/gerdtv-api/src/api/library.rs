@@ -402,6 +402,13 @@ fn refs(v: Vec<(String, String)>) -> Vec<ChannelRef> {
 #[flutter_rust_bridge::frb(opaque)]
 pub struct Library(core::Library);
 
+/// Points Pluto TV's boot call elsewhere for this process (gerdtv_core::free): the integration tests use their mock
+/// panel, so they never reach Pluto over the network.
+#[flutter_rust_bridge::frb(sync)]
+pub fn set_pluto_boot_url(url: String) {
+    gerdtv_core::free::set_boot_url(&url);
+}
+
 impl Library {
     /// Opens a profile's cached catalogue at once; `secrets` from secure storage (see gerdtv_core::library).
     pub fn open(dir: String, profile_id: String, secrets: Vec<String>) -> Result<Library, String> {

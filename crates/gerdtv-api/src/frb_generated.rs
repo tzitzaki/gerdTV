@@ -44,7 +44,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1502468981;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -304053251;
 
 // Section: executor
 
@@ -6788,6 +6788,38 @@ fn wire__crate__api__library__set_app_setting_impl(
         },
     )
 }
+fn wire__crate__api__library__set_pluto_boot_url_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "set_pluto_boot_url",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_url = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>({
+                    crate::api::library::set_pluto_boot_url(api_url);
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__tracking__simkl_history_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -9225,17 +9257,17 @@ fn pde_ffi_dispatcher_primary_impl(
         137 => wire__crate__api__premiumize__pm_folder_impl(port, ptr, rust_vec_len, data_len),
         138 => wire__crate__api__premiumize__pm_transfers_impl(port, ptr, rust_vec_len, data_len),
         140 => wire__crate__api__library__save_profile_impl(port, ptr, rust_vec_len, data_len),
-        142 => wire__crate__api__tracking__simkl_history_impl(port, ptr, rust_vec_len, data_len),
-        143 => wire__crate__api__subtitles__subs_download_impl(port, ptr, rust_vec_len, data_len),
-        144 => wire__crate__api__subtitles__subs_login_impl(port, ptr, rust_vec_len, data_len),
-        145 => wire__crate__api__subtitles__subs_search_impl(port, ptr, rust_vec_len, data_len),
-        147 => {
+        143 => wire__crate__api__tracking__simkl_history_impl(port, ptr, rust_vec_len, data_len),
+        144 => wire__crate__api__subtitles__subs_download_impl(port, ptr, rust_vec_len, data_len),
+        145 => wire__crate__api__subtitles__subs_login_impl(port, ptr, rust_vec_len, data_len),
+        146 => wire__crate__api__subtitles__subs_search_impl(port, ptr, rust_vec_len, data_len),
+        148 => {
             wire__crate__api__tracking__track_device_poll_impl(port, ptr, rust_vec_len, data_len)
         }
-        148 => {
+        149 => {
             wire__crate__api__tracking__track_device_start_impl(port, ptr, rust_vec_len, data_len)
         }
-        149 => wire__crate__api__tracking__track_scrobble_impl(port, ptr, rust_vec_len, data_len),
+        150 => wire__crate__api__tracking__track_scrobble_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -9320,7 +9352,8 @@ fn pde_ffi_dispatcher_sync_impl(
         133 => wire__crate__api__update__phone_file_impl(ptr, rust_vec_len, data_len),
         139 => wire__crate__api__update__release_page_impl(ptr, rust_vec_len, data_len),
         141 => wire__crate__api__library__set_app_setting_impl(ptr, rust_vec_len, data_len),
-        146 => wire__crate__api__playback__timeshift_options_impl(ptr, rust_vec_len, data_len),
+        142 => wire__crate__api__library__set_pluto_boot_url_impl(ptr, rust_vec_len, data_len),
+        147 => wire__crate__api__playback__timeshift_options_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

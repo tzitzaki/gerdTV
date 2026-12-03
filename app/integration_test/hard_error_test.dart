@@ -6,7 +6,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/player/watchdog_adapter.dart';
-import 'package:gerdtv/src/rust/frb_generated.dart';
+
+import 'support.dart' show initCore;
+
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit/media_kit.dart';
 
@@ -26,7 +28,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized().defaultTestTimeout =
       const Timeout(Duration(minutes: 5));
   setUpAll(() async {
-    await RustLib.init();
+    await initCore();
     MediaKit.ensureInitialized();
   });
 

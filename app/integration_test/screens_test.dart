@@ -17,7 +17,6 @@ import 'package:gerdtv/screens/player_screen.dart';
 import 'package:gerdtv/theme.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
-import 'package:gerdtv/src/rust/frb_generated.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
@@ -176,7 +175,7 @@ void main() {
   late Directory dir;
   late Session session;
   setUpAll(() async {
-    await RustLib.init();
+    await initCore();
     MediaKit.ensureInitialized();
     dir = await Directory.systemTemp.createTemp('gerdtv-screens');
     session = Session(secrets: MemorySecrets(), appDir: dir.path);
