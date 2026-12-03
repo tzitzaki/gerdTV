@@ -226,7 +226,18 @@ void main() {
       await waitFor(tester, find.byType(ListTile));
       await checkScreen(tester, form, 'live', size);
 
-      // A group in each list mode (the guide's now/next shows in the list mode once imported).
+      // A group in each list mode, with the guide's now/next: wait for the background guide import first, else rows
+      // grow under the Tab check as programmes arrive and the focused row slides out of view.
+      final end = DateTime.now().add(const Duration(seconds: 30));
+      while (session.guideGeneration == guideBefore) {
+        if (DateTime.now().isAfter(end)) {
+          fail('$form: the guide never imported');
+        }
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 200)),
+        );
+      }
+      await tester.pumpAndSettle();
       await tapReady(tester, find.byType(ListTile));
       await waitFor(tester, find.byType(ItemRow).hitTestable());
       for (final mode in ['list', 'tiles', 'largeTiles', 'compact']) {
@@ -286,17 +297,8 @@ void main() {
         await checkScreen(tester, form, name, size);
       }
 
-      // Search in Live TV: channels from every group, matching groups, programmes below (searched when the query
-      // changes: wait for the background guide import first). Movies: tiles with each one's group.
-      final end = DateTime.now().add(const Duration(seconds: 30));
-      while (session.guideGeneration == guideBefore) {
-        if (DateTime.now().isAfter(end)) {
-          fail('$form: the guide never imported');
-        }
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 200)),
-        );
-      }
+      // Search in Live TV: channels from every group, matching groups, programmes below (the guide imported above).
+      // Movies: tiles with each one's group.
       await section('TV');
       await tester.enterText(find.byKey(const Key('search.live')), 'sport');
       await waitFor(tester, find.byType(ItemRow).hitTestable());
