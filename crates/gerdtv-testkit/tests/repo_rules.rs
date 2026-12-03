@@ -126,8 +126,9 @@ fn ci_scope_maps_changes_to_areas() {
     let all = "rust flutter linux macos android rules";
     let app = "flutter linux macos android";
     // (files written on the branch, areas expected on)
-    let bump = manifest("0.261124.60", "1.0.1");
-    let lock = "[[package]]\nname = \"gerdtv-core\"\nversion = \"0.261124.60\"\n";
+    // The bump also moves the major (0 → 1): any major counts as gerdTV's own version.
+    let bump = manifest("1.261124.60", "1.0.1");
+    let lock = "[[package]]\nname = \"gerdtv-core\"\nversion = \"1.261124.60\"\n";
     let dep = manifest("0.261123.52", "1.0.2");
     let cases: Vec<(Vec<(&str, &str)>, &str)> = vec![
         (vec![("docs/SPEC.md", "x")], "rules"),
@@ -137,7 +138,7 @@ fn ci_scope_maps_changes_to_areas() {
                 ("Cargo.lock", lock),
                 (
                     "app/pubspec.yaml",
-                    "name: gerdtv\nversion: 0.261124.60+60\n",
+                    "name: gerdtv\nversion: 1.261124.60+60\n",
                 ),
                 ("docs/HANDOVER.md", "x"),
             ],
@@ -562,7 +563,7 @@ fn release_notes_skip_tags_without_a_release() {
     merge(
         4,
         Some("v0.3"),
-        &["Feature A", "Feature B", "Version 0.261124.4"],
+        &["Feature A", "Feature B", "Version 1.261124.4"],
     );
     let out = std::process::Command::new(repo_root().join("scripts/release-notes.sh"))
         .arg("v0.3")

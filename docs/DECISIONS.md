@@ -73,7 +73,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - CI only on GitHub's free standard runners (`ubuntu-latest`, `macos-latest`); no self-hosted or larger runners.
 - One branch and PR per session, features as commits, the wrap-up as its last commit; CI runs only the areas a change touches; the draft PR is opened only once `just ready` is green (branch pushes start no CI), the wrap-up pushed right after.
 - macOS releases ship a DMG for the first install and keep the zip for the in-app updater.
-- Releases: one per wrap-up from `release.yml`; macOS signed with a stable self-signed certificate; Android with the release keystore; an unsigned iOS IPA; a signed `latest.json` for the in-app updater.
+- Releases: one per wrap-up from `release.yml`, versioned `1.YYMMDD.<PR#>` (the owner moved the major from 0 to 1); macOS signed with a stable self-signed certificate; Android with the release keystore; an unsigned iOS IPA; a signed `latest.json` for the in-app updater.
 - No automated installs on the owner's devices; the owner installs every first copy.
 - The logo is drawn in code, the user picks it in Settings, and the pick switches the launcher icon on Android and iOS and the Dock or window icon on macOS and Linux.
 - Look: cinematic (edge-to-edge posters, a blurred backdrop for series, tiles lift on focus, skeleton loading, pictures fade in); motion about 220 ms: wide windows fade with a slight zoom, phones slide with swipe-back, none with reduced motion.

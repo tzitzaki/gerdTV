@@ -19,7 +19,7 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// This binary's version (the workspace's, 0.YYMMDD.<PR#>; the same as the release tag without the v).
+/// This binary's version (the workspace's, 1.YYMMDD.<PR#>; the same as the release tag without the v).
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn usage() -> ! {

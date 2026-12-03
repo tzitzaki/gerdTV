@@ -27,11 +27,11 @@ else
   changed="$( (git diff --name-only "${range[@]}"; if [[ $worktree == 1 ]]; then git ls-files --others --exclude-standard; fi) | sort -u)"
   echo "changed files:" >&2; sed 's/^/  /' <<<"$changed" >&2
   [[ -z "$changed" ]] && all
-  # A wrap-up's version bump: every changed line in the file is gerdTV's own version 0.YYMMDD.<PR#> (a dependency's
+  # A wrap-up's version bump: every changed line in the file is gerdTV's own version MAJOR.YYMMDD.<PR#> (a dependency's
   # version never has a six-digit minor), so the file counts like a doc.
   version_only() {
     ! git diff -U0 "${range[@]}" -- "$1" | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ' \
-      | grep -qvE '^[-+]version( = "|: )0\.[0-9]{6}\.[0-9]+'
+      | grep -qvE '^[-+]version( = "|: )[0-9]+\.[0-9]{6}\.[0-9]+'
   }
   while IFS= read -r f; do
     case "$f" in

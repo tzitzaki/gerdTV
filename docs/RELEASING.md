@@ -1,11 +1,11 @@
 # Releasing
 
 ## Versions
-`0.YYMMDD.<PR#>`: the date of the wrap-up and the number of the PR that carries it (the session's PR). In `Cargo.toml` (workspace) and `app/pubspec.yaml` as `0.YYMMDD.<PR#>+<PR#>`, so Android's versionCode and iOS's build number always grow. The major stays 0 until the owner changes it.
+`1.YYMMDD.<PR#>`: the date of the wrap-up and the number of the PR that carries it (the session's PR). In `Cargo.toml` (workspace) and `app/pubspec.yaml` as `1.YYMMDD.<PR#>+<PR#>`, so Android's versionCode and iOS's build number always grow. The major is 1 until the owner changes it.
 
 ## Flow
 1. The session PR's last commit sets the version and rewrites `docs/HANDOVER.md`; the PR merges like any other (CI runs only the repo rules for a wrap-up on its own: `scripts/ci-scope.sh`).
-2. Tag the merge commit `v0.YYMMDD.<PR#>` and push the tag. `.github/workflows/release.yml` runs.
+2. Tag the merge commit `v1.YYMMDD.<PR#>` and push the tag. `.github/workflows/release.yml` runs.
 3. `gh run watch`, then `just verify-release <tag>`: downloads the release, checks every asset's size and SHA-256 and the manifest signature.
 
 ## What release.yml builds
