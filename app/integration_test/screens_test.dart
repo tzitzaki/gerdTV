@@ -1,7 +1,7 @@
 // The shared screen check (CLAUDE.md "Tests"): every screen, once per form factor (phone, desktop, TV), against
 // the mock panel. Per screen: no exception (overflows are exceptions), no text below the readable size, no two
-// texts drawn over each other (only what clipping leaves visible counts), and Tab moves focus only to controls
-// inside the window. A screenshot of each screen goes to GERDTV_SCREENS_DIR (`just test-integration` sets
+// texts drawn over each other (only what clipping and covering leave visible counts), and Tab moves focus only to
+// controls inside the window. A screenshot of each screen goes to GERDTV_SCREENS_DIR (`just test-integration` sets
 // ~/gerdTV-screens/<branch>/) for a look by eye.
 // Debugging: a failure names the form factor and the screen; the screenshot shows the state it saw.
 import 'dart:io';
@@ -68,13 +68,27 @@ Rect drawnRect(RenderBox box) {
 
 List<(Rect, double, String)> visibleTexts(WidgetTester tester, Size window) {
   final out = <(Rect, double, String)>[];
-  for (final e in find.byType(RichText).hitTestable().evaluate()) {
+  for (final e in find.byType(RichText).evaluate()) {
     final rp = e.renderObject! as RenderParagraph;
     if (!rp.attached || !rp.hasSize || rp.size.isEmpty) continue;
-    final text = rp.text.toPlainText().trim();
+    final plain = rp.text.toPlainText();
+    final text = plain.trim();
     if (text.isEmpty) continue; // icons are glyphs in RichText too, but carry no plain text worth checking
-    final rect = drawnRect(rp);
+    // Where the glyphs are, not the whole box (a full-width title is mostly empty space).
+    final glyphs = rp
+        .getBoxesForSelection(
+          TextSelection(baseOffset: 0, extentOffset: plain.length),
+        )
+        .map((b) => b.toRect())
+        .fold<Rect?>(null, (u, r) => u?.expandToInclude(r) ?? r);
+    if (glyphs == null) continue;
+    final rect = drawnRect(rp)
+        .intersect(MatrixUtils.transformRect(rp.getTransformTo(null), glyphs));
     if (rect.isEmpty || !(Offset.zero & window).overlaps(rect)) continue;
+    // Covered by something drawn on top (the TV menu while open, a dialog's barrier): not visible, so not checked.
+    final hit = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(hit, rect.center, tester.view.viewId);
+    if (!hit.path.any((entry) => entry.target == rp)) continue;
     var size = double.infinity;
     rp.text.visitChildren((span) {
       final f = span.style?.fontSize;
