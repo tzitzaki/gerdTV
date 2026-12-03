@@ -476,15 +476,23 @@ class _GuideScreenState extends State<GuideScreen> {
                 onOpen: (p) => _openProgramme(p, _channels[i]),
               ),
             ),
+            // The now line: the accent with a 1 px surface-coloured edge on each side. It always crosses the running
+            // programmes, whose fill (the accent's container) can be as light or dark as the accent itself (1.3:1 on
+            // dark gold); against its own edge (accent on surface) it keeps at least 3:1 in every theme (theme_test.dart).
             if (nowX != null)
               Positioned(
-                left: nowX,
+                left: nowX - 1,
                 top: 0,
                 bottom: 0,
                 child: IgnorePointer(
                   child: Container(
-                    width: 2,
-                    color: Theme.of(context).colorScheme.primary,
+                    key: const Key('guide.now'),
+                    width: 4,
+                    padding: const EdgeInsets.symmetric(horizontal: 1),
+                    color: Theme.of(context).colorScheme.surface,
+                    child: ColoredBox(
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
                   ),
                 ),
               ),

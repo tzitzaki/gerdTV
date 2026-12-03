@@ -1,8 +1,10 @@
 // New, because nothing owned the theme's contrast (owner decision: every accent, both brightnesses, neutral or tinted
 // surfaces, pure black): text on surfaces and on the accent stays at WCAG AA (4.5:1), and the accent stands out from
-// the background (3:1, for focus rings, the now line and selected states).
+// the background (3:1, for focus rings, the now line and selected states); extended: the favourite star on its dark
+// disc (3:1).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/screens/app_logo.dart';
+import 'package:gerdtv/screens/list_modes.dart';
 import 'package:gerdtv/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -45,11 +47,23 @@ void main() {
               greaterThanOrEqualTo(4.5),
               reason: what,
             );
+            // Also the guide's now line against its surface-coloured edge.
             expect(
               contrast(s.primary, s.surface),
               greaterThanOrEqualTo(3),
               reason: what,
             );
+            // The favourite star on its dark disc (60 % black), over a white or a black poster.
+            for (final under in [Colors.white, Colors.black]) {
+              expect(
+                contrast(
+                  FavouriteMark.starColour(s),
+                  Color.alphaBlend(const Color(0x99000000), under),
+                ),
+                greaterThanOrEqualTo(3),
+                reason: 'the favourite star, $what',
+              );
+            }
           }
         }
       }
