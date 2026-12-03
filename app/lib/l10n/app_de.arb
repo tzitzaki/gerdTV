@@ -34,6 +34,7 @@
   "bufferSmooth": "Ruhig (ca. 30 s)",
   "bufferThisChannel": "Puffer für diesen Sender",
   "bufferUseDefault": "Standard verwenden",
+  "bufferingProgress": "Puffert {buffered} / {target} s",
   "cancel": "Abbrechen",
   "castNone": "Kein Cast-Gerät in diesem Netzwerk gefunden.",
   "castNotice": "Das Gerät bekommt die Adresse des Anbieters, in der dein Login steckt.",

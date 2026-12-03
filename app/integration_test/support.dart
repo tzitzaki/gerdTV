@@ -1,4 +1,5 @@
 // Shared by the integration tests: the mock panel's address, in-memory secrets, and waiting in real time.
+import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +17,18 @@ const mockXc = String.fromEnvironment('GERDTV_MOCK_XC');
 Future<void> initCore() async {
   await RustLib.init();
   setPlutoBootUrl(url: '$mockXc/no-pluto');
+}
+
+/// The testkit's fault server (the mock panel's streams come from it): [control] sets its faults
+/// (`/_fault/set?kind=…`, `/_fault/cut`; crates/gerdtv-testkit/src/fault.rs).
+const faultServer = String.fromEnvironment('GERDTV_FAULT_SERVER');
+
+Future<void> control(String path) async {
+  final client = HttpClient();
+  final res = await (await client.getUrl(Uri.parse('$faultServer$path')))
+      .close();
+  expect(res.statusCode, 200, reason: path);
+  client.close();
 }
 
 /// Pumps frames in real time until [found] appears.

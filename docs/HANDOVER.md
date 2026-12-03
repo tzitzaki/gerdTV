@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 0.261203.86: every provider profile has free TV groups (Public TV (DE): the broadcasters' own streams; Pluto TV), outside the connection limit.
+- Version 0.261203.86: free TV groups (Public TV (DE), Pluto TV) outside the connection limit; a "Buffering x / y s" bar; Stream health lists buffer pauses.
 - Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
@@ -28,7 +28,7 @@
 - Trakt: import its watch progress like Simkl's (only scrobbling, now with TMDB ids, is built for Trakt).
 - M3U catch-up (catchup-source templates) when a profile needs it; the TV-layout focus polish; lazy VOD details; the menu bar's tray on Linux.
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
-- [DEVICE] iPhone/iPad/Mac: the AVPlayer and PiP checks in docs/DEVICE_CHECKS.md; a frozen window: send the "… background" log lines.
+- [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
 
 ## Things to watch
 - Flaky: macOS journey after leaving the player (#79, #81); swap_macos_test stalls in disk waits (state D) while another session floods /tmp.

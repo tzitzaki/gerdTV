@@ -843,9 +843,22 @@ void main() {
     final cell = tester.getRect(running);
     await tester.tapAt(Offset(cell.left + cell.width * frac, cell.center.dy));
     lib.setSetting(key: 'player_buffer_readout', value: 'on');
+    // A line slower than the stream (25 kB/s for a ~33 kB/s clip): the start waits for the buffer with the bar at
+    // the bottom and "Buffering x / 8 s" where the readout sits (no spinner). Back to full speed (the cut makes
+    // FFmpeg reconnect without the throttle), it plays and the readout returns.
+    await tester.runAsync(() => control('/_fault/set?kind=throttle&n=25000'));
     await tapReady(tester, find.byKey(const Key('guide.sheet.watch')));
     await waitFor(tester, find.byKey(const Key('player.back')));
+    await waitFor(tester, find.byKey(const Key('player.bufferingBar')));
+    expect(find.byKey(const Key('player.bufferingLabel')), findsOneWidget);
+    expect(find.byKey(const Key('player.bufferReadout')), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.runAsync(() async {
+      await control('/_fault/set?kind=none');
+      await control('/_fault/cut');
+    });
     await waitFor(tester, find.byKey(const Key('player.bufferReadout')));
+    expect(find.byKey(const Key('player.bufferingBar')), findsNothing);
     lib.setSetting(key: 'player_buffer_readout', value: 'off');
     expect(session.nowPlaying.value, isNotNull);
     await tapStop(tester);

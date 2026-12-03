@@ -244,10 +244,18 @@ void main() {
         await checkScreen(tester, form, 'group-$mode', size);
         await tapReady(tester, find.byKey(const Key('list.mode')));
       }
-      // The player over the picture: the now/next banner, then the channel list (OK).
+      // The player over the picture: the now/next banner while it waits for the buffer on a slow line (the bar at
+      // the bottom, "Buffering x / y s" above the controls), then the channel list (OK). Full speed again: the cut
+      // makes FFmpeg reconnect without the throttle.
+      await tester.runAsync(() => control('/_fault/set?kind=throttle&n=25000'));
       await tapReady(tester, find.byType(ItemRow));
       await waitFor(tester, find.byKey(const Key('player.banner')));
+      await waitFor(tester, find.byKey(const Key('player.bufferingBar')));
       await checkScreen(tester, form, 'player', size);
+      await tester.runAsync(() async {
+        await control('/_fault/set?kind=none');
+        await control('/_fault/cut');
+      });
       // The fullest top bar and tune sheet: a last channel to go back to, and behind live with its Live button.
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await waitFor(
