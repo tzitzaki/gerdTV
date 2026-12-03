@@ -22,7 +22,6 @@ import '../services/search_model.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
-import 'app_logo.dart';
 import 'browse_screen.dart';
 import 'group_menus.dart';
 import 'item_tile.dart';
@@ -68,6 +67,7 @@ class SectionSearch extends StatefulWidget {
     this.startInGroup = true,
     this.onJump,
     this.action,
+    this.leading,
   });
   final Session session;
   final SearchSection section;
@@ -87,6 +87,9 @@ class SectionSearch extends StatefulWidget {
 
   /// Beside the field (TV's switch between lists and guide).
   final Widget? action;
+
+  /// Before the field (the shell's logo where it has no rail).
+  final Widget? leading;
   final Widget child;
 
   @override
@@ -396,9 +399,7 @@ class _SectionSearchState extends State<SectionSearch> {
       children: [
         Row(
           children: [
-            // The brand where the shell has no rail (narrower than Tokens.wideLayout: phones, narrow windows), whose
-            // top carries the logo otherwise. Rebuilt when the logo is changed in Settings → Appearance.
-            if (MediaQuery.sizeOf(context).width < Tokens.wideLayout)
+            if (widget.leading case final leading?)
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   Tokens.space,
@@ -406,14 +407,7 @@ class _SectionSearchState extends State<SectionSearch> {
                   0,
                   0,
                 ),
-                child: ListenableBuilder(
-                  listenable: widget.session,
-                  builder: (context, _) => AppLogoMark(
-                    key: const Key('search.logo'),
-                    logo: widget.session.logo,
-                    size: 32,
-                  ),
-                ),
+                child: leading,
               ),
             Expanded(child: field),
             if (widget.action case final action?)
