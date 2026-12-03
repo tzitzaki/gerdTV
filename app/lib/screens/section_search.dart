@@ -22,6 +22,7 @@ import '../services/search_model.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
+import 'app_logo.dart';
 import 'browse_screen.dart';
 import 'group_menus.dart';
 import 'item_tile.dart';
@@ -395,6 +396,25 @@ class _SectionSearchState extends State<SectionSearch> {
       children: [
         Row(
           children: [
+            // The brand where the shell has no rail (narrower than Tokens.wideLayout: phones, narrow windows), whose
+            // top carries the logo otherwise. Rebuilt when the logo is changed in Settings → Appearance.
+            if (MediaQuery.sizeOf(context).width < Tokens.wideLayout)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Tokens.space,
+                  Tokens.space,
+                  0,
+                  0,
+                ),
+                child: ListenableBuilder(
+                  listenable: widget.session,
+                  builder: (context, _) => AppLogoMark(
+                    key: const Key('search.logo'),
+                    logo: widget.session.logo,
+                    size: 32,
+                  ),
+                ),
+              ),
             Expanded(child: field),
             if (widget.action case final action?)
               Padding(
