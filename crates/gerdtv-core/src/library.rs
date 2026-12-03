@@ -2254,6 +2254,8 @@ mod tests {
     fn app_settings_round_trip() {
         let dir = tempdir("app-settings");
         assert_eq!(app_setting(&dir, "app_logo").unwrap(), None); // no app.json yet
+        // Taken before the changes: under load the steps below can take seconds, so no window around now() later.
+        let before = now();
         set_app_setting(&dir, "app_logo", "signal").unwrap();
         set_app_setting(&dir, "other", "1").unwrap();
         set_app_setting(&dir, "app_logo", "frame").unwrap();
@@ -2268,10 +2270,7 @@ mod tests {
         );
         // The settings that travel (SYNCED_APP_SETTINGS) get a time when one changes here; others don't.
         let at = |k: &str| synced_app_settings(&dir).unwrap().1.get(k).copied();
-        assert!(
-            at("app_logo").unwrap() >= now() - 5,
-            "app_logo changed above"
-        );
+        assert!(at("app_logo").unwrap() >= before, "app_logo changed above");
         assert_eq!(at("other"), None);
         let merge = |k: &str, v: &str, t| {
             merge_synced_app_settings(
