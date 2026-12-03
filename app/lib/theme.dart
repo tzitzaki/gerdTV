@@ -397,6 +397,78 @@ class _FieldEdgeAction extends Action<_FieldEdgeIntent> {
       FocusManager.instance.primaryFocus?.focusInDirection(intent.direction);
 }
 
+/// Keyboard, D-pad and mouse focus as a 3 px ring inside [child], in [colour] (the text colour of what it frames, so
+/// it reads on the fill: at least 4.5:1, test/theme_test.dart). Shown while anything inside has the focus in the
+/// keyboard's highlight mode (as Material's own focus tint: never after a touch) or the mouse is over it.
+/// Why not the theme's focus tint: the accent at 35 % over a cell changed it by only 1.1–1.7:1 (invisible on a
+/// running gold cell on the TV) and pulled the text below AA (2.98:1 on a running cell). So the InkWell or ListTile
+/// inside sets its focusColor and hoverColor to transparent and this ring is the only mark.
+/// Debugging: no ring on a remote usually means the focus sits outside [child] (Focus.onFocusChange here sees only
+/// its subtree); a ring that stays after a tap means the highlight mode didn't switch to touch.
+class FocusRing extends StatefulWidget {
+  const FocusRing({
+    super.key,
+    required this.colour,
+    required this.child,
+    this.radius = 0,
+  });
+  final Color colour;
+  final double radius;
+  final Widget child;
+
+  @override
+  State<FocusRing> createState() => _FocusRingState();
+}
+
+class _FocusRingState extends State<FocusRing> {
+  bool _focused = false;
+  bool _hovered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addHighlightModeListener(_modeChanged);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeHighlightModeListener(_modeChanged);
+    super.dispose();
+  }
+
+  void _modeChanged(FocusHighlightMode _) {
+    if (_focused) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final on =
+        _hovered ||
+        (_focused &&
+            FocusManager.instance.highlightMode ==
+                FocusHighlightMode.traditional);
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: (f) => setState(() => _focused = f),
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: on
+              ? BoxDecoration(
+                  border: Border.all(color: widget.colour, width: 3),
+                  borderRadius: BorderRadius.circular(widget.radius),
+                )
+              : const BoxDecoration(),
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
 /// A small heading above a group of rows (owner decision: no 56 px ListTile for one word): the label style in the
 /// accent. One widget for every such heading (settings search results, recent searches, live now, continue
 /// watching, Devices & sync), so they look and space alike.

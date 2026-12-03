@@ -1624,21 +1624,27 @@ class _ChannelPanelState extends State<_ChannelPanel> {
               itemCount: channels.length,
               itemBuilder: (context, i) {
                 final c = channels[i];
-                return ListTile(
-                  key: Key('player.panel.${c.key}'),
-                  autofocus: c.key == current.key,
-                  selected: c.key == current.key,
-                  title: Text(
-                    c.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                // Focus and hover: a ring, no tint (the accent tint under the selected accent title was 3.1:1).
+                return FocusRing(
+                  colour: Theme.of(context).colorScheme.onSurface,
+                  child: ListTile(
+                    key: Key('player.panel.${c.key}'),
+                    autofocus: c.key == current.key,
+                    selected: c.key == current.key,
+                    focusColor: Colors.transparent,
+                    hoverColor: Colors.transparent,
+                    title: Text(
+                      c.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      nowNext[c.key]?.now?.title ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () => widget.onPick(c),
                   ),
-                  subtitle: Text(
-                    nowNext[c.key]?.now?.title ?? '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onTap: () => widget.onPick(c),
                 );
               },
             ),

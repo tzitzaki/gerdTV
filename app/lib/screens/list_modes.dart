@@ -606,7 +606,7 @@ class ItemCard extends StatefulWidget {
 
 /// A tile (owner decision: the cinematic look): movies and series as edge-to-edge posters with the name on a dark
 /// gradient at the bottom; channels as their logo on a plate with the name below. A focused (D-pad, Tab) or hovered
-/// tile lifts: 5 % larger with a shadow (none with reduced motion, where it only gets the focus colour).
+/// tile lifts: 5 % larger with a shadow (with reduced motion instead a ring in the accent around it).
 class _ItemCardState extends State<ItemCard> {
   bool _lifted = false;
 
@@ -748,7 +748,7 @@ class _ItemCardState extends State<ItemCard> {
         ),
       );
     }
-    return AnimatedScale(
+    final card = AnimatedScale(
       scale: _lifted && !still ? 1.05 : 1,
       duration: still ? Duration.zero : Tokens.motion,
       curve: Curves.easeOutCubic,
@@ -766,6 +766,16 @@ class _ItemCardState extends State<ItemCard> {
         ),
       ),
     );
+    // Reduced motion: no lift, and the focus tint is painted under the poster (ink sits below a Material's
+    // children), so a focused poster showed nothing. Instead a ring in the accent in the card's 4 px margin, on the
+    // page's surface (at least 3:1, theme_test.dart).
+    return still
+        ? FocusRing(
+            colour: theme.colorScheme.primary,
+            radius: Tokens.radius + 4,
+            child: card,
+          )
+        : card;
   }
 }
 

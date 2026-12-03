@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261203.88 (major now 1): running programmes, the now line and the favourite star read in every theme; phones show the logo by the search.
+- Version 1.261203.89: on the guide and channel lists the D-pad focus is a clear ring (no tint), text keeps AA in every state; reduced motion rings tiles.
 - Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
@@ -26,7 +26,7 @@
 - [DEVICE] Android recordings while gerdTV is closed: try a start by the exact alarm alone (a headless engine) once the notification path is checked.
 - Streaming hub, one session each: TMDB where to watch with Open in Prime and co.; the Mediathek after checking its API terms; unified search and watchlist.
 - Trakt: import its watch progress like Simkl's (only scrobbling, now with TMDB ids, is built for Trakt).
-- M3U catch-up (catchup-source templates) when a profile needs it; the TV-layout focus polish; lazy VOD details; the menu bar's tray on Linux.
+- M3U catch-up (catchup-source templates) when a profile needs it; FocusRing for the remaining lists (settings rows); lazy VOD details; the Linux tray.
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
 

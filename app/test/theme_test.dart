@@ -1,7 +1,7 @@
 // New, because nothing owned the theme's contrast (owner decision: every accent, both brightnesses, neutral or tinted
 // surfaces, pure black): text on surfaces and on the accent stays at WCAG AA (4.5:1), and the accent stands out from
 // the background (3:1, for focus rings, the now line and selected states); extended: the favourite star on its dark
-// disc (3:1).
+// disc (3:1); extended: the text of focused, hovered and selected rows and buttons (4.5:1).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/screens/app_logo.dart';
 import 'package:gerdtv/screens/list_modes.dart';
@@ -37,6 +37,35 @@ void main() {
               greaterThanOrEqualTo(4.5),
               reason: what,
             );
+            // Focused, hovered and selected rows (guide cells, the guide's and the player's channel lists): a
+            // FocusRing in the text's colour instead of a tint, so every state keeps these normal pairs: the
+            // guide cell's title on its fill, the player list's title, selected title and subtitle on its card.
+            for (final (fg, bg, name) in [
+              (s.onSurface, s.surfaceContainerHigh, 'guide cell'),
+              (s.onSurface, s.surfaceContainerLow, 'channel list'),
+              (s.primary, s.surfaceContainerLow, 'selected channel'),
+              (s.onSurfaceVariant, s.surfaceContainerLow, 'channel subtitle'),
+              // The programme sheet's buttons, focused or hovered: Material 3's 10 % state layer of the text colour.
+              (
+                s.onPrimary,
+                Color.alphaBlend(s.onPrimary.withValues(alpha: 0.1), s.primary),
+                'focused filled button',
+              ),
+              (
+                s.primary,
+                Color.alphaBlend(
+                  s.primary.withValues(alpha: 0.1),
+                  s.surfaceContainerLow,
+                ),
+                'focused outlined button',
+              ),
+            ]) {
+              expect(
+                contrast(fg, bg),
+                greaterThanOrEqualTo(4.5),
+                reason: '$name, $what',
+              );
+            }
             expect(
               contrast(s.onPrimary, s.primary),
               greaterThanOrEqualTo(4.5),

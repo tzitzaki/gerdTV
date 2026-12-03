@@ -77,5 +77,6 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - No automated installs on the owner's devices; the owner installs every first copy.
 - The logo is drawn in code, the user picks it in Settings, and the pick switches the launcher icon on Android and iOS and the Dock or window icon on macOS and Linux.
 - Look: cinematic (edge-to-edge posters, a blurred backdrop for series, tiles lift on focus, skeleton loading, pictures fade in); motion about 220 ms: wide windows fade with a slight zoom, phones slide with swipe-back, none with reduced motion.
+- Focus on the guide's cells and channels, the player's channel list and (with reduced motion) tiles: a ring, not a tint; text keeps 4.5:1 in every state and the focus changes a cell by at least 3:1.
 - Android has no cleartext network config: nothing in the app uses Android's HTTP stack (libmpv and the core bring their own).
 - UI strings in English and German via gen-l10n; the UI follows the system language; the name is spelled "gerdTV" everywhere visible.
