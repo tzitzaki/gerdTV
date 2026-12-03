@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 0.261203.87: the guide grid has no header any more (cells and the programme sheet carry the details); free TV groups, buffering bar.
+- Version 1.261203.88 (major now 1): running programmes, the now line and the favourite star read in every theme; phones show the logo by the search.
 - Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
@@ -31,7 +31,7 @@
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
 
 ## Things to watch
-- Flaky: macOS journey after leaving the player (#79, #81); swap_macos_test stalls in disk waits (state D) while another session floods /tmp.
+- Flaky under other sessions' load: the macOS journey after the player (#79, #81), swap_macos_test's 60 s timeout and the bench's A/B (#88).
 - Host memory: web sessions and relay mailboxes (256 boxes, 96 MiB, 10 min; full = 503) end with a restart; a new link or pairing starts over.
 - The host hands browsers the provider's tokenised redirect; if the provider binds it to the host's IP, the page retries the plain address.
 - oxicast is pre-1.0 and pinned exactly: an update may change its API; Cast is checked by hand only (no fake receiver, owner decision).

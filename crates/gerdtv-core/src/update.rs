@@ -74,7 +74,8 @@ fn from_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
     Some(out)
 }
 
-/// "0.YYMMDD.N" as numbers, so 0.261122.9 < 0.261122.12 (a string compare would get that wrong).
+/// "MAJOR.YYMMDD.N" as numbers, so 0.261122.9 < 0.261122.12 (a string compare would get that wrong) and the first
+/// 1.x release is newer than every 0.x one.
 fn version_key(v: &str) -> Vec<u64> {
     v.split(['.', '+', '-'])
         .take(3)
@@ -217,6 +218,7 @@ mod tests {
             ("0.261123.1", "0.261122.99", true),
             ("0.261122.9", "0.261122.12", false),
             ("0.261122.12", "0.261122.12", false),
+            ("1.261203.88", "0.261203.87", true), // the major went to 1
         ];
         for (a, b, newer) in table {
             assert_eq!(version_key(a) > version_key(b), newer, "{a} vs {b}");

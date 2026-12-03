@@ -67,6 +67,7 @@ class SectionSearch extends StatefulWidget {
     this.startInGroup = true,
     this.onJump,
     this.action,
+    this.leading,
   });
   final Session session;
   final SearchSection section;
@@ -86,6 +87,9 @@ class SectionSearch extends StatefulWidget {
 
   /// Beside the field (TV's switch between lists and guide).
   final Widget? action;
+
+  /// Before the field (the shell's logo where it has no rail).
+  final Widget? leading;
   final Widget child;
 
   @override
@@ -395,6 +399,16 @@ class _SectionSearchState extends State<SectionSearch> {
       children: [
         Row(
           children: [
+            if (widget.leading case final leading?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Tokens.space,
+                  Tokens.space,
+                  0,
+                  0,
+                ),
+                child: leading,
+              ),
             Expanded(child: field),
             if (widget.action case final action?)
               Padding(

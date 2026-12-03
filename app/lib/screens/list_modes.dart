@@ -484,6 +484,11 @@ Future<void> showChannelMenu(
 class FavouriteMark extends StatelessWidget {
   const FavouriteMark({super.key});
 
+  /// The accent's light tone, whatever the theme: the disc is always dark, and the light theme's own accent is a dark
+  /// tone (1.1:1 on the disc). At least 3:1 in every theme (theme_test.dart).
+  static Color starColour(ColorScheme s) =>
+      s.brightness == Brightness.light ? s.inversePrimary : s.primary;
+
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: const BoxDecoration(
@@ -495,7 +500,7 @@ class FavouriteMark extends StatelessWidget {
       child: Icon(
         Icons.star,
         size: 16,
-        color: Theme.of(context).colorScheme.primary,
+        color: starColour(Theme.of(context).colorScheme),
         semanticLabel: AppLocalizations.of(context).favourites,
       ),
     ),

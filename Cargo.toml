@@ -1,11 +1,11 @@
 # gerdTV Rust workspace. All logic lives in gerdtv-core; gerdtv-api is the thin flutter_rust_bridge surface.
-# The version is set by the wrap-up PR (0.YYMMDD.<PR#>, docs/RELEASING.md) together with app/pubspec.yaml.
+# The version is set by the wrap-up PR (1.YYMMDD.<PR#>, docs/RELEASING.md) together with app/pubspec.yaml.
 [workspace]
 resolver = "3"
 members = ["crates/gerdtv-core", "crates/gerdtv-api", "crates/gerdtv-testkit", "crates/gerdtv-release", "crates/gerdtv-host"]
 
 [workspace.package]
-version = "0.261203.87"
+version = "1.261203.88"
 edition = "2024"
 license = "GPL-3.0-only"
 

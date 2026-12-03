@@ -225,6 +225,11 @@ void main() {
       await waitFor(tester, find.byType(rail ? NavigationRail : NavigationBar));
       await waitFor(tester, find.byType(ListTile));
       await checkScreen(tester, form, 'live', size);
+      // The logo: at the rail's top, or where there is no rail, left of the section's search field.
+      expect(
+        find.byKey(const Key('search.logo')),
+        rail ? findsNothing : findsOneWidget,
+      );
 
       // A group in each list mode, with the guide's now/next: wait for the background guide import first, else rows
       // grow under the Tab check as programmes arrive and the focused row slides out of view.

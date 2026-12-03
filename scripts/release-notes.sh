@@ -20,7 +20,7 @@ git log --first-parent --merges --format='%H%x1f%s%x1f%b%x1e' "$range" | while I
   [[ -n "$pr" ]] || continue
   echo "- ${title:-$subject} (#$pr)"
   # The PR's own commits: reachable from its head (the merge's second parent), not from main before the merge.
-  commits="$(git log --no-merges --reverse --format=%s "$merge^1..$merge^2" | grep -vE '^Version 0\.' || true)"
+  commits="$(git log --no-merges --reverse --format=%s "$merge^1..$merge^2" | grep -vE '^Version [0-9]+\.' || true)"
   if [[ "$(grep -c . <<<"$commits")" -gt 1 ]]; then sed 's/^/  - /' <<<"$commits"; fi
 done
 [[ -n "$prev" ]] || echo "- First release."

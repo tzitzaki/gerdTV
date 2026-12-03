@@ -190,6 +190,18 @@ class _ShellState extends State<Shell> {
     focus: _focus[s],
     onJump: _jump,
     action: _actions(sortKind),
+    // The brand where there is no rail (narrower than Tokens.wideLayout: phones, narrow windows), whose top carries
+    // the logo otherwise. Rebuilt when the logo is changed in Settings → Appearance.
+    leading: MediaQuery.sizeOf(context).width < Tokens.wideLayout
+        ? ListenableBuilder(
+            listenable: widget.session,
+            builder: (context, _) => AppLogoMark(
+              key: const Key('search.logo'),
+              logo: widget.session.logo,
+              size: 32,
+            ),
+          )
+        : null,
     child: child,
   );
 

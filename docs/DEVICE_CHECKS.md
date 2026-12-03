@@ -16,7 +16,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Catch-up: a past programme on a catch-up channel starts at its first minute (not an hour early or late), and seeking works.
 - Guide: Settings → Guide: sources show matched channels; community guides come as chip sections; open-epg loads; suggestions map; Stop beside pause.
 - Live (also Apple's player, Settings → Playback): zap, Space then −1:00 and Live, seek bar; Apple's: the tune sheet's picture-in-picture floats it.
-- Guide grid: the time ruler sits right under the controls (no header); Now shows the running programmes; sideways scrolling keeps names and ruler aligned.
+- Guide grid: ruler right under the controls; sideways scrolling keeps names aligned; light theme + violet: running titles and the now line read well.
 - Lists: a group shows logos, now with progress and next; the toggle cycles four modes; after a restart logos appear at once, even offline.
 - Updates: on an older release the bar under the app appears within a minute; quitting gerdTV installs it (the next start is new), or Install and restart.
 - Sandbox off: after updating from a sandboxed release, profiles, favourites and the login are still there without entering anything again.
@@ -42,7 +42,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Live TV (also Das Erste HD: MP2 + AC-3 sound) and a movie play with sound; Back keeps the channel running in the bottom bar; Stop ends it.
 - Apple's player: Home floats the picture; restore returns to the same moving picture (also paused, also after audio-only background); X ends playback.
 - Lock: sound plays on 5 min, picture at once after; the lock screen card shows title, programme, logo; its and a headset's pause work.
-- Logo: picking another logo in Settings → Appearance shows iOS's "icon changed" alert and the home screen icon changes.
+- Logo: it sits left of the search field; picking another in Settings → Appearance changes it, shows iOS's "icon changed" alert and the home icon.
 - Your data: Export opens the share sheet and "Save to Files" works; Import picks that file and reports the entries taken.
 - iPad: the floating window works over split view; live rewinds 20 min (timeshift 30 min in Settings → Playback) and Live returns.
 - Trailer: a movie's page plays its trailer muted after 2 s; Trailer plays it with sound (if not, note YouTube's error number).
