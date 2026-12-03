@@ -1,7 +1,7 @@
 // The TV guide grid (docs/SPEC.md "TV guide"): channels of one group down the left (fixed), a local-time ruler on top
 // (fixed), programmes as cells in between; the body scrolls both ways and drags the column and the ruler along. A
-// line marks now. The header shows the focused programme; a cell opens the programme sheet (Watch plays the
-// channel); a channel's name opens its menu (Watch, favourite). The groups start with Favourites (while TV has any;
+// line marks now. A cell opens the programme sheet (Watch plays the channel); a channel's name opens its menu (Watch,
+// favourite). The groups start with Favourites (while TV has any;
 // the guide opens on it), then the Live section's groups. Jumps: Now, 20:15, and a day from 2 back to the kept days ahead. Keyboard and remote move between cells.
 // Rows load in pages of 50 channels as they come into view; a page holds the whole day for its channels.
 // Debugging: an empty grid means no guide match for the group (Settings → Guide lists the unmatched channels).
@@ -22,7 +22,6 @@ import 'section_search.dart';
 import 'list_modes.dart';
 import 'logo.dart';
 import 'programme_sheet.dart';
-import 'programme_text.dart';
 
 class GuideScreen extends StatefulWidget {
   const GuideScreen({super.key, required this.session, this.group});
@@ -53,7 +52,6 @@ class _GuideScreenState extends State<GuideScreen> {
   late DateTime _day = _today();
   final Map<int, List<GuideRow>> _pages = {};
   final Set<int> _loading = {};
-  final _focused = ValueNotifier<(ProgrammeInfo, ItemInfo)?>(null);
 
   // Body ↔ ruler (horizontal) and body ↔ channel column (vertical) are kept in step by hand.
   final _h = ScrollController(), _ruler = ScrollController();
@@ -98,7 +96,6 @@ class _GuideScreenState extends State<GuideScreen> {
     for (final c in [_h, _ruler, _v, _column]) {
       c.dispose();
     }
-    _focused.dispose();
     super.dispose();
   }
 
@@ -255,18 +252,6 @@ class _GuideScreenState extends State<GuideScreen> {
     return null;
   }
 
-  /// What runs now on the first channel with a guide in the loaded first page (null until it has loaded).
-  (ProgrammeInfo, ItemInfo)? _firstRunning(int now) {
-    final rows = _pages[0];
-    if (rows == null) return null;
-    for (var i = 0; i < rows.length && i < _channels.length; i++) {
-      for (final p in rows[i].programmes) {
-        if (p.start <= now && now < p.stop) return (p, _channels[i]);
-      }
-    }
-    return null;
-  }
-
   Future<void> _openProgramme(ProgrammeInfo p, ItemInfo channel) =>
       showProgrammeSheet(
         context,
@@ -390,39 +375,6 @@ class _GuideScreenState extends State<GuideScreen> {
       ],
     );
 
-    // The focused programme, above the grid (what the cell can't show: the full title, time and description).
-    final header = ValueListenableBuilder<(ProgrammeInfo, ItemInfo)?>(
-      valueListenable: _focused,
-      builder: (context, focused, _) {
-        final text = Theme.of(context).textTheme;
-        // Nothing focused yet: the first row's running programme, so the header never sits empty (owner decision).
-        final f = focused ?? _firstRunning(now);
-        return SizedBox(
-          height: narrow ? 48 : 64,
-          child: f == null
-              ? const SizedBox.shrink()
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${f.$1.title} · ${programmeWhen(l10n, locale, f.$1)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.titleSmall,
-                    ),
-                    if (!narrow && f.$1.desc.isNotEmpty)
-                      Text(
-                        f.$1.desc,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.bodySmall,
-                      ),
-                  ],
-                ),
-        );
-      },
-    );
-
     final ruler = SizedBox(
       height: 28,
       child: Row(
@@ -521,7 +473,6 @@ class _GuideScreenState extends State<GuideScreen> {
                 to: _to,
                 pxPerMin: px,
                 now: now,
-                onFocus: (p) => _focused.value = (p, _channels[i]),
                 onOpen: (p) => _openProgramme(p, _channels[i]),
               ),
             ),
@@ -556,7 +507,6 @@ class _GuideScreenState extends State<GuideScreen> {
             ),
           ),
           const SizedBox(height: Tokens.space),
-          header,
           ruler,
           Expanded(
             child: _channels.isEmpty
@@ -584,14 +534,12 @@ class _GuideRowView extends StatelessWidget {
     required this.to,
     required this.pxPerMin,
     required this.now,
-    required this.onFocus,
     required this.onOpen,
   });
   final ScrollController scroll;
   final List<ProgrammeInfo> programmes;
   final int from, to, now;
   final double pxPerMin;
-  final void Function(ProgrammeInfo) onFocus;
   final void Function(ProgrammeInfo) onOpen;
 
   @override
@@ -619,8 +567,6 @@ class _GuideRowView extends StatelessWidget {
                     child: InkWell(
                       key: Key('guide.cell.${p.id}'),
                       borderRadius: BorderRadius.circular(Tokens.radius / 2),
-                      onFocusChange: (f) => f ? onFocus(p) : null,
-                      onHover: (h) => h ? onFocus(p) : null,
                       onTap: () => onOpen(p),
                       child: Padding(
                         padding: EdgeInsets.only(

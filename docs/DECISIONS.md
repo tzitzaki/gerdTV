@@ -17,7 +17,6 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - One TV section (lists or guide, switched and remembered); Premiumize is a section after Series while linked; a long hold on a channel, movie, series or group opens a menu.
 - Guide: grid, now/next in every list, mini-guide in the player, catch-up and reminders; 2 days back, 7 ahead (3 on phone/TV).
 - Reminders as system notifications via flutter_local_notifications 22.3.3 (23.x needs compileSdk 37) and timezone, 5 minutes ahead.
-- The guide's header is never empty: before a programme is focused it shows the first row's running programme.
 - Sort: provider order by default; groups by name, items also by number (live), year, date added and rating (movies, series); remembered per section; continue watching, episodes and search keep their own order.
 - Favourites: a Favourites group first in each section (above the recordings and Continue watching) and in the guide's groups, in the section's item order; toggled by a star on every row and tile, the menu behind a long press or a long OK.
 - Swipe on phones: from the left edge back, sideways between sections (not on the guide), and in the player media_kit's seek, volume and brightness swipes (the player's volume; brightness on the left half; switchable).

@@ -1,6 +1,7 @@
 // New, because nothing owned the guide grid's order (shared with Live TV) or a guide refresh asked for while one runs;
-// extended: a running programme's title stays visible when it began left of the view (sticky titles); extended: the
-// guide opens on a Favourites group with the favourites' programmes, and an unstarred channel leaves it.
+// extended: a running programme's title stays visible when it began left of the view (sticky titles) and no header
+// above the grid repeats it (its description is the sheet's); extended: the guide opens on a Favourites group with the
+// favourites' programmes, and an unstarred channel leaves it.
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -182,7 +183,7 @@ void main() {
               stop: now + 3 * 3600,
               title: 'Long running show',
               subTitle: '',
-              desc: '',
+              desc: 'About the show',
               category: '',
               episode: '',
             ),
@@ -197,6 +198,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    // No header above the grid repeats the running programme: its description shows only in the sheet.
+    expect(find.text('About the show'), findsNothing);
     final cell = find.byKey(const Key('guide.cell.1'));
     final title = find.descendant(
       of: cell,
