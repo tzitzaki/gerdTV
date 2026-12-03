@@ -74,7 +74,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Lists: the D-pad moves through tiles row by row, the mode toggle is reachable; holding OK on a channel adds it to Favourites, a short OK plays.
 - Search: Up reaches the section's search field; typed or spoken (its mic) words find channels of every group.
 - Guide grid: the D-pad moves between programme cells in all four directions, the focused one stays in view, OK opens its sheet.
-- Zapping: Up/Down, banner at the bottom; OK opens the list, Back closes just it, Left from it Stop; Left skips 10 s back, Right to now; top bar fades in 3 s.
+- Player: OK shows the big buttons (Pause, Channels, Audio and subtitles, More, Stop) with Pause focused; Down opens the list; digits jump to a channel.
 - Updates: on an older release the bar's Install (after its background download) opens the system's installer and the new version starts.
 - Logo: picking another logo in Settings → Appearance changes the banner in the launcher row (if not, the banner stays the gTV wordmark).
 - Your data: Export says Downloads/gerdtv-….json; Import opens a file picker that reaches that file (if none opens, note the error shown).
@@ -83,8 +83,8 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Cast: Cast to a device lists Chromecast devices (multicast); a channel plays there via the provider or gerdTV's own stream.
 - Refresh rate on: a 50 fps channel switches the TV to 50 Hz (black for a moment), a 24 fps movie to 24 Hz, Stop goes back.
 - Home screen: Play Next shows a movie left part-way and goes when you remove it there; the gerdTV row shows channels; OK plays.
-- Remote: Back goes from a section to the menu, then "Press Back again to exit" (2 s); last-channel key and CH+/CH− zap.
+- Menu: the left icons widen with names when focused; Up/Down at a list's end stay in it; Back goes to the menu, then "Press Back again to exit".
 - Own groups: holding a channel → Add to a group → New group; the group sits above the provider's, also in the guide; rename and move work.
 - Next episode: an episode played to its end counts down 10 s to the next one; Cancel keeps it; the episode gets its check mark.
 - Picture format: the tune sheet's Zoom fills a 4:3 channel's black bars; it stays for that channel after a restart.
-- Settings: OK on a menu section, then Right goes into it (no frozen focus); every category, Devices and About too, shows cards.
+- Home: greeting, Jump in tiles, favourite rows; the focused item's name and blurred picture on top; ≡ or held OK opens a panel from the right.

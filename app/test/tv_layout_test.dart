@@ -1,11 +1,11 @@
 // New, because nothing owned the TV layout (TvScope): it starts on Home with the remote in the menu, which widens
 // while focused and narrows once Right goes into the section, Back comes back to it; Search in the menu lands in TV's
-// search field; Up/Down never leave a section for the menu (only Left does); Home's Jump in tiles go to their section and its rows show favourites; every sheet slides in from the
+// search field; a group opens with its first item focused; Up/Down never leave a section for the menu (only Left does); Home's Jump in tiles go to their section and its rows show favourites; every sheet slides in from the
 // right on a TV and stays a bottom sheet elsewhere. Before, the TV had the desktop's layout.
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
-import 'package:gerdtv/main.dart' show revealFocus;
+import 'package:gerdtv/main.dart' show AppFrame;
 import 'package:gerdtv/screens/browse_screen.dart';
 import 'package:gerdtv/screens/home_screen.dart';
 import 'package:gerdtv/screens/shell.dart';
@@ -75,6 +75,17 @@ class _Library extends Fake implements Library {
   }) async => const [CategoryInfo(id: 'g', name: 'Group', count: 1)];
 
   @override
+  Future<List<ItemInfo>> items({
+    required ItemKind kind,
+    required String category,
+    required String sort,
+    required int limit,
+    required int offset,
+  }) async => offset > 0
+      ? const []
+      : [for (var i = 1; i < 4; i++) _item('live:$i', ItemKind.live)];
+
+  @override
   List<String> recentSearches({required String section, required int limit}) =>
       const [];
 }
@@ -102,21 +113,8 @@ void main() {
         locale: const Locale('en'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        builder: (context, child) => TvScope(
-          tv: true,
-          child: MediaQuery(
-            data: MediaQuery.of(context).copyWith(padding: TvScope.overscan),
-            child: FocusTraversalGroup(
-              policy: ReadingOrderTraversalPolicy(
-                requestFocusCallback: revealFocus,
-              ),
-              child: FieldDpadKeys(
-                tv: true,
-                child: BackKeys(navigator: session.navigatorKey, child: child!),
-              ),
-            ),
-          ),
-        ),
+        builder: (context, child) =>
+            AppFrame(tv: true, navigator: session.navigatorKey, child: child!),
         home: Shell(session: session),
       ),
     );
@@ -199,6 +197,10 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pumpAndSettle();
     expect(focusIn(find.byKey(const Key('tv.menu'))), isTrue);
+    // A group: the remote starts on its first item, not on the back arrow above.
+    await tester.tap(find.text('Group'));
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('item.live:1'))), isTrue);
   });
 
   for (final tv in [true, false]) {

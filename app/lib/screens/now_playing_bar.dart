@@ -16,11 +16,7 @@ import 'player_screen.dart';
 void reopenPlayer(Session session) {
   final item = session.nowPlaying.value;
   if (item == null || session.playerOpen.value) return;
-  session.navigatorKey.currentState?.push(
-    MaterialPageRoute<void>(
-      builder: (_) => PlayerScreen(session: session, item: item),
-    ),
-  );
+  session.navigatorKey.currentState?.push(PlayerScreen.route(session, item));
 }
 
 class NowPlayingBar extends StatelessWidget {

@@ -68,6 +68,36 @@ class TvScope extends InheritedWidget {
   bool updateShouldNotify(TvScope old) => tv != old.tv;
 }
 
+/// The TV's additions to the theme (TvScope): every button (icon, text, filled, outlined) gets a 3 px ring in the
+/// accent while focused. Material's own focus mark on a button is a faint tint (about 10 %), invisible from the couch,
+/// so a remote user lost track of where the focus was (the back arrow, a page's sort or mode button).
+ThemeData tvTheme(ThemeData base) {
+  final ring = ButtonStyle(
+    side: WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.focused)
+          ? BorderSide(color: base.colorScheme.primary, width: 3)
+          : null,
+    ),
+  );
+  return base.copyWith(
+    iconButtonTheme: IconButtonThemeData(
+      style: ring.merge(base.iconButtonTheme.style),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: ring.merge(base.textButtonTheme.style),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: ring.merge(base.filledButtonTheme.style),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: ring.merge(base.outlinedButtonTheme.style),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ring.merge(base.segmentedButtonTheme.style),
+    ),
+  );
+}
+
 /// A sheet of choices or a small form (an item's menu, the player's tune sheet, audio and subtitles, a programme):
 /// from the bottom on phones and desktop, on a TV a panel sliding in from the right over the dimmed screen (the
 /// 10-foot pattern: the list stays beside what it acts on, and Up/Down walk it). Every sheet goes through here, so
@@ -274,6 +304,9 @@ bool isPhone(BuildContext context) =>
 /// - everything else (desktop, tablet, TV): a fade with a slight zoom;
 /// - none when the system asks for reduced motion (then the page just appears; Back still closes it).
 /// Debugging: a page that won't swipe back usually isn't a PageRoute, or the window is wider than the phone layout.
+/// A page that fills the whole screen, a TV's overscan margin included (the player: RouteTransitions).
+const fullScreenRoute = 'fullscreen';
+
 class RouteTransitions extends PageTransitionsBuilder {
   const RouteTransitions();
 
@@ -293,6 +326,14 @@ class RouteTransitions extends PageTransitionsBuilder {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
+    // TV: every page but the player keeps the overscan margin (TvScope.overscan) as real padding, on the page's own
+    // surface, so no page needs its own SafeArea for it.
+    if (TvScope.of(context) && route.settings.name != fullScreenRoute) {
+      child = ColoredBox(
+        color: Theme.of(context).colorScheme.surface,
+        child: SafeArea(child: child),
+      );
+    }
     if (MediaQuery.disableAnimationsOf(context)) return child;
     if (swipeBack(context)) {
       return _slide.buildTransitions(

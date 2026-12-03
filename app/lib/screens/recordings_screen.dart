@@ -94,11 +94,7 @@ class _Row extends StatelessWidget {
     );
     // Like a Premiumize file: played as it is, without continue watching.
     unawaited(session.playUrl(item, r.file));
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => PlayerScreen(session: session, item: item),
-      ),
-    );
+    Navigator.of(context).push(PlayerScreen.route(session, item));
   }
 
   @override

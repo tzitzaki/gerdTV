@@ -32,11 +32,8 @@ void openItem(
   List<ItemInfo>? channels,
   bool page = true,
 }) {
-  Future<void> play() => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => PlayerScreen(session: session, item: item),
-    ),
-  );
+  Future<void> play() =>
+      Navigator.of(context).push(PlayerScreen.route(session, item));
   // Opened without a list (a programme, an episode): no zapping through an older list.
   if (item.kind == ItemKind.live) session.zapList = channels ?? const [];
   if (item.kind == ItemKind.series) {
@@ -518,6 +515,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
               widget.session.watchedChanged,
             ]),
             builder: (context, _) => ItemsView(
+              autofocusFirst: TvScope.of(context),
               watched: widget.session.watched,
               mode: _mode,
               // In Favourites, an unstarred item leaves the list at once.

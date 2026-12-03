@@ -172,6 +172,7 @@ class ItemsView extends StatelessWidget {
     this.onFavourite,
     this.watched = const {},
     this.menu,
+    this.autofocusFirst = false,
   });
   final ListMode mode;
   final List<ItemInfo> items;
@@ -193,6 +194,10 @@ class ItemsView extends StatelessWidget {
 
   /// An item's further menu entries (own groups, own names); with them every kind's long hold opens the menu.
   final List<MenuEntry> Function(ItemInfo)? menu;
+
+  /// The first item takes the focus when nothing else has it (a group opened on a TV: the remote starts on the
+  /// list, not on the page's back arrow above it).
+  final bool autofocusFirst;
 
   @override
   Widget build(BuildContext context) {
@@ -232,6 +237,7 @@ class ItemsView extends StatelessWidget {
           watched: watched.contains(it.key),
           onHold: hold,
           onMenu: itemMenu,
+          autofocus: autofocusFirst && i == 0,
         ),
         _ => ItemCard(
           item: it,
@@ -243,6 +249,7 @@ class ItemsView extends StatelessWidget {
           watched: watched.contains(it.key),
           onHold: hold,
           onMenu: itemMenu,
+          autofocus: autofocusFirst && i == 0,
         ),
       };
       return hold == null
@@ -298,6 +305,7 @@ class ItemRow extends StatefulWidget {
     this.watched = false,
     this.onHold,
     this.onMenu,
+    this.autofocus = false,
   });
   final ItemInfo item;
   final NowNext? nowNext;
@@ -311,6 +319,9 @@ class ItemRow extends StatefulWidget {
   /// The item's menu: a right click, and on desktop the ⋮ that shows while the pointer is over the row (owner
   /// decision: actions used now and then aren't a button on every row).
   final VoidCallback? onMenu;
+
+  /// Takes the focus when nothing else has it (ItemsView.autofocusFirst).
+  final bool autofocus;
   final DateTime now;
   final VoidCallback onTap;
 
@@ -408,6 +419,7 @@ class _ItemRowState extends State<ItemRow> {
       ),
       onTap: widget.onTap,
       onLongPress: widget.onHold,
+      autofocus: widget.autofocus,
     );
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
@@ -588,6 +600,7 @@ class ItemCard extends StatefulWidget {
     this.watched = false,
     this.onHold,
     this.onMenu,
+    this.autofocus = false,
   });
   final ItemInfo item;
   final NowNext? nowNext;
@@ -600,6 +613,9 @@ class ItemCard extends StatefulWidget {
 
   /// The item's menu, on a right click.
   final VoidCallback? onMenu;
+
+  /// Takes the focus when nothing else has it (ItemsView.autofocusFirst).
+  final bool autofocus;
   final VoidCallback onTap;
 
   /// A search result: the query to bold; the group's name shows too.
@@ -775,6 +791,7 @@ class _ItemCardState extends State<ItemCard> {
           onTap: widget.onTap,
           onLongPress: widget.onHold,
           onSecondaryTap: widget.onMenu,
+          autofocus: widget.autofocus,
           onFocusChange: _lift,
           onHover: _lift,
           child: content,

@@ -9,12 +9,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
-import 'package:gerdtv/main.dart' show revealFocus;
+import 'package:gerdtv/main.dart' show AppFrame;
 import 'package:gerdtv/screens/player_screen.dart' show closeFromOutside;
 import 'package:gerdtv/screens/settings_screen.dart';
 import 'package:gerdtv/screens/shell.dart';
 import 'package:gerdtv/services/session.dart';
-import 'package:gerdtv/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/fake_core.dart';
@@ -39,14 +38,8 @@ void main() {
           ...GlobalMaterialLocalizations.delegates,
         ],
         supportedLocales: AppLocalizations.supportedLocales,
-        builder: (context, child) => FocusTraversalGroup(
-          policy: ReadingOrderTraversalPolicy(
-            requestFocusCallback: revealFocus,
-          ),
-          child: FieldDpadKeys(
-            child: BackKeys(navigator: session.navigatorKey, child: child!),
-          ),
-        ),
+        builder: (context, child) =>
+            AppFrame(tv: false, navigator: session.navigatorKey, child: child!),
         home: Shell(session: session),
       ),
     );

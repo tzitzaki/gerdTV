@@ -129,6 +129,14 @@ int bufferedSeconds(PlayerState s) {
 Widget _noSpinner(BuildContext context) => const SizedBox.shrink();
 
 class PlayerScreen extends StatefulWidget {
+  /// The player's page, the one way it is opened: full screen (fullScreenRoute: the picture fills a TV edge to edge,
+  /// where every other page keeps the overscan margin).
+  static Route<void> route(Session session, ItemInfo item) =>
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: fullScreenRoute),
+        builder: (_) => PlayerScreen(session: session, item: item),
+      );
+
   const PlayerScreen({super.key, required this.session, required this.item});
   final Session session;
   final ItemInfo item;
@@ -843,6 +851,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final l10n = AppLocalizations.of(context);
     final adapter = widget.session.adapter;
     final tv = TvScope.of(context);
+    // The overlays below keep the screen's padding (a notch, a TV's overscan margin, TvScope.overscan) clear.
     // A remote's Back (Android TV, phones) arrives as the system's pop, not as Escape: route it through _back too,
     // so it closes the channel list or leaves D-pad mode first instead of the whole player.
     return PopScope(
@@ -1035,7 +1044,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             ),
                           if (widget.session.nextUp.value case final next?)
                             Positioned(
-                              right: Tokens.space * 2,
+                              right:
+                                  Tokens.space * 2 +
+                                  MediaQuery.paddingOf(context).right,
                               bottom:
                                   _controlsHeight +
                                   MediaQuery.paddingOf(context).bottom,
@@ -1054,8 +1065,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                       ? Tokens.space * 3
                                       : 0) +
                                   MediaQuery.paddingOf(context).bottom,
-                              left: Tokens.space * 2,
-                              right: Tokens.space * 2,
+                              left:
+                                  Tokens.space * 2 +
+                                  MediaQuery.paddingOf(context).left,
+                              right:
+                                  Tokens.space * 2 +
+                                  MediaQuery.paddingOf(context).right,
                               child: ValueListenableBuilder<int>(
                                 valueListenable:
                                     widget.session.overlayTranslucency,
@@ -1070,9 +1085,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             ),
                           if (_panel)
                             Positioned(
-                              top: 72,
+                              // Below the top bar; on TV there is none, only the overscan margin.
+                              top: tv ? MediaQuery.paddingOf(context).top : 72,
                               bottom: Tokens.space * 2,
-                              right: Tokens.space * 2,
+                              right:
+                                  Tokens.space * 2 +
+                                  MediaQuery.paddingOf(context).right,
                               width: 360,
                               child: _ChannelPanel(
                                 channels: _channels,
@@ -1115,7 +1133,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           // channel list, which reaches that corner on a phone (the screen check found them overlapping).
                           if ((_readout || _buffering) && !_panel)
                             Positioned(
-                              left: Tokens.space * 2,
+                              left:
+                                  Tokens.space * 2 +
+                                  MediaQuery.paddingOf(context).left,
                               bottom:
                                   _controlsHeight +
                                   MediaQuery.paddingOf(context).bottom,

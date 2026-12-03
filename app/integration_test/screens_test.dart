@@ -234,7 +234,29 @@ void main() {
       );
       expect(added, isNull);
       final rail = size.width >= 720;
-      await waitFor(tester, find.byType(rail ? NavigationRail : NavigationBar));
+      // A section from the menu: on TV by the menu entry's key (closed, the menu shows only icons).
+      Future<void> section(String label) async {
+        await tapReady(
+          tester,
+          form == 'tv'
+              ? find.byKey(Key('tv.menu.${label.toLowerCase()}'))
+              : find.text(label),
+        );
+        await settle(tester);
+      }
+
+      if (form == 'tv') {
+        // The TV layout starts on Home, its menu along the left edge.
+        await waitFor(tester, find.byKey(const Key('tv.menu')));
+        await waitFor(tester, find.byKey(const Key('home.jump.tv')));
+        await checkScreen(tester, form, 'home', size);
+        await section('TV');
+      } else {
+        await waitFor(
+          tester,
+          find.byType(rail ? NavigationRail : NavigationBar),
+        );
+      }
       await waitFor(tester, find.byType(ListTile));
       await checkScreen(tester, form, 'live', size);
       // The logo: at the rail's top, or where there is no rail, left of the section's search field.
@@ -318,11 +340,6 @@ void main() {
       await tester.pageBack();
       await settle(tester);
 
-      Future<void> section(String label) async {
-        await tapReady(tester, find.text(label));
-        await settle(tester);
-      }
-
       for (final (label, name) in [
         ('Movies', 'movies'),
         ('Series', 'series'),
@@ -352,9 +369,14 @@ void main() {
       await tester.tap(find.byKey(const Key('search.clear')));
 
       // The guide grid (the guide imported above) and a programme's sheet.
-      await section('TV');
-      await tapReady(tester, find.byKey(const Key('tv.guide')));
-      await settle(tester);
+      // On TV the guide is a section of its own.
+      if (form == 'tv') {
+        await section('Guide');
+      } else {
+        await section('TV');
+        await tapReady(tester, find.byKey(const Key('tv.guide')));
+        await settle(tester);
+      }
       final cell = find.byWidgetPredicate(
         (w) =>
             w.key is ValueKey<String> &&
