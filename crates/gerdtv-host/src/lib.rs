@@ -449,6 +449,14 @@ pub async fn refresh(lib: &Library, catalogue: bool) {
     }
 }
 
+/// Pluto TV's channels (gerdtv_core::free), after a catalogue [refresh]: kept apart so the host's tests stay off the
+/// network. A failure keeps the previous channels.
+pub async fn refresh_pluto(lib: &Library) {
+    if let Err(e) = lib.sync_pluto().await {
+        eprintln!("host: Pluto TV refresh failed: {e}");
+    }
+}
+
 /// Listens for paired apps' syncs on `port` (0: any): a pairing listener over [Host::local], refreshed every 5 s from
 /// host.json (what a sync stored reaches the next device). `doorbell`: also waits at its own doorbell on its relay
 /// (`{front}/relay/bell/<host id>`, relay.rs), so an app on another network reaches it there; `serve` does, `pair`
@@ -1083,6 +1091,7 @@ async fn api(
 /// page's retry when a tokenised address is refused, e.g. bound to this host's IP) gets the plain address instead of
 /// the tokenised one, still only for a stream the provider serves.
 async fn stream(host: &Host, lib: &Library, key: &str, plain: bool) -> Result<Response, String> {
+    lib.prepare_stream(key).await.map_err(|e| e.to_string())?;
     let url = lib.stream_url(key, "m3u8").map_err(|e| e.to_string())?;
     Ok(match resolve(&host.http, &url).await {
         Answer::Redirect(to) if !plain => Response::redirect(&to),

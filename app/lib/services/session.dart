@@ -807,9 +807,8 @@ class Session extends ChangeNotifier {
     generation++;
     state = SessionState.ready;
     notifyListeners();
-    unawaited(
-      refreshGuide(),
-    ); // the first guide loads while the user starts browsing
+    // Pluto TV and then the first guide load while the user starts browsing.
+    unawaited(_syncPluto(lib).then((_) => refreshGuide()));
     return null;
   }
 
@@ -828,8 +827,22 @@ class Session extends ChangeNotifier {
       syncing = false;
       notifyListeners();
     }
+    await _syncPluto(lib);
     await refreshGuide();
     await importSimkl();
+  }
+
+  /// Pluto TV's channels (free TV, gerdtv_core::free), after a provider sync: never failing it (Pluto unreachable keeps
+  /// the previous channels), and before the guide refresh, so Pluto's guide (added with its first channels) comes in
+  /// the same round.
+  Future<void> _syncPluto(Library lib) async {
+    try {
+      await lib.syncPluto();
+      generation++;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Pluto TV: $e');
+    }
   }
 
   /// Refreshes the guide sources that are missing or too old (12 h; 6 h for a few; or all, always, with [force]: "Refresh now").
@@ -1458,6 +1471,8 @@ class Session extends ChangeNotifier {
   /// live channels the timeshift back buffer (pause/rewind) from settings.
   Future<void> _start(ItemInfo item, Library lib) async {
     final live = item.kind == ItemKind.live;
+    // A Pluto TV channel needs a session before its URL exists (gerdtv_core::free); nothing for anything else.
+    await lib.prepareStream(key: item.key);
     if (live && _avForLive && !_avFailed.contains(item.key)) {
       await _startAv(item, lib);
       return;

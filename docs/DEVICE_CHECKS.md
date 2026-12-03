@@ -10,7 +10,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Favourites: a right click or a row's ⋮ adds a channel to Favourites, first in TV and the guide (with its programmes); a Hidden groups tick leaves lists.
 - Back: Settings → Streaming → the provider's ⋮ → Edit the provider closes with its back arrow, Esc and the mouse's side button; an open dialog closes first.
 - Keep playing: Esc keeps the channel in the bottom bar; closing the window keeps it in the menu bar (its menu: Open, Stop, Quit).
-- Buffer: Settings → Playback → Smooth makes channels start later but play without stutters; with the buffer shown (Playback): "Buffer x / 30 s".
+- Buffer: Smooth starts channels later, a bar filling along the bottom ("Buffering x / 30 s", no spinner), then no stutters; shown: "Buffer x / 30 s".
 - Window minimum: outside the player the window can't be dragged smaller than about 960 × 540 (the rail stays); the player and P still go smaller.
 - Player window: no black bars, resizing keeps the ratio, 4:3 channels re-fit, back returns to the list size (also after a restart); P floats it at that ratio.
 - Catch-up: a past programme on a catch-up channel starts at its first minute (not an hour early or late), and seeking works.
@@ -67,7 +67,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Own engine: Player engine gerdTV, restart; HD channels play smoothly; the D-pad lifts tiles and reaches the sort button.
 - Install and remote: dark start (no white flash), sharp text (no grid or colour fringes), the wide logo banner on Home; D-pad reaches every field.
 - Movie page: OK on a movie opens its page with the muted trailer; OK plays, Trailer plays it with sound, Back returns.
-- Live TV: a channel plays with picture and sound; hardware decoding keeps HD channels smooth.
+- Live TV: a channel plays with picture and sound, hardware decoded; Public TV (DE) and Pluto TV channels play too.
 - PiP: Home while a channel plays shows it in a corner window over the launcher; it keeps playing until Stop.
 - Guide: D-pad reaches every row, chip and list of Settings → Guide; Refresh now updates every source (http, https) with no error, the app stays responsive.
 - Plain HTTP: with a provider on http://, sync, logos, the guide and playback all still work (the cleartext config is gone).

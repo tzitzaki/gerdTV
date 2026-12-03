@@ -11,7 +11,6 @@ import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/platform/mini_window.dart';
 import 'package:gerdtv/platform/video_window.dart';
 import 'package:gerdtv/player/watchdog_adapter.dart';
-import 'package:gerdtv/src/rust/frb_generated.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit/media_kit.dart';
 
@@ -82,7 +81,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized().defaultTestTimeout =
       const Timeout(Duration(minutes: 5));
   setUpAll(() async {
-    await RustLib.init();
+    await initCore();
     MediaKit.ensureInitialized();
   });
 

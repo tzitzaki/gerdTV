@@ -91,11 +91,13 @@ pub enum LibraryError {
     Cast(#[from] crate::cast::CastError),
     #[error("this profile needs {0} secret(s)")]
     Secrets(usize),
+    #[error(transparent)]
+    Free(#[from] crate::free::FreeError),
 }
 
 pub type Result<T> = std::result::Result<T, LibraryError>;
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -720,6 +722,11 @@ impl Library {
     /// channels to the guide, since items may have changed.
     pub async fn sync(&self) -> Result<SyncResult> {
         let r = self.sync_catalogue().await?;
+        // Free TV joins every provider's catalogue (a profile without provider shows no TV section, so not there):
+        // the public channels here, Pluto's list by [sync_pluto] (network; the app calls it after this).
+        if self.profile.source != SourceKind::None {
+            crate::free::write(&mut self.conn.lock().unwrap(), None)?;
+        }
         epg::rebuild_matches(&mut self.conn.lock().unwrap(), now())?;
         Ok(r)
     }
@@ -1030,12 +1037,13 @@ impl Library {
 
     /// Starts recording `id` into `file` (created by the app: a path, or an Android file descriptor) until its stop.
     /// `place`: what to show and play later (the path, or the document's content URI).
-    pub fn start_recording(&self, id: i64, file: std::fs::File, place: &str) -> Result<()> {
+    pub async fn start_recording(&self, id: i64, file: std::fs::File, place: &str) -> Result<()> {
         let (key, stop): (String, i64) = self.conn.lock().unwrap().query_row(
             "SELECT item_key, stop FROM recordings WHERE id = ?1",
             [id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
+        self.prepare_stream(&key).await?;
         let url = self.stream_url(&key, "ts")?;
         let rec = crate::recorder::Recording::start(url, &self.profile.user_agent, file, stop)?;
         self.recording.lock().unwrap().insert(id, rec);
@@ -1121,6 +1129,7 @@ impl Library {
             crate::cast::CastError::Refused("it isn't in the catalogue any more".into())
         })?;
         let live = item.kind == Kind::Live;
+        self.prepare_stream(key).await?;
         let provider_hls = if live {
             let url = self.stream_url(key, "m3u8")?;
             url.split('?')
@@ -1415,7 +1424,31 @@ impl Library {
         Ok(())
     }
 
+    /// Fetches Pluto TV's channels into the catalogue (free.rs); Pluto unreachable keeps the previous ones (logged).
+    /// Separate from [sync] so a provider sync never waits for Pluto, and tests of the sync stay off the network.
+    pub async fn sync_pluto(&self) -> Result<()> {
+        if self.profile.source != SourceKind::None {
+            crate::free::sync(&self.conn).await?;
+            epg::rebuild_matches(&mut self.conn.lock().unwrap(), now())?;
+        }
+        Ok(())
+    }
+
+    /// Makes [stream_url] ready for `key`: a Pluto channel needs a session (free.rs); call before playing, recording or
+    /// casting. Nothing to do for any other item.
+    pub async fn prepare_stream(&self, key: &str) -> Result<()> {
+        Ok(crate::free::prepare(key).await?)
+    }
+
     pub fn stream_url(&self, key: &str, live_ext: &str) -> Result<String> {
+        // Free TV first: its keys aren't the provider's (an Xtream Codes profile would read them as stream ids).
+        if key.starts_with("free:pluto:") {
+            return Ok(crate::free::pluto_url(key)?);
+        }
+        if key.starts_with(crate::free::PREFIX) {
+            let conn = self.conn.lock().unwrap();
+            return Ok(conn.query_row("SELECT url FROM items WHERE key = ?1", [key], |r| r.get(0))?);
+        }
         if let Some(xc) = &self.xc {
             let (prefix, id) = key.split_once(':').unwrap_or(("", ""));
             let id: u64 = id
@@ -2221,6 +2254,8 @@ mod tests {
     fn app_settings_round_trip() {
         let dir = tempdir("app-settings");
         assert_eq!(app_setting(&dir, "app_logo").unwrap(), None); // no app.json yet
+        // Taken before the changes: under load the steps below can take seconds, so no window around now() later.
+        let before = now();
         set_app_setting(&dir, "app_logo", "signal").unwrap();
         set_app_setting(&dir, "other", "1").unwrap();
         set_app_setting(&dir, "app_logo", "frame").unwrap();
@@ -2235,10 +2270,7 @@ mod tests {
         );
         // The settings that travel (SYNCED_APP_SETTINGS) get a time when one changes here; others don't.
         let at = |k: &str| synced_app_settings(&dir).unwrap().1.get(k).copied();
-        assert!(
-            at("app_logo").unwrap() >= now() - 5,
-            "app_logo changed above"
-        );
+        assert!(at("app_logo").unwrap() >= before, "app_logo changed above");
         assert_eq!(at("other"), None);
         let merge = |k: &str, v: &str, t| {
             merge_synced_app_settings(
@@ -2655,9 +2687,11 @@ mod tests {
             .unwrap();
         let (f, path) = file("now.ts");
         lib.start_recording(manual, f, &path.to_string_lossy())
+            .await
             .unwrap();
         let (f, short_path) = file("short.ts");
         lib.start_recording(short, f, &short_path.to_string_lossy())
+            .await
             .unwrap();
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
         assert_eq!(

@@ -34,13 +34,14 @@ One SQLite database per profile (`profiles/<id>.db`) (FTS5, WAL mode) in the pla
 | `reminders` | user data: a reminder for a guide programme (channel, start, stop, title), `updated_at` | `item_key, start` |
 | `settings` | profile settings: `buffer_preset`, `adaptive_buffer`, `timeshift_secs`, `guide_offset_hours`, `xc_time_offset` (the Xtream Codes server's clock against UTC, from the last sync), `list_mode_live`, `list_mode_movie`, `list_mode_series`, `account_expires` and `account_limit` (Xtream Codes, from the last sync), `simkl_since` and `simkl_checked` (the last Simkl import), `picture:<item key>` (an item's picture format), `deinterlace`, `match_frame_rate`, `autoplay_next`, `audio_language`, `subtitle_language`, `subtitle_size`, `subtitle_background`, `m3u_tvg_url` (the playlist header's guide URL) (values as text), `updated_at` | `key` |
 | `removed` | user data: rows the user removed from `favourites`, `hidden_groups`, `resume`, `epg_map` and `reminders` (table, key, second key column or '', `updated_at`), so the removal travels with a sync; past reminders' entries go with the reminders, all others after 180 days at an open (a device offline for longer may bring such a row back) | `tbl, k1, k2` |
-| `stream_health` | every recovery the watchdog made or gave up on: time, item key, trigger, attempts, recovered, seconds; the newest 2,000 kept | `id` |
+| `stream_health` | every recovery the watchdog made or gave up on, and every pause to buffer during playback (trigger `buffer`): time, item key, trigger, attempts, recovered, seconds; the newest 2,000 kept | `id` |
 
 Item kinds are stored as numbers: 0 live, 1 movie, 2 episode, 3 series (never renumbered).
 
 ## Keys
 - Xtream Codes: `live:<stream_id>`, `movie:<stream_id>`, `series:<series_id>`.
 - M3U: the same forms when the URL has the Xtream Codes path (`…/live/<user>/<pass>/<id>.ts`), otherwise `url:<FNV-1a 64 of the credential-free URL>`.
+- Free TV (gerdtv_core::free): `free:de:<channel>` (the URL stored in the row) and `free:pluto:<Pluto channel id>` (the URL built at play time from a session); their groups `free:de` and `free:pluto` sort after the provider's, and a provider sync keeps the `free:` rows and groups (free.rs replaces them itself).
 - User data refers to items only by key, so a re-sync never orphans favourites or recents (sync-ready for a later hub).
 
 ## Export and import

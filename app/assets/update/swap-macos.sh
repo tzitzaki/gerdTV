@@ -19,9 +19,11 @@ exec >>"$(dirname "$0")/swap.log" 2>&1
 running() {
   kill -0 "$pid" 2>/dev/null && [[ "$(ps -o stat= -p "$pid" 2>/dev/null | tr -d ' ')" != Z* ]]
 }
+echo "swap: waiting for $pid to quit"
 while running; do
   sleep 0.5
 done
+echo "swap: $pid quit; installing"
 backup="${old%.app}.previous.app"
 rm -rf "$backup"
 mv "$old" "$backup" || { echo "swap: can't move $old aside; nothing changed"; exit 1; }

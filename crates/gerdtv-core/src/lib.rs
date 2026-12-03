@@ -6,6 +6,7 @@
 pub mod cast;
 pub mod db;
 pub mod epg;
+pub mod free;
 pub mod groups;
 pub mod hls;
 pub mod library;

@@ -17,7 +17,6 @@ import 'package:gerdtv/screens/player_screen.dart';
 import 'package:gerdtv/theme.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
-import 'package:gerdtv/src/rust/frb_generated.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
@@ -176,7 +175,7 @@ void main() {
   late Directory dir;
   late Session session;
   setUpAll(() async {
-    await RustLib.init();
+    await initCore();
     MediaKit.ensureInitialized();
     dir = await Directory.systemTemp.createTemp('gerdtv-screens');
     session = Session(secrets: MemorySecrets(), appDir: dir.path);
@@ -227,17 +226,36 @@ void main() {
       await waitFor(tester, find.byType(ListTile));
       await checkScreen(tester, form, 'live', size);
 
-      // A group in each list mode (the guide's now/next shows in the list mode once imported).
+      // A group in each list mode, with the guide's now/next: wait for the background guide import first, else rows
+      // grow under the Tab check as programmes arrive and the focused row slides out of view.
+      final end = DateTime.now().add(const Duration(seconds: 30));
+      while (session.guideGeneration == guideBefore) {
+        if (DateTime.now().isAfter(end)) {
+          fail('$form: the guide never imported');
+        }
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 200)),
+        );
+      }
+      await tester.pumpAndSettle();
       await tapReady(tester, find.byType(ListTile));
       await waitFor(tester, find.byType(ItemRow).hitTestable());
       for (final mode in ['list', 'tiles', 'largeTiles', 'compact']) {
         await checkScreen(tester, form, 'group-$mode', size);
         await tapReady(tester, find.byKey(const Key('list.mode')));
       }
-      // The player over the picture: the now/next banner, then the channel list (OK).
+      // The player over the picture: the now/next banner while it waits for the buffer on a slow line (the bar at
+      // the bottom, "Buffering x / y s" above the controls), then the channel list (OK). Full speed again: the cut
+      // makes FFmpeg reconnect without the throttle.
+      await tester.runAsync(() => control('/_fault/set?kind=throttle&n=25000'));
       await tapReady(tester, find.byType(ItemRow));
       await waitFor(tester, find.byKey(const Key('player.banner')));
+      await waitFor(tester, find.byKey(const Key('player.bufferingBar')));
       await checkScreen(tester, form, 'player', size);
+      await tester.runAsync(() async {
+        await control('/_fault/set?kind=none');
+        await control('/_fault/cut');
+      });
       // The fullest top bar and tune sheet: a last channel to go back to, and behind live with its Live button.
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await waitFor(
@@ -287,17 +305,8 @@ void main() {
         await checkScreen(tester, form, name, size);
       }
 
-      // Search in Live TV: channels from every group, matching groups, programmes below (searched when the query
-      // changes: wait for the background guide import first). Movies: tiles with each one's group.
-      final end = DateTime.now().add(const Duration(seconds: 30));
-      while (session.guideGeneration == guideBefore) {
-        if (DateTime.now().isAfter(end)) {
-          fail('$form: the guide never imported');
-        }
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 200)),
-        );
-      }
+      // Search in Live TV: channels from every group, matching groups, programmes below (the guide imported above).
+      // Movies: tiles with each one's group.
       await section('TV');
       await tester.enterText(find.byKey(const Key('search.live')), 'sport');
       await waitFor(tester, find.byType(ItemRow).hitTestable());

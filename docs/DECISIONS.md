@@ -63,6 +63,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - The Rust bridge is integrated with Cargokit (flutter_rust_bridge's default backend), not Dart native-assets hooks.
 - Xtream Codes lists are fetched in full (one call per kind, measured at under 2 s each on a 20k-entry account), not per category.
 - Sources: Xtream Codes first, M3U/M3U8 as fallback, any number of XMLTV URLs per profile; where guides overlap the provider's wins.
+- Free TV: the German public broadcasters' official HLS streams as a bundled list (checked by `just test-live`, fixed by a release) and Pluto TV through its own session API (no third-party redirector), as groups in every provider profile, outside the connection limit.
 - Missing guide data: community presets (epgshare01, free-epg, Rytec over plain HTTP as the one exception, Pluto TV, Samsung TV Plus, open-epg; third parties), none added by default; names match within a country (DE/AT/CH share), no automatic fuzzy matching, suggestions need a tap; programmes only for channels the profile has.
 - TMDB: opt-in with the user's own key (app-wide), asked per page and cached 30 days; attribution with TMDB's logo as a PNG rendered from its SVG (no SVG package).
 - OpenSubtitles: opt-in with the user's own key and optional login (app-wide); subtitles load into mpv only (not Apple's player).

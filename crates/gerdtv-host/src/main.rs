@@ -110,7 +110,10 @@ fn stored(host: &Host, e: Event, first_round: bool) -> bool {
     match e {
         Event::Applied(a) => {
             if let Some(lib) = host.store(&a).filter(|_| first_round) {
-                tokio::spawn(async move { gerdtv_host::refresh(&lib, true).await });
+                tokio::spawn(async move {
+                    gerdtv_host::refresh(&lib, true).await;
+                    gerdtv_host::refresh_pluto(&lib).await;
+                });
             }
             eprintln!("host: synced with {}", a.peer.name);
             true
@@ -168,7 +171,11 @@ async fn serve(cfg: Config, mut file: HostFile, port: u16) {
         let mut tick = 0u64;
         loop {
             if let Some(lib) = h.lib() {
-                gerdtv_host::refresh(&lib, tick.is_multiple_of(12)).await;
+                let catalogue = tick.is_multiple_of(12);
+                gerdtv_host::refresh(&lib, catalogue).await;
+                if catalogue {
+                    gerdtv_host::refresh_pluto(&lib).await;
+                }
             }
             tick += 1;
             tokio::time::sleep(Duration::from_secs(3600)).await;

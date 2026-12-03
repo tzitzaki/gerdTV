@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 0.261202.84: the nightly runs on gerdTV's own libmpv again; a stop during the player's exit can't close the app; flakes report their cause.
+- Version 0.261203.86: free TV groups (Public TV (DE), Pluto TV) outside the connection limit; a "Buffering x / y s" bar; Stream health lists buffer pauses.
 - Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
@@ -12,6 +12,7 @@
 - Open: the section freeze and Back are fixed; what still feels wrong with the Shield's D-pad after this release?
 - Open: start mpv with load-scripts=no in the vendored media_kit (fixes the Linux CI hang for the standard engine)?
 - Open: reorder channels inside the provider's groups too, or only inside your own groups as now?
+- Open: Samsung TV Plus plays only through a third-party redirector (jmp2.uk), no official source: add it that way or leave it out?
 
 ## Owner one-off jobs
 - Own client ids into Settings: a Simkl app (simkl.com/settings/developer, TV type), a Trakt app (trakt.tv API Apps, redirect urn:ietf:wg:oauth:2.0:oob).
@@ -23,14 +24,14 @@
 ## Open work
 - [MAC] AirPlay: on AVPlayer's external playback, restart live with the local HLS on the network address (back to 127.0.0.1 after); needs a video receiver.
 - [DEVICE] Android recordings while gerdTV is closed: try a start by the exact alarm alone (a headless engine) once the notification path is checked.
+- Streaming hub, one session each: TMDB where to watch with Open in Prime and co.; the Mediathek after checking its API terms; unified search and watchlist.
 - Trakt: import its watch progress like Simkl's (only scrobbling, now with TMDB ids, is built for Trakt).
-- M3U catch-up (catchup-source templates) when an M3U profile needs it.
+- M3U catch-up (catchup-source templates) when a profile needs it; the TV-layout focus polish; lazy VOD details; the menu bar's tray on Linux.
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
-- [DEVICE] iPhone/iPad/Mac: the AVPlayer and PiP checks in docs/DEVICE_CHECKS.md; a frozen window: send the "… background" log lines.
-- The TV-layout focus polish; lazy VOD details; the menu bar's tray on Linux.
+- [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
 
 ## Things to watch
-- Flaky: macOS journey after leaving the player (#79, #81): mac-check now prints the crash report and system log; swap_macos_test reports its hang's state.
+- Flaky: macOS journey after leaving the player (#79, #81); swap_macos_test stalls in disk waits (state D) while another session floods /tmp.
 - Host memory: web sessions and relay mailboxes (256 boxes, 96 MiB, 10 min; full = 503) end with a restart; a new link or pairing starts over.
 - The host hands browsers the provider's tokenised redirect; if the provider binds it to the host's IP, the page retries the plain address.
 - oxicast is pre-1.0 and pinned exactly: an update may change its API; Cast is checked by hand only (no fake receiver, owner decision).
@@ -52,7 +53,6 @@
 
 ## Ideas not chosen
 - Sleep timer, playback speed, search across accounts, multiview, downloads, skip intro (session 7's comparison); a 32-bit Android build for older TV boxes.
-- What's new after updating: the release notes once on the first start of a new version.
 - Web player: an HTTPS relay for Firefox and .ts-only channels; a real offline PWA (needs HTTPS for the player page).
 - Apple Developer ID (99 USD a year): Keychain tied to the team ID, notarized; possible later step (docs/RELEASING.md).
 - The provider's short EPG per channel, an own iptv-org grabber, and seamless reconnect by a second player (costs a second connection).

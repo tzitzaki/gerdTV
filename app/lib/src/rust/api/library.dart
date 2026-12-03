@@ -67,6 +67,11 @@ Future<void> deleteProfile({required String dir, required String id}) =>
 Future<void> discardProfile({required String dir, required String id}) =>
     RustLib.instance.api.crateApiLibraryDiscardProfile(dir: dir, id: id);
 
+/// Points Pluto TV's boot call elsewhere for this process (gerdtv_core::free): the integration tests use their mock
+/// panel, so they never reach Pluto over the network.
+void setPlutoBootUrl({required String url}) =>
+    RustLib.instance.api.crateApiLibrarySetPlutoBootUrl(url: url);
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Library>>
 abstract class Library implements RustOpaqueInterface {
   Future<void> addGuideUrl({required String url});
@@ -203,6 +208,9 @@ abstract class Library implements RustOpaqueInterface {
   );
 
   bool preferHls({required String key});
+
+  /// Call before [stream_url] when playing: a Pluto TV channel needs a fresh session first (gerdtv_core::free).
+  Future<void> prepareStream({required String key});
 
   Future<ProgrammeInfo?> programme({required PlatformInt64 id});
 
@@ -388,6 +396,9 @@ abstract class Library implements RustOpaqueInterface {
   });
 
   Future<SyncSummary> sync_();
+
+  /// Fetches Pluto TV's channels into the catalogue; the app calls it after each sync (keeps the old ones on failure).
+  Future<void> syncPluto();
 
   /// Something started playing: search ranks recently watched items first.
   void touchRecent({required String key});

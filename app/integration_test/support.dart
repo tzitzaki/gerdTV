@@ -1,13 +1,35 @@
 // Shared by the integration tests: the mock panel's address, in-memory secrets, and waiting in real time.
+import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gerdtv/src/rust/api/library.dart' show setPlutoBootUrl;
+import 'package:gerdtv/src/rust/frb_generated.dart';
 import 'package:material_ui/material_ui.dart';
 
 // The one in-memory Secrets, shared with the widget tests.
 export '../test/support/memory_secrets.dart';
 
 const mockXc = String.fromEnvironment('GERDTV_MOCK_XC');
+
+/// Loads the core for a test file. Pluto TV (free TV, gerdtv_core::free) is pointed at the mock panel, which refuses
+/// it: the tests' catalogue and guide sources stay the mock's, and no test reaches Pluto over the network.
+Future<void> initCore() async {
+  await RustLib.init();
+  setPlutoBootUrl(url: '$mockXc/no-pluto');
+}
+
+/// The testkit's fault server (the mock panel's streams come from it): [control] sets its faults
+/// (`/_fault/set?kind=…`, `/_fault/cut`; crates/gerdtv-testkit/src/fault.rs).
+const faultServer = String.fromEnvironment('GERDTV_FAULT_SERVER');
+
+Future<void> control(String path) async {
+  final client = HttpClient();
+  final res = await (await client.getUrl(Uri.parse('$faultServer$path')))
+      .close();
+  expect(res.statusCode, 200, reason: path);
+  client.close();
+}
 
 /// Pumps frames in real time until [found] appears.
 Future<void> waitFor(

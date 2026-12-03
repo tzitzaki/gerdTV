@@ -402,6 +402,13 @@ fn refs(v: Vec<(String, String)>) -> Vec<ChannelRef> {
 #[flutter_rust_bridge::frb(opaque)]
 pub struct Library(core::Library);
 
+/// Points Pluto TV's boot call elsewhere for this process (gerdtv_core::free): the integration tests use their mock
+/// panel, so they never reach Pluto over the network.
+#[flutter_rust_bridge::frb(sync)]
+pub fn set_pluto_boot_url(url: String) {
+    gerdtv_core::free::set_boot_url(&url);
+}
+
 impl Library {
     /// Opens a profile's cached catalogue at once; `secrets` from secure storage (see gerdtv_core::library).
     pub fn open(dir: String, profile_id: String, secrets: Vec<String>) -> Result<Library, String> {
@@ -554,7 +561,7 @@ impl Library {
     /// runtime (a sync call has none, and spawning there aborted the app).
     pub async fn start_recording_path(&self, id: i64, path: String) -> Result<(), String> {
         let file = std::fs::File::create(&path).map_err(err)?;
-        self.0.start_recording(id, file, &path).map_err(err)
+        self.0.start_recording(id, file, &path).await.map_err(err)
     }
 
     /// Starts a recording into an open file descriptor from the system's folder picker (Android); this takes it over.
@@ -564,7 +571,7 @@ impl Library {
         use std::os::fd::FromRawFd;
         // SAFETY: Android's ParcelFileDescriptor.detachFd hands the descriptor over; nothing else closes it.
         let file = unsafe { std::fs::File::from_raw_fd(fd) };
-        self.0.start_recording(id, file, &place).map_err(err)
+        self.0.start_recording(id, file, &place).await.map_err(err)
     }
 
     /// Notes recordings that ended by themselves; how many still run.
@@ -957,6 +964,16 @@ impl Library {
 
     pub fn set_prefer_hls(&self, key: String, hls: bool) -> Result<(), String> {
         self.0.set_prefer_hls(&key, hls).map_err(err)
+    }
+
+    /// Call before [stream_url] when playing: a Pluto TV channel needs a fresh session first (gerdtv_core::free).
+    pub async fn prepare_stream(&self, key: String) -> Result<(), String> {
+        self.0.prepare_stream(&key).await.map_err(err)
+    }
+
+    /// Fetches Pluto TV's channels into the catalogue; the app calls it after each sync (keeps the old ones on failure).
+    pub async fn sync_pluto(&self) -> Result<(), String> {
+        self.0.sync_pluto().await.map_err(err)
     }
 
     /// The play URL (holds credentials: pass it straight to the player, never log or show it).

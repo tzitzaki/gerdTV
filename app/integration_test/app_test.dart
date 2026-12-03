@@ -16,7 +16,6 @@ import 'package:gerdtv/screens/programme_sheet.dart';
 import 'package:gerdtv/screens/list_modes.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
-import 'package:gerdtv/src/rust/frb_generated.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
@@ -29,7 +28,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized().defaultTestTimeout =
       const Timeout(Duration(minutes: 5));
   setUpAll(() async {
-    await RustLib.init();
+    await initCore();
     MediaKit.ensureInitialized();
   });
 
@@ -832,13 +831,34 @@ void main() {
     final onNow = today!.first.programmes.firstWhere(
       (p) => p.start <= now && now < p.stop,
     );
+    // A cell spans its whole programme, but the grid opens 30–60 min before now: a long programme that is mostly over
+    // has its centre off-screen to the left (it failed depending on the time of day). Checked and tapped where now is,
+    // which is always in view.
+    final frac = ((now - onNow.start) / (onNow.stop - onNow.start)).clamp(
+      0.02,
+      0.98,
+    );
     final running = find.byKey(Key('guide.cell.${onNow.id}'));
-    await waitFor(tester, running.hitTestable());
-    await tapReady(tester, running);
+    await waitFor(tester, running.hitTestable(at: Alignment(frac * 2 - 1, 0)));
+    final cell = tester.getRect(running);
+    await tester.tapAt(Offset(cell.left + cell.width * frac, cell.center.dy));
     lib.setSetting(key: 'player_buffer_readout', value: 'on');
+    // A line slower than the stream (25 kB/s for a ~33 kB/s clip): the start waits for the buffer with the bar at
+    // the bottom and "Buffering x / 8 s" where the readout sits (no spinner). Back to full speed (the cut makes
+    // FFmpeg reconnect without the throttle), it plays and the readout returns.
+    await tester.runAsync(() => control('/_fault/set?kind=throttle&n=25000'));
     await tapReady(tester, find.byKey(const Key('guide.sheet.watch')));
     await waitFor(tester, find.byKey(const Key('player.back')));
+    await waitFor(tester, find.byKey(const Key('player.bufferingBar')));
+    expect(find.byKey(const Key('player.bufferingLabel')), findsOneWidget);
+    expect(find.byKey(const Key('player.bufferReadout')), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.runAsync(() async {
+      await control('/_fault/set?kind=none');
+      await control('/_fault/cut');
+    });
     await waitFor(tester, find.byKey(const Key('player.bufferReadout')));
+    expect(find.byKey(const Key('player.bufferingBar')), findsNothing);
     lib.setSetting(key: 'player_buffer_readout', value: 'off');
     expect(session.nowPlaying.value, isNotNull);
     await tapStop(tester);

@@ -204,6 +204,9 @@ pub enum Trigger {
     Stall,
     Wake,
     Network,
+    /// A pause to buffer during playback (mpv's `paused-for-cache`), ended by playback going on: listed in Stream
+    /// health with its length, so a struggling line shows up even when nothing had to reconnect.
+    Buffer,
 }
 
 impl Trigger {
@@ -214,6 +217,7 @@ impl Trigger {
             Trigger::Stall => "stall",
             Trigger::Wake => "wake",
             Trigger::Network => "network",
+            Trigger::Buffer => "buffer",
         }
     }
 }
@@ -313,6 +317,8 @@ pub struct Watchdog {
     /// Seconds since the watchdog started (counted in ticks), and when recent rebuffers began.
     clock: u64,
     rebuffers: std::collections::VecDeque<u64>,
+    /// When the current pause to buffer began (clock seconds); its end reports a Buffer health entry.
+    buffering_since: u64,
 }
 
 const ADAPTIVE_REBUFFERS: usize = 3;
@@ -336,6 +342,7 @@ impl Watchdog {
             adaptive: false,
             clock: 0,
             rebuffers: Default::default(),
+            buffering_since: 0,
         }
     }
 
@@ -357,6 +364,13 @@ impl Watchdog {
             self.clock += 1;
         }
         match (self.state, event) {
+            // Position and buffering come from separate streams (media_kit, mpv properties): the last frame's step
+            // can arrive just after a pause began. Only the end of buffering ends the pause; ending it here lost the
+            // pause's Stream health entry (seen with mpv 0.42 on a slow CI runner). The stall rule keeps counting.
+            (State::Buffering, PlayerEvent::Position(ms)) => {
+                self.last_position = Some(ms);
+                vec![]
+            }
             (_, PlayerEvent::Position(ms)) => {
                 self.last_position = Some(ms);
                 self.on_event(PlayerEvent::Playing)
@@ -368,12 +382,20 @@ impl Watchdog {
             (State::Playing, PlayerEvent::Buffering(true)) => {
                 self.state = State::Buffering;
                 self.idle = 0;
+                self.buffering_since = self.clock;
                 self.note_rebuffer()
             }
+            // Only a pause that ends in playback is reported here; one stuck long enough to reload leaves Buffering
+            // through the stall rule and is logged as that recovery instead.
             (State::Buffering, PlayerEvent::Buffering(false)) => {
                 self.state = State::Playing;
                 self.idle = 0;
-                vec![]
+                vec![Command::Health {
+                    trigger: Trigger::Buffer,
+                    attempts: 0,
+                    recovered: true,
+                    secs: self.clock - self.buffering_since,
+                }]
             }
             (_, PlayerEvent::UserPause(p)) => {
                 self.user_paused = p;
@@ -608,11 +630,59 @@ mod tests {
                 vec![],
                 State::Buffering,
             ),
+            // A pause to buffer goes to Stream health with its length (ticks are seconds).
             (
                 true,
-                vec![Playing, Buffering(true), Buffering(false)],
-                vec![],
+                [
+                    vec![Playing, Buffering(true)],
+                    ticks(3),
+                    vec![Buffering(false)],
+                ]
+                .concat(),
+                vec![Command::Health {
+                    trigger: Trigger::Buffer,
+                    attempts: 0,
+                    recovered: true,
+                    secs: 3,
+                }],
                 State::Playing,
+            ),
+            // The last frame's position step can arrive just after the pause began (position and buffering are
+            // separate streams): the pause still runs until buffering ends, and is reported then.
+            (
+                true,
+                [
+                    vec![Playing, Buffering(true), Position(16_200)],
+                    ticks(3),
+                    vec![Buffering(false)],
+                ]
+                .concat(),
+                vec![Command::Health {
+                    trigger: Trigger::Buffer,
+                    attempts: 0,
+                    recovered: true,
+                    secs: 3,
+                }],
+                State::Playing,
+            ),
+            // Films and episodes the same.
+            (
+                false,
+                vec![Playing, Buffering(true), Buffering(false)],
+                vec![Command::Health {
+                    trigger: Trigger::Buffer,
+                    attempts: 0,
+                    recovered: true,
+                    secs: 0,
+                }],
+                State::Playing,
+            ),
+            // The wait at a stream's start isn't a pause during playback: nothing to report.
+            (
+                true,
+                vec![Buffering(true), Buffering(false)],
+                vec![],
+                State::Starting,
             ),
             (
                 true,
