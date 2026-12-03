@@ -1,7 +1,7 @@
 // The shared screen check (CLAUDE.md "Tests"): every screen, once per form factor (phone, desktop, TV), against
 // the mock panel. Per screen: no exception (overflows are exceptions), no text below the readable size, no two
-// texts drawn over each other (only what clipping and covering leave visible counts), and Tab moves focus only to
-// controls inside the window. A screenshot of each screen goes to GERDTV_SCREENS_DIR (`just test-integration` sets
+// texts drawn over each other (only what clipping leaves visible counts), and Tab moves focus only to controls
+// inside the window. A screenshot of each screen goes to GERDTV_SCREENS_DIR (`just test-integration` sets
 // ~/gerdTV-screens/<branch>/) for a look by eye.
 // Debugging: a failure names the form factor and the screen; the screenshot shows the state it saw.
 import 'dart:io';
@@ -68,27 +68,13 @@ Rect drawnRect(RenderBox box) {
 
 List<(Rect, double, String)> visibleTexts(WidgetTester tester, Size window) {
   final out = <(Rect, double, String)>[];
-  for (final e in find.byType(RichText).evaluate()) {
+  for (final e in find.byType(RichText).hitTestable().evaluate()) {
     final rp = e.renderObject! as RenderParagraph;
     if (!rp.attached || !rp.hasSize || rp.size.isEmpty) continue;
-    final plain = rp.text.toPlainText();
-    final text = plain.trim();
+    final text = rp.text.toPlainText().trim();
     if (text.isEmpty) continue; // icons are glyphs in RichText too, but carry no plain text worth checking
-    // Where the glyphs are, not the whole box (a full-width title is mostly empty space).
-    final glyphs = rp
-        .getBoxesForSelection(
-          TextSelection(baseOffset: 0, extentOffset: plain.length),
-        )
-        .map((b) => b.toRect())
-        .fold<Rect?>(null, (u, r) => u?.expandToInclude(r) ?? r);
-    if (glyphs == null) continue;
-    final rect = drawnRect(rp)
-        .intersect(MatrixUtils.transformRect(rp.getTransformTo(null), glyphs));
+    final rect = drawnRect(rp);
     if (rect.isEmpty || !(Offset.zero & window).overlaps(rect)) continue;
-    // Covered by something drawn on top (the TV menu while open, a dialog's barrier): not visible, so not checked.
-    final hit = HitTestResult();
-    WidgetsBinding.instance.hitTestInView(hit, rect.center, tester.view.viewId);
-    if (!hit.path.any((entry) => entry.target == rp)) continue;
     var size = double.infinity;
     rp.text.visitChildren((span) {
       final f = span.style?.fontSize;
@@ -108,6 +94,10 @@ Future<void> checkScreen(
   String screen,
   Size window,
 ) async {
+  // From a clean start: focus left by the previous screen may sit in a text field the test scrolled away (on macOS a
+  // Tab inside a text field goes to the system's text input instead of moving focus), or, on TV, in the menu, which
+  // then lies open over the section by design.
+  FocusManager.instance.primaryFocus?.unfocus();
   await settle(tester);
   final where = '$form / $screen';
   // First, so a failing check leaves the picture it failed on.
@@ -151,10 +141,6 @@ Future<void> checkScreen(
   }
   // Keyboard / D-pad: every Tab lands on a control inside the window (scrolled into view if needed).
   final seen = <FocusNode>{};
-  // From a clean start: focus left by the previous screen may sit in a text field the test scrolled away, and on
-  // macOS a Tab inside a text field goes to the system's text input instead of moving focus.
-  FocusManager.instance.primaryFocus?.unfocus();
-  await tester.pump();
   for (var i = 0; i < 25; i++) {
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pump(const Duration(milliseconds: 50));
