@@ -2,7 +2,7 @@
 // extended: a running programme's title stays visible when it began left of the view (sticky titles) and no header
 // above the grid repeats it (its description is the sheet's); extended: the guide opens on a Favourites group with the
 // favourites' programmes, and an unstarred channel leaves it; extended: the running cell's title keeps AA contrast on
-// its fill in every theme.
+// its fill in every theme; extended: a focused cell shows its ring (3:1 to the fill) and no tint.
 import 'dart:async';
 
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -258,6 +258,29 @@ void main() {
           greaterThanOrEqualTo(4.5),
           reason: '$mode, accent $accent',
         );
+        // Focused by the remote: a ring at least 3:1 to the fill marks it, and no tint covers the fill (the accent
+        // tint pulled the title to 3:1 and changed a dark gold cell by only 1.1:1, so the focus was invisible).
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.alwaysTraditional;
+        Focus.of(tester.element(title)).requestFocus();
+        await tester.pump();
+        final ring = tester.widget<DecoratedBox>(
+          find
+              .descendant(
+                of: find.ancestor(of: cell, matching: find.byType(FocusRing)),
+                matching: find.byType(DecoratedBox),
+              )
+              .first,
+        );
+        final border = (ring.decoration as BoxDecoration).border! as Border;
+        expect(
+          contrast(border.top.color, fill),
+          greaterThanOrEqualTo(3),
+          reason: 'the focus ring, $mode, accent $accent',
+        );
+        expect(tester.widget<InkWell>(cell).focusColor, Colors.transparent);
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.automatic;
       }
     }
     await tester.pumpWidget(const SizedBox());

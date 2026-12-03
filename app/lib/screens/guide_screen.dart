@@ -428,27 +428,32 @@ class _GuideScreenState extends State<GuideScreen> {
             onFavourite: () => widget.session.toggleFavourite(c),
             extra: itemMenu(this.context, widget.session, c),
           );
-          return InkWell(
-            key: Key('guide.channel.${c.key}'),
-            onTap: menu,
-            onLongPress: menu,
-            child: Row(
-              children: [
-                Logo(
-                  url: c.logo,
-                  size: narrow ? 28 : 36,
-                  icon: kindIcon(c.kind),
-                ),
-                const SizedBox(width: Tokens.space),
-                Expanded(
-                  child: Text(
-                    c.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
+          return FocusRing(
+            colour: Theme.of(context).colorScheme.onSurface,
+            child: InkWell(
+              key: Key('guide.channel.${c.key}'),
+              focusColor: Colors.transparent,
+              hoverColor: Colors.transparent,
+              onTap: menu,
+              onLongPress: menu,
+              child: Row(
+                children: [
+                  Logo(
+                    url: c.logo,
+                    size: narrow ? 28 : 36,
+                    icon: kindIcon(c.kind),
                   ),
-                ),
-              ],
+                  const SizedBox(width: Tokens.space),
+                  Expanded(
+                    child: Text(
+                      c.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
             ),
           );
         },
@@ -553,6 +558,10 @@ class _GuideRowView extends StatelessWidget {
   /// On air now: drawn on the accent's container colour.
   bool _running(ProgrammeInfo p) => p.start <= now && now < p.stop;
 
+  /// The title's colour, also its focus ring's: the "on" colour of the cell's fill.
+  Color _ink(ColorScheme scheme, ProgrammeInfo p) =>
+      _running(p) ? scheme.onPrimaryContainer : scheme.onSurface;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -570,40 +579,49 @@ class _GuideRowView extends StatelessWidget {
                 bottom: 2,
                 child: Padding(
                   padding: const EdgeInsets.only(right: 2),
-                  child: Material(
-                    color: _running(p)
-                        ? scheme.primaryContainer
-                        : scheme.surfaceContainerHigh,
-                    // The title's colour pairs with the fill: the running programme's accent container needs its "on"
-                    // colour (the default text colour was unreadable there: 2:1 on dark orange, dark on light violet).
-                    textStyle: text.bodySmall?.copyWith(
+                  // Focus and hover: a ring in the title's colour, no tint over the fill (FocusRing).
+                  child: FocusRing(
+                    colour: _ink(scheme, p),
+                    radius: Tokens.radius / 2,
+                    child: Material(
                       color: _running(p)
-                          ? scheme.onPrimaryContainer
-                          : scheme.onSurface,
-                    ),
-                    borderRadius: BorderRadius.circular(Tokens.radius / 2),
-                    child: InkWell(
-                      key: Key('guide.cell.${p.id}'),
+                          ? scheme.primaryContainer
+                          : scheme.surfaceContainerHigh,
+                      // The title's colour pairs with the fill: the running programme's accent container needs its "on"
+                      // colour (the default text colour was unreadable there: 2:1 on dark orange, dark on light violet).
+                      textStyle: text.bodySmall?.copyWith(
+                        color: _ink(scheme, p),
+                      ),
                       borderRadius: BorderRadius.circular(Tokens.radius / 2),
-                      onTap: () => onOpen(p),
-                      child: Padding(
-                        padding: EdgeInsets.only(
-                          // The part left of the view; 32 px stay for the text.
-                          left:
-                              Tokens.space +
-                              ((scroll.hasClients ? scroll.offset : 0) - g.left)
-                                  .clamp(
-                                    0.0,
-                                    (g.width - 32).clamp(0.0, double.infinity),
-                                  ),
-                          right: Tokens.space,
-                          top: Tokens.space / 2,
-                          bottom: Tokens.space / 2,
-                        ),
-                        child: Text(
-                          p.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
+                      child: InkWell(
+                        key: Key('guide.cell.${p.id}'),
+                        borderRadius: BorderRadius.circular(Tokens.radius / 2),
+                        focusColor: Colors.transparent,
+                        hoverColor: Colors.transparent,
+                        onTap: () => onOpen(p),
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            // The part left of the view; 32 px stay for the text.
+                            left:
+                                Tokens.space +
+                                ((scroll.hasClients ? scroll.offset : 0) -
+                                        g.left)
+                                    .clamp(
+                                      0.0,
+                                      (g.width - 32).clamp(
+                                        0.0,
+                                        double.infinity,
+                                      ),
+                                    ),
+                            right: Tokens.space,
+                            top: Tokens.space / 2,
+                            bottom: Tokens.space / 2,
+                          ),
+                          child: Text(
+                            p.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ),
                     ),
