@@ -435,7 +435,7 @@ Future<void> showChannelMenu(
   onWatch, // null: no Watch entry (movies and series open on a tap)
   required VoidCallback onFavourite,
   List<MenuEntry> extra = const [],
-}) => showModalBottomSheet<void>(
+}) => showSheet<void>(
   context: context,
   isScrollControlled: true,
   builder: (context) {
@@ -508,7 +508,8 @@ class FavouriteMark extends StatelessWidget {
 }
 
 /// OK on a remote (Enter, Select): a short press opens, holding it half a second toggles the favourite. Ahead of the
-/// list's own activation, which would open the item on the key going down.
+/// list's own activation, which would open the item on the key going down. The menu key (≡ on many remotes and
+/// keyboards) does what holding does, at once: the item's options are one press away, not a hidden hold.
 class LongOk extends StatefulWidget {
   const LongOk({
     super.key,
@@ -537,6 +538,10 @@ class _LongOkState extends State<LongOk> {
   bool _long = false;
 
   KeyEventResult _key(FocusNode _, KeyEvent e) {
+    if (e.logicalKey == LogicalKeyboardKey.contextMenu) {
+      if (e is KeyDownEvent) widget.onLong();
+      return KeyEventResult.handled;
+    }
     if (!_ok.contains(e.logicalKey)) return KeyEventResult.ignored;
     if (e is KeyDownEvent) {
       _down = true;
@@ -748,14 +753,24 @@ class _ItemCardState extends State<ItemCard> {
         ),
       );
     }
+    // On a TV (seen from the couch) the lift is bigger and the tile gets the accent's edge as well.
+    final tv = TvScope.of(context);
     return AnimatedScale(
-      scale: _lifted && !still ? 1.05 : 1,
+      scale: _lifted && !still ? (tv ? 1.1 : 1.05) : 1,
       duration: still ? Duration.zero : Tokens.motion,
       curve: Curves.easeOutCubic,
       child: Card(
         key: Key('item.${item.key}'),
         clipBehavior: Clip.antiAlias,
         elevation: _lifted ? 8 : 1,
+        shape: tv
+            ? RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(Tokens.radius),
+                side: _lifted
+                    ? BorderSide(color: theme.colorScheme.primary, width: 3)
+                    : BorderSide.none,
+              )
+            : null,
         child: InkWell(
           onTap: widget.onTap,
           onLongPress: widget.onHold,

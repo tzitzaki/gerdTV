@@ -181,7 +181,7 @@ class _RecordingsFolderSettingState extends State<RecordingsFolderSetting> {
     final folders = await PlatformBridge.appFolders();
     if (!mounted) return null;
     final l10n = AppLocalizations.of(context);
-    return showModalBottomSheet<String>(
+    return showSheet<String>(
       context: context,
       builder: (context) => SafeArea(
         child: ListView(

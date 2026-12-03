@@ -58,11 +58,82 @@ class TvScope extends InheritedWidget {
   /// backgrounds and the video still fill the screen.
   static const overscan = EdgeInsets.symmetric(horizontal: 48, vertical: 27);
 
+  /// A panel from the right (showSheet): wide enough for a programme's text, leaving most of the screen visible.
+  static const panelWidth = 440.0;
+
   static bool of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<TvScope>()?.tv ?? false;
 
   @override
   bool updateShouldNotify(TvScope old) => tv != old.tv;
+}
+
+/// A sheet of choices or a small form (an item's menu, the player's tune sheet, audio and subtitles, a programme):
+/// from the bottom on phones and desktop, on a TV a panel sliding in from the right over the dimmed screen (the
+/// 10-foot pattern: the list stays beside what it acts on, and Up/Down walk it). Every sheet goes through here, so
+/// one place decides. Back, Esc or a tap beside it closes it. Debugging: a TV sheet that comes from the bottom was
+/// opened with showModalBottomSheet directly.
+Future<T?> showSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool isScrollControlled = false,
+  bool showDragHandle = false,
+}) {
+  if (!TvScope.of(context)) {
+    return showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: isScrollControlled,
+      showDragHandle: showDragHandle,
+      builder: builder,
+    );
+  }
+  final still = MediaQuery.disableAnimationsOf(context);
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    barrierColor: Colors.black54,
+    transitionDuration: still ? Duration.zero : Tokens.motion,
+    pageBuilder: (context, _, _) => Align(
+      alignment: Alignment.centerRight,
+      child: SizedBox(
+        width: TvScope.panelWidth,
+        height: double.infinity,
+        child: Material(
+          key: const Key('sheet.panel'),
+          color: Theme.of(context).colorScheme.surfaceContainerHigh,
+          borderRadius: const BorderRadius.horizontal(
+            left: Radius.circular(Tokens.radius * 2),
+          ),
+          clipBehavior: Clip.antiAlias,
+          // The panel keeps clear of the screen's edges itself (TvScope.overscan; its left side is far from one), so
+          // the SafeAreas inside it add nothing more.
+          child: Padding(
+            padding: EdgeInsets.only(
+              top: TvScope.overscan.top,
+              bottom: TvScope.overscan.bottom,
+              right: TvScope.overscan.right,
+            ),
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              removeBottom: true,
+              removeLeft: true,
+              removeRight: true,
+              child: Builder(builder: builder),
+            ),
+          ),
+        ),
+      ),
+    ),
+    transitionBuilder: (context, animation, _, child) => SlideTransition(
+      position: Tween(
+        begin: const Offset(1, 0),
+        end: Offset.zero,
+      ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
+      child: child,
+    ),
+  );
 }
 
 /// The look the user picked (app-wide, Settings → Appearance → Theme; stored by the session in app.json).

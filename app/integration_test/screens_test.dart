@@ -289,11 +289,14 @@ void main() {
         );
         await tester.pump();
       }
+      // On TV the pause brings up the remote's controls, where "behind" shows; Down from them opens the list.
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await waitFor(tester, find.byKey(const Key('player.behind')));
       await checkScreen(tester, form, 'player-behind', size);
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyEvent(
+        form == 'tv' ? LogicalKeyboardKey.arrowDown : LogicalKeyboardKey.enter,
+      );
       await waitFor(tester, find.byKey(const Key('player.panel')));
       await checkScreen(tester, form, 'player-channels', size);
       // A remote's Back (the system's pop, not Escape) closes the channel list first and leaves the player open.
@@ -301,6 +304,12 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('player.panel')), findsNothing);
       expect(find.byType(PlayerScreen), findsOneWidget);
+      if (form == 'tv') {
+        // OK: the remote's controls, with Stop among them.
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await waitFor(tester, find.byKey(const Key('player.remote')));
+        await checkScreen(tester, form, 'player-remote', size);
+      }
       await tapStop(tester);
       await waitFor(tester, find.byType(ItemRow).hitTestable());
       await settle(

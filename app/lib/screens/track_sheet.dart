@@ -10,6 +10,7 @@ import 'package:media_kit/media_kit.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../player/track_prefs.dart';
 import '../src/rust/api/subtitles.dart';
+import '../theme.dart';
 
 /// The stream's own tracks (mpv's "auto" and "no" left out).
 List<T> realTracks<T>(List<T> tracks, String Function(T) id) => [
@@ -54,7 +55,7 @@ Future<void> showTrackSheet(
   final l10n = AppLocalizations.of(context);
   final audio = realTracks(tracks.audio, (a) => a.id);
   final subs = realTracks(tracks.subtitle, (s) => s.id);
-  return showModalBottomSheet<void>(
+  return showSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (context) {
@@ -207,7 +208,7 @@ Future<void> showFoundSubtitles(
   BuildContext context, {
   required Future<List<SubtitleInfo>> found,
   required Future<void> Function(SubtitleInfo) onPick,
-}) => showModalBottomSheet<void>(
+}) => showSheet<void>(
   context: context,
   isScrollControlled: true,
   builder: (context) {

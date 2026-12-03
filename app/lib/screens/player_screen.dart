@@ -552,7 +552,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final lib = widget.session.library;
     if (lib == null) return;
     final key = widget.item.key;
-    await showModalBottomSheet<void>(
+    await showSheet<void>(
       context: context,
       builder: (context) {
         final l10n = AppLocalizations.of(context);

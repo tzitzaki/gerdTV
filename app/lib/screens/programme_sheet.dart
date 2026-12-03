@@ -68,7 +68,7 @@ Future<void> showProgrammeSheet(
     );
   }
 
-  await showModalBottomSheet<void>(
+  await showSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (sheet) => StatefulBuilder(

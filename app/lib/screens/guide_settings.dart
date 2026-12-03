@@ -159,7 +159,7 @@ Future<void> pickCommunityGuide(
   required Set<String> added,
 }) {
   final query = ValueNotifier('');
-  return showModalBottomSheet<void>(
+  return showSheet<void>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,

@@ -177,6 +177,14 @@ void main() {
       expect(opened, ['live:1'], reason: 'held OK does not open');
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('channel.favourite')), findsOneWidget);
+      // The remote's menu key opens the same menu at once (extended: Android TV's options were only behind a hold).
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('channel.favourite')), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('channel.favourite')), findsOneWidget);
+      expect(opened, ['live:1']);
     },
   );
 
