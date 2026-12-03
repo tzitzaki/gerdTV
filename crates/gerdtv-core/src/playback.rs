@@ -364,6 +364,13 @@ impl Watchdog {
             self.clock += 1;
         }
         match (self.state, event) {
+            // Position and buffering come from separate streams (media_kit, mpv properties): the last frame's step
+            // can arrive just after a pause began. Only the end of buffering ends the pause; ending it here lost the
+            // pause's Stream health entry (seen with mpv 0.42 on a slow CI runner). The stall rule keeps counting.
+            (State::Buffering, PlayerEvent::Position(ms)) => {
+                self.last_position = Some(ms);
+                vec![]
+            }
             (_, PlayerEvent::Position(ms)) => {
                 self.last_position = Some(ms);
                 self.on_event(PlayerEvent::Playing)
@@ -628,6 +635,24 @@ mod tests {
                 true,
                 [
                     vec![Playing, Buffering(true)],
+                    ticks(3),
+                    vec![Buffering(false)],
+                ]
+                .concat(),
+                vec![Command::Health {
+                    trigger: Trigger::Buffer,
+                    attempts: 0,
+                    recovered: true,
+                    secs: 3,
+                }],
+                State::Playing,
+            ),
+            // The last frame's position step can arrive just after the pause began (position and buffering are
+            // separate streams): the pause still runs until buffering ends, and is reported then.
+            (
+                true,
+                [
+                    vec![Playing, Buffering(true), Position(16_200)],
                     ticks(3),
                     vec![Buffering(false)],
                 ]
