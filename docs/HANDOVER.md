@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 0.261203.86: free TV groups (Public TV (DE), Pluto TV) outside the connection limit; a "Buffering x / y s" bar; Stream health lists buffer pauses.
+- Version 0.261203.87: the guide grid has no header any more (cells and the programme sheet carry the details); free TV groups, buffering bar.
 - Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.

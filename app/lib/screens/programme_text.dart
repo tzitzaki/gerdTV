@@ -1,4 +1,4 @@
-// How a programme's time reads everywhere (search, lists, grid, mini-guide): "Now · 20:15–21:00" while it runs,
+// How a programme's time reads everywhere (search, lists, programme sheet, mini-guide): "Now · 20:15–21:00" while it runs,
 // "20:15–21:00" later today, "Sat 20:15–21:00" on other days. 24 h clock in the device's time zone.
 
 import 'package:intl/intl.dart';
