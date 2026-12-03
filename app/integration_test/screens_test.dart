@@ -112,6 +112,18 @@ Future<void> checkScreen(
       reason: '$where: "$text" is ${size}px',
     );
   }
+  // TV: no text in the overscan margin, where a TV may crop it (TvScope.overscan).
+  if (form == 'tv') {
+    final safe = TvScope.overscan.deflateRect(Offset.zero & window);
+    for (final (rect, _, text) in texts) {
+      expect(
+        safe.inflate(1).contains(rect.topLeft) &&
+            safe.inflate(1).contains(rect.bottomRight),
+        isTrue,
+        reason: '$where: "$text" sits in the overscan margin ($rect)',
+      );
+    }
+  }
   // Two texts drawn over each other: a layout that doesn't fit (rects shrunk by 1 px against touching neighbours).
   for (var i = 0; i < texts.length; i++) {
     for (var j = i + 1; j < texts.length; j++) {
@@ -199,7 +211,7 @@ void main() {
       await tester.pumpWidget(
         RepaintBoundary(
           key: _boundary,
-          child: GerdTvApp(session: session),
+          child: GerdTvApp(session: session, tv: form == 'tv'),
         ),
       );
       await waitFor(tester, find.text('Welcome to gerdTV'));

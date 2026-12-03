@@ -42,6 +42,29 @@ class Tokens {
   static const wideLayout = 720.0;
 }
 
+/// Android TV's 10-foot layout (docs/DESIGN.md, form factors): true on a TV (PlatformBridge.isTv), or when the app
+/// is started with `--dart-define=GERDTV_TV=true`, so the Linux desktop build and the screen check can show and walk
+/// the TV layout. Widgets ask [TvScope.of] instead of the platform, so one place decides.
+/// Debugging: a TV screen showing the desktop layout means a route built outside MaterialApp.builder (no TvScope).
+class TvScope extends InheritedWidget {
+  const TvScope({super.key, required this.tv, required super.child});
+  final bool tv;
+
+  /// Forces the TV layout off a TV (tests and the Linux build).
+  static const forced = bool.fromEnvironment('GERDTV_TV');
+
+  /// Google's TV layout guide: content stays 5 % inside each edge, 48 × 27 dp on the 960 × 540 dp screen, because
+  /// some TVs crop the picture's edge (overscan). Given as the screen's padding, so every SafeArea keeps it while
+  /// backgrounds and the video still fill the screen.
+  static const overscan = EdgeInsets.symmetric(horizontal: 48, vertical: 27);
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<TvScope>()?.tv ?? false;
+
+  @override
+  bool updateShouldNotify(TvScope old) => tv != old.tv;
+}
+
 /// The look the user picked (app-wide, Settings → Appearance → Theme; stored by the session in app.json).
 /// Defaults (owner decision): dark, orange, neutral surfaces, no pure black.
 class ThemePrefs {

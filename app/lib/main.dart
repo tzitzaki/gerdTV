@@ -76,14 +76,19 @@ Future<void> main() async {
     unawaited(openPairLink(session, link));
   });
   // Android TV: the soft keyboard waits for OK on a field (FieldDpadKeys in theme.dart).
-  runApp(GerdTvApp(session: session, tv: await PlatformBridge.isTv()));
+  runApp(
+    GerdTvApp(
+      session: session,
+      tv: TvScope.forced || await PlatformBridge.isTv(),
+    ),
+  );
 }
 
 class GerdTvApp extends StatelessWidget {
   const GerdTvApp({super.key, required this.session, this.tv = false});
   final Session session;
 
-  /// Android TV (PlatformBridge.isTv).
+  /// Android TV's layout (TvScope: PlatformBridge.isTv, or GERDTV_TV=true).
   final bool tv;
 
   @override
@@ -100,21 +105,35 @@ class GerdTvApp extends StatelessWidget {
       navigatorKey: session.navigatorKey,
       // The now-playing bar below every screen (playback continues until Stop or another stream), one focus policy
       // for every route, sheet and menu (see revealFocus), and Esc or the mouse's back button closing the top page.
-      builder: (context, child) => FocusTraversalGroup(
-        policy: ReadingOrderTraversalPolicy(requestFocusCallback: revealFocus),
-        child: Column(
-          children: [
-            Expanded(
-              // The arrows leave text fields in every form (theme.dart, FieldDpadKeys).
-              child: FieldDpadKeys(
-                tv: tv,
-                child: BackKeys(navigator: session.navigatorKey, child: child!),
-              ),
+      // On a TV the screen's padding is the overscan margin (TvScope.overscan), so SafeAreas keep clear of the edge.
+      builder: (context, child) => TvScope(
+        tv: tv,
+        child: MediaQuery(
+          data: tv
+              ? MediaQuery.of(context).copyWith(padding: TvScope.overscan)
+              : MediaQuery.of(context),
+          child: FocusTraversalGroup(
+            policy: ReadingOrderTraversalPolicy(
+              requestFocusCallback: revealFocus,
             ),
-            UpdateBar(session: session),
-            NowPlayingBar(session: session),
-            CastBar(session: session),
-          ],
+            child: Column(
+              children: [
+                Expanded(
+                  // The arrows leave text fields in every form (theme.dart, FieldDpadKeys).
+                  child: FieldDpadKeys(
+                    tv: tv,
+                    child: BackKeys(
+                      navigator: session.navigatorKey,
+                      child: child!,
+                    ),
+                  ),
+                ),
+                UpdateBar(session: session),
+                NowPlayingBar(session: session),
+                CastBar(session: session),
+              ],
+            ),
+          ),
         ),
       ),
       // The window/task title; the visible name is "gerdTV" in every language.
