@@ -831,9 +831,17 @@ void main() {
     final onNow = today!.first.programmes.firstWhere(
       (p) => p.start <= now && now < p.stop,
     );
+    // A cell spans its whole programme, but the grid opens 30–60 min before now: a long programme that is mostly over
+    // has its centre off-screen to the left (it failed depending on the time of day). Checked and tapped where now is,
+    // which is always in view.
+    final frac = ((now - onNow.start) / (onNow.stop - onNow.start)).clamp(
+      0.02,
+      0.98,
+    );
     final running = find.byKey(Key('guide.cell.${onNow.id}'));
-    await waitFor(tester, running.hitTestable());
-    await tapReady(tester, running);
+    await waitFor(tester, running.hitTestable(at: Alignment(frac * 2 - 1, 0)));
+    final cell = tester.getRect(running);
+    await tester.tapAt(Offset(cell.left + cell.width * frac, cell.center.dy));
     lib.setSetting(key: 'player_buffer_readout', value: 'on');
     await tapReady(tester, find.byKey(const Key('guide.sheet.watch')));
     await waitFor(tester, find.byKey(const Key('player.back')));
