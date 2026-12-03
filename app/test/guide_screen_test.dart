@@ -1,9 +1,11 @@
 // New, because nothing owned the guide grid's order (shared with Live TV) or a guide refresh asked for while one runs;
 // extended: a running programme's title stays visible when it began left of the view (sticky titles) and no header
 // above the grid repeats it (its description is the sheet's); extended: the guide opens on a Favourites group with the
-// favourites' programmes, and an unstarred channel leaves it.
+// favourites' programmes, and an unstarred channel leaves it; extended: the running cell's title keeps AA contrast on
+// its fill in every theme.
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/screens/browse_screen.dart';
@@ -11,7 +13,10 @@ import 'package:gerdtv/screens/guide_screen.dart';
 import 'package:gerdtv/screens/list_modes.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
+import 'package:gerdtv/theme.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'support/contrast.dart';
 
 class _Library implements Library {
   final settings = <String, String>{};
@@ -222,6 +227,39 @@ void main() {
       reason: 'the programme begins left of the view',
     );
     expect(tester.getRect(title).left, greaterThanOrEqualTo(viewLeft));
+    // The running cell is filled with the accent's container colour: its title must stay readable on it (AA) in every
+    // theme. It once kept the default text colour, dark on the light theme's saturated violet.
+    for (var accent = 0; accent < Tokens.accents.length; accent++) {
+      for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+        final prefs = ThemePrefs(mode: mode, accent: accent);
+        await tester.pumpWidget(
+          MaterialApp(
+            key: ValueKey(prefs),
+            theme: gerdTheme(Brightness.light, prefs),
+            darkTheme: gerdTheme(Brightness.dark, prefs),
+            themeMode: mode,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            home: Scaffold(body: GuideScreen(session: session)),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final fill = tester
+            .widget<Material>(
+              find.ancestor(of: cell, matching: find.byType(Material)).first,
+            )
+            .color!;
+        final fg = tester
+            .renderObject<RenderParagraph>(title)
+            .text
+            .style!
+            .color!;
+        expect(
+          contrast(fg, fill),
+          greaterThanOrEqualTo(4.5),
+          reason: '$mode, accent $accent',
+        );
+      }
+    }
     await tester.pumpWidget(const SizedBox());
   });
 

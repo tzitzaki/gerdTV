@@ -542,6 +542,9 @@ class _GuideRowView extends StatelessWidget {
   final double pxPerMin;
   final void Function(ProgrammeInfo) onOpen;
 
+  /// On air now: drawn on the accent's container colour.
+  bool _running(ProgrammeInfo p) => p.start <= now && now < p.stop;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -560,9 +563,16 @@ class _GuideRowView extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.only(right: 2),
                   child: Material(
-                    color: p.start <= now && now < p.stop
+                    color: _running(p)
                         ? scheme.primaryContainer
                         : scheme.surfaceContainerHigh,
+                    // The title's colour pairs with the fill: the running programme's accent container needs its "on"
+                    // colour (the default text colour was unreadable there: 2:1 on dark orange, dark on light violet).
+                    textStyle: text.bodySmall?.copyWith(
+                      color: _running(p)
+                          ? scheme.onPrimaryContainer
+                          : scheme.onSurface,
+                    ),
                     borderRadius: BorderRadius.circular(Tokens.radius / 2),
                     child: InkWell(
                       key: Key('guide.cell.${p.id}'),
@@ -586,7 +596,6 @@ class _GuideRowView extends StatelessWidget {
                           p.title,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: text.bodySmall,
                         ),
                       ),
                     ),

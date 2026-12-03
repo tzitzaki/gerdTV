@@ -1,17 +1,12 @@
 // New, because nothing owned the theme's contrast (owner decision: every accent, both brightnesses, neutral or tinted
 // surfaces, pure black): text on surfaces and on the accent stays at WCAG AA (4.5:1), and the accent stands out from
 // the background (3:1, for focus rings, the now line and selected states).
-import 'dart:math';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/screens/app_logo.dart';
 import 'package:gerdtv/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-double contrast(Color a, Color b) {
-  final (x, y) = (a.computeLuminance(), b.computeLuminance());
-  return (max(x, y) + 0.05) / (min(x, y) + 0.05);
-}
+import 'support/contrast.dart';
 
 void main() {
   test('every accent keeps AA contrast in every variant', () {
