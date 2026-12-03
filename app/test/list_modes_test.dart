@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/screens/list_modes.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
+import 'package:gerdtv/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 ItemInfo channel(int i) => ItemInfo(
@@ -252,8 +253,8 @@ void main() {
     expect(picked, [ListSort.number]);
   });
 
-  // The cinematic tiles: a focused or hovered tile lifts (5 % larger), never with reduced motion; a poster's name sits
-  // on the picture in white, a channel's below its logo.
+  // The cinematic tiles: a focused or hovered tile lifts (5 % larger), never with reduced motion, which shows a ring
+  // instead; a poster's name sits on the picture in white, a channel's below its logo.
   for (final still in [false, true]) {
     testWidgets(
       'a focused tile lifts${still ? ', not with reduced motion' : ''}',
@@ -298,6 +299,20 @@ void main() {
         await tester.pumpAndSettle();
         expect(scaleOf('item.movie:1'), still ? 1.0 : 1.05);
         expect(scaleOf('item.live:2'), 1.0);
+        // Reduced motion: an accent ring around the focused tile instead (the focus tint hides under the poster).
+        final ring = find.ancestor(
+          of: find.byKey(const Key('item.movie:1')),
+          matching: find.byType(FocusRing),
+        );
+        expect(ring, still ? findsOneWidget : findsNothing);
+        if (still) {
+          final box = tester.widget<DecoratedBox>(
+            find
+                .descendant(of: ring, matching: find.byType(DecoratedBox))
+                .first,
+          );
+          expect((box.decoration as BoxDecoration).border, isNotNull);
+        }
         final name = tester.widget<RichText>(
           find
               .descendant(
