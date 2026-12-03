@@ -5,6 +5,11 @@
 // extended: a swap that doesn't end within [swapLimit] fails with the script's log and the waited-for process's state
 // (a 30 s timeout was seen twice in the pre-push hook under load and never reproduced: the next one names its cause).
 // Run on any platform with cp standing in for ditto.
+// The file's timeout sits above [swapLimit]: under the default 30 s the test was cut off before its own limit could
+// report the script's log and the process states (seen twice in the pre-push hook under load, as a bare timeout).
+@Timeout(Duration(seconds: 60))
+library;
+
 import 'dart:async';
 import 'dart:io';
 
