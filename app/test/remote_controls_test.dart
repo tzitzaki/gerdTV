@@ -1,0 +1,104 @@
+// New, because nothing owned it: with a remote, the player's controls (play/pause, the channel list, audio and
+// subtitles, more, Stop) come up on OK with the first one focused, Left/Right walk them, Up and Down leave them (Down
+// to the channel list), and they hide by themselves after a while without a key unless paused. Before, the top
+// bar's buttons were out of the D-pad's reach on Android TV. And a typed number picks the channel with that number,
+// else the one at that place in the list.
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gerdtv/l10n/gen/app_localizations.dart';
+import 'package:gerdtv/screens/player_screen.dart';
+import 'package:gerdtv/src/rust/api/library.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  Future<List<String>> pump(WidgetTester tester, {bool paused = false}) async {
+    final log = <String>[];
+    RemoteAction action(String name, IconData icon) => (
+      key: Key(name),
+      icon: icon,
+      label: name,
+      onPressed: () => log.add(name),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: RemoteControls(
+              title: 'Channel 1',
+              paused: paused,
+              hideAfter: const Duration(seconds: 8),
+              onHide: () => log.add('hide'),
+              onDown: () => log.add('down'),
+              actions: [
+                action('pause', Icons.pause),
+                action('channels', Icons.list),
+                action('stop', Icons.stop),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester
+        .pump(); // the first button takes the focus after the first frame
+    return log;
+  }
+
+  testWidgets('OK, Left/Right, Up and Down on the remote controls', (
+    tester,
+  ) async {
+    final log = await pump(tester);
+    for (final key in [
+      LogicalKeyboardKey.select, // the first button is focused
+      LogicalKeyboardKey.arrowRight,
+      LogicalKeyboardKey.arrowRight,
+      LogicalKeyboardKey.select,
+      LogicalKeyboardKey.arrowLeft,
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.arrowDown,
+      LogicalKeyboardKey.arrowUp,
+    ]) {
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+    }
+    expect(log, ['pause', 'stop', 'channels', 'down', 'hide']);
+  });
+
+  testWidgets('they hide after a while without a key, not while paused', (
+    tester,
+  ) async {
+    var log = await pump(tester);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.sendKeyEvent(
+      LogicalKeyboardKey.arrowRight,
+    ); // a key starts the wait again
+    await tester.pump(const Duration(seconds: 5));
+    expect(log, isEmpty);
+    await tester.pump(const Duration(seconds: 4));
+    expect(log, ['hide']);
+    log = await pump(tester, paused: true);
+    await tester.pump(const Duration(seconds: 20));
+    expect(log, isEmpty);
+  });
+
+  test('a typed number: the channel number first, else the place', () {
+    ItemInfo ch(String key, int? number) => ItemInfo(
+      key: key,
+      kind: ItemKind.live,
+      name: key,
+      category: '',
+      logo: '',
+      number: number,
+      archiveDays: 0,
+      group: '',
+    );
+    final numbered = [ch('a', 101), ch('b', 7), ch('c', null)];
+    expect(channelByNumber(numbered, 7)?.key, 'b');
+    expect(channelByNumber(numbered, 101)?.key, 'a');
+    expect(channelByNumber(numbered, 3)?.key, 'c'); // no channel 3: the third
+    expect(channelByNumber(numbered, 4), isNull);
+    expect(channelByNumber(numbered, 0), isNull);
+  });
+}

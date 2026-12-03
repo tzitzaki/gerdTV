@@ -19,12 +19,30 @@ void main() {
   test('a start needs the connection only when the account is full', () {
     const free = 'free:de:zdf', pluto = 'free:pluto:p1';
     for (final (limit, key, recording, playing, want) in [
-      (1, 'live:1', <String>[], 'live:2', true), // watching takes the one connection
+      (
+        1,
+        'live:1',
+        <String>[],
+        'live:2',
+        true,
+      ), // watching takes the one connection
       (1, 'live:1', <String>[], null, false),
       (2, 'live:1', <String>[], 'live:2', false),
       (2, 'live:1', ['live:3'], 'live:2', true),
-      (null, 'live:1', ['live:3', 'live:4', 'live:5'], 'live:2', false), // M3U without a known limit: no check
-      (1, free, <String>[], 'live:2', false), // free TV needs no provider connection …
+      (
+        null,
+        'live:1',
+        ['live:3', 'live:4', 'live:5'],
+        'live:2',
+        false,
+      ), // M3U without a known limit: no check
+      (
+        1,
+        free,
+        <String>[],
+        'live:2',
+        false,
+      ), // free TV needs no provider connection …
       (1, 'live:1', [pluto], free, false), // … and holds none
     ]) {
       expect(

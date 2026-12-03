@@ -354,6 +354,7 @@
   "playerEngineStandardHint": "The proven version.",
   "playerGestures": "Player gestures",
   "playerGesturesHint": "Swipe sideways or double-tap to seek in movies and episodes; swipe up or down on the right to change the volume.",
+  "playerMore": "More",
   "playerNext": "Next: {title}",
   "@playerNext": {
     "placeholders": {
@@ -362,6 +363,7 @@
       }
     }
   },
+  "playerPause": "Pause",
   "playerPipFailed": "Picture-in-Picture didn’t start ({reason}).",
   "@playerPipFailed": {
     "placeholders": {
@@ -370,6 +372,7 @@
       }
     }
   },
+  "playerPlay": "Play",
   "playerPlayPause": "Play/pause",
   "playerReconnecting": "Reconnecting ({attempt})…",
   "@playerReconnecting": {
@@ -391,6 +394,7 @@
   },
   "playerTracks": "Audio and subtitles",
   "playerZapHint": "↑ ↓ channels · OK channel list",
+  "playerZapHintTv": "↑ ↓ channels · OK controls · 0–9 channel number",
   "premiumize": "Premiumize",
   "premiumizeClientId": "Client ID for the code login (optional)",
   "premiumizeClientIdHint": "Register your own at premiumize.me/registerclient; then Sign in with a code appears.",
