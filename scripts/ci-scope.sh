@@ -39,6 +39,8 @@ else
       Cargo.toml|Cargo.lock|app/pubspec.yaml)
         if version_only "$f"; then set_on rules; else all; fi ;;
       *.md) set_on rules ;;
+      # Run only on a release, never in CI: the repo rules check their runners and pinned actions.
+      .github/workflows/release.yml|.github/workflows/tag-release.yml) set_on rules ;;
       crates/*|rust-toolchain.toml|keys/*) all ;;
       scripts/*libmpv-android*|scripts/ci-android-emulator.sh) set_on android ;;
       scripts/*libmpv-apple*) set_on macos ;;

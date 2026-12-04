@@ -72,6 +72,24 @@ fn workflows_use_standard_runners_and_pinned_github_actions() {
     }
 }
 
+/// tag-release.yml starts release.yml by a workflow_dispatch on the tag it created (a tag created with GITHUB_TOKEN
+/// starts no workflow): without that trigger in release.yml, a labelled release would only leave a tag behind.
+#[test]
+fn release_can_be_dispatched_by_tag_release() {
+    let tagger = read(".github/workflows/tag-release.yml");
+    assert!(
+        tagger.contains("actions/workflows/release.yml/dispatches"),
+        "tag-release.yml: no longer dispatches release.yml"
+    );
+    let release = read(".github/workflows/release.yml");
+    let on = release.split("\non:\n").nth(1).unwrap_or_default();
+    let on = on.split("\n\n").next().unwrap_or_default();
+    assert!(
+        on.lines().any(|l| l.trim() == "workflow_dispatch:"),
+        "release.yml: needs `workflow_dispatch:` under `on:` (tag-release.yml dispatches it)"
+    );
+}
+
 /// The required checks of the `main` ruleset are the ci.yml job names; renaming one blocks every merge.
 #[test]
 fn ci_keeps_the_required_job_names() {
@@ -158,6 +176,7 @@ fn ci_scope_maps_changes_to_areas() {
         (vec![("app/rust_builder/x", "x")], all),
         (vec![("scripts/build-libmpv.sh", "x")], "rust linux"),
         (vec![(".github/workflows/ci.yml", "x")], all),
+        (vec![(".github/workflows/release.yml", "x")], "rules"),
         (vec![("justfile", "x")], all),
     ];
     for (n, (files, want)) in cases.iter().enumerate() {

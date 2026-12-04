@@ -1,0 +1,66 @@
+# Opt-in release without pushing a tag yourself (docs/RELEASING.md "Flow"): tags a merged wrap-up and starts
+# release.yml. Not every merge is a release, so it runs only when asked: label the merged PR `release` (before or
+# after the merge), or run it by hand (Actions → tag-release → Run workflow, optionally with a commit on main).
+# The version is the one the wrap-up wrote into Cargo.toml (1.YYMMDD.<PR#>); the tag is v<version> on that commit.
+# Why the dispatch: a tag created with GITHUB_TOKEN starts no workflow (GitHub's loop guard), but a workflow_dispatch
+# does. Dispatched on the tag, release.yml sees the tag as its ref (GITHUB_REF_NAME), exactly as after a pushed tag, so
+# the `release` environment (v* tags only) lets it in.
+# Debugging: a run that tagged but whose dispatch failed leaves the tag without a release; dispatch release.yml on
+# that tag by hand (Actions → release → Run workflow → the tag), or delete the tag and label again.
+name: tag-release
+
+on:
+  pull_request:
+    types: [closed, labeled]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit on main to release (empty: main's head)"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    # PR events: only a merged PR with the label; `labeled` only when that label is `release` (other labels added to
+    # a released PR must not try again).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged &&
+       contains(github.event.pull_request.labels.*.name, 'release') &&
+       (github.event.action == 'closed' || github.event.label.name == 'release'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the tag
+      actions: write # dispatch release.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Tag the wrap-up and start release.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          COMMIT: ${{ github.event.pull_request.merge_commit_sha || inputs.commit }}
+        run: |
+          commit="$(git rev-parse --verify "${COMMIT:-origin/main}^{commit}")"
+          git merge-base --is-ancestor "$commit" origin/main || { echo "::error::$commit is not on main"; exit 1; }
+          version="$(git show "$commit:Cargo.toml" | sed -nE 's/^version = "([0-9]+\.[0-9]{6}\.[0-9]+)"$/\1/p' | head -1)"
+          [[ -n "$version" ]] || { echo "::error::no 1.YYMMDD.<PR#> version in Cargo.toml at $commit"; exit 1; }
+          # A labelled PR without its own wrap-up would re-release the previous version under a new merge.
+          if [[ -n "$PR" && "${version##*.}" != "$PR" ]]; then
+            echo "::error::Cargo.toml says $version, not a wrap-up of #$PR: add the wrap-up commit (docs/RELEASING.md)"
+            exit 1
+          fi
+          tag="v$version"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::$tag exists already (on $(git rev-parse --short "$tag^{commit}")); nothing tagged"
+            exit 1
+          fi
+          # A lightweight tag on the commit, like the ones pushed by hand.
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$commit" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/dispatches" -f ref="$tag"
+          echo "Tagged $tag on $commit and started release.yml (its last job verifies the release)." >> "$GITHUB_STEP_SUMMARY"
