@@ -262,8 +262,7 @@ class _PremiumizeSettingsState extends State<PremiumizeSettings> {
             onSubmitted: (_) => _link(() async => _key.text),
           ),
           const SizedBox(height: Tokens.space),
-          Wrap(
-            spacing: Tokens.space,
+          ButtonRow(
             children: [
               FilledButton(
                 key: const Key('premiumize.link'),
