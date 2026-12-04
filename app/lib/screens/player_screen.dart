@@ -418,7 +418,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// Keys drive this player as a remote: everywhere but the desktop, and in the TV layout (TvScope, also forced on
   /// the Linux build for the screen check).
-  bool get _remoteKeys => !isDesktop || TvScope.of(context);
+  bool get _remoteKeys => !isDesktop || _tv;
+
+  /// The TV layout, kept for [dispose] (no inherited lookups there).
+  late bool _tv;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tv = TvScope.of(context);
+  }
   bool get _readout =>
       widget.session.library?.setting(key: bufferReadoutSetting) == 'on';
   final _rootFocus = FocusNode();
@@ -527,8 +536,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
     // Back to the browsing size (the player's size is remembered for next time).
     unawaited(widget.session.videoWindow.leave());
-    // Leaving the screen does not stop the stream: the now-playing bar takes over (deferred, as in initState).
+    // Leaving the screen does not stop the stream: the now-playing bar takes over (deferred, as in initState). On a
+    // TV it does (owner decision): the bar under the app is out of the remote's reach, and a TV plays only here.
     final session = widget.session;
+    if (_tv) unawaited(session.stopPlayback());
     scheduleMicrotask(() => session.playerOpen.value = false);
     super.dispose();
   }

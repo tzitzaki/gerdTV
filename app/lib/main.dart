@@ -73,13 +73,14 @@ Future<void> main() async {
     session.devices.link.value = null;
     unawaited(openPairLink(session, link));
   });
+  final tv = TvScope.forced || await PlatformBridge.isTv();
+  // A TV plays only in front (owner decision): Home or another app stops the stream, no background playback and no
+  // picture-in-picture (the native side ignores setFloating there). Recordings run on, they aren't playback.
+  if (tv) {
+    AppLifecycleListener(onHide: () => unawaited(session.stopPlayback()));
+  }
   // Android TV: the soft keyboard waits for OK on a field (FieldDpadKeys in theme.dart).
-  runApp(
-    GerdTvApp(
-      session: session,
-      tv: TvScope.forced || await PlatformBridge.isTv(),
-    ),
-  );
+  runApp(GerdTvApp(session: session, tv: tv));
 }
 
 /// What wraps the app's navigator (MaterialApp.builder; the widget tests build the same): the TV layout's switch
