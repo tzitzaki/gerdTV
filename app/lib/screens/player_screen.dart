@@ -484,6 +484,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _back() {
     if (_panel) {
       setState(() => _panel = false);
+      // The focused row goes with the list: without this, OK and the arrows reach nothing afterwards.
+      _rootFocus.requestFocus();
       return;
     }
     if (_remote) return _hideRemote();
@@ -1101,6 +1103,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 nowNext: _nowNext,
                                 onPick: (c) {
                                   setState(() => _panel = false);
+                                  _rootFocus.requestFocus();
                                   _switchTo(c);
                                 },
                               ),
