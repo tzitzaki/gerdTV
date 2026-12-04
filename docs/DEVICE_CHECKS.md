@@ -71,7 +71,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Playing on: Back keeps a channel running while browsing, Now playing in the menu returns to it; the Home button stops it (no window).
 - Guide: D-pad reaches every row, chip and list of Settings → Guide; Refresh now updates every source (http, https) with no error, the app stays responsive.
 - Plain HTTP: with a provider on http://, sync, logos, the guide and playback all still work (the cleartext config is gone).
-- Lists: the D-pad moves through tiles row by row, the mode toggle is reachable; holding OK on a channel adds it to Favourites, a short OK plays.
+- Lists: the focused channel's programme and Next show on the right; the mode toggle is reachable; held OK opens the channel's menu, OK plays.
 - Search: Up reaches the section's search field; typed or spoken (its mic) words find channels of every group.
 - Guide: cells move in all four directions with a clear ring and the details above; player OK opens it over a small picture, OK on Now switches there.
 - Player: OK shows the big buttons with Pause focused; Down opens the list; digits jump to a channel; Back twice quickly returns to the channel before.

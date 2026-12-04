@@ -173,6 +173,7 @@ class ItemsView extends StatelessWidget {
     this.watched = const {},
     this.menu,
     this.autofocusFirst = false,
+    this.onFocusItem,
   });
   final ListMode mode;
   final List<ItemInfo> items;
@@ -198,6 +199,9 @@ class ItemsView extends StatelessWidget {
   /// The first item takes the focus when nothing else has it (a group opened on a TV: the remote starts on the
   /// list, not on the page's back arrow above it).
   final bool autofocusFirst;
+
+  /// Told the item that got the focus (TV's channel details beside the list).
+  final void Function(ItemInfo)? onFocusItem;
 
   @override
   Widget build(BuildContext context) {
@@ -252,9 +256,19 @@ class ItemsView extends StatelessWidget {
           autofocus: autofocusFirst && i == 0,
         ),
       };
-      return hold == null
+      final cellOk = hold == null
           ? cellWidget
           : LongOk(onTap: () => onTap(it), onLong: hold, child: cellWidget);
+      return onFocusItem == null
+          ? cellOk
+          : Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onFocusChange: (on) {
+                if (on) onFocusItem!(it);
+              },
+              child: cellOk,
+            );
     }
 
     final body = switch (mode) {

@@ -15,12 +15,14 @@ import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'details_screen.dart';
 import 'group_menus.dart';
+import 'guide_screen.dart' show GuideDetails;
 import 'recordings_screen.dart';
 import '../services/recordings.dart' show canRecord;
 import 'item_tile.dart';
 import 'list_modes.dart';
 import 'logo.dart';
 import 'player_screen.dart';
+import 'programme_text.dart';
 import 'section_search.dart';
 import 'title_rows.dart';
 
@@ -528,45 +530,106 @@ class _ItemsScreenState extends State<ItemsScreen> {
               widget.session.favouritesChanged,
               widget.session.watchedChanged,
             ]),
-            builder: (context, _) => ItemsView(
-              autofocusFirst: TvScope.of(context),
-              watched: widget.session.watched,
-              mode: _mode,
-              // In Favourites, an unstarred item leaves the list at once.
-              items: widget.favourites
-                  ? [
-                      for (final i in _items)
-                        if (widget.session.favourites.contains(i.key)) i,
-                    ]
-                  : _items,
-              nowNext: _nowNext,
-              now: DateTime.now(),
-              loading: _loading,
-              onNearEnd: _more,
-              favourites: widget.session.favourites,
-              onFavourite: widget.session.toggleFavourite,
-              menu: (it) => itemMenu(
-                context,
-                widget.session,
-                it,
-                // Moving shows only in the group's own order.
-                group: _own && _sort == ListSort.provider
-                    ? (
-                        id: widget.group.id,
-                        keys: [for (final i in _items) i.key],
-                      )
+            builder: (context, _) => _withDetails(
+              context,
+              ItemsView(
+                autofocusFirst: TvScope.of(context),
+                onFocusItem: _details
+                    ? (it) => setState(() => _focused = it)
                     : null,
-              ),
-              onTap: (it) => openItem(
-                context,
-                widget.session,
-                it,
-                channels: widget.kind == ItemKind.live ? List.of(_items) : null,
+                watched: widget.session.watched,
+                mode: _mode,
+                // In Favourites, an unstarred item leaves the list at once.
+                items: widget.favourites
+                    ? [
+                        for (final i in _items)
+                          if (widget.session.favourites.contains(i.key)) i,
+                      ]
+                    : _items,
+                nowNext: _nowNext,
+                now: DateTime.now(),
+                loading: _loading,
+                onNearEnd: _more,
+                favourites: widget.session.favourites,
+                onFavourite: widget.session.toggleFavourite,
+                menu: (it) => itemMenu(
+                  context,
+                  widget.session,
+                  it,
+                  // Moving shows only in the group's own order.
+                  group: _own && _sort == ListSort.provider
+                      ? (
+                          id: widget.group.id,
+                          keys: [for (final i in _items) i.key],
+                        )
+                      : null,
+                ),
+                onTap: (it) => openItem(
+                  context,
+                  widget.session,
+                  it,
+                  channels: widget.kind == ItemKind.live
+                      ? List.of(_items)
+                      : null,
+                ),
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  /// TV, channels (TiviMate): the focused channel's programme beside the list, now in full and what's next.
+  bool get _details => widget.kind == ItemKind.live && TvScope.of(context);
+  ItemInfo? _focused;
+
+  Widget _withDetails(BuildContext context, Widget list) {
+    if (!_details) return list;
+    final channel = _focused;
+    final nn = channel == null ? null : _nowNext[channel.key];
+    final next = nn?.next;
+    final l10n = AppLocalizations.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: list),
+        SizedBox(
+          width: 320,
+          child: Padding(
+            padding: const EdgeInsets.all(Tokens.space * 2),
+            child: channel == null
+                ? null
+                : Column(
+                    key: const Key('channels.details'),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Flexible(
+                        child: GuideDetails(
+                          focused: (nn?.now, channel),
+                          locale: locale,
+                          now: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+                        ),
+                      ),
+                      if (next != null) ...[
+                        const SizedBox(height: Tokens.space * 2),
+                        Text(
+                          '${l10n.programmeNext} · ${programmeWhen(l10n, locale, next)}',
+                          style: Theme.of(context).textTheme.labelLarge,
+                        ),
+                        Text(
+                          next.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ],
+                    ],
+                  ),
+          ),
+        ),
+      ],
     );
   }
 }

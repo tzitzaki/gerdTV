@@ -1,7 +1,7 @@
 // New, because nothing owned the TV layout (TvScope): it starts on Home with the remote in the menu, which widens
 // while focused, pushing the section right (it covered it before), and narrows once Right goes into the section, Back
 // comes back to it; Search in the menu lands in TV's search field; TV (with the guide inside, as elsewhere) is entered
-// on its group picker, Favourites; a group opens with its first item focused; Up/Down never leave a section for the
+// on its group picker, Favourites; a group opens with its first item focused and that channel's details beside the list; Up/Down never leave a section for the
 // menu (only Left does); Home's Jump in tiles go into their section (movies and series as rows of posters, a row per
 // group) and its rows show favourites; a running stream heads
 // the menu and Home's Jump in as Now playing (the bar under the app is out of the remote's reach); every sheet slides
@@ -224,6 +224,18 @@ void main() {
     await tester.tap(find.text('Group'));
     await tester.pumpAndSettle();
     expect(focusIn(find.byKey(const Key('item.live:1'))), isTrue);
+    // Beside the list, the focused channel's details (TiviMate); they follow the focus.
+    final details = find.byKey(const Key('channels.details'));
+    expect(
+      find.descendant(of: details, matching: find.text('Item live:1')),
+      findsOneWidget,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: details, matching: find.text('Item live:2')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a running stream heads the menu and Home as Now playing', (

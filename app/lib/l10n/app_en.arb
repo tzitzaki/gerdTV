@@ -436,6 +436,7 @@
   },
   "profiles": "Profiles",
   "programmeFromStart": "From the start",
+  "programmeNext": "Next",
   "programmeNow": "Now",
   "programmeRemind": "Remind me",
   "programmeReminded": "Reminder set",
