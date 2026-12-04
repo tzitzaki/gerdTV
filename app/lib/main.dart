@@ -32,6 +32,7 @@ import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  ErrorWidget.builder = readableErrorBox;
   await RustLib.init();
   registerBundledLicences();
   // Logos and posters are kept on disk (the OS may clear this folder; they are fetched again then).
@@ -113,20 +114,48 @@ class AppFrame extends StatelessWidget {
           policy: ReadingOrderTraversalPolicy(
             requestFocusCallback: revealFocus,
           ),
-          child: Column(
-            children: [
-              Expanded(
-                child: FieldDpadKeys(
-                  tv: tv,
-                  child: BackKeys(navigator: navigator, child: child),
+          // The bars sit outside the navigator, so they get an overlay of their own: their buttons' tooltips need
+          // one, and without it a bar's build threw and its error box filled the whole window (grey on macOS).
+          child: Overlay.wrap(
+            child: Column(
+              children: [
+                Expanded(
+                  child: FieldDpadKeys(
+                    tv: tv,
+                    child: BackKeys(navigator: navigator, child: child),
+                  ),
                 ),
-              ),
-              ...bars,
-            ],
+                ...bars,
+              ],
+            ),
           ),
         ),
       ),
     ),
+  );
+}
+
+/// What replaces a widget whose build threw. Flutter's release default is a blank grey box with no text, so a broken
+/// page looked like an empty grey panel and the cause went only to standard output (owner decision: release builds
+/// say what broke). Shows the exception, what was being built and gerdTV's own stack frames, small enough to read
+/// from a screenshot. Kept to a bare ErrorWidget (one render box, no theme or text widgets), because the tree
+/// around a failed build may itself be broken.
+/// Debugging: the full report goes to standard output only (a release build on macOS: start
+/// gerdTV.app/Contents/MacOS/gerdTV from a terminal; the system log doesn't have it).
+Widget readableErrorBox(FlutterErrorDetails details) {
+  final ownFrames = '${details.stack ?? ''}'
+      .split('\n')
+      .where((line) => line.contains('package:gerdtv/'))
+      .take(3);
+  return ErrorWidget.withDetails(
+    message: [
+      '${details.exception}',
+      if (details.context != null) '${details.context}',
+      ...ownFrames,
+    ].join('\n'),
+    error: details.exception is FlutterError
+        ? details.exception as FlutterError
+        : null,
   );
 }
 

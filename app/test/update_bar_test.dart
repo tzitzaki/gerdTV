@@ -1,10 +1,11 @@
 // New, because nothing owned it: gerdTV tells about a new version by itself. A version found by the update check
 // shows the bar under the app with this platform's step; closing it hides it for that version, and a newer one
 // shows it again. The checks themselves (signature, version, platform) are the core's tests (update.rs).
+// Extended: the bar is pumped where the app puts it (GerdTvApp's builder, outside the navigator). Its close button's
+// tooltip needs an overlay there; without one the whole window turned into a grey error box on macOS.
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gerdtv/l10n/gen/app_localizations.dart';
-import 'package:gerdtv/screens/update_bar.dart';
+import 'package:gerdtv/main.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/update.dart';
 import 'package:material_ui/material_ui.dart';
@@ -37,15 +38,11 @@ void main() {
     'a new version shows the bar; closed it stays away until a newer one',
     (tester) async {
       final session = Session(secrets: MemorySecrets(), appDir: '/nonexistent');
-      await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          home: Scaffold(bottomNavigationBar: UpdateBar(session: session)),
-        ),
-      );
+      await tester.pumpWidget(GerdTvApp(session: session));
       expect(find.byKey(const Key('update.bar')), findsNothing);
       await session.updater.check();
       await tester.pump();
+      expect(tester.takeException(), isNull);
       expect(find.text('Version 0.991231.1 is available'), findsOneWidget);
       // Not fetched yet (the test runs as Linux): the step fetches first.
       expect(find.text('Download'), findsOneWidget);
