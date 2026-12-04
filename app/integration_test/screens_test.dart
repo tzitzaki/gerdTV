@@ -162,6 +162,18 @@ Future<void> checkScreen(
     }
   }
   expect(seen, isNotEmpty, reason: '$where: Tab reaches no control');
+  // Where the sweep ended on TV's menu, the menu stayed open over the section's left part (the next taps missed).
+  final menu = find.byKey(const Key('tv.menu'));
+  final last = FocusManager.instance.primaryFocus?.context;
+  if (last != null &&
+      menu.evaluate().isNotEmpty &&
+      find
+          .descendant(of: menu, matching: find.byWidget(last.widget))
+          .evaluate()
+          .isNotEmpty) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settle(tester);
+  }
 }
 
 Future<void> screenshot(WidgetTester tester, String name) async {
