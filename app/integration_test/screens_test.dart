@@ -407,7 +407,8 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pump();
         expect(find.byKey(const Key('player.guide')), findsNothing);
-        await tester.sendKeyEvent(LogicalKeyboardKey.info);
+        // As an Android remote sends it (Linux has no info key to simulate).
+        await tester.sendKeyEvent(LogicalKeyboardKey.info, platform: 'android');
         await waitFor(tester, find.byKey(const Key('player.remote')));
         await checkScreen(tester, form, 'player-remote', size);
       }
