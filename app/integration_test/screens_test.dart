@@ -182,7 +182,8 @@ Future<void> checkScreen(
 
 /// The remote has no Tab: from the first control Tab reached, the four arrows reach every control Tab reached, and
 /// none keeps the focus against all four (Appearance's slider took Up/Down, the remote was stuck in it). Depth first:
-/// each control reached is tried at once, while it is still built (a long list recycles the rows it scrolled away).
+/// each control reached is tried at once, while it is still built (a long list recycles the rows it scrolled away),
+/// and it stops once all are reached (every screen's sweep shares the test's 5 minutes).
 /// Debugging: a miss names the control; a trap names the one that swallowed every arrow (a widget handling the keys
 /// itself: give it DpadSlider or FieldDpadKeys' treatment).
 Future<void> dpadReach(
@@ -190,60 +191,93 @@ Future<void> dpadReach(
   String where,
   Set<FocusNode> tabbed,
 ) async {
+  // Down and Right first: Tab went that way, so the depth-first walk meets its controls soonest.
   const arrows = [
-    LogicalKeyboardKey.arrowUp,
     LogicalKeyboardKey.arrowDown,
-    LogicalKeyboardKey.arrowLeft,
     LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowLeft,
   ];
   // A row scrolled away is recycled: its node keeps a context that is deactivated, out of the tree (the test runs in
   // debug mode, where Element.debugIsActive tells).
   bool gone(FocusNode n) =>
       n.context == null || !(n.context! as Element).debugIsActive;
-  // A control by its widget's key (a row built again gets a new node): the nearest key a few levels up, else the node.
-  Object id(FocusNode n) {
-    if (gone(n)) return n;
+  // A control by its widget's key (a row built again gets a new node): the nearest key up to 24 levels up (an
+  // ItemCard's is 18), else the node; noted while it is built.
+  Object keyOf(FocusNode n) {
     Object found = n;
     var depth = 0;
     (n.context! as Element).visitAncestorElements((e) {
       if (e.widget.key is ValueKey<String>) found = e.widget.key!;
-      return found == n && ++depth < 8;
+      return found == n && ++depth < 24;
     });
     return found;
   }
 
-  final start = tabbed.firstWhere((n) => !gone(n));
+  final ids = <FocusNode, Object>{};
+  Object id(FocusNode n) => ids[n] ??= gone(n) ? n : keyOf(n);
+
+  // A row scrolled away and back is built again with a new node: the one with its key (null: not built now).
+  FocusNode? again(FocusNode n) => !gone(n)
+      ? n
+      : FocusManager.instance.rootScope.descendants
+            .where((d) => !gone(d) && id(d) == id(n))
+            .firstOrNull;
+
+  // One arrow from a control: where the focus went (null: it stayed).
+  Future<FocusNode?> press(FocusNode node, LogicalKeyboardKey key) async {
+    node.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(key);
+    await tester.pump();
+    final to = FocusManager.instance.primaryFocus;
+    return to == node ? null : to;
+  }
+
+  final live = [
+    for (final n in tabbed)
+      if (!gone(n)) n,
+  ];
+  // Known by key before the presses below scroll rows away.
+  final want = {for (final n in live) id(n)};
+  // Traps: some arrow leaves each control (mostly the first one tried).
+  for (final node in live) {
+    var leaves = false;
+    for (final key in arrows) {
+      if (gone(node) || !node.canRequestFocus) break; // rebuilt away
+      if (await press(node, key) != null) {
+        leaves = true;
+        break;
+      }
+    }
+    expect(
+      leaves || gone(node),
+      isTrue,
+      reason: '$where: no arrow leaves ${id(node)}',
+    );
+  }
+  // Reach, depth first until every control Tab saw was reached.
+  // From the first control Tab reached (scrolled away above: built again).
+  final start = live.map(again).nonNulls.first;
   final reached = {id(start)};
-  final left = <FocusNode>{};
   // Each entry: a control and the next arrow to try on it.
   final stack = [(start, 0)];
   // Capped: a long list walks on beyond what Tab saw.
-  for (var presses = 0; stack.isNotEmpty && presses < 400;) {
-    final (node, next) = stack.removeLast();
-    if (gone(node) || !node.canRequestFocus) continue; // rebuilt away
-    if (next == arrows.length) {
-      expect(
-        left.contains(node),
-        isTrue,
-        reason: '$where: no arrow leaves ${id(node)}',
-      );
+  for (
+    var presses = 0;
+    stack.isNotEmpty && presses < 300 && !reached.containsAll(want);
+    presses++
+  ) {
+    final (was, next) = stack.removeLast();
+    final node = again(was);
+    if (next == arrows.length || node == null || !node.canRequestFocus) {
       continue;
     }
     stack.add((node, next + 1));
-    node.requestFocus();
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.sendKeyEvent(arrows[next]);
-    await tester.pump(const Duration(milliseconds: 50));
-    presses++;
-    final to = FocusManager.instance.primaryFocus;
-    if (to == null || to == node) continue;
-    left.add(node);
-    if (reached.add(id(to))) stack.add((to, 0));
+    final to = await press(node, arrows[next]);
+    if (to != null && reached.add(id(to))) stack.add((to, 0));
   }
-  final missed = [
-    for (final n in tabbed)
-      if (!gone(n) && !reached.contains(id(n))) id(n),
-  ];
+  final missed = want.difference(reached);
   expect(missed, isEmpty, reason: '$where: the arrows never reach $missed');
   FocusManager.instance.primaryFocus?.unfocus();
   await settle(tester);
