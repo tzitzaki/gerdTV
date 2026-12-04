@@ -1087,7 +1087,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             Positioned(
                               // Below the top bar; on TV there is none, only the overscan margin.
                               top: tv ? MediaQuery.paddingOf(context).top : 72,
-                              bottom: Tokens.space * 2,
+                              // The overscan margin too: its last row sat in it on TV (the screen check).
+                              bottom:
+                                  Tokens.space * 2 +
+                                  MediaQuery.paddingOf(context).bottom,
                               right:
                                   Tokens.space * 2 +
                                   MediaQuery.paddingOf(context).right,
