@@ -261,7 +261,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _closing = false;
   Future<void> _onStopped() async {
     if (widget.session.nowPlaying.value != null || _closing || !mounted) return;
-    _closing = true;
+    // The remote's controls or the channel list hold Back (PopScope below): without this, Stop from the controls
+    // only hid them and left the player open without a stream. The pop waits for the rebuild that lets it through.
+    setState(() {
+      _closing = true;
+      _remote = false;
+      _panel = false;
+    });
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
     final route = ModalRoute.of(context);
     if (route != null) await closeFromOutside(Navigator.of(context), route);
   }
