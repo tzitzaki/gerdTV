@@ -228,6 +228,14 @@ Future<void> dpadReach(
   Future<FocusNode?> press(FocusNode node, LogicalKeyboardKey key) async {
     node.requestFocus();
     await tester.pump();
+    // A text field selects all its text on focus on Linux (EditableText.selectAllOnFocus; off on Android), and with
+    // a selection Right moves the caret instead of leaving. Put the caret at the end, as a remote arrives on a TV.
+    final field = node.context?.findAncestorStateOfType<EditableTextState>();
+    if (field != null) {
+      final c = field.widget.controller;
+      c.selection = TextSelection.collapsed(offset: c.text.length);
+      await tester.pump();
+    }
     await tester.sendKeyEvent(key);
     // Long enough for a list to scroll the next row into view (revealFocus), else the arrow after finds no row there.
     await tester.pump(const Duration(milliseconds: 50));
