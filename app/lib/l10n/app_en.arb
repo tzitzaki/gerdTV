@@ -666,6 +666,8 @@
   "sortTooltip": "Sort",
   "sortYearAsc": "Oldest first",
   "sortYearDesc": "Newest first",
+  "startLastChannel": "Start with the last channel",
+  "startLastChannelHint": "Opening gerdTV plays the channel that played last.",
   "stop": "Stop",
   "subtitleBackground": "Dark background behind subtitles",
   "subtitleDelay": "Subtitle delay",

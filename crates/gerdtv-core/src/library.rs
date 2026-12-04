@@ -1211,6 +1211,10 @@ impl Library {
         Ok(db::recent_channels(&self.conn.lock().unwrap(), limit)?)
     }
 
+    pub fn recently_added(&self, kind: Kind, limit: usize) -> Result<Vec<Hit>> {
+        Ok(db::recently_added(&self.conn.lock().unwrap(), kind, limit)?)
+    }
+
     pub fn favourite_keys(&self) -> Result<Vec<String>> {
         Ok(db::favourite_keys(&self.conn.lock().unwrap())?)
     }

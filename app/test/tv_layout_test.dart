@@ -2,8 +2,8 @@
 // while focused, pushing the section right (it covered it before), and narrows once Right goes into the section, Back
 // comes back to it; Search in the menu lands in TV's search field; TV (with the guide inside, as elsewhere) is entered
 // on its group picker, Favourites; a group opens with its first item focused and that channel's details beside the list; Up/Down never leave a section for the
-// menu (only Left does); Home's Jump in tiles go into their section (movies and series as rows of posters, a row per
-// group) and its rows show favourites; a running stream heads
+// menu (only Left does); Home's Jump in tiles go into their section (movies and series as rows of posters: Recently added,
+// a row per group) and its rows show favourites; a running stream heads
 // the menu and Home's Jump in as Now playing (the bar under the app is out of the remote's reach); every sheet slides
 // in from the right on a TV and stays a bottom sheet elsewhere. Before, the TV had the desktop's layout.
 import 'package:flutter/services.dart';
@@ -92,6 +92,12 @@ class _Library extends Fake implements Library {
   @override
   List<String> recentSearches({required String section, required int limit}) =>
       const [];
+
+  @override
+  Future<List<ItemInfo>> recentlyAdded({
+    required ItemKind kind,
+    required int limit,
+  }) async => [_item('movie:7', ItemKind.movie)];
 }
 
 void main() {
@@ -191,14 +197,20 @@ void main() {
     // Movies are rows (Netflix): Favourites, then each group; the jump went into them, on the first poster.
     final rows = find.byKey(const Key('rows.movie'));
     expect(rows, findsOneWidget);
-    for (final label in ['Favourites', 'Group', 'Item movie:1']) {
-      expect(
-        find.descendant(of: rows, matching: find.text(label)),
-        findsWidgets,
-        reason: label,
-      );
-    }
+    Finder inRows(Finder f) => find.descendant(of: rows, matching: f);
     expect(focusIn(rows), isTrue);
+    expect(inRows(find.text('Favourites')), findsOneWidget);
+    expect(inRows(find.byKey(const Key('item.movie:1'))), findsOneWidget);
+    // The rows below are built as they come into view.
+    Future<void> reach(Finder f) => tester.scrollUntilVisible(
+      inRows(f),
+      200,
+      scrollable: inRows(find.byType(Scrollable)).first,
+    );
+    expect(inRows(find.text('Recently added')), findsOneWidget);
+    await reach(find.byKey(const Key('item.movie:7')));
+    await reach(find.text('Group'));
+    await reach(find.byKey(const Key('item.live:1')));
   });
 
   testWidgets('Down on the last row stays in the list, Left goes to the menu', (

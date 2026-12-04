@@ -1,5 +1,6 @@
 // Movies and Series on TV (owner decision, as on Netflix): rows instead of a list of groups. On top the focused title
-// big over a blurred picture of it (Home's SpotHeader and SpotBackdrop), then Continue watching, Favourites, and each
+// big over a blurred picture of it (Home's SpotHeader and SpotBackdrop), then Continue watching, Favourites, Recently
+// added (the provider's dates, across groups), and each
 // group as a row of its first posters ending in a "Show all" tile that opens the whole group (ItemsScreen). Group rows
 // load as they scroll into view. Up/Down move from row to row, Left/Right along one; OK opens, held OK or the menu key
 // toggles the favourite (spotCard).
@@ -63,6 +64,7 @@ class _TitleRowsState extends State<TitleRows> {
             limit: TitleRows.perRow,
           ),
           lib.favourites(kinds: sectionKinds(sectionOf(kind)), sort: sort),
+          lib.recentlyAdded(kind: kind, limit: TitleRows.perRow),
         ]),
         builder: (context, snap) {
           final data = snap.data;
@@ -74,6 +76,7 @@ class _TitleRowsState extends State<TitleRows> {
           final groups = data[0] as List<CategoryInfo>;
           final resume = data[1] as List<ResumeItem>;
           final favs = data[2] as List<ItemInfo>;
+          final added = data[3] as List<ItemInfo>;
           if (groups.isEmpty && favs.isEmpty) {
             return Center(
               child: Text(session.syncing ? l10n.syncing : l10n.browseEmpty),
@@ -101,6 +104,14 @@ class _TitleRowsState extends State<TitleRows> {
               RowLabel(l10n.favourites),
               spotRow(poster: true, [
                 for (final t in favs)
+                  spotCard(context, session, _spot, t, poster: true),
+              ]),
+            ],
+            // Xtream Codes dates its titles; an M3U list has no such row.
+            if (added.isNotEmpty) ...[
+              RowLabel(l10n.sortAdded),
+              spotRow(poster: true, [
+                for (final t in added)
                   spotCard(context, session, _spot, t, poster: true),
               ]),
             ],

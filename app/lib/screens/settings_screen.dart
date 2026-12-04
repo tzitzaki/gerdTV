@@ -496,6 +496,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           if (lib != null)
             SettingsEntry(
+              id: 'startLastChannel',
+              section: l10n.settingsPlayer,
+              title: l10n.startLastChannel,
+              keywords: l10n.lastChannel,
+              build: (_) => StatefulBuilder(
+                builder: (context, setState) => SwitchListTile(
+                  key: const Key('settings.startLastChannel'),
+                  title: Text(l10n.startLastChannel),
+                  subtitle: Text(l10n.startLastChannelHint),
+                  value:
+                      lib.setting(key: Session.settingStartLastChannel) == '1',
+                  onChanged: (on) {
+                    lib.setSetting(
+                      key: Session.settingStartLastChannel,
+                      value: on ? '1' : '0',
+                    );
+                    setState(() {});
+                  },
+                ),
+              ),
+            ),
+          if (lib != null)
+            SettingsEntry(
               id: 'autoplayNext',
               section: l10n.settingsPlayer,
               title: l10n.autoplayNext,

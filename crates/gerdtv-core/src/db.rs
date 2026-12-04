@@ -1505,6 +1505,30 @@ pub fn recent_channels(conn: &Connection, limit: usize) -> Result<Vec<Hit>> {
     rows.collect()
 }
 
+/// A section's newest titles by the provider's date added, across groups (hidden ones left out), for the Android
+/// TV rows' "Recently added". Items without a date (M3U) never show.
+pub fn recently_added(conn: &Connection, kind: Kind, limit: usize) -> Result<Vec<Hit>> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days
+         FROM items i WHERE i.kind = ?1 AND i.added IS NOT NULL {}
+         ORDER BY i.added DESC, i.position LIMIT ?2",
+        visible_and(conn, "i")?
+    ))?;
+    let rows = st.query_map(params![kind as i64, limit as i64], |r| {
+        Ok(Hit {
+            key: r.get(0)?,
+            kind: Kind::from_i64(r.get(1)?),
+            name: r.get(2)?,
+            category: r.get(3)?,
+            logo: r.get(4)?,
+            number: r.get(5)?,
+            archive_days: r.get(6)?,
+            group: String::new(),
+        })
+    })?;
+    rows.collect()
+}
+
 /// Every favourite's key (the lists' stars).
 pub fn favourite_keys(conn: &Connection) -> Result<Vec<String>> {
     let mut st = conn.prepare_cached("SELECT key FROM favourites")?;
@@ -1791,6 +1815,13 @@ http://h.example.invalid/live/alice/s3cret/404.ts
         };
         s.item(Kind::Movie, &b).unwrap();
         s.finish().unwrap();
+        // Recently added: across groups, newest first, undated ones left out.
+        let newest: Vec<_> = recently_added(&c, Kind::Movie, 2)
+            .unwrap()
+            .into_iter()
+            .map(|h| h.key)
+            .collect();
+        assert_eq!(newest, ["movie:2", "movie:0"]);
         let order = |sort: Sort| -> Vec<String> {
             c.prepare(&format!(
                 "SELECT name FROM items WHERE category = 'a' ORDER BY {}",

@@ -23,6 +23,7 @@ import 'app_logo.dart';
 import 'browse_screen.dart';
 import 'guide_screen.dart';
 import 'home_screen.dart';
+import 'list_modes.dart' show ListSort, sortSetting;
 import 'now_playing_bar.dart';
 import 'premiumize_screen.dart';
 import 'section_search.dart';
@@ -171,7 +172,35 @@ class _ShellState extends State<Shell> {
     super.initState();
     // At start the menu takes the focus, so the first arrow on a remote already moves (and typing still searches:
     // TypeToSearch sits above the menu).
-    WidgetsBinding.instance.addPostFrameCallback((_) => _focusMenu());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _focusMenu();
+      unawaited(_startLastChannel());
+    });
+  }
+
+  /// Settings → Player → Start with the last channel: the channel played last opens in the player, with its group to
+  /// zap through. Once per start (the Shell is the first route and stays).
+  Future<void> _startLastChannel() async {
+    final s = widget.session;
+    final lib = s.library;
+    if (lib == null ||
+        lib.setting(key: Session.settingStartLastChannel) != '1' ||
+        s.nowPlaying.value != null) {
+      return;
+    }
+    final last = (await lib.recentChannels(limit: 1)).firstOrNull;
+    if (last == null || !mounted) return;
+    final group = await lib.items(
+      kind: ItemKind.live,
+      category: last.category,
+      sort:
+          lib.setting(key: sortSetting(ItemKind.live, groups: false)) ??
+          ListSort.provider.value,
+      limit: 1000,
+      offset: 0,
+    );
+    if (!mounted) return;
+    openItem(context, s, last, channels: group);
   }
 
   /// Focuses the shown section's destination in the menu. Its destinations are the menu's focusable descendants in

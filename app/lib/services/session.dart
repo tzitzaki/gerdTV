@@ -193,6 +193,9 @@ class Session extends ChangeNotifier {
   late final nextUp = NextUp((item) => unawaited(play(item)));
   static const settingAutoplayNext = 'autoplay_next';
 
+  /// Opening gerdTV plays the channel that played last (off by default; Shell starts it).
+  static const settingStartLastChannel = 'start_last_channel';
+
   /// The player ran to the end: an episode is followed by its next one, unless that is switched off.
   Future<void> _onCompleted(bool done) async {
     final it = nowPlaying.value;

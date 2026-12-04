@@ -366,6 +366,8 @@
   "sortTooltip": "Sortieren",
   "sortYearAsc": "Älteste zuerst",
   "sortYearDesc": "Neueste zuerst",
+  "startLastChannel": "Mit dem letzten Sender starten",
+  "startLastChannelHint": "gerdTV spielt beim Öffnen den zuletzt gesehenen Sender.",
   "stop": "Stopp",
   "subtitleBackground": "Dunkler Hintergrund hinter Untertiteln",
   "subtitleDelay": "Untertitelverzögerung",
