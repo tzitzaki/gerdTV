@@ -2,10 +2,13 @@
 // extended: a running programme's title stays visible when it began left of the view (sticky titles) and no header
 // above the grid repeats it (its description is the sheet's); extended: the guide opens on a Favourites group with the
 // favourites' programmes, and an unstarred channel leaves it; extended: the running cell's title keeps AA contrast on
-// its fill in every theme; extended: a focused cell shows its ring (3:1 to the fill) and no tint.
+// its fill in every theme; extended: a focused cell shows its ring (3:1 to the fill) and no tint; extended: the
+// player's guide overlay (TV) opens on the playing channel's running programme with its details above the grid, and
+// the groups are one step Left.
 import 'dart:async';
 
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/screens/browse_screen.dart';
@@ -360,4 +363,84 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect((lib.refreshes.length, session.guideRefreshing), (2, false));
   });
+
+  testWidgets(
+    'the overlay opens on the playing channel, details on top, groups Left',
+    (tester) async {
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      ItemInfo channel(int i) => ItemInfo(
+        key: 'live:$i',
+        kind: ItemKind.live,
+        name: 'Channel $i',
+        category: 'g',
+        logo: '',
+        archiveDays: 0,
+        group: '',
+      );
+      ProgrammeInfo show(int id, String title) => ProgrammeInfo(
+        id: id,
+        channel: 'c',
+        start: now - 600,
+        stop: now + 600,
+        title: title,
+        subTitle: '',
+        desc: 'About $title',
+        category: '',
+        episode: '',
+      );
+      final lib = _Library()
+        ..channels = [for (var i = 1; i <= 5; i++) channel(i)];
+      lib.rows = [
+        for (var i = 1; i <= 5; i++) GuideRow(programmes: [show(i, 'Show $i')]),
+      ];
+      final session = Session(appDir: 'unused')..library = lib;
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: TvScope(
+            tv: true,
+            child: Scaffold(
+              body: GuideScreen(
+                session: session,
+                start: channel(3),
+                played: () {},
+                picture: const Size(288, 162),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      bool focusIn(Finder f) =>
+          FocusManager.instance.primaryFocus?.context != null &&
+          find
+              .descendant(
+                of: f,
+                matching: find.byWidget(
+                  FocusManager.instance.primaryFocus!.context!.widget,
+                ),
+              )
+              .evaluate()
+              .isNotEmpty;
+      expect(focusIn(find.byKey(const Key('guide.cell.3'))), isTrue);
+      final details = find.byKey(const Key('guide.details'));
+      expect(
+        find.descendant(of: details, matching: find.text('Show 3')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: details, matching: find.text('About Show 3')),
+        findsOneWidget,
+      );
+      // No group picker in the overlay: the groups are a list, reached by Left from the channel names.
+      expect(find.byKey(const Key('guide.group')), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(focusIn(find.byKey(const Key('guide.groups.g'))), isTrue);
+    },
+  );
 }

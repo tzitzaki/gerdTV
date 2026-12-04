@@ -528,10 +528,14 @@ class LongOk extends StatefulWidget {
     required this.onTap,
     required this.onLong,
     required this.child,
+    this.enabled = true,
   });
   final VoidCallback onTap;
   final VoidCallback onLong;
   final Widget child;
+
+  /// Off: the keys pass (the player, while its own controls or lists hold the focus and OK must press them).
+  final bool enabled;
 
   @override
   State<LongOk> createState() => _LongOkState();
@@ -550,6 +554,7 @@ class _LongOkState extends State<LongOk> {
   bool _long = false;
 
   KeyEventResult _key(FocusNode _, KeyEvent e) {
+    if (!widget.enabled) return KeyEventResult.ignored;
     if (e.logicalKey == LogicalKeyboardKey.contextMenu) {
       if (e is KeyDownEvent) widget.onLong();
       return KeyEventResult.handled;

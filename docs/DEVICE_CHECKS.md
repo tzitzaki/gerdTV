@@ -73,7 +73,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Plain HTTP: with a provider on http://, sync, logos, the guide and playback all still work (the cleartext config is gone).
 - Lists: the D-pad moves through tiles row by row, the mode toggle is reachable; holding OK on a channel adds it to Favourites, a short OK plays.
 - Search: Up reaches the section's search field; typed or spoken (its mic) words find channels of every group.
-- Guide grid: the D-pad moves between cells in all four directions; the focused one stays in view and wears a clear ring (gold too); OK opens its sheet.
+- Guide: cells move in all four directions with a clear ring and the details above; player OK opens it over a small picture, OK on Now switches there.
 - Player: OK shows the big buttons with Pause focused; Down opens the list; digits jump to a channel; Back twice quickly returns to the channel before.
 - Updates: on an older release the bar's Install (after its background download) opens the system's installer and the new version starts.
 - Logo: picking another logo in Settings → Appearance changes the banner in the launcher row (if not, the banner stays the gTV wordmark).
