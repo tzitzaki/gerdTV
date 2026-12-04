@@ -670,10 +670,17 @@ void main() {
     await tapReady(tester, find.byKey(const Key('tv.guide')));
     final guideField = find.byKey(const Key('search.guide'));
     await waitFor(tester, guideField.hitTestable());
+    // The group picker shows once the groups are loaded and has a value only once the first group's channels are:
+    // reading it earlier failed on slower runners (no picker yet, or a null value).
+    final groupPicked = find.byWidgetPredicate(
+      (w) =>
+          w is DropdownButton<CategoryInfo> &&
+          w.key == const Key('guide.group') &&
+          w.value != null,
+    );
+    await waitFor(tester, groupPicked);
     final guideGroup = tester
-        .widget<DropdownButton<CategoryInfo>>(
-          find.byKey(const Key('guide.group')),
-        )
+        .widget<DropdownButton<CategoryInfo>>(groupPicked)
         .value!
         .id;
     await tester.enterText(guideField, 'sport');

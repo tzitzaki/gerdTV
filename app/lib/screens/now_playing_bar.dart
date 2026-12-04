@@ -101,10 +101,10 @@ class NowPlayingBar extends StatelessWidget {
                       ],
                     ),
                   ),
-                  // No tooltip: the bar lives outside the navigator's overlay, which tooltips need.
                   IconButton(
                     key: const Key('nowPlaying.stop'),
-                    icon: Icon(Icons.stop, semanticLabel: l10n.stop),
+                    tooltip: l10n.stop,
+                    icon: const Icon(Icons.stop),
                     onPressed: session.stopPlayback,
                   ),
                   const SizedBox(width: Tokens.space),
