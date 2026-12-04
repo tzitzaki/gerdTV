@@ -407,10 +407,8 @@ class _SpotHeaderState extends State<SpotHeader> {
                 duration: MediaQuery.disableAnimationsOf(context)
                     ? Duration.zero
                     : Tokens.motion,
-                layoutBuilder: (current, previous) => Stack(
-                  alignment: Alignment.centerLeft,
-                  children: [...previous, ?current],
-                ),
+                layoutBuilder: (current, previous) =>
+                    spotLayout(current, previous, Alignment.centerLeft),
                 child: Text(
                   item?.name ?? 'gerdTV',
                   key: ValueKey(item?.key),
@@ -429,6 +427,19 @@ class _SpotHeaderState extends State<SpotHeader> {
   }
 }
 
+/// The spot's cross-fade (SpotHeader's name, SpotBackdrop's picture): AnimatedSwitcher's own layout, minus fading
+/// copies of the item shown now or of each other. A quick Left, Right on the D-pad focuses an item again while its last
+/// copy still fades out, and two children with one key in a Stack is an error (seen in CI's arrow sweep over the rows).
+Widget spotLayout(
+  Widget? current,
+  List<Widget> previous,
+  AlignmentGeometry alignment,
+) {
+  final fading = <Key?, Widget>{for (final w in previous) w.key: w}
+    ..remove(current?.key);
+  return Stack(alignment: alignment, children: [...fading.values, ?current]);
+}
+
 /// The focused item's picture, blurred and faint behind the top of Home; it cross-fades as the focus moves.
 class SpotBackdrop extends StatelessWidget {
   const SpotBackdrop({super.key, required this.spot});
@@ -444,6 +455,8 @@ class SpotBackdrop extends StatelessWidget {
           duration: MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
               : const Duration(milliseconds: 400),
+          layoutBuilder: (current, previous) =>
+              spotLayout(current, previous, Alignment.center),
           child: item == null || !item.logo.startsWith('http')
               ? const SizedBox.expand()
               : Stack(

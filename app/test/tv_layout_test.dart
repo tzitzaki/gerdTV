@@ -5,7 +5,7 @@
 // menu (only Left does); Home's Jump in tiles go into their section (movies and series as rows of posters: Recently added,
 // a row per group) and its rows show favourites; a running stream heads
 // the menu and Home's Jump in as Now playing (the bar under the app is out of the remote's reach); every sheet slides
-// in from the right on a TV and stays a bottom sheet elsewhere. Before, the TV had the desktop's layout.
+// in from the right on a TV and stays a bottom sheet elsewhere; the spot's cross-fade takes a quick back and forth. Before, the TV had the desktop's layout.
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
@@ -271,6 +271,38 @@ void main() {
     // Stopping cancels the media card's programme timer (5 min while the guide has nothing).
     session.nowPlaying.value = null;
     await tester.pump();
+  });
+
+  testWidgets('the spot survives a quick back and forth along a row', (
+    tester,
+  ) async {
+    // Right, Left faster than the cross-fade: the item comes back while its last copy still fades out.
+    final spot = ValueNotifier<ItemInfo?>(null);
+    addTearDown(spot.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: Stack(
+            children: [
+              Positioned.fill(child: SpotBackdrop(spot: spot)),
+              SpotHeader(spot: spot, greet: false),
+            ],
+          ),
+        ),
+      ),
+    );
+    spot.value = _item('movie:1', ItemKind.movie);
+    await tester.pumpAndSettle();
+    for (final k in ['movie:2', 'movie:1', 'movie:2', 'movie:1']) {
+      spot.value = _item(k, ItemKind.movie);
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    expect(tester.takeException(), isNull);
+    expect(find.text('Item movie:1'), findsWidgets);
+    await tester.pumpAndSettle();
+    expect(find.text('Item movie:1'), findsOneWidget);
+    expect(find.text('Item movie:2'), findsNothing);
   });
 
   for (final tv in [true, false]) {
