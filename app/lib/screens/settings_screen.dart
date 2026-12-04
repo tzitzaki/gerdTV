@@ -620,6 +620,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             keywords: l10n.settingsKeywordsTheme,
             build: (_) => _ThemeSettings(session: session),
           ),
+          if (isPhone(context))
+            SettingsEntry(
+              id: 'oneHand',
+              section: l10n.oneHand,
+              title: l10n.oneHand,
+              keywords: l10n.settingsKeywordsOneHand,
+              build: (_) => _OneHandSettings(session: session),
+            ),
           SettingsEntry(
             id: 'overlay',
             section:
@@ -888,24 +896,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
             }
             // Phone: the categories (or the search results) in one list; a category opens its own page.
             return Column(
-              children: [
-                search,
-                Expanded(
-                  child: searching
-                      ? _results(context, l10n, matches)
-                      : ListView(
-                          children: [
-                            for (final cat in categories)
-                              _categoryTile(
-                                cat,
-                                selected: false,
-                                trailing: const Icon(Icons.chevron_right),
-                                onTap: () => _openCategory(context, cat.id),
-                              ),
-                          ],
-                        ),
-                ),
-              ],
+              children: searchAndBody(
+                context,
+                search: search,
+                body: searching
+                    ? _results(context, l10n, matches)
+                    : ListView(
+                        children: [
+                          for (final cat in categories)
+                            _categoryTile(
+                              cat,
+                              selected: false,
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: () => _openCategory(context, cat.id),
+                            ),
+                        ],
+                      ),
+              ),
             );
           },
         );
@@ -1312,6 +1319,40 @@ class _OverlaySettings extends StatelessWidget {
           onChanged: (v) => session.setOverlayTranslucency(v.round()),
         ),
         trailing: Text('$percent %'),
+      ),
+    );
+  }
+}
+
+/// Phones' one-hand use (Reach in theme.dart): the hand that holds the phone, and the search field's place.
+class _OneHandSettings extends StatelessWidget {
+  const _OneHandSettings({required this.session});
+  final Session session;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return ValueListenableBuilder(
+      valueListenable: session.reach,
+      builder: (context, r, _) => Column(
+        children: [
+          SwitchListTile(
+            key: const Key('settings.leftHand'),
+            title: Text(l10n.oneHandLeft),
+            subtitle: Text(l10n.oneHandLeftHint),
+            value: r.leftHand,
+            onChanged: (on) =>
+                session.setReach(leftHand: on, searchBottom: r.searchBottom),
+          ),
+          SwitchListTile(
+            key: const Key('settings.searchBottom'),
+            title: Text(l10n.oneHandSearchBottom),
+            subtitle: Text(l10n.oneHandSearchBottomHint),
+            value: r.searchBottom,
+            onChanged: (on) =>
+                session.setReach(leftHand: r.leftHand, searchBottom: on),
+          ),
+        ],
       ),
     );
   }

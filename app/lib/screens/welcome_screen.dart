@@ -125,9 +125,12 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
             ),
     );
 
-    // Skip takes the focus first (the remote's start); the line under it says where a login goes instead.
+    // Skip takes the focus first (the remote's start); the line under it says where a login goes instead. On the
+    // thumb's side (thumbRow).
     final skip = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: Reach.rightThumb(context)
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
       children: [
         FilledButton.tonalIcon(
           key: const Key('welcome.skip'),

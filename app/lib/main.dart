@@ -149,15 +149,23 @@ class GerdTvApp extends StatelessWidget {
     return MaterialApp(
       navigatorKey: session.navigatorKey,
       // The now-playing bar below every screen (playback continues until Stop or another stream): AppFrame.
-      builder: (context, child) => AppFrame(
-        tv: tv,
-        navigator: session.navigatorKey,
-        bars: [
-          UpdateBar(session: session),
-          NowPlayingBar(session: session),
-          CastBar(session: session),
-        ],
-        child: child!,
+      // One-hand use (Settings → Appearance) applies at once on every page: Reach.
+      builder: (context, child) => ValueListenableBuilder(
+        valueListenable: session.reach,
+        builder: (context, reach, _) => Reach(
+          leftHand: reach.leftHand,
+          searchBottom: reach.searchBottom,
+          child: AppFrame(
+            tv: tv,
+            navigator: session.navigatorKey,
+            bars: [
+              UpdateBar(session: session),
+              NowPlayingBar(session: session),
+              CastBar(session: session),
+            ],
+            child: child!,
+          ),
+        ),
       ),
       // The window/task title; the visible name is "gerdTV" in every language.
       onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
