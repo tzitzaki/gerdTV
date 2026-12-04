@@ -283,8 +283,22 @@ Future<void> dpadReach(
   // list, the controls it saw above the view are found by Up from the first row shown).
   final seen = [(start, 0)];
   final rest = <(FocusNode, int)>[];
-  // The walk, printed with a miss: which arrow went where.
+  // The walk, printed with a miss: which arrow went where, each control with its place on the screen (and an unkeyed
+  // one with the widgets above it), so a jump the wrong way can be read from the CI log alone.
   final walk = <String>[];
+  String show(FocusNode n) {
+    final r = n.rect;
+    final at =
+        '@${r.left.round()},${r.top.round()}-${r.right.round()},${r.bottom.round()}';
+    if (id(n) is! FocusNode) return '${id(n)} $at';
+    final above = <String>[];
+    n.context?.visitAncestorElements((e) {
+      above.add('${e.widget.runtimeType}');
+      return above.length < 8;
+    });
+    return '${id(n)} $at ${above.join('<')}';
+  }
+
   var presses = 0;
   // Capped: a long list walks on beyond what Tab saw.
   while ((seen.isNotEmpty || rest.isNotEmpty) &&
@@ -301,7 +315,7 @@ Future<void> dpadReach(
     final to = await press(node, arrows[next]);
     presses++;
     walk.add(
-      '${id(node)} ${arrows[next].keyLabel} -> ${to == null ? '-' : id(to)}',
+      '${show(node)} ${arrows[next].keyLabel} -> ${to == null ? '-' : show(to)}',
     );
     if (to != null && reached.add(id(to))) {
       (want.contains(id(to)) ? seen : rest).add((to, 0));
@@ -309,7 +323,13 @@ Future<void> dpadReach(
   }
   final missed = want.difference(reached);
   if (missed.isNotEmpty) {
-    debugPrint('$where: $presses presses\n${walk.join('\n')}');
+    final missing = [
+      for (final n in FocusManager.instance.rootScope.descendants)
+        if (!gone(n) && missed.contains(id(n))) show(n),
+    ];
+    debugPrint(
+      '$where: $presses presses\n${walk.join('\n')}\nmissed: ${missing.join('; ')}',
+    );
   }
   expect(missed, isEmpty, reason: '$where: the arrows never reach $missed');
   FocusManager.instance.primaryFocus?.unfocus();
