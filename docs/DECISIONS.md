@@ -48,6 +48,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - Pairing and sync across networks go through the user's own gerdTV host (a relay that can't read the frames), never a third-party service; the LAN is always tried first and stays the normal way.
 - Auto-sync: the paired host is the hub, at home and away (it answers its own doorbell on the relay); apps sync with it at the start, on return to the front, after a settled change and every 2 minutes at the front, and show each device's last sync or error in Devices & sync.
 - Updates: checked by gerdTV itself, fetched in the background where it can install, macOS installs on quit; a bar tells, never a dialog.
+- A widget that fails to build shows its error, what was being built and gerdTV's own stack frames in a box readable from a screenshot, in release builds too; no log file.
 - D-pad Up/Down leave a text field for the control above or below, Left/Right at the caret's edge, in every form (one shortcut map around the navigator); on Android TV the keyboard opens on OK only.
 - Back: pages, dialogs and sheets close first; then from a section's content to the menu; on the menu, on Android only, "Press Back again to exit" and a second Back within 2 s exits.
 - Typed keys and addresses save with their own Save button (Enter too), shared by every such field; nearby searches (pairing, Cast) run in rounds while their list is open.
