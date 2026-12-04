@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261204.90: Android TV is remote-first (side menu, Home rows, panels, big player buttons, channel digits); guide and lists focus with a ring.
+- Version 1.261204.92: Android TV second pass: the menu pushes, Guide inside TV, a guide overlay on OK in the player, Movies and Series as rows.
 - Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
@@ -9,7 +9,7 @@
 ## Owner decisions
 - Session 7's questions are answered; standing decisions (including no secret in the repo or the app) are in docs/DECISIONS.md.
 - Open: Licences: full licence texts per Rust crate, one page grouped by kind, native flags from the build outputs: which of these do you want?
-- Open: what can't the remote reach in the Shield's new TV layout? And "lazy VOD details" (details already load on opening): meant what, or drop?
+- Open: "lazy VOD details" (details already load on opening): meant what, or drop? The remote's reach is now a CI check on every TV screen.
 - Open: start mpv with load-scripts=no in the vendored media_kit (fixes the Linux CI hang for the standard engine)?
 - Open: reorder channels inside the provider's groups too, or only inside your own groups as now?
 - Open: Samsung TV Plus plays only through a third-party redirector (jmp2.uk), no official source: add it that way or leave it out?
@@ -19,7 +19,7 @@
 - Enter your TMDB key and, if you want subtitles online, an OpenSubtitles key (opensubtitles.com → API consumers) in Settings → Services.
 - Move the signing files from the private config folder into the password manager, then delete them there.
 - Update the host to this release (by hand or nightly): one account, sync away from home and the 6-digit code need it; then pair each device once.
-- Install this release on the Shield by hand (its old in-app update can't reach GitHub over HTTPS), the Mac and iPhone; then docs/DEVICE_CHECKS.md.
+- Install this release on the Shield, the Mac and iPhone; then docs/DEVICE_CHECKS.md (the TV second pass has its own lines there).
 
 ## Open work
 - [MAC] AirPlay: on AVPlayer's external playback, restart live with the local HLS on the network address (back to 127.0.0.1 after); needs a video receiver.
