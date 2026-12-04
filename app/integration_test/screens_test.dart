@@ -195,6 +195,8 @@ Future<void> dpadReach(
     LogicalKeyboardKey.arrowLeft,
     LogicalKeyboardKey.arrowRight,
   ];
+  // A row scrolled away is recycled: its node keeps a context that is no longer in the tree.
+  bool gone(FocusNode n) => n.context == null || !n.context!.mounted;
   String name(FocusNode n) =>
       '${n.context?.findAncestorWidgetOfExactType<ListTile>()?.key ?? n.context?.widget.key ?? n}';
   final reached = {tabbed.first};
@@ -204,7 +206,7 @@ Future<void> dpadReach(
     final node = queue.removeAt(0);
     var leaves = false;
     for (final key in arrows) {
-      if (node.context == null || !node.canRequestFocus) break; // rebuilt away
+      if (gone(node) || !node.canRequestFocus) break; // rebuilt away
       node.requestFocus();
       await tester.pump(const Duration(milliseconds: 50));
       await tester.sendKeyEvent(key);
@@ -215,14 +217,14 @@ Future<void> dpadReach(
       if (reached.add(to)) queue.add(to);
     }
     expect(
-      leaves || node.context == null,
+      leaves || gone(node),
       isTrue,
       reason: '$where: no arrow leaves ${name(node)}',
     );
   }
   final missed = [
     for (final n in tabbed)
-      if (!reached.contains(n) && n.context != null) name(n),
+      if (!reached.contains(n) && !gone(n)) name(n),
   ];
   expect(missed, isEmpty, reason: '$where: the arrows never reach $missed');
   FocusManager.instance.primaryFocus?.unfocus();
