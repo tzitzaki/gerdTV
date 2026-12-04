@@ -5,8 +5,12 @@ Task start 10:07. The owner tested 1.261204.90 on the Shield: TV and Guide shoul
 ## Progress
 - 10:02 question round sent (menu, background playback, player keys, guide overlay, rows, settings, ideas, process).
 - Sliders take only Left/Right (DpadSlider): Appearance, the buffer picker and the timeshift bar.
+- 10:19 Guide inside TV (entered on its group picker), the menu pushes, Now playing in the menu and on Home; no stop on leaving the player, stop when the app hides.
+- Next: Back twice in the player switches to the previous stream.
 
 ## Decisions
+- Owner: A1 push, A2 Guide in TV, A3 keep Home, C5/C6 player keys and mini-guide, D7/D8 rows and channel list, E9 settings audit, F10 last channel (off), F11 Back twice = previous stream, F12 Recently added, F13 CI screenshots, G14 one PR.
+- Owner: playback stops only on Stop or when the app closes or hides; browsing keeps it playing, the menu's Now playing returns to it.
 
 ## Open questions
-- The question round of 10:02 (A–G).
+- None.

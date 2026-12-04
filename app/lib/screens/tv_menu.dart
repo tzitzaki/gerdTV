@@ -1,6 +1,6 @@
 // The TV layout's menu (docs/DESIGN.md, form factors): a slim column of icons along the left edge that widens to
-// show the names while the remote is in it, drawn over the section (which keeps its place, so nothing reflows
-// while the menu opens). The section shown is marked; the focused entry grows and turns to the accent, readable
+// show the names while the remote is in it, pushing the section right (owner decision: nothing is covered). The
+// section shown is marked; the focused entry grows and turns to the accent, readable
 // from the couch. Right goes into the section, Left from the section comes back, Back from a section lands here
 // (Shell._back).
 //
@@ -88,6 +88,8 @@ class TvMenu extends StatelessWidget {
                       children: [
                         for (final (i, e) in entries.indexed)
                           _Entry(
+                            // Keyed: an entry coming or going above (Now playing) leaves the focus where it was.
+                            key: ValueKey(e.key),
                             entry: e,
                             open: open,
                             selected: i == selected,
@@ -108,6 +110,7 @@ class TvMenu extends StatelessWidget {
 
 class _Entry extends StatefulWidget {
   const _Entry({
+    super.key,
     required this.entry,
     required this.open,
     required this.selected,

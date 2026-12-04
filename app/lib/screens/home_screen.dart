@@ -1,5 +1,5 @@
 // Home, the TV layout's first section (docs/DESIGN.md, form factors; SPEC "Home"): a greeting with the time, the
-// focused item big over a blurred picture of it, then rows the remote walks: Jump in (TV, Guide, Movies, Series),
+// focused item big over a blurred picture of it, then rows the remote walks: Jump in (TV, Movies, Series),
 // Continue watching, Favourite channels (with what's on), Recently watched channels, Favourite movies and series.
 // Rows that would be empty don't show; with none at all, a hint says how favourites get here. Down moves from row
 // to row, Left/Right along a row (the focused tile is scrolled into view, revealFocus in main.dart), OK opens or
@@ -22,6 +22,7 @@ import '../theme.dart';
 import 'browse_screen.dart' show openItem;
 import 'list_modes.dart';
 import 'logo.dart';
+import 'now_playing_bar.dart';
 import 'section_search.dart' show sectionKinds, SearchSection;
 
 /// A Jump in tile: a section to go to.
@@ -66,7 +67,10 @@ class _HomeScreenState extends State<HomeScreen> {
   ]);
   late Future<_Rows> _rows = _load();
 
-  void _reload() => setState(() => _rows = _load());
+  // A block, not an arrow: setState must not get the Future back (an assertion when favourites or playback changed).
+  void _reload() => setState(() {
+    _rows = _load();
+  });
 
   @override
   void initState() {
@@ -132,6 +136,17 @@ class _HomeScreenState extends State<HomeScreen> {
               scrollDirection: Axis.horizontal,
               padding: _rowPadding,
               children: [
+                // The running stream first: OK goes back to it (rebuilt on nowPlaying, _changes).
+                if (session.nowPlaying.value case final playing?)
+                  _JumpTile(
+                    jump: (
+                      icon: Icons.play_circle_filled,
+                      label: '${l10n.navNowPlaying}: ${playing.name}',
+                      key: const Key('home.jump.playing'),
+                      onTap: () => reopenPlayer(session),
+                    ),
+                    colour: widget.jumps.length,
+                  ),
                 for (final (i, j) in widget.jumps.indexed)
                   _JumpTile(jump: j, colour: i),
               ],

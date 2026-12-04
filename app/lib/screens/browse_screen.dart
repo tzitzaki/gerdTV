@@ -61,9 +61,17 @@ void openItem(
 }
 
 class BrowseScreen extends StatefulWidget {
-  const BrowseScreen({super.key, required this.session, required this.kind});
+  const BrowseScreen({
+    super.key,
+    required this.session,
+    required this.kind,
+    this.entry,
+  });
   final Session session;
   final ItemKind kind;
+
+  /// The first group's focus (Favourites when there are any): where a remote enters the section (shell.dart).
+  final FocusNode? entry;
 
   @override
   State<BrowseScreen> createState() => _BrowseScreenState();
@@ -201,6 +209,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
                               list,
                             );
                       final tile = ListTile(
+                        focusNode: i == 0 ? widget.entry : null,
                         key: n > 0 && i == 0
                             ? const Key('browse.favourites')
                             : null,

@@ -24,8 +24,11 @@ import 'logo.dart';
 import 'programme_sheet.dart';
 
 class GuideScreen extends StatefulWidget {
-  const GuideScreen({super.key, required this.session, this.group});
+  const GuideScreen({super.key, required this.session, this.group, this.entry});
   final Session session;
+
+  /// The group picker's focus: where a remote enters the section (shell.dart), on Favourites by default, not opened.
+  final FocusNode? entry;
 
   /// Told the shown group, for the search's "only this group" chip.
   final ValueNotifier<CategoryInfo?>? group;
@@ -294,6 +297,7 @@ class _GuideScreenState extends State<GuideScreen> {
             flex: 3,
             child: DropdownButton<CategoryInfo>(
               key: const Key('guide.group'),
+              focusNode: widget.entry,
               value: _group,
               isExpanded: true,
               items: [

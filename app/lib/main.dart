@@ -155,7 +155,8 @@ class GerdTvApp extends StatelessWidget {
         navigator: session.navigatorKey,
         bars: [
           UpdateBar(session: session),
-          NowPlayingBar(session: session),
+          // On a TV the menu's Now playing instead: the remote can't reach a bar under the app.
+          if (!tv) NowPlayingBar(session: session),
           CastBar(session: session),
         ],
         child: child!,

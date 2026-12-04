@@ -1,7 +1,10 @@
 // New, because nothing owned the TV layout (TvScope): it starts on Home with the remote in the menu, which widens
-// while focused and narrows once Right goes into the section, Back comes back to it; Search in the menu lands in TV's
-// search field; a group opens with its first item focused; Up/Down never leave a section for the menu (only Left does); Home's Jump in tiles go to their section and its rows show favourites; every sheet slides in from the
-// right on a TV and stays a bottom sheet elsewhere. Before, the TV had the desktop's layout.
+// while focused, pushing the section right (it covered it before), and narrows once Right goes into the section, Back
+// comes back to it; Search in the menu lands in TV's search field; TV (with the guide inside, as elsewhere) is entered
+// on its group picker, Favourites; a group opens with its first item focused; Up/Down never leave a section for the
+// menu (only Left does); Home's Jump in tiles go to their section and its rows show favourites; a running stream heads
+// the menu and Home's Jump in as Now playing (the bar under the app is out of the remote's reach); every sheet slides
+// in from the right on a TV and stays a bottom sheet elsewhere. Before, the TV had the desktop's layout.
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
@@ -141,6 +144,11 @@ void main() {
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(focusIn(find.byKey(const Key('tv.menu.home'))), isTrue);
     expect(menuWidth(tester), TvMenu.wide);
+    // Open, the menu pushes Home right instead of lying over it.
+    expect(
+      tester.getTopLeft(find.byType(HomeScreen)).dx,
+      greaterThan(tester.getTopRight(find.byKey(const Key('tv.menu'))).dx),
+    );
     // Home's rows: the favourite channel (the favourite movie is further down, checked last).
     expect(find.byKey(const Key('item.live:1')), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
@@ -185,9 +193,12 @@ void main() {
     tester,
   ) async {
     await pump(tester);
+    expect(find.byKey(const Key('tv.menu.guide')), findsNothing);
     await tester.tap(find.byKey(const Key('tv.menu.tv')));
     await tester.pumpAndSettle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    // TV is entered on its group picker: Favourites, not opened.
+    expect(focusIn(find.byKey(const Key('browse.favourites'))), isTrue);
+    expect(find.byType(BrowseScreen), findsOneWidget);
     for (var i = 0; i < 4; i++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     }
@@ -201,6 +212,29 @@ void main() {
     await tester.tap(find.text('Group'));
     await tester.pumpAndSettle();
     expect(focusIn(find.byKey(const Key('item.live:1'))), isTrue);
+  });
+
+  testWidgets('a running stream heads the menu and Home as Now playing', (
+    tester,
+  ) async {
+    final session = await pump(tester);
+    expect(find.byKey(const Key('tv.menu.playing')), findsNothing);
+    session.nowPlaying.value = _item('live:2', ItemKind.live);
+    await tester.pumpAndSettle();
+    // Coming in above, it leaves the focus on Home's entry.
+    expect(focusIn(find.byKey(const Key('tv.menu.home'))), isTrue);
+    expect(find.byKey(const Key('tv.menu.playing')), findsOneWidget);
+    expect(find.byKey(const Key('home.jump.playing')), findsOneWidget);
+    // Back on the menu still lands on the section shown, not on Now playing above it.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('home.jump.playing'))), isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('tv.menu.home'))), isTrue);
+    // Stopping cancels the media card's programme timer (5 min while the guide has nothing).
+    session.nowPlaying.value = null;
+    await tester.pump();
   });
 
   for (final tv in [true, false]) {

@@ -68,7 +68,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Install and remote: dark start (no white flash), sharp text (no grid or colour fringes), the wide logo banner on Home; D-pad reaches every field.
 - Movie page: OK on a movie opens its page with the muted trailer; OK plays, Trailer plays it with sound, Back returns.
 - Live TV: a channel plays with picture and sound, hardware decoded; Public TV (DE) and Pluto TV channels play too.
-- PiP: Home while a channel plays shows it in a corner window over the launcher; it keeps playing until Stop.
+- Playing on: Back keeps a channel running while browsing, Now playing in the menu returns to it; the Home button stops it (no window).
 - Guide: D-pad reaches every row, chip and list of Settings → Guide; Refresh now updates every source (http, https) with no error, the app stays responsive.
 - Plain HTTP: with a provider on http://, sync, logos, the guide and playback all still work (the cleartext config is gone).
 - Lists: the D-pad moves through tiles row by row, the mode toggle is reachable; holding OK on a channel adds it to Favourites, a short OK plays.
@@ -83,7 +83,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Cast: Cast to a device lists Chromecast devices (multicast); a channel plays there via the provider or gerdTV's own stream.
 - Refresh rate on: a 50 fps channel switches the TV to 50 Hz (black for a moment), a 24 fps movie to 24 Hz, Stop goes back.
 - Home screen: Play Next shows a movie left part-way and goes when you remove it there; the gerdTV row shows channels; OK plays.
-- Menu: the left icons widen with names when focused; Up/Down at a list's end stay in it; Back goes to the menu, then "Press Back again to exit".
+- Menu: widening pushes the section right; TV lands on the group picker (Favourites); no Guide entry; Back to the menu, then "Press Back again to exit".
 - Own groups: holding a channel → Add to a group → New group; the group sits above the provider's, also in the guide; rename and move work.
 - Next episode: an episode played to its end counts down 10 s to the next one; Cancel keeps it; the episode gets its check mark.
 - Picture format: the tune sheet's Zoom fills a 4:3 channel's black bars; it stays for that channel after a restart.

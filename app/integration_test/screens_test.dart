@@ -380,15 +380,10 @@ void main() {
       await settle(tester);
       await tester.tap(find.byKey(const Key('search.clear')));
 
-      // The guide grid (the guide imported above) and a programme's sheet.
-      // On TV the guide is a section of its own.
-      if (form == 'tv') {
-        await section('Guide');
-      } else {
-        await section('TV');
-        await tapReady(tester, find.byKey(const Key('tv.guide')));
-        await settle(tester);
-      }
+      // The guide grid (the guide imported above) and a programme's sheet: TV's guide switch, on every form factor.
+      await section('TV');
+      await tapReady(tester, find.byKey(const Key('tv.guide')));
+      await settle(tester);
       final cell = find.byWidgetPredicate(
         (w) =>
             w.key is ValueKey<String> &&
