@@ -176,6 +176,7 @@ fn ci_scope_maps_changes_to_areas() {
         (vec![("app/rust_builder/x", "x")], all),
         (vec![("scripts/build-libmpv.sh", "x")], "rust linux"),
         (vec![(".github/workflows/ci.yml", "x")], all),
+        (vec![(".github/workflows/release.yml", "x")], "rules"),
         (vec![("justfile", "x")], all),
     ];
     for (n, (files, want)) in cases.iter().enumerate() {
