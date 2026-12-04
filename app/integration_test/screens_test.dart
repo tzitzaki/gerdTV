@@ -202,8 +202,10 @@ Future<void> dpadReach(
   String name(FocusNode n) => gone(n)
       ? '$n'
       : '${n.context!.findAncestorWidgetOfExactType<ListTile>()?.key ?? n.context!.widget.key ?? n}';
-  final reached = {tabbed.first};
-  final queue = [tabbed.first];
+  // From the first control Tab reached that is still there: Tab scrolled a long list, recycling the rows it began on.
+  final start = tabbed.firstWhere((n) => !gone(n));
+  final reached = {start};
+  final queue = [start];
   // Capped: a long list walks on beyond what Tab saw.
   for (var visited = 0; queue.isNotEmpty && visited < 60; visited++) {
     final node = queue.removeAt(0);
