@@ -1,7 +1,7 @@
 // The shared screen check (CLAUDE.md "Tests"): every screen, once per form factor (phone, desktop, TV), against
 // the mock panel. Per screen: no exception (overflows are exceptions), no text below the readable size, no two
 // texts drawn over each other (only what clipping leaves visible counts), and Tab moves focus only to controls
-// inside the window. A screenshot of each screen goes to GERDTV_SCREENS_DIR (`just test-integration` sets
+// inside the window; on TV the arrows alone reach every control Tab reaches, and none traps them (dpadReach). A screenshot of each screen goes to GERDTV_SCREENS_DIR (`just test-integration` sets
 // ~/gerdTV-screens/<branch>/) for a look by eye.
 // Debugging: a failure names the form factor and the screen; the screenshot shows the state it saw.
 import 'dart:io';
@@ -162,6 +162,10 @@ Future<void> checkScreen(
     }
   }
   expect(seen, isNotEmpty, reason: '$where: Tab reaches no control');
+  // TV: the arrows alone reach the same controls (the player's arrows zap and seek: its keys have their own tests).
+  if (form == 'tv' && !screen.startsWith('player')) {
+    await dpadReach(tester, where, seen);
+  }
   // Where the sweep ended on TV's menu, the menu stayed open over the section's left part (the next taps missed).
   final menu = find.byKey(const Key('tv.menu'));
   final last = FocusManager.instance.primaryFocus?.context;
@@ -174,6 +178,55 @@ Future<void> checkScreen(
     FocusManager.instance.primaryFocus?.unfocus();
     await settle(tester);
   }
+}
+
+/// The remote has no Tab: from the first control Tab reached, the four arrows (breadth first) reach every control Tab
+/// reached, and none keeps the focus against all four (Appearance's slider took Up/Down, the remote was stuck in it).
+/// Debugging: a miss names the control; a trap names the one that swallowed every arrow (a widget handling the keys
+/// itself: give it DpadSlider or FieldDpadKeys' treatment).
+Future<void> dpadReach(
+  WidgetTester tester,
+  String where,
+  Set<FocusNode> tabbed,
+) async {
+  const arrows = [
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+  ];
+  String name(FocusNode n) =>
+      '${n.context?.findAncestorWidgetOfExactType<ListTile>()?.key ?? n.context?.widget.key ?? n}';
+  final reached = {tabbed.first};
+  final queue = [tabbed.first];
+  // Capped: a long list walks on beyond what Tab saw.
+  for (var visited = 0; queue.isNotEmpty && visited < 60; visited++) {
+    final node = queue.removeAt(0);
+    var leaves = false;
+    for (final key in arrows) {
+      if (node.context == null || !node.canRequestFocus) break; // rebuilt away
+      node.requestFocus();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.sendKeyEvent(key);
+      await tester.pump(const Duration(milliseconds: 50));
+      final to = FocusManager.instance.primaryFocus;
+      if (to == null || to == node) continue;
+      leaves = true;
+      if (reached.add(to)) queue.add(to);
+    }
+    expect(
+      leaves || node.context == null,
+      isTrue,
+      reason: '$where: no arrow leaves ${name(node)}',
+    );
+  }
+  final missed = [
+    for (final n in tabbed)
+      if (!reached.contains(n) && n.context != null) name(n),
+  ];
+  expect(missed, isEmpty, reason: '$where: the arrows never reach $missed');
+  FocusManager.instance.primaryFocus?.unfocus();
+  await settle(tester);
 }
 
 Future<void> screenshot(WidgetTester tester, String name) async {

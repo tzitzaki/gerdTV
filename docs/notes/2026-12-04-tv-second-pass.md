@@ -7,7 +7,8 @@ Task start 10:07. The owner tested 1.261204.90 on the Shield: TV and Guide shoul
 - Sliders take only Left/Right (DpadSlider): Appearance, the buffer picker and the timeshift bar.
 - 10:19 Guide inside TV (entered on its group picker), the menu pushes, Now playing in the menu and on Home; no stop on leaving the player, stop when the app hides.
 - 10:21 Back twice in the player switches to the channel before (BackTwice, 0.6 s); live channels only, as the last-channel key.
-- Next: settings audit with the remote.
+- 10:25 Settings audit as a check: on TV the screen check walks every screen with the arrows alone (dpadReach); CI uploads the TV screenshots.
+- Next: player keys (C5).
 
 ## Decisions
 - Owner: A1 push, A2 Guide in TV, A3 keep Home, C5/C6 player keys and mini-guide, D7/D8 rows and channel list, E9 settings audit, F10 last channel (off), F11 Back twice = previous stream, F12 Recently added, F13 CI screenshots, G14 one PR.

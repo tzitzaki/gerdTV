@@ -84,6 +84,15 @@ jobs:
         run: >-
           just ci-linux ${{ steps.scope.outputs.rust }} ${{ steps.scope.outputs.flutter }}
           ${{ steps.scope.outputs.linux }} ${{ steps.scope.outputs.rules }}
+      # The screen check's TV screenshots, for a look by eye without a TV build (also after a failure, which leaves
+      # the picture it failed on): `gh run download <run> -n tv-screens`.
+      - if: always() && steps.need.outputs.flutter == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tv-screens
+          path: ~/gerdTV-screens/**/tv-*.png
+          if-no-files-found: ignore
+          retention-days: 7
 
   # gerdTV's own libmpv for macOS and iOS (scripts/build-libmpv-apple.sh), rebuilt only when the script changes, and
   # played once natively before it is cached. Also on pushes to main, so release tags can restore it.
