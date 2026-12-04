@@ -70,15 +70,20 @@ class _BufferPickerState extends State<BufferPicker> {
           if (widget.value.preset == BufferPreset.custom)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
-              child: Slider(
-                min: 1,
-                max: 300,
-                divisions: 299,
-                value: _custom,
-                label: l10n.secondsShort(_custom.round()),
-                onChanged: (v) => setState(() => _custom = v),
-                onChangeEnd: (v) => widget.onChanged(
-                  BufferChoice(preset: BufferPreset.custom, seconds: v.round()),
+              child: DpadSlider(
+                slider: Slider(
+                  min: 1,
+                  max: 300,
+                  divisions: 299,
+                  value: _custom,
+                  label: l10n.secondsShort(_custom.round()),
+                  onChanged: (v) => setState(() => _custom = v),
+                  onChangeEnd: (v) => widget.onChanged(
+                    BufferChoice(
+                      preset: BufferPreset.custom,
+                      seconds: v.round(),
+                    ),
+                  ),
                 ),
               ),
             ),

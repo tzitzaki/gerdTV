@@ -1303,13 +1303,15 @@ class _OverlaySettings extends StatelessWidget {
       valueListenable: session.overlayTranslucency,
       builder: (context, percent, _) => ListTile(
         title: Text(l10n.settingsOverlay),
-        subtitle: Slider(
-          key: const Key('settings.overlay'),
-          max: Session.maxOverlayTranslucency.toDouble(),
-          divisions: Session.maxOverlayTranslucency ~/ 10,
-          label: '$percent %',
-          value: percent.toDouble(),
-          onChanged: (v) => session.setOverlayTranslucency(v.round()),
+        subtitle: DpadSlider(
+          slider: Slider(
+            key: const Key('settings.overlay'),
+            max: Session.maxOverlayTranslucency.toDouble(),
+            divisions: Session.maxOverlayTranslucency ~/ 10,
+            label: '$percent %',
+            value: percent.toDouble(),
+            onChanged: (v) => session.setOverlayTranslucency(v.round()),
+          ),
         ),
         trailing: Text('$percent %'),
       ),

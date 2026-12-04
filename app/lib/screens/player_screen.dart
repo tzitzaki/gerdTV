@@ -793,12 +793,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final e = _liveEdge;
     final live = e.live(now) ?? _position;
     final from = e.earliest(widget.session.timeshiftWindow.value, now);
-    return Slider(
-      key: const Key('player.timeshift'),
-      min: from,
-      max: live > from ? live : from + 1,
-      value: _position.clamp(from, live > from ? live : from + 1),
-      onChanged: (v) => _seekTo(v),
+    return DpadSlider(
+      slider: Slider(
+        key: const Key('player.timeshift'),
+        min: from,
+        max: live > from ? live : from + 1,
+        value: _position.clamp(from, live > from ? live : from + 1),
+        onChanged: (v) => _seekTo(v),
+      ),
     );
   }
 
