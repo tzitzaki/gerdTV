@@ -231,14 +231,7 @@ libmpv-android:
 
 # Download a release and check every asset's SHA-256 and the signed manifest (docs/RELEASING.md).
 verify-release tag:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    dir="$(mktemp -d)"; trap 'rm -rf "$dir"' EXIT
-    gh release download "{{tag}}" -R tzitzaki/gerdTV -D "$dir"
-    cargo run -q -p gerdtv-release -- check keys/update-public-key.hex "$dir"
-    # The first-install DMG isn't in latest.json (the updater uses the zip): check it's there and not empty.
-    [[ -s "$(ls "$dir"/gerdTV-macos-*.dmg 2>/dev/null | head -1)" ]] || { echo "verify-release: no macOS DMG"; exit 1; }
-    echo "macOS DMG present"
+    scripts/verify-release.sh {{tag}}
 
 # Check that every bundled dependency's licence is GPL-3.0 compatible (scripts/licences.sh).
 licences:
