@@ -260,8 +260,12 @@ Future<void> dpadReach(
   ];
   // Known by key before the presses below scroll rows away.
   final want = {for (final n in live) id(n)};
-  // Traps: some arrow leaves each control (mostly the first one tried).
+  // Traps: some arrow leaves each control (mostly the first one tried). A control alone in its scope (a sheet with
+  // one button) has nowhere to go; Back closes it.
   for (final node in live) {
+    if (live.where((n) => n.nearestScope == node.nearestScope).length == 1) {
+      continue;
+    }
     var leaves = false;
     for (final key in arrows) {
       if (gone(node) || !node.canRequestFocus) break; // rebuilt away
