@@ -396,8 +396,10 @@ class _SectionSearchState extends State<SectionSearch> {
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
+      // The field on top, or at the bottom for one-hand use (searchAndBody).
+      children: searchAndBody(
+        context,
+        search: Row(
           children: [
             if (widget.leading case final leading?)
               Padding(
@@ -422,15 +424,13 @@ class _SectionSearchState extends State<SectionSearch> {
               ),
           ],
         ),
-        Expanded(
-          child: q.isEmpty
-              ? (_recent.isEmpty ? widget.child : _recentList(l10n))
-              : ListenableBuilder(
-                  listenable: _model,
-                  builder: (context, _) => _itemResults(l10n),
-                ),
-        ),
-      ],
+        body: q.isEmpty
+            ? (_recent.isEmpty ? widget.child : _recentList(l10n))
+            : ListenableBuilder(
+                listenable: _model,
+                builder: (context, _) => _itemResults(l10n),
+              ),
+      ),
     );
   }
 

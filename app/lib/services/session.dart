@@ -473,6 +473,22 @@ class Session extends ChangeNotifier {
     );
   }
 
+  /// Phones' one-hand use (Settings → Appearance → One-hand use; Reach in theme.dart): the left hand, the search at
+  /// the bottom. This device only, not synced: the hand goes with the phone, and only phones use it.
+  final reach = ValueNotifier((leftHand: false, searchBottom: false));
+  static const settingLeftHand = 'left_hand',
+      settingSearchBottom = 'search_bottom';
+
+  Future<void> setReach({
+    required bool leftHand,
+    required bool searchBottom,
+  }) async {
+    reach.value = (leftHand: leftHand, searchBottom: searchBottom);
+    final dir = await _dir();
+    setAppSetting(dir: dir, key: settingLeftHand, value: '$leftHand');
+    setAppSetting(dir: dir, key: settingSearchBottom, value: '$searchBottom');
+  }
+
   /// macOS: whether closing keeps gerdTV in the menu bar (Settings → Playback; app-wide).
   bool menuBar = true;
 
@@ -486,7 +502,8 @@ class Session extends ChangeNotifier {
     await applyMenuBar(on);
   }
 
-  /// Reads the app-wide look from app.json: the logo, the theme, the banner's translucency, the menu bar mode. At
+  /// Reads the app-wide look from app.json: the logo, the theme, the banner's translucency, the menu bar mode (and this
+  /// device's one-hand use, which doesn't travel). At
   /// the start, and again after a sync brought newer ones (they travel, core library.rs SYNCED_APP_SETTINGS).
   void _loadLook(String dir) {
     logo = parseAppLogo(appSetting(dir: dir, key: settingAppLogo));
@@ -500,6 +517,10 @@ class Session extends ChangeNotifier {
       appSetting(dir: dir, key: settingOverlayTranslucency),
     );
     menuBar = menuBarOn(appSetting(dir: dir, key: settingMenuBar));
+    reach.value = (
+      leftHand: appSetting(dir: dir, key: settingLeftHand) == 'true',
+      searchBottom: appSetting(dir: dir, key: settingSearchBottom) == 'true',
+    );
   }
 
   /// Opens the first profile whose secrets are readable; otherwise asks for setup.

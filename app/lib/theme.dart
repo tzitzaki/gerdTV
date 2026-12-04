@@ -298,6 +298,74 @@ bool isPhone(BuildContext context) =>
         defaultTargetPlatform == TargetPlatform.android) &&
     MediaQuery.sizeOf(context).width < Tokens.wideLayout;
 
+/// One-hand use on phones (owner decision; Settings → Appearance → One-hand use, this device only): which hand holds
+/// the phone, and whether the search field sits at the bottom. Read through [isPhone], so tablets, desktop and the
+/// TV never change. Placed above the navigator (GerdTvApp); without one (most widget tests): right hand, search on top.
+class Reach extends InheritedWidget {
+  const Reach({
+    super.key,
+    this.leftHand = false,
+    this.searchBottom = false,
+    required super.child,
+  });
+  final bool leftHand, searchBottom;
+
+  static Reach? _of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<Reach>();
+
+  /// A phone held in the right hand: rows of buttons go to the right edge ([thumbRow]).
+  static bool rightThumb(BuildContext context) =>
+      isPhone(context) && !(_of(context)?.leftHand ?? false);
+
+  /// A phone with the search field at the bottom ([searchAndBody]).
+  static bool searchAtBottom(BuildContext context) =>
+      isPhone(context) && (_of(context)?.searchBottom ?? false);
+
+  @override
+  bool updateShouldNotify(Reach old) =>
+      leftHand != old.leftHand || searchBottom != old.searchBottom;
+}
+
+/// A row of buttons, main one first. Right-handed on a phone ([Reach]) it is mirrored to the right edge, so the main
+/// button sits rightmost, nearest the thumb; left-handed and on wider windows it stays as given (left, main first).
+/// Used for media_kit's bars (which take a plain list) and by [ButtonRow]. Debugging: a row still on the wrong side
+/// is a Row or Wrap that skips this.
+List<Widget> thumbRow(BuildContext context, List<Widget> buttons) =>
+    Reach.rightThumb(context) ? buttons.reversed.toList() : buttons;
+
+/// A wrapping row of action buttons (a page's Play and Trailer, a form's Link), on the thumb's side ([thumbRow]).
+class ButtonRow extends StatelessWidget {
+  const ButtonRow({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    alignment: Reach.rightThumb(context)
+        ? WrapAlignment.end
+        : WrapAlignment.start,
+    spacing: Tokens.space,
+    runSpacing: Tokens.space,
+    children: thumbRow(context, children),
+  );
+}
+
+/// A page's search field above what it searches, or below it on a phone set to search at the bottom ([Reach]), with
+/// a gap above the bottom bar. For a Column that fills the page.
+List<Widget> searchAndBody(
+  BuildContext context, {
+  required Widget search,
+  required Widget body,
+}) => Reach.searchAtBottom(context)
+    ? [
+        Expanded(child: body),
+        Padding(
+          padding: const EdgeInsets.only(bottom: Tokens.space),
+          child: search,
+        ),
+      ]
+    : [search, Expanded(child: body)];
+
 /// Every route's transition, in [Tokens.motion] (instead of the platform's 300–500 ms slides):
 /// - phones (iOS and Android below [Tokens.wideLayout], the shell's phone layout): the iOS slide, whose left-edge
 ///   swipe closes the page (owner decision: swipe-back on phones; Android's system back keeps working too);

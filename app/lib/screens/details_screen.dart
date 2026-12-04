@@ -182,9 +182,7 @@ class DetailsInfo extends StatelessWidget {
             Text(facts, style: text.bodyMedium),
           ],
           const SizedBox(height: Tokens.space * 1.5),
-          Wrap(
-            spacing: Tokens.space,
-            runSpacing: Tokens.space,
+          ButtonRow(
             children: [
               if (onPlay != null)
                 FilledButton.icon(

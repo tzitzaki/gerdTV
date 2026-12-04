@@ -854,25 +854,28 @@ class _PlayerScreenState extends State<PlayerScreen> {
           ? MaterialVideoControlsThemeData(
               bufferingIndicatorBuilder: _noSpinner,
               displaySeekBar: false,
-              // Play/pause and Stop sit at the bottom left, as on desktop; media_kit hides the centre while buffering.
+              // Play/pause and Stop sit at the bottom left, as on desktop (phones: at the right, thumbRow); media_kit
+              // hides the centre while buffering.
               primaryButtonBar: const [],
-              bottomButtonBar: [
+              bottomButtonBar: thumbRow(context, [
                 _pauseButton(desktop: false),
                 _stopButton(desktop: false),
+                ..._phoneButtons(),
                 Expanded(child: _timeshiftBar()),
                 const MaterialFullscreenButton(),
-              ],
+              ]),
             )
           : MaterialVideoControlsThemeData(
               bufferingIndicatorBuilder: _noSpinner,
               primaryButtonBar: const [],
-              bottomButtonBar: [
+              bottomButtonBar: thumbRow(context, [
                 const MaterialPlayOrPauseButton(),
                 _stopButton(desktop: false),
+                ..._phoneButtons(),
                 const MaterialPositionIndicator(),
                 const Spacer(),
                 const MaterialFullscreenButton(),
-              ],
+              ]),
             ),
       enabled:
           widget.session.library?.setting(key: playerGesturesSetting) != 'off',
@@ -930,6 +933,46 @@ class _PlayerScreenState extends State<PlayerScreen> {
             icon: icon,
             onPressed: _togglePause,
           );
+  }
+
+  /// Phones (one-hand use): audio and subtitles (when the stream has any) and the tune sheet sit in the bottom bar
+  /// beside Stop, within thumb reach, instead of the top bar. Like Stop, they leave media_kit's fullscreen first, or
+  /// the sheet would open under its route.
+  List<Widget> _phoneButtons() {
+    if (!isPhone(context)) return const [];
+    final l10n = AppLocalizations.of(context);
+    Widget button(Key key, IconData icon, String label, VoidCallback open) =>
+        Builder(
+          builder: (context) => MaterialCustomButton(
+            key: key,
+            icon: Icon(icon, semanticLabel: label),
+            onPressed: () async {
+              if (isFullscreen(context)) await exitFullscreen(context);
+              open();
+            },
+          ),
+        );
+    final p = widget.session.player;
+    return [
+      StreamBuilder<Tracks>(
+        stream: p.stream.tracks,
+        initialData: p.state.tracks,
+        builder: (context, snap) => _hasTracks(snap.data!)
+            ? button(
+                const Key('player.tracks'),
+                Icons.subtitles_outlined,
+                l10n.playerTracks,
+                _tracksSheet,
+              )
+            : const SizedBox.shrink(),
+      ),
+      button(
+        const Key('player.buffer'),
+        Icons.tune,
+        l10n.bufferThisChannel,
+        _bufferSheet,
+      ),
+    ];
   }
 
   /// Stop beside play/pause in media_kit's bar. In its fullscreen (a route above this one) that route goes first, else
@@ -1134,48 +1177,55 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                               ),
                                             ),
                                             if (!_narrow) ..._behindLive(l10n),
-                                            // Audio and subtitles (track_sheet.dart).
-                                            StreamBuilder<Tracks>(
-                                              stream: widget
-                                                  .session
-                                                  .player
-                                                  .stream
-                                                  .tracks,
-                                              initialData: widget
-                                                  .session
-                                                  .player
-                                                  .state
-                                                  .tracks,
-                                              builder: (context, snap) {
-                                                // mpv always has the delays to set.
-                                                if (!_hasTracks(snap.data!)) {
-                                                  return const SizedBox.shrink();
-                                                }
-                                                return Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                        right: Tokens.space,
+                                            // Audio and subtitles (track_sheet.dart) and the tune sheet; phones have
+                                            // them in the bottom bar (_phoneButtons).
+                                            if (!isPhone(context)) ...[
+                                              StreamBuilder<Tracks>(
+                                                stream: widget
+                                                    .session
+                                                    .player
+                                                    .stream
+                                                    .tracks,
+                                                initialData: widget
+                                                    .session
+                                                    .player
+                                                    .state
+                                                    .tracks,
+                                                builder: (context, snap) {
+                                                  // mpv always has the delays to set.
+                                                  if (!_hasTracks(snap.data!)) {
+                                                    return const SizedBox.shrink();
+                                                  }
+                                                  return Padding(
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                          right: Tokens.space,
+                                                        ),
+                                                    child: IconButton.filledTonal(
+                                                      key: const Key(
+                                                        'player.tracks',
                                                       ),
-                                                  child: IconButton.filledTonal(
-                                                    key: const Key(
-                                                      'player.tracks',
+                                                      tooltip:
+                                                          l10n.playerTracks,
+                                                      icon: const Icon(
+                                                        Icons
+                                                            .subtitles_outlined,
+                                                      ),
+                                                      onPressed: _tracksSheet,
                                                     ),
-                                                    tooltip: l10n.playerTracks,
-                                                    icon: const Icon(
-                                                      Icons.subtitles_outlined,
-                                                    ),
-                                                    onPressed: _tracksSheet,
-                                                  ),
-                                                );
-                                              },
-                                            ),
-                                            IconButton.filledTonal(
-                                              key: const Key('player.buffer'),
-                                              tooltip: l10n.bufferThisChannel,
-                                              icon: const Icon(Icons.tune),
-                                              onPressed: _bufferSheet,
-                                            ),
-                                            const SizedBox(width: Tokens.space),
+                                                  );
+                                                },
+                                              ),
+                                              IconButton.filledTonal(
+                                                key: const Key('player.buffer'),
+                                                tooltip: l10n.bufferThisChannel,
+                                                icon: const Icon(Icons.tune),
+                                                onPressed: _bufferSheet,
+                                              ),
+                                              const SizedBox(
+                                                width: Tokens.space,
+                                              ),
+                                            ],
                                           ],
                                         ),
                                         // Phones: no room beside the buttons.

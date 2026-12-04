@@ -7,7 +7,6 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Look: posters fill movie tiles and lift under the pointer; Settings → Appearance → Theme switches light, accent and black at once.
 - Search: in TV lists and guide "tnt 4"-style queries list the channel first, then Live now and Upcoming; Show earlier; the guide's group chip limits it.
 - Movie page: plot and Play, after 2 s the trailer muted (Trailer: with sound); several languages: the subtitles button switches.
-- Favourites: a right click or a row's ⋮ adds a channel to Favourites, first in TV and the guide (with its programmes); a Hidden groups tick leaves lists.
 - Back: Settings → Streaming → the provider's ⋮ → Edit the provider closes with its back arrow, Esc and the mouse's side button; an open dialog closes first.
 - Keep playing: Esc keeps the channel in the bottom bar; closing the window keeps it in the menu bar (its menu: Open, Stop, Quit).
 - Buffer: Smooth starts channels later, a bar filling along the bottom ("Buffering x / 30 s", no spinner), then no stutters; shown: "Buffer x / 30 s".
@@ -60,6 +59,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Swipe: left edge closes a page; fast sideways switches section (not on Guide); player: seek, right half volume, left half brightness.
 - Cast: the local network prompt comes once, then Cast to a device lists the Shield; casting a channel works.
 - Languages: Settings → Playback → Audio language German picks the German track of a two-language movie.
+- One-hand use (also iPhone): Play, Stop, audio/subtitles, tune on the right; Appearance → Left-handed moves them left; Search at the bottom sits above the bar.
 
 ## Shield
 - Welcome (fresh install): QR, code and Skip on one screen, Skip focused; the phone's camera pairs (Wi-Fi, then mobile data via the host).
