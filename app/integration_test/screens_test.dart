@@ -226,7 +226,9 @@ Future<void> dpadReach(
 
   // One arrow from a control: where the focus went (null: it stayed).
   Future<FocusNode?> press(FocusNode node, LogicalKeyboardKey key) async {
-    node.requestFocus();
+    // As the arrows focus (revealFocus): a bare requestFocus left a row half scrolled under the search field, and
+    // Right from it went to the field, which then lay beside it, instead of the next tile.
+    revealFocus(node);
     await tester.pump();
     // A text field selects all its text on focus on Linux (EditableText.selectAllOnFocus; off on Android), and with
     // a selection Right moves the caret instead of leaving. Put the caret at the end, as a remote arrives on a TV.
