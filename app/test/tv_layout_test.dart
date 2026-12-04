@@ -2,7 +2,8 @@
 // while focused, pushing the section right (it covered it before), and narrows once Right goes into the section, Back
 // comes back to it; Search in the menu lands in TV's search field; TV (with the guide inside, as elsewhere) is entered
 // on its group picker, Favourites; a group opens with its first item focused; Up/Down never leave a section for the
-// menu (only Left does); Home's Jump in tiles go to their section and its rows show favourites; a running stream heads
+// menu (only Left does); Home's Jump in tiles go into their section (movies and series as rows of posters, a row per
+// group) and its rows show favourites; a running stream heads
 // the menu and Home's Jump in as Now playing (the bar under the app is out of the remote's reach); every sheet slides
 // in from the right on a TV and stays a bottom sheet elsewhere. Before, the TV had the desktop's layout.
 import 'package:flutter/services.dart';
@@ -187,6 +188,17 @@ void main() {
       tester.widget<BrowseScreen>(find.byType(BrowseScreen)).kind,
       ItemKind.movie,
     );
+    // Movies are rows (Netflix): Favourites, then each group; the jump went into them, on the first poster.
+    final rows = find.byKey(const Key('rows.movie'));
+    expect(rows, findsOneWidget);
+    for (final label in ['Favourites', 'Group', 'Item movie:1']) {
+      expect(
+        find.descendant(of: rows, matching: find.text(label)),
+        findsWidgets,
+        reason: label,
+      );
+    }
+    expect(focusIn(rows), isTrue);
   });
 
   testWidgets('Down on the last row stays in the list, Left goes to the menu', (

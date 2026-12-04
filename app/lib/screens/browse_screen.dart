@@ -2,7 +2,7 @@
 // items (paged, 100 at a time, more on scroll, in the section's item order) in the section's list mode, live channels
 // with what's on now and next. Series open their episodes under their page's header, movies their page
 // (details_screen.dart); everything else plays. Loading shows skeleton rows. A group's own search field searches the whole group in the
-// core (section_search.dart), not just the rows loaded so far.
+// core (section_search.dart), not just the rows loaded so far. On TV, movies and series show as rows (title_rows.dart).
 
 import 'dart:async';
 import 'dart:ui' as ui;
@@ -22,6 +22,7 @@ import 'list_modes.dart';
 import 'logo.dart';
 import 'player_screen.dart';
 import 'section_search.dart';
+import 'title_rows.dart';
 
 /// Plays an item, or opens a series' episodes or a movie's page ([page] false: a movie plays at once, as from
 /// Continue watching). [channels]: the live channels around it (Up/Down in the player).
@@ -111,6 +112,10 @@ class _BrowseScreenState extends State<BrowseScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // TV: movies and series as rows of posters (title_rows.dart).
+    if (kind != ItemKind.live && TvScope.of(context)) {
+      return TitleRows(session: session, kind: kind);
+    }
     final l10n = AppLocalizations.of(context);
     return ListenableBuilder(
       listenable: session,

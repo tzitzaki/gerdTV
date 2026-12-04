@@ -421,6 +421,12 @@ void main() {
       await checkScreen(tester, form, 'search', size);
       await tester.tap(find.byKey(const Key('search.clear')));
       await section('Movies');
+      // TV: rows of posters, one per group (title_rows.dart).
+      if (form == 'tv') {
+        await waitFor(tester, find.byKey(const Key('rows.movie')));
+        await waitFor(tester, find.byType(ItemCard));
+        await checkScreen(tester, form, 'movies-rows', size);
+      }
       await tester.enterText(find.byKey(const Key('search.movies')), 'sport');
       await waitFor(tester, find.byType(ItemCard).hitTestable());
       await checkScreen(tester, form, 'search-movies', size);

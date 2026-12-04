@@ -102,33 +102,38 @@ class _ShellState extends State<Shell> {
   final _sectionFocus = FocusNode(skipTraversal: true, canRequestFocus: false);
   final _entry = FocusNode();
 
-  /// TV layout: from the menu into the section (Right, or OK on its entry): TV's group picker, else the section's
-  /// first control. Debugging a Right that does nothing: the section has no focusable control yet (still loading).
-  void _enterSection() {
-    if (_page == ShellPage.tv) {
-      return _enterTv(FocusManager.instance.primaryFocus);
-    }
-    // The first in reading order (the descendants' own order is when each was built: a tile added later, like
-    // Now playing, would come last).
-    final nodes = _sectionFocus.traversalDescendants.where(
-      (n) => n.canRequestFocus,
-    );
-    if (nodes.isEmpty) return;
-    ReadingOrderTraversalPolicy()
-        .sortDescendants(nodes, _sectionFocus)
-        .first
-        .requestFocus();
-  }
+  /// Under a section's search bar: its content, where the remote enters (not the search's own buttons).
+  final _contentFocus = FocusNode(skipTraversal: true, canRequestFocus: false);
 
-  /// TV's picker is built once its groups have loaded: waits for it (up to 3 s), unless the focus moved meanwhile.
-  void _enterTv(FocusNode? from, [int tries = 30]) {
+  /// TV layout: from the menu into the section (Right, or OK on its entry): TV's group picker, else the section's
+  /// first control that isn't a text field (the search field is one Up away). A section still loading is waited for
+  /// (up to 3 s), unless the focus moved meanwhile. Debugging a Right that does nothing: nothing focusable came.
+  void _enterSection([FocusNode? from, int tries = 30]) {
+    from ??= FocusManager.instance.primaryFocus;
     if (!mounted || FocusManager.instance.primaryFocus != from) return;
-    if (_entry.context != null) return _entry.requestFocus();
+    final target = _page == ShellPage.tv
+        ? (_entry.context != null ? _entry : null)
+        : _firstControl();
+    if (target != null) return target.requestFocus();
     if (tries == 0) return;
     Future<void>.delayed(
       const Duration(milliseconds: 100),
-      () => _enterTv(from, tries - 1),
+      () => _enterSection(from, tries - 1),
     );
+  }
+
+  /// The section's first control in reading order (the descendants' own order is when each was built: a tile added
+  /// later, like Now playing, would come last): below the search bar where there is one ([_contentFocus]), text
+  /// fields left out (Settings' search).
+  FocusNode? _firstControl() {
+    final root = _contentFocus.context != null ? _contentFocus : _sectionFocus;
+    final nodes = root.traversalDescendants.where(
+      (n) =>
+          n.canRequestFocus &&
+          n.context?.findAncestorWidgetOfExactType<EditableText>() == null,
+    );
+    if (nodes.isEmpty) return null;
+    return ReadingOrderTraversalPolicy().sortDescendants(nodes, root).first;
   }
 
   /// When Back on the menu last asked "press again" (Android); a second Back within [exitBackWindow] closes the app.
@@ -206,6 +211,7 @@ class _ShellState extends State<Shell> {
     _menuFocus.dispose();
     _sectionFocus.dispose();
     _entry.dispose();
+    _contentFocus.dispose();
     super.dispose();
   }
 
@@ -264,7 +270,7 @@ class _ShellState extends State<Shell> {
             ),
           )
         : null,
-    child: child,
+    child: Focus(focusNode: _contentFocus, child: child),
   );
 
   /// Beside the search field: on TV the list/guide switch, and with the lists the groups' sort.

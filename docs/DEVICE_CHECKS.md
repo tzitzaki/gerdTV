@@ -66,7 +66,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Text fields (Settings → Streaming → ⋮ → Add a provider, Settings' search): the arrows leave them; the keyboard opens only on OK; Next goes on.
 - Own engine: Player engine gerdTV, restart; HD channels play smoothly; the D-pad lifts tiles and reaches the sort button.
 - Install and remote: dark start (no white flash), sharp text (no grid or colour fringes), the wide logo banner on Home; D-pad reaches every field.
-- Movie page: OK on a movie opens its page with the muted trailer; OK plays, Trailer plays it with sound, Back returns.
+- Movies: rows per group with the focused title big; Show all opens the group; OK opens the page with the muted trailer, Back returns.
 - Live TV: a channel plays with picture and sound, hardware decoded; Public TV (DE) and Pluto TV channels play too.
 - Playing on: Back keeps a channel running while browsing, Now playing in the menu returns to it; the Home button stops it (no window).
 - Guide: D-pad reaches every row, chip and list of Settings → Guide; Refresh now updates every source (http, https) with no error, the app stays responsive.

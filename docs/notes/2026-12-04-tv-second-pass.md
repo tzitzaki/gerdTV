@@ -9,7 +9,8 @@ Task start 10:07. The owner tested 1.261204.90 on the Shield: TV and Guide shoul
 - 10:21 Back twice in the player switches to the channel before (BackTwice, 0.6 s); live channels only, as the last-channel key.
 - 10:25 Settings audit as a check: on TV the screen check walks every screen with the arrows alone (dpadReach); CI uploads the TV screenshots.
 - 10:33 Player keys and guide overlay: OK on a live channel opens GuideScreen over a small picture (start, played, picture); held OK, menu and Info the controls; the full Guide shows the focused programme's details on TV.
-- Next: Netflix-style rows (D7), TiviMate-style channel list (D8).
+- 10:39 Movies and Series as rows on TV (title_rows.dart, Home's spot pieces shared); entering a section skips the search bar.
+- Next: TiviMate-style channel list (D8).
 
 ## Decisions
 - Owner: A1 push, A2 Guide in TV, A3 keep Home, C5/C6 player keys and mini-guide, D7/D8 rows and channel list, E9 settings audit, F10 last channel (off), F11 Back twice = previous stream, F12 Recently added, F13 CI screenshots, G14 one PR.
