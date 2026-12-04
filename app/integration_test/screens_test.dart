@@ -229,7 +229,8 @@ Future<void> dpadReach(
     node.requestFocus();
     await tester.pump();
     await tester.sendKeyEvent(key);
-    await tester.pump();
+    // Long enough for a list to scroll the next row into view (revealFocus), else the arrow after finds no row there.
+    await tester.pump(const Duration(milliseconds: 50));
     final to = FocusManager.instance.primaryFocus;
     return to == node ? null : to;
   }
@@ -263,21 +264,28 @@ Future<void> dpadReach(
   // Each entry: a control and the next arrow to try on it.
   final stack = [(start, 0)];
   // Capped: a long list walks on beyond what Tab saw.
-  for (
-    var presses = 0;
-    stack.isNotEmpty && presses < 300 && !reached.containsAll(want);
-    presses++
-  ) {
+  // The walk, printed with a miss: which arrow went where.
+  final walk = <String>[];
+  var presses = 0;
+  while (stack.isNotEmpty && presses < 300 && !reached.containsAll(want)) {
     final (was, next) = stack.removeLast();
     final node = again(was);
     if (next == arrows.length || node == null || !node.canRequestFocus) {
+      if (node == null) walk.add('${id(was)} not built');
       continue;
     }
     stack.add((node, next + 1));
     final to = await press(node, arrows[next]);
+    presses++;
+    walk.add(
+      '${id(node)} ${arrows[next].keyLabel} -> ${to == null ? '-' : id(to)}',
+    );
     if (to != null && reached.add(id(to))) stack.add((to, 0));
   }
   final missed = want.difference(reached);
+  if (missed.isNotEmpty) {
+    debugPrint('$where: $presses presses\n${walk.join('\n')}');
+  }
   expect(missed, isEmpty, reason: '$where: the arrows never reach $missed');
   FocusManager.instance.primaryFocus?.unfocus();
   await settle(tester);
