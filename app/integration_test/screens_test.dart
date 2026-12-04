@@ -234,6 +234,15 @@ Future<void> dpadReach(
     if (field != null) {
       final c = field.widget.controller;
       c.selection = TextSelection.collapsed(offset: c.text.length);
+      // A remote comes back up to the field only by scrolling the results back to their top. Jumped here instead,
+      // rows scrolled out above the list still lie beside the field, and Right went into one of them.
+      for (final s in tester.stateList<ScrollableState>(
+        find.byType(Scrollable),
+      )) {
+        if (s.position.axis == Axis.vertical) {
+          s.position.jumpTo(s.position.minScrollExtent);
+        }
+      }
       await tester.pump();
     }
     await tester.sendKeyEvent(key);
