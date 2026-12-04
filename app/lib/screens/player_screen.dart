@@ -1049,7 +1049,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             // The guide overlay (TV): over the whole screen but the picture's corner.
                             if (_guide)
                               Positioned.fill(
-                                child: ColoredBox(
+                                // Material, not a ColoredBox: the group list's tiles paint their selection on it.
+                                child: Material(
                                   color: Theme.of(context).colorScheme.surface,
                                   child: SafeArea(
                                     child: GuideScreen(

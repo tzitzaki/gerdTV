@@ -339,6 +339,14 @@ class _GuideScreenState extends State<GuideScreen> {
   bool _startOnCell(GuideRow? row, int now) =>
       row?.programmes.any((p) => p.start <= now && now < p.stop) ?? false;
 
+  (ProgrammeInfo?, ItemInfo)? _firstRunning(int now) {
+    if (_channels.isEmpty) return null;
+    final running = _pages[0]?.firstOrNull?.programmes.where(
+      (p) => p.start <= now && now < p.stop,
+    );
+    return (running?.firstOrNull, _channels.first);
+  }
+
   void _focusStart() {
     if (_started) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -621,7 +629,7 @@ class _GuideScreenState extends State<GuideScreen> {
 
     // The overlay: the groups as a list left of the channels (one step Left, TiviMate), instead of the pickers.
     final groups = SizedBox(
-      width: 200,
+      width: 160,
       child: ListView(
         children: [
           for (final g in _groups)
@@ -652,7 +660,8 @@ class _GuideScreenState extends State<GuideScreen> {
                 children: [
                   Expanded(
                     child: GuideDetails(
-                      focused: _focused,
+                      // Before anything has the focus: the first channel's running programme, not an empty band.
+                      focused: _focused ?? _firstRunning(now),
                       locale: locale,
                       now: now,
                     ),
@@ -832,6 +841,7 @@ class GuideDetails extends StatelessWidget {
     final running = p != null && p.start <= now && now < p.stop;
     return Column(
       key: const Key('guide.details'),
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
