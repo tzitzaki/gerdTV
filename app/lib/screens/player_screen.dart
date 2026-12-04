@@ -7,7 +7,8 @@
 // Live channels opened from a group or the guide: Up/Down switch to the previous/next channel of that list, a banner
 // shows what's on now and next (5 s after each start or switch, and on OK), OK opens the channel list beside the
 // picture. media_kit's own controls keep Space, Left/Right (seek), J/I and F; their Up/Down (volume) and Esc are ours.
-// Keys: Esc/Back leaves (keeps playing; it closes the channel list or restores picture mode first), S stops,
+// Keys: Esc/Back leaves (keeps playing; it closes the channel list or restores picture mode first; on TV a second
+// Back within BackTwice.window switches to the channel before instead), S stops,
 // Space pauses, P mini player, M mutes (desktop), Up/Down channels, OK (Enter/Select) the channel list.
 // Pause and rewind live (timeshift window > 0): the controls' seek bar spans the back buffer up to live; "−5:12" and
 // Go live show at the top while behind live (live_edge.dart says where live is); Left/Right skip 10 s on phone and
@@ -145,8 +146,47 @@ class PlayerScreen extends StatefulWidget {
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
+/// TV (owner decision): Back twice quickly in the player switches to the channel before, a single Back leaves once
+/// [window] passed without a second. Debugging: Back leaving at once on TV means PlayerScreen's PopScope let the pop
+/// through (canPop must be false while there is a channel before).
+class BackTwice {
+  BackTwice({required this.onTwice, required this.onOnce});
+  static const window = Duration(milliseconds: 600);
+  final VoidCallback onTwice;
+  final VoidCallback onOnce;
+  Timer? _timer;
+
+  /// True for a first Back (the caller shows the hint), false for the second, which ran [onTwice].
+  bool press() {
+    if (_timer?.isActive ?? false) {
+      _timer!.cancel();
+      onTwice();
+      return false;
+    }
+    _timer = Timer(window, onOnce);
+    return true;
+  }
+
+  void cancel() => _timer?.cancel();
+}
+
 class _PlayerScreenState extends State<PlayerScreen> {
   bool get _paused => widget.session.userPaused.value;
+
+  late final _backTwice = BackTwice(
+    onTwice: () {
+      ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+      _lastChannel();
+    },
+    // pop, not maybePop: PopScope holds the pop while a channel before exists and would send it back to _back.
+    onOnce: () {
+      if (mounted) Navigator.of(context).pop();
+    },
+  );
+
+  /// On TV with a channel before, Back waits for a second one ([BackTwice]).
+  bool get _backSwitches =>
+      TvScope.of(context) && widget.session.lastChannel != null;
 
   /// What's on, for the banner (the playing channel) and the channel list (every channel of the list).
   bool _banner = false;
@@ -501,6 +541,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _toggleMini();
       return;
     }
+    if (_backSwitches) {
+      if (_backTwice.press()) {
+        ScaffoldMessenger.maybeOf(context)
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(AppLocalizations.of(context).playerBackAgain),
+              duration: BackTwice.window,
+            ),
+          );
+      }
+      return;
+    }
     Navigator.of(context).maybePop();
   }
 
@@ -512,6 +565,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     widget.session.nextUp.removeListener(_onNextUp);
     widget.session.nowPlaying.removeListener(_onStopped);
     _rootFocus.dispose();
+    _backTwice.cancel();
     _bannerTimer?.cancel();
     _digitTimer?.cancel();
     _shiftTick?.cancel();
@@ -868,7 +922,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // A remote's Back (Android TV, phones) arrives as the system's pop, not as Escape: route it through _back too,
     // so it closes the channel list or leaves D-pad mode first instead of the whole player.
     return PopScope(
-      canPop: !_panel && !_remote,
+      canPop: !_panel && !_remote && !_backSwitches,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },

@@ -74,7 +74,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Lists: the D-pad moves through tiles row by row, the mode toggle is reachable; holding OK on a channel adds it to Favourites, a short OK plays.
 - Search: Up reaches the section's search field; typed or spoken (its mic) words find channels of every group.
 - Guide grid: the D-pad moves between cells in all four directions; the focused one stays in view and wears a clear ring (gold too); OK opens its sheet.
-- Player: OK shows the big buttons (Pause, Channels, Audio and subtitles, More, Stop) with Pause focused; Down opens the list; digits jump to a channel.
+- Player: OK shows the big buttons with Pause focused; Down opens the list; digits jump to a channel; Back twice quickly returns to the channel before.
 - Updates: on an older release the bar's Install (after its background download) opens the system's installer and the new version starts.
 - Logo: picking another logo in Settings → Appearance changes the banner in the launcher row (if not, the banner stays the gTV wordmark).
 - Your data: Export says Downloads/gerdtv-….json; Import opens a file picker that reaches that file (if none opens, note the error shown).
