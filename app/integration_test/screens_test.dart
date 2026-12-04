@@ -399,8 +399,15 @@ void main() {
       expect(find.byKey(const Key('player.panel')), findsNothing);
       expect(find.byType(PlayerScreen), findsOneWidget);
       if (form == 'tv') {
-        // OK: the remote's controls, with Stop among them.
+        // OK on a channel: the guide over the picture (Back closes it); the info key: the remote's controls, with
+        // Stop among them.
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await waitFor(tester, find.byKey(const Key('player.guide')));
+        await checkScreen(tester, form, 'player-guide', size);
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        expect(find.byKey(const Key('player.guide')), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.info);
         await waitFor(tester, find.byKey(const Key('player.remote')));
         await checkScreen(tester, form, 'player-remote', size);
       }
