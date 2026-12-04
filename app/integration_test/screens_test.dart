@@ -195,10 +195,13 @@ Future<void> dpadReach(
     LogicalKeyboardKey.arrowLeft,
     LogicalKeyboardKey.arrowRight,
   ];
-  // A row scrolled away is recycled: its node keeps a context that is no longer in the tree.
-  bool gone(FocusNode n) => n.context == null || !n.context!.mounted;
-  String name(FocusNode n) =>
-      '${n.context?.findAncestorWidgetOfExactType<ListTile>()?.key ?? n.context?.widget.key ?? n}';
+  // A row scrolled away is recycled: its node keeps a context that is deactivated, out of the tree (the test runs in
+  // debug mode, where Element.debugIsActive tells).
+  bool gone(FocusNode n) =>
+      n.context == null || !(n.context! as Element).debugIsActive;
+  String name(FocusNode n) => gone(n)
+      ? '$n'
+      : '${n.context!.findAncestorWidgetOfExactType<ListTile>()?.key ?? n.context!.widget.key ?? n}';
   final reached = {tabbed.first};
   final queue = [tabbed.first];
   // Capped: a long list walks on beyond what Tab saw.
