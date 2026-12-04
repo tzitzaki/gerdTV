@@ -257,30 +257,38 @@ Future<void> dpadReach(
       reason: '$where: no arrow leaves ${id(node)}',
     );
   }
-  // Reach, depth first until every control Tab saw was reached.
+  // Reach, until every control Tab saw was reached.
   // From the first control Tab reached (scrolled away above: built again).
   final start = live.map(again).nonNulls.first;
   final reached = {id(start)};
-  // Each entry: a control and the next arrow to try on it.
-  final stack = [(start, 0)];
-  // Capped: a long list walks on beyond what Tab saw.
+  // Each entry: a control and the next arrow to try on it. Controls Tab saw go first, depth first; the others wait
+  // in line, all four arrows each, so a long list's Down on and on can't eat the presses (where Tab scrolled a
+  // list, the controls it saw above the view are found by Up from the first row shown).
+  final seen = [(start, 0)];
+  final rest = <(FocusNode, int)>[];
   // The walk, printed with a miss: which arrow went where.
   final walk = <String>[];
   var presses = 0;
-  while (stack.isNotEmpty && presses < 300 && !reached.containsAll(want)) {
-    final (was, next) = stack.removeLast();
+  // Capped: a long list walks on beyond what Tab saw.
+  while ((seen.isNotEmpty || rest.isNotEmpty) &&
+      presses < 300 &&
+      !reached.containsAll(want)) {
+    final inSeen = seen.isNotEmpty;
+    final (was, next) = inSeen ? seen.removeLast() : rest.removeAt(0);
     final node = again(was);
     if (next == arrows.length || node == null || !node.canRequestFocus) {
       if (node == null) walk.add('${id(was)} not built');
       continue;
     }
-    stack.add((node, next + 1));
+    inSeen ? seen.add((node, next + 1)) : rest.insert(0, (node, next + 1));
     final to = await press(node, arrows[next]);
     presses++;
     walk.add(
       '${id(node)} ${arrows[next].keyLabel} -> ${to == null ? '-' : id(to)}',
     );
-    if (to != null && reached.add(id(to))) stack.add((to, 0));
+    if (to != null && reached.add(id(to))) {
+      (want.contains(id(to)) ? seen : rest).add((to, 0));
+    }
   }
   final missed = want.difference(reached);
   if (missed.isNotEmpty) {
