@@ -19,7 +19,7 @@ Future<void> showCastSheet(
   BuildContext context,
   Session session,
   ItemInfo item,
-) => showModalBottomSheet<void>(
+) => showSheet<void>(
   context: context,
   isScrollControlled: true,
   builder: (context) => _CastSheet(session: session, item: item),

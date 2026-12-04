@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261203.89: on the guide and channel lists the D-pad focus is a clear ring (no tint), text keeps AA in every state; reduced motion rings tiles.
+- Version 1.261204.90: Android TV is remote-first (side menu, Home rows, panels, big player buttons, channel digits); guide and lists focus with a ring.
 - Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
@@ -9,7 +9,7 @@
 ## Owner decisions
 - Session 7's questions are answered; standing decisions (including no secret in the repo or the app) are in docs/DECISIONS.md.
 - Open: Licences: full licence texts per Rust crate, one page grouped by kind, native flags from the build outputs: which of these do you want?
-- Open: the section freeze and Back are fixed; what still feels wrong with the Shield's D-pad after this release?
+- Open: what can't the remote reach in the Shield's new TV layout? And "lazy VOD details" (details already load on opening): meant what, or drop?
 - Open: start mpv with load-scripts=no in the vendored media_kit (fixes the Linux CI hang for the standard engine)?
 - Open: reorder channels inside the provider's groups too, or only inside your own groups as now?
 - Open: Samsung TV Plus plays only through a third-party redirector (jmp2.uk), no official source: add it that way or leave it out?
@@ -26,7 +26,7 @@
 - [DEVICE] Android recordings while gerdTV is closed: try a start by the exact alarm alone (a headless engine) once the notification path is checked.
 - Streaming hub, one session each: TMDB where to watch with Open in Prime and co.; the Mediathek after checking its API terms; unified search and watchlist.
 - Trakt: import its watch progress like Simkl's (only scrobbling, now with TMDB ids, is built for Trakt).
-- M3U catch-up (catchup-source templates) when a profile needs it; FocusRing for the remaining lists (settings rows); lazy VOD details; the Linux tray.
+- M3U catch-up (catchup-source templates) when a profile needs it; FocusRing for the remaining lists (settings rows); the Linux tray.
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
 

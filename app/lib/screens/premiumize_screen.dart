@@ -62,11 +62,7 @@ class _PremiumizeScreenState extends State<PremiumizeScreen> {
     );
     // Started here (the URL isn't the library's), then the player shows the running stream.
     unawaited(session.playUrl(item, e.link));
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => PlayerScreen(session: session, item: item),
-      ),
-    );
+    await Navigator.of(context).push(PlayerScreen.route(session, item));
   }
 
   @override

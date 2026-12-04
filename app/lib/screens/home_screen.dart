@@ -1,0 +1,529 @@
+// Home, the TV layout's first section (docs/DESIGN.md, form factors; SPEC "Home"): a greeting with the time, the
+// focused item big over a blurred picture of it, then rows the remote walks: Jump in (TV, Guide, Movies, Series),
+// Continue watching, Favourite channels (with what's on), Recently watched channels, Favourite movies and series.
+// Rows that would be empty don't show; with none at all, a hint says how favourites get here. Down moves from row
+// to row, Left/Right along a row (the focused tile is scrolled into view, revealFocus in main.dart), OK opens or
+// plays, holding OK or the menu key opens a channel's menu or toggles a movie's or series' favourite (LongOk).
+//
+// Debugging: a row that never fills means its library call failed (FutureBuilder's error is swallowed: print
+// snap.error); the backdrop not following the focus means a tile without the _Spot wrapper.
+
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart' show ValueListenable;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../l10n/gen/app_localizations.dart';
+import '../services/session.dart';
+import '../src/rust/api/library.dart';
+import '../theme.dart';
+import 'browse_screen.dart' show openItem;
+import 'list_modes.dart';
+import 'logo.dart';
+import 'section_search.dart' show sectionKinds, SearchSection;
+
+/// A Jump in tile: a section to go to.
+typedef HomeJump = ({IconData icon, String label, Key key, VoidCallback onTap});
+
+/// "Good evening": by the hour (morning 5–11, afternoon 12–17, evening 18–22, else night).
+String greeting(AppLocalizations l10n, int hour) => switch (hour) {
+  >= 5 && < 12 => l10n.homeMorning,
+  >= 12 && < 18 => l10n.homeAfternoon,
+  >= 18 && < 23 => l10n.homeEvening,
+  _ => l10n.homeNight,
+};
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key, required this.session, required this.jumps});
+  final Session session;
+  final List<HomeJump> jumps;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+/// The rows' contents, loaded together (one rebuild when they arrive).
+typedef _Rows = ({
+  List<ResumeItem> resume,
+  List<ItemInfo> channels,
+  List<ItemInfo> recent,
+  List<ItemInfo> titles,
+  Map<String, NowNext> nowNext,
+});
+
+class _HomeScreenState extends State<HomeScreen> {
+  Session get session => widget.session;
+
+  /// The focused tile's item: its name and picture fill the top.
+  final _spot = ValueNotifier<ItemInfo?>(null);
+
+  /// Favourites and what plays change the rows (a channel just watched moves to the front of Recently watched).
+  late final _changes = Listenable.merge([
+    session.favouritesChanged,
+    session.nowPlaying,
+  ]);
+  late Future<_Rows> _rows = _load();
+
+  void _reload() => setState(() => _rows = _load());
+
+  @override
+  void initState() {
+    super.initState();
+    _changes.addListener(_reload);
+  }
+
+  @override
+  void dispose() {
+    _changes.removeListener(_reload);
+    _spot.dispose();
+    super.dispose();
+  }
+
+  Future<_Rows> _load() async {
+    final lib = session.library!;
+    final sort =
+        lib.setting(key: sortSetting(ItemKind.live, groups: false)) ??
+        ListSort.provider.value;
+    final results = await Future.wait([
+      lib.continueWatching(
+        kinds: const [ItemKind.movie, ItemKind.episode],
+        limit: 20,
+      ),
+      lib.favourites(kinds: sectionKinds(SearchSection.live), sort: sort),
+      lib.recentChannels(limit: 20),
+      lib.favourites(
+        kinds: const [ItemKind.movie, ItemKind.series],
+        sort: ListSort.provider.value,
+      ),
+    ]);
+    final channels = results[1] as List<ItemInfo>;
+    final recent = results[2] as List<ItemInfo>;
+    final keys = {
+      for (final c in [...channels, ...recent]) c.key,
+    }.toList();
+    final rows = keys.isEmpty
+        ? const <NowNext>[]
+        : await lib.nowNext(keys: keys);
+    return (
+      resume: results[0] as List<ResumeItem>,
+      channels: channels,
+      recent: recent,
+      titles: results[3] as List<ItemInfo>,
+      nowNext: {for (var i = 0; i < keys.length; i++) keys[i]: rows[i]},
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    // The rows stay while they reload (FutureBuilder keeps the last data), so the focus stays on its tile.
+    return FutureBuilder<_Rows>(
+      future: _rows,
+      builder: (context, snap) {
+        final rows = snap.data;
+        final children = <Widget>[
+          _Header(spot: _spot),
+          _RowLabel(l10n.homeJumpIn),
+          SizedBox(
+            height: 128,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: _rowPadding,
+              children: [
+                for (final (i, j) in widget.jumps.indexed)
+                  _JumpTile(jump: j, colour: i),
+              ],
+            ),
+          ),
+        ];
+        if (rows != null) {
+          if (rows.resume.isNotEmpty) {
+            children.addAll([
+              _RowLabel(l10n.continueWatching),
+              _row(poster: true, [
+                for (final r in rows.resume)
+                  _card(
+                    r.item,
+                    poster: true,
+                    page: false,
+                    progress: r.duration > 0 ? r.position / r.duration : null,
+                  ),
+              ]),
+            ]);
+          }
+          for (final (label, list) in [
+            (l10n.homeFavouriteChannels, rows.channels),
+            (l10n.homeRecent, rows.recent),
+          ]) {
+            if (list.isEmpty) continue;
+            children.addAll([
+              _RowLabel(label),
+              _row(poster: false, [
+                for (final c in list)
+                  _card(c, channels: list, nowNext: rows.nowNext[c.key]),
+              ]),
+            ]);
+          }
+          if (rows.titles.isNotEmpty) {
+            children.addAll([
+              _RowLabel(l10n.homeFavouriteTitles),
+              _row(poster: true, [
+                for (final t in rows.titles) _card(t, poster: true),
+              ]),
+            ]);
+          }
+          if (rows.resume.isEmpty &&
+              rows.channels.isEmpty &&
+              rows.recent.isEmpty &&
+              rows.titles.isEmpty) {
+            children.add(
+              Padding(
+                padding: const EdgeInsets.all(Tokens.space * 3),
+                child: Text(
+                  l10n.homeEmpty,
+                  key: const Key('home.empty'),
+                  style: Theme.of(context).textTheme.bodyLarge,
+                ),
+              ),
+            );
+          }
+        }
+        return Stack(
+          children: [
+            Positioned.fill(child: _Backdrop(spot: _spot)),
+            ListView(
+              key: const Key('home'),
+              padding: const EdgeInsets.only(bottom: Tokens.space * 4),
+              children: children,
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// Room around a row's tiles for the focused one's lift (10 % larger) and edge, so nothing of it is cut off.
+  static const _rowPadding = EdgeInsets.symmetric(
+    horizontal: Tokens.space * 2,
+    vertical: Tokens.space * 2,
+  );
+
+  Widget _row(List<Widget> cards, {required bool poster}) => SizedBox(
+    height: poster ? 252 : 212,
+    child: ListView(
+      scrollDirection: Axis.horizontal,
+      padding: _rowPadding,
+      children: [
+        for (final c in cards)
+          Padding(
+            padding: const EdgeInsets.only(right: Tokens.space * 1.5),
+            child: SizedBox(width: poster ? 140 : 168, child: c),
+          ),
+      ],
+    ),
+  );
+
+  /// A tile: OK opens (a movie its page unless [page] is false: Continue watching plays on), a channel plays with
+  /// [channels] to zap through; held OK or ≡ the menu or the favourite. [progress]: how far it got.
+  Widget _card(
+    ItemInfo item, {
+    bool poster = false,
+    bool page = true,
+    List<ItemInfo>? channels,
+    NowNext? nowNext,
+    double? progress,
+  }) {
+    void open() =>
+        openItem(context, session, item, channels: channels, page: page);
+    final favourite = session.favourites.contains(item.key);
+    void hold() => item.kind == ItemKind.live
+        ? showChannelMenu(
+            context,
+            item,
+            favourite: favourite,
+            onWatch: open,
+            onFavourite: () => session.toggleFavourite(item),
+          )
+        : session.toggleFavourite(item);
+    final card = ItemCard(
+      item: item,
+      nowNext: nowNext,
+      large: false,
+      onTap: open,
+      favourite: favourite,
+      watched: session.watched.contains(item.key),
+      onHold: hold,
+      onMenu: hold,
+    );
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (on) {
+        if (on) _spot.value = item;
+      },
+      child: LongOk(
+        onTap: open,
+        onLong: hold,
+        child: progress == null
+            ? card
+            : Stack(
+                children: [
+                  Positioned.fill(child: card),
+                  Positioned(
+                    left: Tokens.space,
+                    right: Tokens.space,
+                    bottom: Tokens.space,
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 4,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+class _RowLabel extends StatelessWidget {
+  const _RowLabel(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(
+      Tokens.space * 2,
+      Tokens.space * 2,
+      Tokens.space * 2,
+      0,
+    ),
+    child: Text(text, style: Theme.of(context).textTheme.titleLarge),
+  );
+}
+
+/// The greeting and the clock (current to the minute), and below them the focused item's name.
+class _Header extends StatefulWidget {
+  const _Header({required this.spot});
+  final ValueListenable<ItemInfo?> spot;
+
+  @override
+  State<_Header> createState() => _HeaderState();
+}
+
+class _HeaderState extends State<_Header> {
+  DateTime _now = DateTime.now();
+  Timer? _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = _now;
+    final spot = widget.spot;
+    final l10n = AppLocalizations.of(context);
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    String two(int v) => v.toString().padLeft(2, '0');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        Tokens.space * 2,
+        Tokens.space,
+        Tokens.space * 2,
+        0,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  greeting(l10n, now.hour),
+                  key: const Key('home.greeting'),
+                  style: text.titleMedium?.copyWith(color: scheme.primary),
+                ),
+              ),
+              Text(
+                '${two(now.hour)}:${two(now.minute)}',
+                style: text.titleMedium,
+              ),
+            ],
+          ),
+          // The focused item, big: room for two lines, so the rows below don't jump as the focus moves.
+          SizedBox(
+            height: 76,
+            child: ValueListenableBuilder<ItemInfo?>(
+              valueListenable: spot,
+              builder: (context, item, _) => AnimatedSwitcher(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : Tokens.motion,
+                layoutBuilder: (current, previous) => Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [...previous, ?current],
+                ),
+                child: Text(
+                  item?.name ?? 'gerdTV',
+                  key: ValueKey(item?.key),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The focused item's picture, blurred and faint behind the top of Home; it cross-fades as the focus moves.
+class _Backdrop extends StatelessWidget {
+  const _Backdrop({required this.spot});
+  final ValueListenable<ItemInfo?> spot;
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = Theme.of(context).colorScheme.surface;
+    return IgnorePointer(
+      child: ValueListenableBuilder<ItemInfo?>(
+        valueListenable: spot,
+        builder: (context, item, _) => AnimatedSwitcher(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 400),
+          child: item == null || !item.logo.startsWith('http')
+              ? const SizedBox.expand()
+              : Stack(
+                  key: ValueKey(item.key),
+                  fit: StackFit.expand,
+                  children: [
+                    Opacity(
+                      opacity: 0.35,
+                      child: ImageFiltered(
+                        imageFilter: ui.ImageFilter.blur(
+                          sigmaX: 32,
+                          sigmaY: 32,
+                        ),
+                        child: Logo(
+                          url: item.logo,
+                          size: 480,
+                          icon: Icons.tv,
+                          fill: true,
+                        ),
+                      ),
+                    ),
+                    // Fades into the surface toward the rows, so their texts keep their contrast.
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [surface.withValues(alpha: 0.2), surface],
+                          stops: const [0, 0.6],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A big, colourful tile for a section; focused it grows and gets a white edge.
+class _JumpTile extends StatefulWidget {
+  const _JumpTile({required this.jump, required this.colour});
+  final HomeJump jump;
+
+  /// Its place: each tile turns the accent's hue a little further, so the row reads as a family.
+  final int colour;
+
+  @override
+  State<_JumpTile> createState() => _JumpTileState();
+}
+
+class _JumpTileState extends State<_JumpTile> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final still = MediaQuery.disableAnimationsOf(context);
+    final hue = HSLColor.fromColor(scheme.primary);
+    // Dark and muted enough for white text in either theme; each tile turns the hue a little (a family, not a rainbow).
+    Color tone(double shift) => hue
+        .withHue((hue.hue + shift + widget.colour * 14) % 360)
+        .withSaturation((hue.saturation * 0.7).clamp(0, 1))
+        .withLightness(0.3)
+        .toColor();
+    return Padding(
+      padding: const EdgeInsets.only(right: Tokens.space * 1.5),
+      child: AnimatedScale(
+        scale: _focused && !still ? 1.08 : 1,
+        duration: still ? Duration.zero : Tokens.motion,
+        child: Container(
+          width: 200,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(Tokens.radius * 1.5),
+            gradient: LinearGradient(colors: [tone(0), tone(24)]),
+            border: Border.all(
+              color: _focused ? Colors.white : Colors.transparent,
+              width: 3,
+            ),
+            boxShadow: _focused
+                ? const [BoxShadow(blurRadius: 16, color: Colors.black45)]
+                : null,
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: widget.jump.key,
+              borderRadius: BorderRadius.circular(Tokens.radius * 1.5),
+              focusColor: Colors.transparent,
+              onFocusChange: (f) => setState(() => _focused = f),
+              onTap: widget.jump.onTap,
+              child: Padding(
+                padding: const EdgeInsets.all(Tokens.space * 2),
+                child: Row(
+                  children: [
+                    Icon(widget.jump.icon, color: Colors.white, size: 36),
+                    const SizedBox(width: Tokens.space * 1.5),
+                    Expanded(
+                      child: Text(
+                        widget.jump.label,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge
+                            ?.copyWith(color: Colors.white),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

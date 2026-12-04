@@ -32,7 +32,7 @@ Future<void> _sheet(
   BuildContext context,
   String title,
   List<MenuEntry> entries,
-) => showModalBottomSheet<void>(
+) => showSheet<void>(
   context: context,
   isScrollControlled: true,
   builder: (context) => SafeArea(
@@ -67,7 +67,7 @@ Future<void> _sheet(
 /// Asks for a name; null when cancelled.
 Future<String?> askName(BuildContext context, String title, String initial) {
   final field = TextEditingController(text: initial);
-  return showModalBottomSheet<String>(
+  return showSheet<String>(
     context: context,
     isScrollControlled: true,
     builder: (context) => SafeArea(

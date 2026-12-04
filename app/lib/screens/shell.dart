@@ -4,7 +4,9 @@
 // without a navigation bar. TV, Movies and Series have their own search on top (section_search.dart), whose
 // query the shell keeps while another section is shown. While a sync runs, a thin bar shows at the top; a failed sync
 // says so with a retry, over the cached catalogue. On phones a horizontal fling switches to the neighbouring section
-// (not on the guide, whose grid scrolls sideways).
+// (not on the guide, whose grid scrolls sideways). The TV layout (TvScope) has its own: a menu along the left edge
+// that widens while focused (tv_menu.dart) with Search, Home (home_screen.dart), TV, Guide (a section of its own
+// there, no switch), Movies, Series, Premiumize and Settings, and the remote's keys in a line along the bottom.
 
 import 'dart:async';
 
@@ -13,19 +15,23 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../main.dart' show revealFocus;
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'app_logo.dart';
 import 'browse_screen.dart';
 import 'guide_screen.dart';
+import 'home_screen.dart';
 import 'premiumize_screen.dart';
 import 'section_search.dart';
 import 'recordings_screen.dart';
 import 'settings_screen.dart';
+import 'tv_menu.dart';
 
-/// A section of the navigation.
-enum ShellPage { tv, movies, series, premiumize, settings }
+/// A section of the navigation. Home and Guide are sections only in the TV layout (elsewhere TV switches to the
+/// guide beside its search field).
+enum ShellPage { home, tv, guide, movies, series, premiumize, settings }
 
 /// How long "Press Back again to exit" waits for the second Back (Android).
 const exitBackWindow = Duration(seconds: 2);
@@ -33,13 +39,16 @@ const exitBackWindow = Duration(seconds: 2);
 /// Profile setting: TV shows the guide grid ("guide") or the channel lists (default).
 const tvViewSetting = 'tv_view';
 
-/// The sections shown: TV, Movies and Series only with a provider, Premiumize only while an account is linked.
+/// The sections shown: TV, Movies and Series only with a provider (Home and Guide too in the [tv] layout),
+/// Premiumize only while an account is linked.
 List<ShellPage> shellPages({
   required bool provider,
   required bool premiumize,
+  bool tv = false,
 }) => [
   for (final p in ShellPage.values)
     if (switch (p) {
+      ShellPage.home || ShellPage.guide => provider && tv,
       ShellPage.tv || ShellPage.movies || ShellPage.series => provider,
       ShellPage.premiumize => premiumize,
       ShellPage.settings => true,
@@ -56,17 +65,26 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> {
-  /// By name, not by index: linking or unlinking Premiumize (in Settings) moves the indexes.
-  ShellPage _page = ShellPage.tv;
+  /// By name, not by index: linking or unlinking Premiumize (in Settings) moves the indexes. Home to start with,
+  /// which outside the TV layout isn't shown, so the first section there is takes its place (build).
+  ShellPage _page = ShellPage.home;
+
+  /// The TV layout (TvScope), as of the last build.
+  bool _tv = false;
   late bool _guide =
       widget.session.library?.setting(key: tvViewSetting) == 'guide';
 
-  /// The search of the section shown (Settings has its own, Premiumize none).
+  /// The guide is shown: its own section on TV, else TV switched to it.
+  bool get _showsGuide =>
+      _page == ShellPage.guide || (!_tv && _page == ShellPage.tv && _guide);
+
+  /// The search of the section shown (Settings has its own, Home and Premiumize none).
   SearchSection? get _section => switch (_page) {
-    ShellPage.tv => _guide ? SearchSection.guide : SearchSection.live,
+    ShellPage.tv ||
+    ShellPage.guide => _showsGuide ? SearchSection.guide : SearchSection.live,
     ShellPage.movies => SearchSection.movies,
     ShellPage.series => SearchSection.series,
-    ShellPage.premiumize || ShellPage.settings => null,
+    ShellPage.home || ShellPage.premiumize || ShellPage.settings => null,
   };
   final _queries = {
     for (final s in SearchSection.values) s: TextEditingController(),
@@ -128,8 +146,13 @@ class _ShellState extends State<Shell> {
     final pages = shellPages(
       provider: widget.session.hasProvider,
       premiumize: widget.session.premiumizeToken != null,
+      tv: _tv,
     );
-    final i = pages.indexOf(_page).clamp(0, targets.length - 1);
+    // The TV menu has Search above the sections.
+    final i = (pages.indexOf(_page) + (_tv ? 1 : 0)).clamp(
+      0,
+      targets.length - 1,
+    );
     targets[i].requestFocus();
   }
 
@@ -156,6 +179,7 @@ class _ShellState extends State<Shell> {
     setState(() {
       _guide = to == SearchSection.guide;
       _page = switch (to) {
+        SearchSection.guide when _tv => ShellPage.guide,
         SearchSection.live || SearchSection.guide => ShellPage.tv,
         SearchSection.movies => ShellPage.movies,
         SearchSection.series => ShellPage.series,
@@ -210,7 +234,7 @@ class _ShellState extends State<Shell> {
     final sort = sortKind == null
         ? null
         : GroupSortButton(session: widget.session, kind: sortKind);
-    if (_page != ShellPage.tv) return sort;
+    if (_page != ShellPage.tv || _tv) return sort;
     return Row(mainAxisSize: MainAxisSize.min, children: [_tvView(), ?sort]);
   }
 
@@ -244,13 +268,108 @@ class _ShellState extends State<Shell> {
     );
   }
 
+  /// The TV layout: the menu over the left edge (TvMenu), the section beside its closed width, the remote's keys in
+  /// a line at the bottom. Search (above the sections) goes to TV's list with its field focused; OK there types.
+  Widget _tvScaffold(
+    Widget body, {
+    required List<ShellPage> pages,
+    required List<(IconData, String)> destinations,
+    required int index,
+    required void Function(int) go,
+  }) {
+    final l10n = AppLocalizations.of(context);
+    final s = widget.session;
+    final search = pages.indexOf(ShellPage.tv);
+    return Scaffold(
+      body: SafeArea(
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(
+                left: TvMenu.narrow + Tokens.space,
+              ),
+              child: Column(
+                children: [
+                  Expanded(
+                    child: FocusTraversalGroup(
+                      policy: SectionTraversalPolicy(menu: _menuFocus),
+                      child: body,
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: Tokens.space / 2),
+                      child: Text(
+                        l10n.tvKeysHint,
+                        key: const Key('tv.keys'),
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              child: Focus(
+                focusNode: _menuFocus,
+                child: TvMenu(
+                  focusNode: _menuFocus,
+                  header: ListenableBuilder(
+                    listenable: s,
+                    builder: (context, _) =>
+                        AppLogoMark(logo: s.logo, size: 40),
+                  ),
+                  selected: index + (search < 0 ? 0 : 1),
+                  entries: [
+                    if (search >= 0)
+                      (
+                        icon: Icons.search,
+                        label: l10n.navSearch,
+                        key: const Key('tv.menu.search'),
+                      ),
+                    for (final (i, p) in pages.indexed)
+                      (
+                        icon: destinations[i].$1,
+                        label: destinations[i].$2,
+                        key: Key('tv.menu.${p.name}'),
+                      ),
+                  ],
+                  onSelect: (i) {
+                    if (search < 0) return go(i);
+                    if (i > 0) return go(i - 1);
+                    // Search: TV's list with the field focused (the keyboard opens on OK, FieldDpadKeys).
+                    go(search);
+                    WidgetsBinding.instance.addPostFrameCallback(
+                      (_) => _focus[SearchSection.live]!.requestFocus(),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final s = widget.session;
+    _tv = TvScope.of(context);
     final pages = shellPages(
       provider: s.hasProvider,
       premiumize: s.premiumizeToken != null,
+      tv: _tv,
     );
     // Unlinked while shown (another profile), or no provider: the first section there is.
     if (!pages.contains(_page)) _page = pages.first;
@@ -269,7 +388,9 @@ class _ShellState extends State<Shell> {
     final destinations = [
       for (final p in pages)
         switch (p) {
+          ShellPage.home => (Icons.home_outlined, l10n.navHome),
           ShellPage.tv => (Icons.live_tv, l10n.navLive),
+          ShellPage.guide => (Icons.calendar_view_week, l10n.navGuide),
           ShellPage.movies => (Icons.movie_outlined, l10n.navMovies),
           ShellPage.series => (Icons.video_library_outlined, l10n.navSeries),
           ShellPage.premiumize => (Icons.cloud_outlined, l10n.premiumize),
@@ -281,16 +402,32 @@ class _ShellState extends State<Shell> {
       BrowseScreen(key: ValueKey(section), session: s, kind: kind),
       sortKind: kind,
     );
+    final guide = ValueListenableBuilder(
+      valueListenable: _guideGroup,
+      builder: (context, group, guide) =>
+          _search(SearchSection.guide, guide!, group: group),
+      child: GuideScreen(session: s, group: _guideGroup),
+    );
     final page = switch (_page) {
-      ShellPage.tv =>
-        _guide
-            ? ValueListenableBuilder(
-                valueListenable: _guideGroup,
-                builder: (context, group, guide) =>
-                    _search(SearchSection.guide, guide!, group: group),
-                child: GuideScreen(session: s, group: _guideGroup),
-              )
-            : browse(SearchSection.live, ItemKind.live),
+      ShellPage.home => HomeScreen(
+        session: s,
+        // Jump in: the sections Home leads to, each going there as the menu would.
+        jumps: [
+          for (final (i, p) in pages.indexed)
+            if (p == ShellPage.tv ||
+                p == ShellPage.guide ||
+                p == ShellPage.movies ||
+                p == ShellPage.series)
+              (
+                icon: destinations[i].$1,
+                label: destinations[i].$2,
+                key: Key('home.jump.${p.name}'),
+                onTap: () => go(i),
+              ),
+        ],
+      ),
+      ShellPage.tv || ShellPage.guide =>
+        _showsGuide ? guide : browse(SearchSection.live, ItemKind.live),
       ShellPage.movies => browse(SearchSection.movies, ItemKind.movie),
       ShellPage.series => browse(SearchSection.series, ItemKind.series),
       ShellPage.premiumize => PremiumizeScreen(session: s),
@@ -319,7 +456,7 @@ class _ShellState extends State<Shell> {
         // see two sections).
         Expanded(
           child: TweenAnimationBuilder<double>(
-            key: ValueKey((_page, _guide)),
+            key: ValueKey((_page, _showsGuide)),
             tween: Tween(begin: 0, end: 1),
             duration: MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
@@ -342,6 +479,15 @@ class _ShellState extends State<Shell> {
         field: section == null ? null : _queries[section],
         child: LayoutBuilder(
           builder: (context, c) {
+            if (_tv && nav) {
+              return _tvScaffold(
+                body,
+                pages: pages,
+                destinations: destinations,
+                index: index,
+                go: go,
+              );
+            }
             if (c.maxWidth >= Tokens.wideLayout) {
               return Scaffold(
                 body: SafeArea(
@@ -414,6 +560,31 @@ class _ShellState extends State<Shell> {
         ),
       ),
     );
+  }
+}
+
+/// TV: Up and Down stay in the section. Directional focus looks at the whole screen, so Down on a list's last row
+/// (or Up on the first) found a menu entry below or above it, and the remote seemed to jump out of the list. While
+/// this policy moves up or down, the menu's entries can't take the focus; Left and Right reach it as before. Every
+/// arrow path asks the focused node's group policy (the D-pad, FieldDpadKeys in a field), so all of them follow.
+class SectionTraversalPolicy extends ReadingOrderTraversalPolicy {
+  SectionTraversalPolicy({required this.menu})
+    : super(requestFocusCallback: revealFocus);
+  final FocusNode menu;
+
+  @override
+  bool inDirection(FocusNode currentNode, TraversalDirection direction) {
+    if (direction == TraversalDirection.left ||
+        direction == TraversalDirection.right) {
+      return super.inDirection(currentNode, direction);
+    }
+    final was = menu.descendantsAreFocusable;
+    menu.descendantsAreFocusable = false;
+    try {
+      return super.inDirection(currentNode, direction);
+    } finally {
+      menu.descendantsAreFocusable = was;
+    }
   }
 }
 

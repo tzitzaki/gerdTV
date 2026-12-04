@@ -1,0 +1,240 @@
+// New, because nothing owned the TV layout (TvScope): it starts on Home with the remote in the menu, which widens
+// while focused and narrows once Right goes into the section, Back comes back to it; Search in the menu lands in TV's
+// search field; a group opens with its first item focused; Up/Down never leave a section for the menu (only Left does); Home's Jump in tiles go to their section and its rows show favourites; every sheet slides in from the
+// right on a TV and stays a bottom sheet elsewhere. Before, the TV had the desktop's layout.
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gerdtv/l10n/gen/app_localizations.dart';
+import 'package:gerdtv/main.dart' show AppFrame;
+import 'package:gerdtv/screens/browse_screen.dart';
+import 'package:gerdtv/screens/home_screen.dart';
+import 'package:gerdtv/screens/shell.dart';
+import 'package:gerdtv/screens/tv_menu.dart';
+import 'package:gerdtv/services/session.dart';
+import 'package:gerdtv/src/rust/api/library.dart';
+import 'package:gerdtv/theme.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'support/fake_core.dart';
+
+ItemInfo _item(String key, ItemKind kind) => ItemInfo(
+  key: key,
+  kind: kind,
+  name: 'Item $key',
+  category: 'g',
+  logo: '',
+  archiveDays: 0,
+  group: '',
+);
+
+class _Library extends Fake implements Library {
+  final favs = <String>{'live:1', 'movie:1'};
+
+  @override
+  String? setting({required String key}) => null;
+
+  @override
+  void setSetting({required String key, required String value}) {}
+
+  @override
+  List<String> favouriteKeys() => favs.toList();
+
+  @override
+  List<String> watchedKeys() => const [];
+
+  @override
+  Future<List<ItemInfo>> favourites({
+    required List<ItemKind> kinds,
+    required String sort,
+  }) async => [
+    for (final k in favs)
+      if (kinds.contains(_item(k, _kind(k)).kind)) _item(k, _kind(k)),
+  ];
+
+  static ItemKind _kind(String key) =>
+      key.startsWith('live') ? ItemKind.live : ItemKind.movie;
+
+  @override
+  Future<List<ResumeItem>> continueWatching({
+    required List<ItemKind> kinds,
+    required int limit,
+  }) async => const [];
+
+  @override
+  Future<List<ItemInfo>> recentChannels({required int limit}) async => const [];
+
+  @override
+  Future<List<NowNext>> nowNext({required List<String> keys}) async => [
+    for (final _ in keys) const NowNext(),
+  ];
+
+  @override
+  Future<List<CategoryInfo>> categories({
+    required ItemKind kind,
+    required String sort,
+  }) async => const [CategoryInfo(id: 'g', name: 'Group', count: 1)];
+
+  @override
+  Future<List<ItemInfo>> items({
+    required ItemKind kind,
+    required String category,
+    required String sort,
+    required int limit,
+    required int offset,
+  }) async => offset > 0
+      ? const []
+      : [for (var i = 1; i < 4; i++) _item('live:$i', ItemKind.live)];
+
+  @override
+  List<String> recentSearches({required String section, required int limit}) =>
+      const [];
+}
+
+void main() {
+  setUpAll(useFakeCore);
+
+  /// The shell as the app builds it on a TV (main.dart): TvScope on, the overscan as the screen's padding.
+  Future<Session> pump(WidgetTester tester) async {
+    final session = Session(appDir: 'unused-by-the-fake')
+      ..library = _Library()
+      ..profile = const ProfileInfo(
+        id: 'p',
+        name: 'Home',
+        source: SourceKind.xtream,
+        server: 'http://example.invalid',
+        userAgent: '',
+      );
+    tester.view.physicalSize = const Size(960, 540);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: session.navigatorKey,
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) =>
+            AppFrame(tv: true, navigator: session.navigatorKey, child: child!),
+        home: Shell(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return session;
+  }
+
+  bool focusIn(Finder f) {
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    return ctx != null &&
+        find
+            .descendant(of: f, matching: find.byWidget(ctx.widget))
+            .evaluate()
+            .isNotEmpty;
+  }
+
+  double menuWidth(WidgetTester tester) =>
+      tester.getSize(find.byKey(const Key('tv.menu'))).width;
+
+  testWidgets('Home first, the menu widens in focus, Right in, Back out', (
+    tester,
+  ) async {
+    await pump(tester);
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(focusIn(find.byKey(const Key('tv.menu.home'))), isTrue);
+    expect(menuWidth(tester), TvMenu.wide);
+    // Home's rows: the favourite channel (the favourite movie is further down, checked last).
+    expect(find.byKey(const Key('item.live:1')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byType(HomeScreen)), isTrue);
+    expect(menuWidth(tester), TvMenu.narrow);
+    await tester.binding.handlePopRoute(); // the remote's Back
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('tv.menu'))), isTrue);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('item.movie:1')),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('home')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+  });
+
+  testWidgets('Search lands in the TV search field; Jump in goes there', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp); // Search, above Home
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('search.live'))), isTrue);
+    expect(find.byType(BrowseScreen), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tv.menu.home')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('home.jump.movies')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<BrowseScreen>(find.byType(BrowseScreen)).kind,
+      ItemKind.movie,
+    );
+  });
+
+  testWidgets('Down on the last row stays in the list, Left goes to the menu', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('tv.menu.tv')));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    for (var i = 0; i < 4; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    }
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byType(BrowseScreen)), isTrue);
+    expect(menuWidth(tester), TvMenu.narrow);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('tv.menu'))), isTrue);
+    // A group: the remote starts on its first item, not on the back arrow above.
+    await tester.tap(find.text('Group'));
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('item.live:1'))), isTrue);
+  });
+
+  for (final tv in [true, false]) {
+    testWidgets('a sheet on ${tv ? 'a TV' : 'a phone'}', (tester) async {
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => TvScope(tv: tv, child: child!),
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showSheet<void>(
+                context: context,
+                builder: (_) => const ListTile(title: Text('Choice')),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('Choice'), findsOneWidget);
+      if (tv) {
+        final panel = tester.getRect(find.byKey(const Key('sheet.panel')));
+        expect(panel.right, 960, reason: 'along the right edge');
+        expect(panel.height, 540, reason: 'full height');
+      } else {
+        expect(find.byType(BottomSheet), findsOneWidget);
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Choice'), findsNothing, reason: 'Esc closes it');
+    });
+  }
+}

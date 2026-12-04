@@ -94,11 +94,7 @@ class _Row extends StatelessWidget {
     );
     // Like a Premiumize file: played as it is, without continue watching.
     unawaited(session.playUrl(item, r.file));
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => PlayerScreen(session: session, item: item),
-      ),
-    );
+    Navigator.of(context).push(PlayerScreen.route(session, item));
   }
 
   @override
@@ -181,7 +177,7 @@ class _RecordingsFolderSettingState extends State<RecordingsFolderSetting> {
     final folders = await PlatformBridge.appFolders();
     if (!mounted) return null;
     final l10n = AppLocalizations.of(context);
-    return showModalBottomSheet<String>(
+    return showSheet<String>(
       context: context,
       builder: (context) => SafeArea(
         child: ListView(

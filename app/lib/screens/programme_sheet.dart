@@ -60,15 +60,11 @@ Future<void> showProgrammeSheet(
   Future<void> fromArchive(BuildContext sheet) async {
     Navigator.of(sheet).pop();
     if (!await session.playCatchup(channel, p) || !context.mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            PlayerScreen(session: session, item: session.nowPlaying.value!),
-      ),
-    );
+    await Navigator.of(context)
+        .push(PlayerScreen.route(session, session.nowPlaying.value!));
   }
 
-  await showModalBottomSheet<void>(
+  await showSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (sheet) => StatefulBuilder(

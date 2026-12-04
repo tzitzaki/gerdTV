@@ -42,6 +42,130 @@ class Tokens {
   static const wideLayout = 720.0;
 }
 
+/// Android TV's 10-foot layout (docs/DESIGN.md, form factors): true on a TV (PlatformBridge.isTv), or when the app
+/// is started with `--dart-define=GERDTV_TV=true`, so the Linux desktop build and the screen check can show and walk
+/// the TV layout. Widgets ask [TvScope.of] instead of the platform, so one place decides.
+/// Debugging: a TV screen showing the desktop layout means a route built outside MaterialApp.builder (no TvScope).
+class TvScope extends InheritedWidget {
+  const TvScope({super.key, required this.tv, required super.child});
+  final bool tv;
+
+  /// Forces the TV layout off a TV (tests and the Linux build).
+  static const forced = bool.fromEnvironment('GERDTV_TV');
+
+  /// Google's TV layout guide: content stays 5 % inside each edge, 48 × 27 dp on the 960 × 540 dp screen, because
+  /// some TVs crop the picture's edge (overscan). Given as the screen's padding, so every SafeArea keeps it while
+  /// backgrounds and the video still fill the screen.
+  static const overscan = EdgeInsets.symmetric(horizontal: 48, vertical: 27);
+
+  /// A panel from the right (showSheet): wide enough for a programme's text, leaving most of the screen visible.
+  static const panelWidth = 440.0;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<TvScope>()?.tv ?? false;
+
+  @override
+  bool updateShouldNotify(TvScope old) => tv != old.tv;
+}
+
+/// The TV's additions to the theme (TvScope): every button (icon, text, filled, outlined) gets a 3 px ring in the
+/// accent while focused. Material's own focus mark on a button is a faint tint (about 10 %), invisible from the couch,
+/// so a remote user lost track of where the focus was (the back arrow, a page's sort or mode button).
+ThemeData tvTheme(ThemeData base) {
+  final ring = ButtonStyle(
+    side: WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.focused)
+          ? BorderSide(color: base.colorScheme.primary, width: 3)
+          : null,
+    ),
+  );
+  return base.copyWith(
+    iconButtonTheme: IconButtonThemeData(
+      style: ring.merge(base.iconButtonTheme.style),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: ring.merge(base.textButtonTheme.style),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: ring.merge(base.filledButtonTheme.style),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: ring.merge(base.outlinedButtonTheme.style),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ring.merge(base.segmentedButtonTheme.style),
+    ),
+  );
+}
+
+/// A sheet of choices or a small form (an item's menu, the player's tune sheet, audio and subtitles, a programme):
+/// from the bottom on phones and desktop, on a TV a panel sliding in from the right over the dimmed screen (the
+/// 10-foot pattern: the list stays beside what it acts on, and Up/Down walk it). Every sheet goes through here, so
+/// one place decides. Back, Esc or a tap beside it closes it. Debugging: a TV sheet that comes from the bottom was
+/// opened with showModalBottomSheet directly.
+Future<T?> showSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool isScrollControlled = false,
+  bool showDragHandle = false,
+}) {
+  if (!TvScope.of(context)) {
+    return showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: isScrollControlled,
+      showDragHandle: showDragHandle,
+      builder: builder,
+    );
+  }
+  final still = MediaQuery.disableAnimationsOf(context);
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    barrierColor: Colors.black54,
+    transitionDuration: still ? Duration.zero : Tokens.motion,
+    pageBuilder: (context, _, _) => Align(
+      alignment: Alignment.centerRight,
+      child: SizedBox(
+        width: TvScope.panelWidth,
+        height: double.infinity,
+        child: Material(
+          key: const Key('sheet.panel'),
+          color: Theme.of(context).colorScheme.surfaceContainerHigh,
+          borderRadius: const BorderRadius.horizontal(
+            left: Radius.circular(Tokens.radius * 2),
+          ),
+          clipBehavior: Clip.antiAlias,
+          // The panel keeps clear of the screen's edges itself (TvScope.overscan; its left side is far from one), so
+          // the SafeAreas inside it add nothing more.
+          child: Padding(
+            padding: EdgeInsets.only(
+              top: TvScope.overscan.top,
+              bottom: TvScope.overscan.bottom,
+              right: TvScope.overscan.right,
+            ),
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              removeBottom: true,
+              removeLeft: true,
+              removeRight: true,
+              child: Builder(builder: builder),
+            ),
+          ),
+        ),
+      ),
+    ),
+    transitionBuilder: (context, animation, _, child) => SlideTransition(
+      position: Tween(
+        begin: const Offset(1, 0),
+        end: Offset.zero,
+      ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
+      child: child,
+    ),
+  );
+}
+
 /// The look the user picked (app-wide, Settings → Appearance → Theme; stored by the session in app.json).
 /// Defaults (owner decision): dark, orange, neutral surfaces, no pure black.
 class ThemePrefs {
@@ -180,6 +304,9 @@ bool isPhone(BuildContext context) =>
 /// - everything else (desktop, tablet, TV): a fade with a slight zoom;
 /// - none when the system asks for reduced motion (then the page just appears; Back still closes it).
 /// Debugging: a page that won't swipe back usually isn't a PageRoute, or the window is wider than the phone layout.
+/// A page that fills the whole screen, a TV's overscan margin included (the player: RouteTransitions).
+const fullScreenRoute = 'fullscreen';
+
 class RouteTransitions extends PageTransitionsBuilder {
   const RouteTransitions();
 
@@ -199,6 +326,14 @@ class RouteTransitions extends PageTransitionsBuilder {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
+    // TV: every page but the player keeps the overscan margin (TvScope.overscan) as real padding, on the page's own
+    // surface, so no page needs its own SafeArea for it.
+    if (TvScope.of(context) && route.settings.name != fullScreenRoute) {
+      child = ColoredBox(
+        color: Theme.of(context).colorScheme.surface,
+        child: SafeArea(child: child),
+      );
+    }
     if (MediaQuery.disableAnimationsOf(context)) return child;
     if (swipeBack(context)) {
       return _slide.buildTransitions(

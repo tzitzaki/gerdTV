@@ -1,0 +1,199 @@
+// The TV layout's menu (docs/DESIGN.md, form factors): a slim column of icons along the left edge that widens to
+// show the names while the remote is in it, drawn over the section (which keeps its place, so nothing reflows
+// while the menu opens). The section shown is marked; the focused entry grows and turns to the accent, readable
+// from the couch. Right goes into the section, Left from the section comes back, Back from a section lands here
+// (Shell._back).
+//
+// Debugging: a menu that never widens means the shell's menu focus node isn't the [focusNode] here (it listens to
+// that node's focus); an entry that can't be reached means it isn't a traversal descendant of that node.
+
+import 'package:material_ui/material_ui.dart';
+
+import '../theme.dart';
+
+/// One entry: its icon, name and key (the tests and the screen check find entries by it).
+typedef TvMenuEntry = ({IconData icon, String label, Key key});
+
+class TvMenu extends StatelessWidget {
+  const TvMenu({
+    super.key,
+    required this.focusNode,
+    required this.entries,
+    required this.selected,
+    required this.onSelect,
+    this.header,
+  });
+
+  /// The shell's menu node (never focused itself): while one of its entries has the focus, the menu is wide.
+  final FocusNode focusNode;
+  final List<TvMenuEntry> entries;
+
+  /// The entry of the section shown (-1: none, e.g. a menu action like Search).
+  final int selected;
+  final ValueChanged<int> onSelect;
+
+  /// Above the entries (the logo).
+  final Widget? header;
+
+  /// Closed, only the icons show; the section starts right of this.
+  static const narrow = 72.0;
+  static const wide = 240.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final still = MediaQuery.disableAnimationsOf(context);
+    return ListenableBuilder(
+      listenable: focusNode,
+      builder: (context, _) {
+        final open = focusNode.hasFocus;
+        return AnimatedContainer(
+          key: const Key('tv.menu'),
+          duration: still ? Duration.zero : Tokens.motion,
+          curve: Curves.easeOutCubic,
+          width: open ? wide : narrow,
+          decoration: BoxDecoration(
+            // Open, it lies over the section: a solid surface with a soft edge; closed, it blends in.
+            color: open ? scheme.surfaceContainer : scheme.surface,
+            borderRadius: const BorderRadius.horizontal(
+              right: Radius.circular(Tokens.radius * 2),
+            ),
+            boxShadow: open
+                ? const [BoxShadow(blurRadius: 24, color: Colors.black54)]
+                : null,
+          ),
+          // Laid out at the full width and clipped: while the width animates, the names don't squeeze (an overflow).
+          clipBehavior: Clip.hardEdge,
+          child: OverflowBox(
+            alignment: Alignment.topLeft,
+            minWidth: 0,
+            maxWidth: wide,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (header case final h?)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      Tokens.space * 2,
+                      Tokens.space,
+                      0,
+                      Tokens.space * 2,
+                    ),
+                    child: h,
+                  ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final (i, e) in entries.indexed)
+                          _Entry(
+                            entry: e,
+                            open: open,
+                            selected: i == selected,
+                            onTap: () => onSelect(i),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Entry extends StatefulWidget {
+  const _Entry({
+    required this.entry,
+    required this.open,
+    required this.selected,
+    required this.onTap,
+  });
+  final TvMenuEntry entry;
+  final bool open;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_Entry> createState() => _EntryState();
+}
+
+class _EntryState extends State<_Entry> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final still = MediaQuery.disableAnimationsOf(context);
+    // Focused: the accent, filled. The section shown (not focused): a faint accent wash with the accent's icon, so
+    // it is found again but never mistaken for the focus.
+    final bg = _focused
+        ? scheme.primary
+        : widget.selected
+        ? scheme.primary.withValues(alpha: 0.16)
+        : Colors.transparent;
+    final fg = _focused
+        ? scheme.onPrimary
+        : widget.selected
+        ? scheme.primary
+        : scheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: Tokens.space,
+        vertical: Tokens.space / 2,
+      ),
+      child: AnimatedScale(
+        scale: _focused && !still ? 1.06 : 1,
+        duration: still ? Duration.zero : Tokens.motion,
+        alignment: Alignment.centerLeft,
+        child: Material(
+          color: bg,
+          borderRadius: BorderRadius.circular(Tokens.radius * 2),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: widget.entry.key,
+            onTap: widget.onTap,
+            onFocusChange: (f) => setState(() => _focused = f),
+            // The focus is shown by the fill; no extra overlay on top of it.
+            focusColor: Colors.transparent,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: Tokens.space * 1.5,
+                vertical: Tokens.space * 1.25,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    widget.entry.icon,
+                    color: fg,
+                    size: 28,
+                    semanticLabel: widget.open ? null : widget.entry.label,
+                  ),
+                  // Only while open: closed, the menu is as narrow as its icons.
+                  if (widget.open) ...[
+                    const SizedBox(width: Tokens.space * 2),
+                    SizedBox(
+                      width: TvMenu.wide - 120,
+                      child: Text(
+                        widget.entry.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.titleMedium?.copyWith(color: fg),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

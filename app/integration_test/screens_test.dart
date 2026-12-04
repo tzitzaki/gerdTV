@@ -94,6 +94,10 @@ Future<void> checkScreen(
   String screen,
   Size window,
 ) async {
+  // From a clean start: focus left by the previous screen may sit in a text field the test scrolled away (on macOS a
+  // Tab inside a text field goes to the system's text input instead of moving focus), or, on TV, in the menu, which
+  // then lies open over the section by design.
+  FocusManager.instance.primaryFocus?.unfocus();
   await settle(tester);
   final where = '$form / $screen';
   // First, so a failing check leaves the picture it failed on.
@@ -112,6 +116,18 @@ Future<void> checkScreen(
       reason: '$where: "$text" is ${size}px',
     );
   }
+  // TV: no text in the overscan margin, where a TV may crop it (TvScope.overscan).
+  if (form == 'tv') {
+    final safe = TvScope.overscan.deflateRect(Offset.zero & window);
+    for (final (rect, _, text) in texts) {
+      expect(
+        safe.inflate(1).contains(rect.topLeft) &&
+            safe.inflate(1).contains(rect.bottomRight),
+        isTrue,
+        reason: '$where: "$text" sits in the overscan margin ($rect)',
+      );
+    }
+  }
   // Two texts drawn over each other: a layout that doesn't fit (rects shrunk by 1 px against touching neighbours).
   for (var i = 0; i < texts.length; i++) {
     for (var j = i + 1; j < texts.length; j++) {
@@ -125,10 +141,6 @@ Future<void> checkScreen(
   }
   // Keyboard / D-pad: every Tab lands on a control inside the window (scrolled into view if needed).
   final seen = <FocusNode>{};
-  // From a clean start: focus left by the previous screen may sit in a text field the test scrolled away, and on
-  // macOS a Tab inside a text field goes to the system's text input instead of moving focus.
-  FocusManager.instance.primaryFocus?.unfocus();
-  await tester.pump();
   for (var i = 0; i < 25; i++) {
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pump(const Duration(milliseconds: 50));
@@ -150,6 +162,18 @@ Future<void> checkScreen(
     }
   }
   expect(seen, isNotEmpty, reason: '$where: Tab reaches no control');
+  // Where the sweep ended on TV's menu, the menu stayed open over the section's left part (the next taps missed).
+  final menu = find.byKey(const Key('tv.menu'));
+  final last = FocusManager.instance.primaryFocus?.context;
+  if (last != null &&
+      menu.evaluate().isNotEmpty &&
+      find
+          .descendant(of: menu, matching: find.byWidget(last.widget))
+          .evaluate()
+          .isNotEmpty) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settle(tester);
+  }
 }
 
 Future<void> screenshot(WidgetTester tester, String name) async {
@@ -199,7 +223,7 @@ void main() {
       await tester.pumpWidget(
         RepaintBoundary(
           key: _boundary,
-          child: GerdTvApp(session: session),
+          child: GerdTvApp(session: session, tv: form == 'tv'),
         ),
       );
       await waitFor(tester, find.text('Welcome to gerdTV'));
@@ -222,7 +246,29 @@ void main() {
       );
       expect(added, isNull);
       final rail = size.width >= 720;
-      await waitFor(tester, find.byType(rail ? NavigationRail : NavigationBar));
+      // A section from the menu: on TV by the menu entry's key (closed, the menu shows only icons).
+      Future<void> section(String label) async {
+        await tapReady(
+          tester,
+          form == 'tv'
+              ? find.byKey(Key('tv.menu.${label.toLowerCase()}'))
+              : find.text(label),
+        );
+        await settle(tester);
+      }
+
+      if (form == 'tv') {
+        // The TV layout starts on Home, its menu along the left edge.
+        await waitFor(tester, find.byKey(const Key('tv.menu')));
+        await waitFor(tester, find.byKey(const Key('home.jump.tv')));
+        await checkScreen(tester, form, 'home', size);
+        await section('TV');
+      } else {
+        await waitFor(
+          tester,
+          find.byType(rail ? NavigationRail : NavigationBar),
+        );
+      }
       await waitFor(tester, find.byType(ListTile));
       await checkScreen(tester, form, 'live', size);
       // The logo: at the rail's top, or where there is no rail, left of the section's search field.
@@ -277,11 +323,14 @@ void main() {
         );
         await tester.pump();
       }
+      // On TV the pause brings up the remote's controls, where "behind" shows; Down from them opens the list.
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await waitFor(tester, find.byKey(const Key('player.behind')));
       await checkScreen(tester, form, 'player-behind', size);
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyEvent(
+        form == 'tv' ? LogicalKeyboardKey.arrowDown : LogicalKeyboardKey.enter,
+      );
       await waitFor(tester, find.byKey(const Key('player.panel')));
       await checkScreen(tester, form, 'player-channels', size);
       // A remote's Back (the system's pop, not Escape) closes the channel list first and leaves the player open.
@@ -289,6 +338,12 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('player.panel')), findsNothing);
       expect(find.byType(PlayerScreen), findsOneWidget);
+      if (form == 'tv') {
+        // OK: the remote's controls, with Stop among them.
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await waitFor(tester, find.byKey(const Key('player.remote')));
+        await checkScreen(tester, form, 'player-remote', size);
+      }
       await tapStop(tester);
       await waitFor(tester, find.byType(ItemRow).hitTestable());
       await settle(
@@ -296,11 +351,6 @@ void main() {
       ); // the player is still closing (two Back buttons until then)
       await tester.pageBack();
       await settle(tester);
-
-      Future<void> section(String label) async {
-        await tapReady(tester, find.text(label));
-        await settle(tester);
-      }
 
       for (final (label, name) in [
         ('Movies', 'movies'),
@@ -331,9 +381,14 @@ void main() {
       await tester.tap(find.byKey(const Key('search.clear')));
 
       // The guide grid (the guide imported above) and a programme's sheet.
-      await section('TV');
-      await tapReady(tester, find.byKey(const Key('tv.guide')));
-      await settle(tester);
+      // On TV the guide is a section of its own.
+      if (form == 'tv') {
+        await section('Guide');
+      } else {
+        await section('TV');
+        await tapReady(tester, find.byKey(const Key('tv.guide')));
+        await settle(tester);
+      }
       final cell = find.byWidgetPredicate(
         (w) =>
             w.key is ValueKey<String> &&

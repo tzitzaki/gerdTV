@@ -99,9 +99,12 @@ class LiveEdge {
   }
 }
 
-/// "−5:12" or "−1:02:03": how far behind live, for the player.
-String behindLabel(int secs) {
+/// "5:12" or "1:02:03": a length of time in the player (how far behind live, how far into a movie).
+String clockLabel(int secs) {
   final h = secs ~/ 3600, m = secs % 3600 ~/ 60, s = secs % 60;
   String two(int v) => v.toString().padLeft(2, '0');
-  return h > 0 ? '−$h:${two(m)}:${two(s)}' : '−$m:${two(s)}';
+  return h > 0 ? '$h:${two(m)}:${two(s)}' : '$m:${two(s)}';
 }
+
+/// "−5:12" or "−1:02:03": how far behind live, for the player.
+String behindLabel(int secs) => '−${clockLabel(secs)}';
