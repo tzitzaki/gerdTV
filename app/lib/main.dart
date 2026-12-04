@@ -112,16 +112,20 @@ class AppFrame extends StatelessWidget {
           policy: ReadingOrderTraversalPolicy(
             requestFocusCallback: revealFocus,
           ),
-          child: Column(
-            children: [
-              Expanded(
-                child: FieldDpadKeys(
-                  tv: tv,
-                  child: BackKeys(navigator: navigator, child: child),
+          // The bars sit outside the navigator, so they get an overlay of their own: their buttons' tooltips need
+          // one, and without it a bar's build threw and its error box filled the whole window (grey on macOS).
+          child: Overlay.wrap(
+            child: Column(
+              children: [
+                Expanded(
+                  child: FieldDpadKeys(
+                    tv: tv,
+                    child: BackKeys(navigator: navigator, child: child),
+                  ),
                 ),
-              ),
-              ...bars,
-            ],
+                ...bars,
+              ],
+            ),
           ),
         ),
       ),
