@@ -304,8 +304,9 @@ Future<void> dpadReach(
     // Rebuilt away by the arrow it took (a scrolled-off tile): no place to show.
     if (gone(n)) return '${id(n)} (gone)';
     final r = n.rect;
-    final at =
-        '@${r.left.round()},${r.top.round()}-${r.right.round()},${r.bottom.round()}';
+    // toStringAsFixed, not round(): a control not laid out yet has an infinite rect, and round() threw on it.
+    String px(double v) => v.toStringAsFixed(0);
+    final at = '@${px(r.left)},${px(r.top)}-${px(r.right)},${px(r.bottom)}';
     if (id(n) is! FocusNode) return '${id(n)} $at';
     final above = <String>[];
     n.context?.visitAncestorElements((e) {
