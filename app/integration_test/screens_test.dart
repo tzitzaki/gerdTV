@@ -301,6 +301,8 @@ Future<void> dpadReach(
   // one with the widgets above it), so a jump the wrong way can be read from the CI log alone.
   final walk = <String>[];
   String show(FocusNode n) {
+    // Rebuilt away by the arrow it took (a scrolled-off tile): no place to show.
+    if (gone(n)) return '${id(n)} (gone)';
     final r = n.rect;
     final at =
         '@${r.left.round()},${r.top.round()}-${r.right.round()},${r.bottom.round()}';
