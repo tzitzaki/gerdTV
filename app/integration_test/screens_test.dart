@@ -248,8 +248,10 @@ Future<void> dpadReach(
       await tester.pump();
     }
     await tester.sendKeyEvent(key);
-    // Long enough for a list to scroll the next row into view (revealFocus), else the arrow after finds no row there.
-    await tester.pump(const Duration(milliseconds: 50));
+    // One frame: the arrow's revealFocus jumps the list at once (no animation), and this frame builds the rows it
+    // scrolled to. A pump with a duration waits that long in real time here (live binding): 50 ms per press made
+    // the TV test pass its 5 minutes on Linux once the walk got through every screen.
+    await tester.pump();
     final to = FocusManager.instance.primaryFocus;
     return to == node ? null : to;
   }
