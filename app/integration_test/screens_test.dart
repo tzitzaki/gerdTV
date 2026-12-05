@@ -345,7 +345,13 @@ Future<void> dpadReach(
       (want.contains(id(to)) ? seen : rest).add((to, 0));
     }
   }
-  final missed = want.difference(reached);
+  // An unkeyed row of a lazy list (a guide channel to pick) is known only by its node; once the walk scrolled it
+  // away, its node is gone and the row built again has a new one, so it can't be told apart from its neighbours.
+  // The rows around it, keyed or reached again, stand for it.
+  final missed = {
+    for (final x in want.difference(reached))
+      if (x is! FocusNode || !gone(x)) x,
+  };
   if (missed.isNotEmpty) {
     final missing = [
       for (final n in FocusManager.instance.rootScope.descendants)
