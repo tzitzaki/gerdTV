@@ -7,6 +7,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show debugPrintSynchronously;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -224,6 +225,18 @@ Future<void> dpadReach(
             .where((d) => !gone(d) && id(d) == id(n))
             .firstOrNull;
 
+  // Every list back at its top, built for one frame: the controls Tab saw at the start are there again.
+  Future<void> toTop() async {
+    for (final s in tester.stateList<ScrollableState>(
+      find.byType(Scrollable),
+    )) {
+      if (s.position.axis == Axis.vertical) {
+        s.position.jumpTo(s.position.minScrollExtent);
+      }
+    }
+    await tester.pump();
+  }
+
   // One arrow from a control: where the focus went (null: it stayed).
   Future<FocusNode?> press(FocusNode node, LogicalKeyboardKey key) async {
     // As the arrows focus (revealFocus): a bare requestFocus left a row half scrolled under the search field, and
@@ -238,14 +251,7 @@ Future<void> dpadReach(
       c.selection = TextSelection.collapsed(offset: c.text.length);
       // A remote comes back up to the field only by scrolling the results back to their top. Jumped here instead,
       // rows scrolled out above the list still lie beside the field, and Right went into one of them.
-      for (final s in tester.stateList<ScrollableState>(
-        find.byType(Scrollable),
-      )) {
-        if (s.position.axis == Axis.vertical) {
-          s.position.jumpTo(s.position.minScrollExtent);
-        }
-      }
-      await tester.pump();
+      await toTop();
     }
     await tester.sendKeyEvent(key);
     // One frame: the arrow's revealFocus jumps the list at once (no animation), and this frame builds the rows it
@@ -314,7 +320,13 @@ Future<void> dpadReach(
       !reached.containsAll(want)) {
     final inSeen = seen.isNotEmpty;
     final (was, next) = inSeen ? seen.removeLast() : rest.removeAt(0);
-    final node = again(was);
+    // A control Tab saw, scrolled away and recycled since: the lists back at their top build it again (else the
+    // controls only it leads to were never tried; seen in a long search result grid).
+    var node = again(was);
+    if (node == null && next < arrows.length && want.contains(id(was))) {
+      await toTop();
+      node = again(was);
+    }
     if (next == arrows.length || node == null || !node.canRequestFocus) {
       if (node == null) walk.add('${id(was)} not built');
       continue;
@@ -335,7 +347,8 @@ Future<void> dpadReach(
       for (final n in FocusManager.instance.rootScope.descendants)
         if (!gone(n) && missed.contains(id(n))) show(n),
     ];
-    debugPrint(
+    // Synchronously: debugPrint throttles, and the end of a long walk was lost when the test failed.
+    debugPrintSynchronously(
       '$where: $presses presses\n${walk.join('\n')}\nmissed: ${missing.join('; ')}',
     );
   }
