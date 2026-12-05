@@ -323,10 +323,10 @@ Future<void> dpadReach(
       !reached.containsAll(want)) {
     final inSeen = seen.isNotEmpty;
     final (was, next) = inSeen ? seen.removeLast() : rest.removeAt(0);
-    // A control Tab saw, scrolled away and recycled since: the lists back at their top build it again (else the
-    // controls only it leads to were never tried; seen in a long search result grid).
+    // A control scrolled away and recycled since: the lists back at their top build it again if it sat there (else
+    // the controls only it leads to were never tried: the search field above a long result grid).
     var node = again(was);
-    if (node == null && next < arrows.length && want.contains(id(was))) {
+    if (node == null && next < arrows.length) {
       await toTop();
       node = again(was);
     }
