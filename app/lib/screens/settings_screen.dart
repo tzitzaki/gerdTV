@@ -9,6 +9,7 @@
 // stale value usually means its widget read the value once in initState instead of in build.
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
@@ -1081,40 +1082,61 @@ class _SettingsCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            InkWell(
-              key: Key('settings.section.$title'),
-              onTap: onToggle,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  Tokens.space * 2,
-                  Tokens.space,
-                  Tokens.space,
-                  Tokens.space,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: open ? scheme.primary : null,
+            // Right on the header goes to its actions (the provider's menu). They lie inside the header's width, so
+            // directional focus, which looks only beyond its right edge, never found them on a remote. Only while
+            // the header itself has the focus (its node is this Focus's child; the actions' nodes sit deeper).
+            Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: (node, e) {
+                if (actions == null ||
+                    e is! KeyDownEvent ||
+                    e.logicalKey != LogicalKeyboardKey.arrowRight) {
+                  return KeyEventResult.ignored;
+                }
+                final header = node.children
+                    .where((c) => c.hasPrimaryFocus)
+                    .firstOrNull;
+                final first = header?.traversalDescendants.firstOrNull;
+                if (first == null) return KeyEventResult.ignored;
+                first.requestFocus();
+                return KeyEventResult.handled;
+              },
+              child: InkWell(
+                key: Key('settings.section.$title'),
+                onTap: onToggle,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    Tokens.space * 2,
+                    Tokens.space,
+                    Tokens.space,
+                    Tokens.space,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: open ? scheme.primary : null,
+                          ),
                         ),
                       ),
-                    ),
-                    ?actions,
-                    // Keeps the header's height when there's no arrow (search results).
-                    SizedBox(
-                      height: 40,
-                      width: onToggle == null ? 0 : 40,
-                      child: onToggle == null
-                          ? null
-                          : AnimatedRotation(
-                              turns: open ? 0.5 : 0,
-                              duration: motion,
-                              child: const Icon(Icons.expand_more),
-                            ),
-                    ),
-                  ],
+                      ?actions,
+                      // Keeps the header's height when there's no arrow (search results).
+                      SizedBox(
+                        height: 40,
+                        width: onToggle == null ? 0 : 40,
+                        child: onToggle == null
+                            ? null
+                            : AnimatedRotation(
+                                turns: open ? 0.5 : 0,
+                                duration: motion,
+                                child: const Icon(Icons.expand_more),
+                              ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

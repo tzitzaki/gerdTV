@@ -171,6 +171,36 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const Key('settings.remove')), findsNothing);
+      // The remote reaches the menu: Right from the card's header. The menu lies inside the header's width, so
+      // directional focus alone saw nothing to the right of it (found by the TV screen check).
+      // The header's own node: the Focus nearest above its title.
+      final header = Focus.of(
+        tester.element(
+          find
+              .descendant(
+                of: find.byKey(const Key('settings.section.Provider')),
+                matching: find.byType(Text),
+              )
+              .first,
+        ),
+      );
+      header.requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      final focused = FocusManager.instance.primaryFocus?.context;
+      expect(
+        focused != null &&
+            find
+                .descendant(
+                  of: find.byKey(const Key('settings.providerMenu')),
+                  matching: find.byElementPredicate((e) => e == focused),
+                )
+                .evaluate()
+                .isNotEmpty,
+        isTrue,
+        reason: 'Right from the header focuses its menu',
+      );
       await tester.tap(find.byKey(const Key('settings.providerMenu')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('settings.profileAdd')), findsOneWidget);
