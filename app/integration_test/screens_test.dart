@@ -314,9 +314,10 @@ Future<void> dpadReach(
   }
 
   var presses = 0;
-  // Capped: a long list walks on beyond what Tab saw.
+  // Capped: a long list walks on beyond what Tab saw. A search's poster grid holds about 70 built tiles at 4 arrows
+  // each, so 300 ran out before the field above it; a press costs one frame, so 600 stays well inside the time.
   while ((seen.isNotEmpty || rest.isNotEmpty) &&
-      presses < 300 &&
+      presses < 600 &&
       !reached.containsAll(want)) {
     final inSeen = seen.isNotEmpty;
     final (was, next) = inSeen ? seen.removeLast() : rest.removeAt(0);
