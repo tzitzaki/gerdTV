@@ -223,6 +223,12 @@ abstract class Library implements RustOpaqueInterface {
   /// The section's newest searches, newest first (the field's suggestions while empty).
   List<String> recentSearches({required String section, required int limit});
 
+  /// A section's newest titles by the provider's date added (the Android TV rows' "Recently added").
+  Future<List<ItemInfo>> recentlyAdded({
+    required ItemKind kind,
+    required int limit,
+  });
+
   /// Logs a recovery episode (the watchdog's Health command).
   Future<void> recordHealth({
     required String key,

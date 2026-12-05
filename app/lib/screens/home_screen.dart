@@ -1,5 +1,5 @@
 // Home, the TV layout's first section (docs/DESIGN.md, form factors; SPEC "Home"): a greeting with the time, the
-// focused item big over a blurred picture of it, then rows the remote walks: Jump in (TV, Guide, Movies, Series),
+// focused item big over a blurred picture of it, then rows the remote walks: Jump in (TV, Movies, Series),
 // Continue watching, Favourite channels (with what's on), Recently watched channels, Favourite movies and series.
 // Rows that would be empty don't show; with none at all, a hint says how favourites get here. Down moves from row
 // to row, Left/Right along a row (the focused tile is scrolled into view, revealFocus in main.dart), OK opens or
@@ -22,6 +22,7 @@ import '../theme.dart';
 import 'browse_screen.dart' show openItem;
 import 'list_modes.dart';
 import 'logo.dart';
+import 'now_playing_bar.dart';
 import 'section_search.dart' show sectionKinds, SearchSection;
 
 /// A Jump in tile: a section to go to.
@@ -66,7 +67,10 @@ class _HomeScreenState extends State<HomeScreen> {
   ]);
   late Future<_Rows> _rows = _load();
 
-  void _reload() => setState(() => _rows = _load());
+  // A block, not an arrow: setState must not get the Future back (an assertion when favourites or playback changed).
+  void _reload() => setState(() {
+    _rows = _load();
+  });
 
   @override
   void initState() {
@@ -124,14 +128,25 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context, snap) {
         final rows = snap.data;
         final children = <Widget>[
-          _Header(spot: _spot),
-          _RowLabel(l10n.homeJumpIn),
+          SpotHeader(spot: _spot),
+          RowLabel(l10n.homeJumpIn),
           SizedBox(
             height: 128,
             child: ListView(
               scrollDirection: Axis.horizontal,
-              padding: _rowPadding,
+              padding: spotRowPadding,
               children: [
+                // The running stream first: OK goes back to it (rebuilt on nowPlaying, _changes).
+                if (session.nowPlaying.value case final playing?)
+                  _JumpTile(
+                    jump: (
+                      icon: Icons.play_circle_filled,
+                      label: '${l10n.navNowPlaying}: ${playing.name}',
+                      key: const Key('home.jump.playing'),
+                      onTap: () => reopenPlayer(session),
+                    ),
+                    colour: widget.jumps.length,
+                  ),
                 for (final (i, j) in widget.jumps.indexed)
                   _JumpTile(jump: j, colour: i),
               ],
@@ -141,10 +156,13 @@ class _HomeScreenState extends State<HomeScreen> {
         if (rows != null) {
           if (rows.resume.isNotEmpty) {
             children.addAll([
-              _RowLabel(l10n.continueWatching),
-              _row(poster: true, [
+              RowLabel(l10n.continueWatching),
+              spotRow(poster: true, [
                 for (final r in rows.resume)
-                  _card(
+                  spotCard(
+                    context,
+                    session,
+                    _spot,
                     r.item,
                     poster: true,
                     page: false,
@@ -159,18 +177,26 @@ class _HomeScreenState extends State<HomeScreen> {
           ]) {
             if (list.isEmpty) continue;
             children.addAll([
-              _RowLabel(label),
-              _row(poster: false, [
+              RowLabel(label),
+              spotRow(poster: false, [
                 for (final c in list)
-                  _card(c, channels: list, nowNext: rows.nowNext[c.key]),
+                  spotCard(
+                    context,
+                    session,
+                    _spot,
+                    c,
+                    channels: list,
+                    nowNext: rows.nowNext[c.key],
+                  ),
               ]),
             ]);
           }
           if (rows.titles.isNotEmpty) {
             children.addAll([
-              _RowLabel(l10n.homeFavouriteTitles),
-              _row(poster: true, [
-                for (final t in rows.titles) _card(t, poster: true),
+              RowLabel(l10n.homeFavouriteTitles),
+              spotRow(poster: true, [
+                for (final t in rows.titles)
+                  spotCard(context, session, _spot, t, poster: true),
               ]),
             ]);
           }
@@ -192,7 +218,7 @@ class _HomeScreenState extends State<HomeScreen> {
         }
         return Stack(
           children: [
-            Positioned.fill(child: _Backdrop(spot: _spot)),
+            Positioned.fill(child: SpotBackdrop(spot: _spot)),
             ListView(
               key: const Key('home'),
               padding: const EdgeInsets.only(bottom: Tokens.space * 4),
@@ -203,93 +229,97 @@ class _HomeScreenState extends State<HomeScreen> {
       },
     );
   }
-
-  /// Room around a row's tiles for the focused one's lift (10 % larger) and edge, so nothing of it is cut off.
-  static const _rowPadding = EdgeInsets.symmetric(
-    horizontal: Tokens.space * 2,
-    vertical: Tokens.space * 2,
-  );
-
-  Widget _row(List<Widget> cards, {required bool poster}) => SizedBox(
-    height: poster ? 252 : 212,
-    child: ListView(
-      scrollDirection: Axis.horizontal,
-      padding: _rowPadding,
-      children: [
-        for (final c in cards)
-          Padding(
-            padding: const EdgeInsets.only(right: Tokens.space * 1.5),
-            child: SizedBox(width: poster ? 140 : 168, child: c),
-          ),
-      ],
-    ),
-  );
-
-  /// A tile: OK opens (a movie its page unless [page] is false: Continue watching plays on), a channel plays with
-  /// [channels] to zap through; held OK or ≡ the menu or the favourite. [progress]: how far it got.
-  Widget _card(
-    ItemInfo item, {
-    bool poster = false,
-    bool page = true,
-    List<ItemInfo>? channels,
-    NowNext? nowNext,
-    double? progress,
-  }) {
-    void open() =>
-        openItem(context, session, item, channels: channels, page: page);
-    final favourite = session.favourites.contains(item.key);
-    void hold() => item.kind == ItemKind.live
-        ? showChannelMenu(
-            context,
-            item,
-            favourite: favourite,
-            onWatch: open,
-            onFavourite: () => session.toggleFavourite(item),
-          )
-        : session.toggleFavourite(item);
-    final card = ItemCard(
-      item: item,
-      nowNext: nowNext,
-      large: false,
-      onTap: open,
-      favourite: favourite,
-      watched: session.watched.contains(item.key),
-      onHold: hold,
-      onMenu: hold,
-    );
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onFocusChange: (on) {
-        if (on) _spot.value = item;
-      },
-      child: LongOk(
-        onTap: open,
-        onLong: hold,
-        child: progress == null
-            ? card
-            : Stack(
-                children: [
-                  Positioned.fill(child: card),
-                  Positioned(
-                    left: Tokens.space,
-                    right: Tokens.space,
-                    bottom: Tokens.space,
-                    child: LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 4,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ],
-              ),
-      ),
-    );
-  }
 }
 
-class _RowLabel extends StatelessWidget {
-  const _RowLabel(this.text);
+/// Room around a row's tiles for the focused one's lift (10 % larger) and edge, so nothing of it is cut off.
+const spotRowPadding = EdgeInsets.symmetric(
+  horizontal: Tokens.space * 2,
+  vertical: Tokens.space * 2,
+);
+
+/// A row of tiles (posters or channel cards), walked with Left/Right.
+Widget spotRow(List<Widget> cards, {required bool poster}) => SizedBox(
+  height: poster ? 252 : 212,
+  child: ListView(
+    scrollDirection: Axis.horizontal,
+    padding: spotRowPadding,
+    children: [
+      for (final c in cards)
+        Padding(
+          padding: const EdgeInsets.only(right: Tokens.space * 1.5),
+          child: SizedBox(width: poster ? 140 : 168, child: c),
+        ),
+    ],
+  ),
+);
+
+/// A tile whose focus fills [spot] (the header and backdrop): OK opens (a movie its page unless [page] is false: Continue watching plays on), a channel plays with
+/// [channels] to zap through; held OK or ≡ the menu or the favourite. [progress]: how far it got.
+Widget spotCard(
+  BuildContext context,
+  Session session,
+  ValueNotifier<ItemInfo?> spot,
+  ItemInfo item, {
+  bool poster = false,
+  bool page = true,
+  List<ItemInfo>? channels,
+  NowNext? nowNext,
+  double? progress,
+}) {
+  void open() =>
+      openItem(context, session, item, channels: channels, page: page);
+  final favourite = session.favourites.contains(item.key);
+  void hold() => item.kind == ItemKind.live
+      ? showChannelMenu(
+          context,
+          item,
+          favourite: favourite,
+          onWatch: open,
+          onFavourite: () => session.toggleFavourite(item),
+        )
+      : session.toggleFavourite(item);
+  final card = ItemCard(
+    item: item,
+    nowNext: nowNext,
+    large: false,
+    onTap: open,
+    favourite: favourite,
+    watched: session.watched.contains(item.key),
+    onHold: hold,
+    onMenu: hold,
+  );
+  return Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onFocusChange: (on) {
+      if (on) spot.value = item;
+    },
+    child: LongOk(
+      onTap: open,
+      onLong: hold,
+      child: progress == null
+          ? card
+          : Stack(
+              children: [
+                Positioned.fill(child: card),
+                Positioned(
+                  left: Tokens.space,
+                  right: Tokens.space,
+                  bottom: Tokens.space,
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 4,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ],
+            ),
+    ),
+  );
+}
+
+class RowLabel extends StatelessWidget {
+  const RowLabel(this.text, {super.key});
   final String text;
 
   @override
@@ -305,15 +335,18 @@ class _RowLabel extends StatelessWidget {
 }
 
 /// The greeting and the clock (current to the minute), and below them the focused item's name.
-class _Header extends StatefulWidget {
-  const _Header({required this.spot});
+class SpotHeader extends StatefulWidget {
+  const SpotHeader({super.key, required this.spot, this.greet = true});
   final ValueListenable<ItemInfo?> spot;
 
+  /// Home's greeting and clock above the name (Movies' and Series' rows show only the name).
+  final bool greet;
+
   @override
-  State<_Header> createState() => _HeaderState();
+  State<SpotHeader> createState() => _SpotHeaderState();
 }
 
-class _HeaderState extends State<_Header> {
+class _SpotHeaderState extends State<SpotHeader> {
   DateTime _now = DateTime.now();
   Timer? _clock;
 
@@ -349,21 +382,22 @@ class _HeaderState extends State<_Header> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  greeting(l10n, now.hour),
-                  key: const Key('home.greeting'),
-                  style: text.titleMedium?.copyWith(color: scheme.primary),
+          if (widget.greet)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    greeting(l10n, now.hour),
+                    key: const Key('home.greeting'),
+                    style: text.titleMedium?.copyWith(color: scheme.primary),
+                  ),
                 ),
-              ),
-              Text(
-                '${two(now.hour)}:${two(now.minute)}',
-                style: text.titleMedium,
-              ),
-            ],
-          ),
+                Text(
+                  '${two(now.hour)}:${two(now.minute)}',
+                  style: text.titleMedium,
+                ),
+              ],
+            ),
           // The focused item, big: room for two lines, so the rows below don't jump as the focus moves.
           SizedBox(
             height: 76,
@@ -373,10 +407,8 @@ class _HeaderState extends State<_Header> {
                 duration: MediaQuery.disableAnimationsOf(context)
                     ? Duration.zero
                     : Tokens.motion,
-                layoutBuilder: (current, previous) => Stack(
-                  alignment: Alignment.centerLeft,
-                  children: [...previous, ?current],
-                ),
+                layoutBuilder: (current, previous) =>
+                    spotLayout(current, previous, Alignment.centerLeft),
                 child: Text(
                   item?.name ?? 'gerdTV',
                   key: ValueKey(item?.key),
@@ -395,9 +427,22 @@ class _HeaderState extends State<_Header> {
   }
 }
 
+/// The spot's cross-fade (SpotHeader's name, SpotBackdrop's picture): AnimatedSwitcher's own layout, minus fading
+/// copies of the item shown now or of each other. A quick Left, Right on the D-pad focuses an item again while its last
+/// copy still fades out, and two children with one key in a Stack is an error (seen in CI's arrow sweep over the rows).
+Widget spotLayout(
+  Widget? current,
+  List<Widget> previous,
+  AlignmentGeometry alignment,
+) {
+  final fading = <Key?, Widget>{for (final w in previous) w.key: w}
+    ..remove(current?.key);
+  return Stack(alignment: alignment, children: [...fading.values, ?current]);
+}
+
 /// The focused item's picture, blurred and faint behind the top of Home; it cross-fades as the focus moves.
-class _Backdrop extends StatelessWidget {
-  const _Backdrop({required this.spot});
+class SpotBackdrop extends StatelessWidget {
+  const SpotBackdrop({super.key, required this.spot});
   final ValueListenable<ItemInfo?> spot;
 
   @override
@@ -410,6 +455,8 @@ class _Backdrop extends StatelessWidget {
           duration: MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
               : const Duration(milliseconds: 400),
+          layoutBuilder: (current, previous) =>
+              spotLayout(current, previous, Alignment.center),
           child: item == null || !item.logo.startsWith('http')
               ? const SizedBox.expand()
               : Stack(

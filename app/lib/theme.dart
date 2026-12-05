@@ -466,6 +466,22 @@ class BackKeys extends StatelessWidget {
   );
 }
 
+/// A slider a remote can pass: Left/Right change it, Up/Down move on to the control above or below. Flutter's
+/// slider takes all four arrows (its traditional navigation mode), so Appearance's translucency slider caught the
+/// remote for good; Flutter's directional mode, for just this slider, leaves it Left/Right. Debugging: a slider that
+/// still eats Up/Down isn't wrapped in this.
+class DpadSlider extends StatelessWidget {
+  const DpadSlider({super.key, required this.slider});
+  final Slider slider;
+
+  @override
+  Widget build(BuildContext context) => MediaQuery(
+    data: MediaQuery.of(context)
+        .copyWith(navigationMode: NavigationMode.directional),
+    child: slider,
+  );
+}
+
 /// The D-pad and the arrow keys leave a text field, in every form (owner decision: one rule for the whole app).
 /// Up/Down always leave for the control above or below; Left/Right leave only at the caret's edge (Left at the start,
 /// Right at the end, so an empty field lets both go) and move the caret everywhere else.

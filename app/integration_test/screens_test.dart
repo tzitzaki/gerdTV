@@ -1,12 +1,13 @@
 // The shared screen check (CLAUDE.md "Tests"): every screen, once per form factor (phone, desktop, TV), against
 // the mock panel. Per screen: no exception (overflows are exceptions), no text below the readable size, no two
 // texts drawn over each other (only what clipping leaves visible counts), and Tab moves focus only to controls
-// inside the window. A screenshot of each screen goes to GERDTV_SCREENS_DIR (`just test-integration` sets
+// inside the window; on TV the arrows alone reach every control Tab reaches, and none traps them (dpadReach). A screenshot of each screen goes to GERDTV_SCREENS_DIR (`just test-integration` sets
 // ~/gerdTV-screens/<branch>/) for a look by eye.
 // Debugging: a failure names the form factor and the screen; the screenshot shows the state it saw.
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show debugPrintSynchronously;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -162,6 +163,10 @@ Future<void> checkScreen(
     }
   }
   expect(seen, isNotEmpty, reason: '$where: Tab reaches no control');
+  // TV: the arrows alone reach the same controls (the player's arrows zap and seek: its keys have their own tests).
+  if (form == 'tv' && !screen.startsWith('player')) {
+    await dpadReach(tester, where, seen);
+  }
   // Where the sweep ended on TV's menu, the menu stayed open over the section's left part (the next taps missed).
   final menu = find.byKey(const Key('tv.menu'));
   final last = FocusManager.instance.primaryFocus?.context;
@@ -174,6 +179,192 @@ Future<void> checkScreen(
     FocusManager.instance.primaryFocus?.unfocus();
     await settle(tester);
   }
+}
+
+/// The remote has no Tab: from the first control Tab reached, the four arrows reach every control Tab reached, and
+/// none keeps the focus against all four (Appearance's slider took Up/Down, the remote was stuck in it). Depth first:
+/// each control reached is tried at once, while it is still built (a long list recycles the rows it scrolled away),
+/// and it stops once all are reached (every screen's sweep shares the test's 5 minutes).
+/// Debugging: a miss names the control; a trap names the one that swallowed every arrow (a widget handling the keys
+/// itself: give it DpadSlider or FieldDpadKeys' treatment).
+Future<void> dpadReach(
+  WidgetTester tester,
+  String where,
+  Set<FocusNode> tabbed,
+) async {
+  // Down and Right first: Tab went that way, so the depth-first walk meets its controls soonest.
+  const arrows = [
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowLeft,
+  ];
+  // A row scrolled away is recycled: its node keeps a context that is deactivated, out of the tree (the test runs in
+  // debug mode, where Element.debugIsActive tells).
+  bool gone(FocusNode n) =>
+      n.context == null || !(n.context! as Element).debugIsActive;
+  // A control by its widget's key (a row built again gets a new node): the nearest key up to 24 levels up (an
+  // ItemCard's is 18), else the node; noted while it is built.
+  Object keyOf(FocusNode n) {
+    Object found = n;
+    var depth = 0;
+    (n.context! as Element).visitAncestorElements((e) {
+      if (e.widget.key is ValueKey<String>) found = e.widget.key!;
+      return found == n && ++depth < 24;
+    });
+    return found;
+  }
+
+  final ids = <FocusNode, Object>{};
+  Object id(FocusNode n) => ids[n] ??= gone(n) ? n : keyOf(n);
+
+  // A row scrolled away and back is built again with a new node: the one with its key (null: not built now).
+  FocusNode? again(FocusNode n) => !gone(n)
+      ? n
+      : FocusManager.instance.rootScope.descendants
+            .where((d) => !gone(d) && id(d) == id(n))
+            .firstOrNull;
+
+  // Every list back at its top, built for one frame: the controls Tab saw at the start are there again.
+  Future<void> toTop() async {
+    for (final s in tester.stateList<ScrollableState>(
+      find.byType(Scrollable),
+    )) {
+      if (s.position.axis == Axis.vertical) {
+        s.position.jumpTo(s.position.minScrollExtent);
+      }
+    }
+    await tester.pump();
+  }
+
+  // One arrow from a control: where the focus went (null: it stayed).
+  Future<FocusNode?> press(FocusNode node, LogicalKeyboardKey key) async {
+    // As the arrows focus (revealFocus): a bare requestFocus left a row half scrolled under the search field, and
+    // Right from it went to the field, which then lay beside it, instead of the next tile.
+    revealFocus(node);
+    await tester.pump();
+    // A text field selects all its text on focus on Linux (EditableText.selectAllOnFocus; off on Android), and with
+    // a selection Right moves the caret instead of leaving. Put the caret at the end, as a remote arrives on a TV.
+    final field = node.context?.findAncestorStateOfType<EditableTextState>();
+    if (field != null) {
+      final c = field.widget.controller;
+      c.selection = TextSelection.collapsed(offset: c.text.length);
+      // A remote comes back up to the field only by scrolling the results back to their top. Jumped here instead,
+      // rows scrolled out above the list still lie beside the field, and Right went into one of them.
+      await toTop();
+    }
+    await tester.sendKeyEvent(key);
+    // One frame: the arrow's revealFocus jumps the list at once (no animation), and this frame builds the rows it
+    // scrolled to. A pump with a duration waits that long in real time here (live binding): 50 ms per press made
+    // the TV test pass its 5 minutes on Linux once the walk got through every screen.
+    await tester.pump();
+    final to = FocusManager.instance.primaryFocus;
+    return to == node ? null : to;
+  }
+
+  final live = [
+    for (final n in tabbed)
+      if (!gone(n)) n,
+  ];
+  // Known by key before the presses below scroll rows away.
+  final want = {for (final n in live) id(n)};
+  // Traps: some arrow leaves each control (mostly the first one tried). A control alone in its scope (a sheet with
+  // one button) has nowhere to go; Back closes it.
+  for (final node in live) {
+    if (live.where((n) => n.nearestScope == node.nearestScope).length == 1) {
+      continue;
+    }
+    var leaves = false;
+    for (final key in arrows) {
+      if (gone(node) || !node.canRequestFocus) break; // rebuilt away
+      if (await press(node, key) != null) {
+        leaves = true;
+        break;
+      }
+    }
+    expect(
+      leaves || gone(node),
+      isTrue,
+      reason: '$where: no arrow leaves ${id(node)}',
+    );
+  }
+  // Reach, until every control Tab saw was reached.
+  // From the first control Tab reached (scrolled away above: built again).
+  final start = live.map(again).nonNulls.first;
+  final reached = {id(start)};
+  // Each entry: a control and the next arrow to try on it. Controls Tab saw go first, depth first; the others wait
+  // in line, all four arrows each, so a long list's Down on and on can't eat the presses (where Tab scrolled a
+  // list, the controls it saw above the view are found by Up from the first row shown).
+  final seen = [(start, 0)];
+  final rest = <(FocusNode, int)>[];
+  // The walk, printed with a miss: which arrow went where, each control with its place on the screen (and an unkeyed
+  // one with the widgets above it), so a jump the wrong way can be read from the CI log alone.
+  final walk = <String>[];
+  String show(FocusNode n) {
+    // Rebuilt away by the arrow it took (a scrolled-off tile): no place to show.
+    if (gone(n)) return '${id(n)} (gone)';
+    final r = n.rect;
+    // toStringAsFixed, not round(): a control not laid out yet has an infinite rect, and round() threw on it.
+    String px(double v) => v.toStringAsFixed(0);
+    final at = '@${px(r.left)},${px(r.top)}-${px(r.right)},${px(r.bottom)}';
+    if (id(n) is! FocusNode) return '${id(n)} $at';
+    final above = <String>[];
+    n.context?.visitAncestorElements((e) {
+      above.add('${e.widget.runtimeType}');
+      return above.length < 8;
+    });
+    return '${id(n)} $at ${above.join('<')}';
+  }
+
+  var presses = 0;
+  // Capped: a long list walks on beyond what Tab saw. A search's poster grid holds about 70 built tiles at 4 arrows
+  // each, so 300 ran out before the field above it; a press costs one frame, so 600 stays well inside the time.
+  while ((seen.isNotEmpty || rest.isNotEmpty) &&
+      presses < 600 &&
+      !reached.containsAll(want)) {
+    final inSeen = seen.isNotEmpty;
+    final (was, next) = inSeen ? seen.removeLast() : rest.removeAt(0);
+    // A control scrolled away and recycled since: the lists back at their top build it again if it sat there (else
+    // the controls only it leads to were never tried: the search field above a long result grid).
+    var node = again(was);
+    if (node == null && next < arrows.length) {
+      await toTop();
+      node = again(was);
+    }
+    if (next == arrows.length || node == null || !node.canRequestFocus) {
+      if (node == null) walk.add('${id(was)} not built');
+      continue;
+    }
+    inSeen ? seen.add((node, next + 1)) : rest.insert(0, (node, next + 1));
+    final to = await press(node, arrows[next]);
+    presses++;
+    walk.add(
+      '${show(node)} ${arrows[next].keyLabel} -> ${to == null ? '-' : show(to)}',
+    );
+    if (to != null && reached.add(id(to))) {
+      (want.contains(id(to)) ? seen : rest).add((to, 0));
+    }
+  }
+  // An unkeyed row of a lazy list (a guide channel to pick) is known only by its node; once the walk scrolled it
+  // away, its node is gone and the row built again has a new one, so it can't be told apart from its neighbours.
+  // The rows around it, keyed or reached again, stand for it.
+  final missed = {
+    for (final x in want.difference(reached))
+      if (x is! FocusNode || !gone(x)) x,
+  };
+  if (missed.isNotEmpty) {
+    final missing = [
+      for (final n in FocusManager.instance.rootScope.descendants)
+        if (!gone(n) && missed.contains(id(n))) show(n),
+    ];
+    // Synchronously: debugPrint throttles, and the end of a long walk was lost when the test failed.
+    debugPrintSynchronously(
+      '$where: $presses presses\n${walk.join('\n')}\nmissed: ${missing.join('; ')}',
+    );
+  }
+  expect(missed, isEmpty, reason: '$where: the arrows never reach $missed');
+  FocusManager.instance.primaryFocus?.unfocus();
+  await settle(tester);
 }
 
 Future<void> screenshot(WidgetTester tester, String name) async {
@@ -339,8 +530,16 @@ void main() {
       expect(find.byKey(const Key('player.panel')), findsNothing);
       expect(find.byType(PlayerScreen), findsOneWidget);
       if (form == 'tv') {
-        // OK: the remote's controls, with Stop among them.
+        // OK on a channel: the guide over the picture (Back closes it); the info key: the remote's controls, with
+        // Stop among them.
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await waitFor(tester, find.byKey(const Key('player.guide')));
+        await checkScreen(tester, form, 'player-guide', size);
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        expect(find.byKey(const Key('player.guide')), findsNothing);
+        // As an Android remote sends it (Linux has no info key to simulate).
+        await tester.sendKeyEvent(LogicalKeyboardKey.info, platform: 'android');
         await waitFor(tester, find.byKey(const Key('player.remote')));
         await checkScreen(tester, form, 'player-remote', size);
       }
@@ -368,6 +567,12 @@ void main() {
       await checkScreen(tester, form, 'search', size);
       await tester.tap(find.byKey(const Key('search.clear')));
       await section('Movies');
+      // TV: rows of posters, one per group (title_rows.dart).
+      if (form == 'tv') {
+        await waitFor(tester, find.byKey(const Key('rows.movie')));
+        await waitFor(tester, find.byType(ItemCard));
+        await checkScreen(tester, form, 'movies-rows', size);
+      }
       await tester.enterText(find.byKey(const Key('search.movies')), 'sport');
       await waitFor(tester, find.byType(ItemCard).hitTestable());
       await checkScreen(tester, form, 'search-movies', size);
@@ -380,15 +585,10 @@ void main() {
       await settle(tester);
       await tester.tap(find.byKey(const Key('search.clear')));
 
-      // The guide grid (the guide imported above) and a programme's sheet.
-      // On TV the guide is a section of its own.
-      if (form == 'tv') {
-        await section('Guide');
-      } else {
-        await section('TV');
-        await tapReady(tester, find.byKey(const Key('tv.guide')));
-        await settle(tester);
-      }
+      // The guide grid (the guide imported above) and a programme's sheet: TV's guide switch, on every form factor.
+      await section('TV');
+      await tapReady(tester, find.byKey(const Key('tv.guide')));
+      await settle(tester);
       final cell = find.byWidgetPredicate(
         (w) =>
             w.key is ValueKey<String> &&

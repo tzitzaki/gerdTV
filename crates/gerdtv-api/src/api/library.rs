@@ -811,6 +811,17 @@ impl Library {
             .collect())
     }
 
+    /// A section's newest titles by the provider's date added (the Android TV rows' "Recently added").
+    pub fn recently_added(&self, kind: ItemKind, limit: u32) -> Result<Vec<ItemInfo>, String> {
+        Ok(self
+            .0
+            .recently_added(to_core(kind), limit as usize)
+            .map_err(err)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
     /// Something started playing: search ranks recently watched items first.
     #[flutter_rust_bridge::frb(sync)]
     pub fn touch_recent(&self, key: String) -> Result<(), String> {

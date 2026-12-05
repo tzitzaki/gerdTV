@@ -2,7 +2,8 @@
 // control must scroll into view. Flutter's text-editing shortcuts take the arrows inside a field, so before the fix the
 // focus stayed in the server field and the rest of the setup form was unreachable. Extended: Left/Right leave a field
 // at the caret's edge (Settings' search had no way back to the menu), and move the caret everywhere else; on a TV
-// the soft keyboard waits for OK instead of covering the screen whenever the D-pad lands on a field.
+// the soft keyboard waits for OK instead of covering the screen whenever the D-pad lands on a field. Extended: a slider
+// takes only Left/Right (Appearance's translucency slider took Up/Down too, and the remote couldn't leave it).
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/theme.dart';
@@ -187,5 +188,51 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pump();
     expect(tester.testTextInput.isVisible, isTrue, reason: 'OK opens it');
+  });
+
+  testWidgets('a slider takes Left/Right; Up/Down move on', (tester) async {
+    var value = 50.0;
+    final below = FocusNode();
+    addTearDown(below.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => Column(
+              children: [
+                TextButton(
+                  key: const Key('above'),
+                  onPressed: () {},
+                  child: const Text('above'),
+                ),
+                DpadSlider(
+                  slider: Slider(
+                    key: const Key('slider'),
+                    max: 100,
+                    divisions: 10,
+                    value: value,
+                    autofocus: true,
+                    onChanged: (v) => setState(() => value = v),
+                  ),
+                ),
+                TextButton(
+                  focusNode: below,
+                  onPressed: () {},
+                  child: const Text('below'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(value, 60);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(value, 60, reason: 'Down does not change it');
+    expect(below.hasFocus, isTrue, reason: 'Down moves to the control below');
   });
 }

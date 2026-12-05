@@ -1,7 +1,11 @@
 // New, because nothing owned the TV layout (TvScope): it starts on Home with the remote in the menu, which widens
-// while focused and narrows once Right goes into the section, Back comes back to it; Search in the menu lands in TV's
-// search field; a group opens with its first item focused; Up/Down never leave a section for the menu (only Left does); Home's Jump in tiles go to their section and its rows show favourites; every sheet slides in from the
-// right on a TV and stays a bottom sheet elsewhere. Before, the TV had the desktop's layout.
+// while focused, pushing the section right (it covered it before), and narrows once Right goes into the section, Back
+// comes back to it; Search in the menu lands in TV's search field; TV (with the guide inside, as elsewhere) is entered
+// on its group picker, Favourites; a group opens with its first item focused and that channel's details beside the list; Up/Down never leave a section for the
+// menu (only Left does); Home's Jump in tiles go into their section (movies and series as rows of posters: Recently added,
+// a row per group) and its rows show favourites; a running stream heads
+// the menu and Home's Jump in as Now playing (the bar under the app is out of the remote's reach); every sheet slides
+// in from the right on a TV and stays a bottom sheet elsewhere; the spot's cross-fade takes a quick back and forth. Before, the TV had the desktop's layout.
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
@@ -88,6 +92,12 @@ class _Library extends Fake implements Library {
   @override
   List<String> recentSearches({required String section, required int limit}) =>
       const [];
+
+  @override
+  Future<List<ItemInfo>> recentlyAdded({
+    required ItemKind kind,
+    required int limit,
+  }) async => [_item('movie:7', ItemKind.movie)];
 }
 
 void main() {
@@ -141,6 +151,11 @@ void main() {
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(focusIn(find.byKey(const Key('tv.menu.home'))), isTrue);
     expect(menuWidth(tester), TvMenu.wide);
+    // Open, the menu pushes Home right instead of lying over it.
+    expect(
+      tester.getTopLeft(find.byType(HomeScreen)).dx,
+      greaterThan(tester.getTopRight(find.byKey(const Key('tv.menu'))).dx),
+    );
     // Home's rows: the favourite channel (the favourite movie is further down, checked last).
     expect(find.byKey(const Key('item.live:1')), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
@@ -179,15 +194,35 @@ void main() {
       tester.widget<BrowseScreen>(find.byType(BrowseScreen)).kind,
       ItemKind.movie,
     );
+    // Movies are rows (Netflix): Favourites, then each group; the jump went into them, on the first poster.
+    final rows = find.byKey(const Key('rows.movie'));
+    expect(rows, findsOneWidget);
+    Finder inRows(Finder f) => find.descendant(of: rows, matching: f);
+    expect(focusIn(rows), isTrue);
+    expect(inRows(find.text('Favourites')), findsOneWidget);
+    expect(inRows(find.byKey(const Key('item.movie:1'))), findsOneWidget);
+    // The rows below are built as they come into view.
+    Future<void> reach(Finder f) => tester.scrollUntilVisible(
+      inRows(f),
+      200,
+      scrollable: inRows(find.byType(Scrollable)).first,
+    );
+    expect(inRows(find.text('Recently added')), findsOneWidget);
+    await reach(find.byKey(const Key('item.movie:7')));
+    await reach(find.text('Group'));
+    await reach(find.byKey(const Key('item.live:1')));
   });
 
   testWidgets('Down on the last row stays in the list, Left goes to the menu', (
     tester,
   ) async {
     await pump(tester);
+    expect(find.byKey(const Key('tv.menu.guide')), findsNothing);
     await tester.tap(find.byKey(const Key('tv.menu.tv')));
     await tester.pumpAndSettle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    // TV is entered on its group picker: Favourites, not opened.
+    expect(focusIn(find.byKey(const Key('browse.favourites'))), isTrue);
+    expect(find.byType(BrowseScreen), findsOneWidget);
     for (var i = 0; i < 4; i++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     }
@@ -201,6 +236,73 @@ void main() {
     await tester.tap(find.text('Group'));
     await tester.pumpAndSettle();
     expect(focusIn(find.byKey(const Key('item.live:1'))), isTrue);
+    // Beside the list, the focused channel's details (TiviMate); they follow the focus.
+    final details = find.byKey(const Key('channels.details'));
+    expect(
+      find.descendant(of: details, matching: find.text('Item live:1')),
+      findsOneWidget,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: details, matching: find.text('Item live:2')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a running stream heads the menu and Home as Now playing', (
+    tester,
+  ) async {
+    final session = await pump(tester);
+    expect(find.byKey(const Key('tv.menu.playing')), findsNothing);
+    session.nowPlaying.value = _item('live:2', ItemKind.live);
+    await tester.pumpAndSettle();
+    // Coming in above, it leaves the focus on Home's entry.
+    expect(focusIn(find.byKey(const Key('tv.menu.home'))), isTrue);
+    expect(find.byKey(const Key('tv.menu.playing')), findsOneWidget);
+    expect(find.byKey(const Key('home.jump.playing')), findsOneWidget);
+    // Back on the menu still lands on the section shown, not on Now playing above it.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('home.jump.playing'))), isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('tv.menu.home'))), isTrue);
+    // Stopping cancels the media card's programme timer (5 min while the guide has nothing).
+    session.nowPlaying.value = null;
+    await tester.pump();
+  });
+
+  testWidgets('the spot survives a quick back and forth along a row', (
+    tester,
+  ) async {
+    // Right, Left faster than the cross-fade: the item comes back while its last copy still fades out.
+    final spot = ValueNotifier<ItemInfo?>(null);
+    addTearDown(spot.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: Stack(
+            children: [
+              Positioned.fill(child: SpotBackdrop(spot: spot)),
+              SpotHeader(spot: spot, greet: false),
+            ],
+          ),
+        ),
+      ),
+    );
+    spot.value = _item('movie:1', ItemKind.movie);
+    await tester.pumpAndSettle();
+    for (final k in ['movie:2', 'movie:1', 'movie:2', 'movie:1']) {
+      spot.value = _item(k, ItemKind.movie);
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    expect(tester.takeException(), isNull);
+    expect(find.text('Item movie:1'), findsWidgets);
+    await tester.pumpAndSettle();
+    expect(find.text('Item movie:1'), findsOneWidget);
+    expect(find.text('Item movie:2'), findsNothing);
   });
 
   for (final tv in [true, false]) {

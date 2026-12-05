@@ -2,7 +2,8 @@
 // be watched (above the description, which can be long), and the description. Running: Watch (live) and, on catch-up
 // channels, From the start. Past: Watch from the archive when the channel has one that reaches back far enough, else
 // the channel live. Future: the channel live, and Remind me (a notification 5 minutes before the start; Reminders).
-// Whether the archive reaches is the core's decision (Library.catchupUrl).
+// Whether the archive reaches is the core's decision (Library.catchupUrl). From the player's guide overlay ([played])
+// the stream starts in the open player instead of opening another one.
 
 import 'package:material_ui/material_ui.dart';
 
@@ -15,12 +16,23 @@ import 'browse_screen.dart';
 import 'player_screen.dart';
 import 'programme_text.dart';
 
+/// A channel started in the open player (its guide overlay): its list becomes the one Up/Down zap through.
+Future<void> playHere(
+  Session session,
+  ItemInfo channel,
+  List<ItemInfo> channels,
+) async {
+  session.zapList = List.of(channels);
+  await session.play(channel);
+}
+
 Future<void> showProgrammeSheet(
   BuildContext context,
   Session session,
   ProgrammeInfo p,
   ItemInfo channel, {
   List<ItemInfo>? channels,
+  VoidCallback? played,
 }) async {
   final l10n = AppLocalizations.of(context);
   final locale = Localizations.localeOf(context).toLanguageTag();
@@ -52,14 +64,20 @@ Future<void> showProgrammeSheet(
       );
   if (!context.mounted) return;
 
-  void live(BuildContext sheet) {
+  Future<void> live(BuildContext sheet) async {
     Navigator.of(sheet).pop();
+    if (played != null) {
+      await playHere(session, channel, channels ?? [channel]);
+      played();
+      return;
+    }
     openItem(context, session, channel, channels: channels);
   }
 
   Future<void> fromArchive(BuildContext sheet) async {
     Navigator.of(sheet).pop();
     if (!await session.playCatchup(channel, p) || !context.mounted) return;
+    if (played != null) return played();
     await Navigator.of(context)
         .push(PlayerScreen.route(session, session.nowPlaying.value!));
   }

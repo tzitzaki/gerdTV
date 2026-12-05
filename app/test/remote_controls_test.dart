@@ -2,7 +2,8 @@
 // subtitles, more, Stop) come up on OK with the first one focused, Left/Right walk them, Up and Down leave them (Down
 // to the channel list), and they hide by themselves after a while without a key unless paused. Before, the top
 // bar's buttons were out of the D-pad's reach on Android TV. And a typed number picks the channel with that number,
-// else the one at that place in the list.
+// else the one at that place in the list. Extended: on TV Back twice quickly switches to the channel before, a single
+// Back leaves once the beat passed (owner decision).
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
@@ -101,4 +102,24 @@ void main() {
     expect(channelByNumber(numbered, 4), isNull);
     expect(channelByNumber(numbered, 0), isNull);
   });
+
+  testWidgets(
+    'Back twice quickly: the channel before; once: leave after the beat',
+    (tester) async {
+      final log = <String>[];
+      final back = BackTwice(
+        onTwice: () => log.add('before'),
+        onOnce: () => log.add('leave'),
+      );
+      expect(back.press(), isTrue); // the first: the hint shows
+      await tester.pump(BackTwice.window ~/ 2);
+      expect(back.press(), isFalse);
+      expect(log, ['before']);
+      await tester.pump(BackTwice.window * 2);
+      expect(log, ['before']); // the second Back cancelled the leave
+      expect(back.press(), isTrue);
+      await tester.pump(BackTwice.window);
+      expect(log, ['before', 'leave']);
+    },
+  );
 }

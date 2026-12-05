@@ -9,6 +9,7 @@
 // stale value usually means its widget read the value once in initState instead of in build.
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
@@ -488,6 +489,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     lib.setSetting(
                       key: playerGesturesSetting,
                       value: on ? 'on' : 'off',
+                    );
+                    setState(() {});
+                  },
+                ),
+              ),
+            ),
+          if (lib != null)
+            SettingsEntry(
+              id: 'startLastChannel',
+              section: l10n.settingsPlayer,
+              title: l10n.startLastChannel,
+              keywords: l10n.lastChannel,
+              build: (_) => StatefulBuilder(
+                builder: (context, setState) => SwitchListTile(
+                  key: const Key('settings.startLastChannel'),
+                  title: Text(l10n.startLastChannel),
+                  subtitle: Text(l10n.startLastChannelHint),
+                  value:
+                      lib.setting(key: Session.settingStartLastChannel) == '1',
+                  onChanged: (on) {
+                    lib.setSetting(
+                      key: Session.settingStartLastChannel,
+                      value: on ? '1' : '0',
                     );
                     setState(() {});
                   },
@@ -1058,40 +1082,61 @@ class _SettingsCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            InkWell(
-              key: Key('settings.section.$title'),
-              onTap: onToggle,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  Tokens.space * 2,
-                  Tokens.space,
-                  Tokens.space,
-                  Tokens.space,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: open ? scheme.primary : null,
+            // Right on the header goes to its actions (the provider's menu). They lie inside the header's width, so
+            // directional focus, which looks only beyond its right edge, never found them on a remote. Only while
+            // the header itself has the focus (its node is this Focus's child; the actions' nodes sit deeper).
+            Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: (node, e) {
+                if (actions == null ||
+                    e is! KeyDownEvent ||
+                    e.logicalKey != LogicalKeyboardKey.arrowRight) {
+                  return KeyEventResult.ignored;
+                }
+                final header = node.children
+                    .where((c) => c.hasPrimaryFocus)
+                    .firstOrNull;
+                final first = header?.traversalDescendants.firstOrNull;
+                if (first == null) return KeyEventResult.ignored;
+                first.requestFocus();
+                return KeyEventResult.handled;
+              },
+              child: InkWell(
+                key: Key('settings.section.$title'),
+                onTap: onToggle,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    Tokens.space * 2,
+                    Tokens.space,
+                    Tokens.space,
+                    Tokens.space,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: open ? scheme.primary : null,
+                          ),
                         ),
                       ),
-                    ),
-                    ?actions,
-                    // Keeps the header's height when there's no arrow (search results).
-                    SizedBox(
-                      height: 40,
-                      width: onToggle == null ? 0 : 40,
-                      child: onToggle == null
-                          ? null
-                          : AnimatedRotation(
-                              turns: open ? 0.5 : 0,
-                              duration: motion,
-                              child: const Icon(Icons.expand_more),
-                            ),
-                    ),
-                  ],
+                      ?actions,
+                      // Keeps the header's height when there's no arrow (search results).
+                      SizedBox(
+                        height: 40,
+                        width: onToggle == null ? 0 : 40,
+                        child: onToggle == null
+                            ? null
+                            : AnimatedRotation(
+                                turns: open ? 0.5 : 0,
+                                duration: motion,
+                                child: const Icon(Icons.expand_more),
+                              ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1310,13 +1355,15 @@ class _OverlaySettings extends StatelessWidget {
       valueListenable: session.overlayTranslucency,
       builder: (context, percent, _) => ListTile(
         title: Text(l10n.settingsOverlay),
-        subtitle: Slider(
-          key: const Key('settings.overlay'),
-          max: Session.maxOverlayTranslucency.toDouble(),
-          divisions: Session.maxOverlayTranslucency ~/ 10,
-          label: '$percent %',
-          value: percent.toDouble(),
-          onChanged: (v) => session.setOverlayTranslucency(v.round()),
+        subtitle: DpadSlider(
+          slider: Slider(
+            key: const Key('settings.overlay'),
+            max: Session.maxOverlayTranslucency.toDouble(),
+            divisions: Session.maxOverlayTranslucency ~/ 10,
+            label: '$percent %',
+            value: percent.toDouble(),
+            onChanged: (v) => session.setOverlayTranslucency(v.round()),
+          ),
         ),
         trailing: Text('$percent %'),
       ),

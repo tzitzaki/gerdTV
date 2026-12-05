@@ -4,6 +4,9 @@
 // favourite). The groups start with Favourites (while TV has any;
 // the guide opens on it), then the Live section's groups. Jumps: Now, 20:15, and a day from 2 back to the kept days ahead. Keyboard and remote move between cells.
 // Rows load in pages of 50 channels as they come into view; a page holds the whole day for its channels.
+// On TV the focused programme's details sit above the grid (title, time, how far it got, what it's about), as in
+// TiviMate. The player's guide overlay (OK on a live channel, TV) is this screen with [GuideScreen.played]: the groups
+// as a list one step Left, opened on the playing channel's running programme, and a running programme plays here.
 // Debugging: an empty grid means no guide match for the group (Settings → Guide lists the unmatched channels).
 
 import 'dart:async';
@@ -22,10 +25,32 @@ import 'section_search.dart';
 import 'list_modes.dart';
 import 'logo.dart';
 import 'programme_sheet.dart';
+import 'programme_text.dart';
 
 class GuideScreen extends StatefulWidget {
-  const GuideScreen({super.key, required this.session, this.group});
+  const GuideScreen({
+    super.key,
+    required this.session,
+    this.group,
+    this.entry,
+    this.start,
+    this.played,
+    this.picture,
+  });
   final Session session;
+
+  /// The player's guide overlay: opens on this channel (its group, its running programme focused).
+  final ItemInfo? start;
+
+  /// The player's guide overlay: a stream started from here plays in the open player; then this runs (it closes the
+  /// overlay). Null: the Guide section, which opens the player.
+  final VoidCallback? played;
+
+  /// The player's guide overlay: the room the picture takes at the top right, beside the details.
+  final Size? picture;
+
+  /// The group picker's focus: where a remote enters the section (shell.dart), on Favourites by default, not opened.
+  final FocusNode? entry;
 
   /// Told the shown group, for the search's "only this group" chip.
   final ValueNotifier<CategoryInfo?>? group;
@@ -60,6 +85,16 @@ class _GuideScreenState extends State<GuideScreen> {
   Timer? _tick;
   int _guideSeen = 0;
 
+  /// TV: the programme (and its channel) whose details show above the grid: the focused one.
+  (ProgrammeInfo?, ItemInfo)? _focused;
+
+  /// [GuideScreen.start]'s row, and the node its running programme (else its name) gets until it had the focus once.
+  int? _startRow;
+  final _startNode = FocusNode();
+  bool _started = false;
+
+  bool get _overlay => widget.played != null;
+
   static DateTime _today() {
     final n = DateTime.now();
     return DateTime(n.year, n.month, n.day);
@@ -72,6 +107,9 @@ class _GuideScreenState extends State<GuideScreen> {
 
   double _pxPerMin(BuildContext c) =>
       MediaQuery.sizeOf(c).width < Tokens.wideLayout ? 3 : 4;
+
+  double _rowHeight(BuildContext c) =>
+      MediaQuery.sizeOf(c).width < Tokens.wideLayout ? 56 : 64;
 
   @override
   void initState() {
@@ -96,6 +134,7 @@ class _GuideScreenState extends State<GuideScreen> {
     for (final c in [_h, _ruler, _v, _column]) {
       c.dispose();
     }
+    _startNode.dispose();
     super.dispose();
   }
 
@@ -154,8 +193,15 @@ class _GuideScreenState extends State<GuideScreen> {
     final stay = keep != null && all.contains(keep);
     // A provider group that stays keeps its loaded rows; only the dropdown's list changed.
     if (stay) return;
+    // The overlay opens where the playing channel is: Favourites for a favourite, else its own group.
+    final start = widget.start;
+    final startGroup = start == null || keep != null || favourites
+        ? null
+        : fav != null && widget.session.favourites.contains(start.key)
+        ? fav
+        : groups.where((g) => g.id == start.category).firstOrNull;
     await _selectGroup(
-      favourites && fav != null ? fav : all.first,
+      startGroup ?? (favourites && fav != null ? fav : all.first),
       keepTime: keep != null || favourites,
     );
   }
@@ -200,6 +246,24 @@ class _GuideScreenState extends State<GuideScreen> {
     // Favourites spans groups: the search's group chip has nothing to limit to (as in the lists).
     widget.group?.value = identical(g, _favourites) ? null : g;
     if (_v.hasClients) _v.jumpTo(0);
+    final start = widget.start;
+    if (start != null && !_started) {
+      final i = items.indexWhere((c) => c.key == start.key);
+      _startRow = i < 0 ? null : i;
+      // A row above it stays in view, so it doesn't sit on the edge.
+      if (i > 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_v.hasClients) {
+            _v.jumpTo(
+              ((i - 1) * _rowHeight(context)).clamp(
+                0,
+                _v.position.maxScrollExtent,
+              ),
+            );
+          }
+        });
+      }
+    }
     if (keepTime) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToStart());
   }
@@ -252,14 +316,45 @@ class _GuideScreenState extends State<GuideScreen> {
     return null;
   }
 
-  Future<void> _openProgramme(ProgrammeInfo p, ItemInfo channel) =>
-      showProgrammeSheet(
-        context,
-        widget.session,
-        p,
-        channel,
-        channels: _channels,
-      );
+  /// A cell's OK: in the overlay a running programme plays at once (TiviMate), anything else opens its sheet.
+  Future<void> _openProgramme(ProgrammeInfo p, ItemInfo channel) async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final played = widget.played;
+    if (played != null && p.start <= now && now < p.stop) {
+      await playHere(widget.session, channel, _channels);
+      played();
+      return;
+    }
+    await showProgrammeSheet(
+      context,
+      widget.session,
+      p,
+      channel,
+      channels: _channels,
+      played: played,
+    );
+  }
+
+  /// The start row's node goes to its running programme, else to its name; asked for once its row is there.
+  bool _startOnCell(GuideRow? row, int now) =>
+      row?.programmes.any((p) => p.start <= now && now < p.stop) ?? false;
+
+  (ProgrammeInfo?, ItemInfo)? _firstRunning(int now) {
+    if (_channels.isEmpty) return null;
+    final running = _pages[0]?.firstOrNull?.programmes.where(
+      (p) => p.start <= now && now < p.stop,
+    );
+    return (running?.firstOrNull, _channels.first);
+  }
+
+  void _focusStart() {
+    if (_started) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_started || !mounted || _startNode.context == null) return;
+      _started = true;
+      _startNode.requestFocus();
+    });
+  }
 
   String _dayLabel(AppLocalizations l10n, String locale, DateTime d) {
     final diff = d.difference(_today()).inDays;
@@ -278,7 +373,8 @@ class _GuideScreenState extends State<GuideScreen> {
     final px = _pxPerMin(context);
     final narrow = MediaQuery.sizeOf(context).width < Tokens.wideLayout;
     final columnWidth = narrow ? 112.0 : 200.0;
-    final rowHeight = narrow ? 56.0 : 64.0;
+    final rowHeight = _rowHeight(context);
+    final tv = TvScope.of(context);
     final width = (_to - _from) / 60 * px;
     final days = guideDays(DateTime.now(), ahead: Session.guideDaysAhead);
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
@@ -294,6 +390,7 @@ class _GuideScreenState extends State<GuideScreen> {
             flex: 3,
             child: DropdownButton<CategoryInfo>(
               key: const Key('guide.group'),
+              focusNode: widget.entry,
               value: _group,
               isExpanded: true,
               items: [
@@ -428,14 +525,29 @@ class _GuideScreenState extends State<GuideScreen> {
             onFavourite: () => widget.session.toggleFavourite(c),
             extra: itemMenu(this.context, widget.session, c),
           );
+          // Only once its row is there: the node moving from the name to the cell would drop the focus.
+          final row = _row(i);
+          final start =
+              i == _startRow && row != null && !_startOnCell(row, now);
+          if (start) _focusStart();
           return FocusRing(
             colour: Theme.of(context).colorScheme.onSurface,
             child: InkWell(
               key: Key('guide.channel.${c.key}'),
+              focusNode: start ? _startNode : null,
               focusColor: Colors.transparent,
               hoverColor: Colors.transparent,
-              onTap: menu,
+              // The overlay: the channel plays at once; its menu stays on hold.
+              onTap: _overlay
+                  ? () async {
+                      await playHere(widget.session, c, _channels);
+                      widget.played?.call();
+                    }
+                  : menu,
               onLongPress: menu,
+              onFocusChange: (f) {
+                if (f && tv) setState(() => _focused = (null, c));
+              },
               child: Row(
                 children: [
                   Logo(
@@ -471,15 +583,24 @@ class _GuideScreenState extends State<GuideScreen> {
               controller: _v,
               itemExtent: rowHeight,
               itemCount: _channels.length,
-              itemBuilder: (context, i) => _GuideRowView(
-                scroll: _h,
-                programmes: _row(i)?.programmes ?? const [],
-                from: _from,
-                to: _to,
-                pxPerMin: px,
-                now: now,
-                onOpen: (p) => _openProgramme(p, _channels[i]),
-              ),
+              itemBuilder: (context, i) {
+                final row = _row(i);
+                final start = i == _startRow && _startOnCell(row, now);
+                if (start) _focusStart();
+                return _GuideRowView(
+                  scroll: _h,
+                  programmes: row?.programmes ?? const [],
+                  from: _from,
+                  to: _to,
+                  pxPerMin: px,
+                  now: now,
+                  onOpen: (p) => _openProgramme(p, _channels[i]),
+                  runningNode: start ? _startNode : null,
+                  onFocus: tv
+                      ? (p) => setState(() => _focused = (p, _channels[i]))
+                      : null,
+                );
+              },
             ),
             // The now line: the accent with a 1 px surface-coloured edge on each side. It always crosses the running
             // programmes, whose fill (the accent's container) can be as light or dark as the accent itself (1.3:1 on
@@ -506,30 +627,83 @@ class _GuideScreenState extends State<GuideScreen> {
       ),
     );
 
+    // The overlay: the groups as a list left of the channels (one step Left, TiviMate), instead of the pickers.
+    final groups = SizedBox(
+      width: 160,
+      child: ListView(
+        children: [
+          for (final g in _groups)
+            ListTile(
+              key: Key('guide.groups.${g.id}'),
+              dense: true,
+              selected: identical(g, _group),
+              leading: identical(g, _favourites)
+                  ? const Icon(Icons.star, size: 18)
+                  : null,
+              title: Text(g.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              onTap: () => _selectGroup(g),
+            ),
+        ],
+      ),
+    );
+    final picture = widget.picture;
     return Padding(
       padding: const EdgeInsets.all(Tokens.space),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Wide windows: the pickers stop at a readable width instead of stretching across.
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
-              child: controls,
+          if (tv)
+            SizedBox(
+              height: picture?.height ?? 132,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: GuideDetails(
+                      // Before anything has the focus: the first channel's running programme, not an empty band.
+                      focused: _focused ?? _firstRunning(now),
+                      locale: locale,
+                      now: now,
+                    ),
+                  ),
+                  if (picture != null)
+                    SizedBox(width: picture.width + Tokens.space * 2),
+                ],
+              ),
             ),
-          ),
+          // Wide windows: the pickers stop at a readable width instead of stretching across.
+          if (!_overlay)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: controls,
+              ),
+            ),
           const SizedBox(height: Tokens.space),
-          ruler,
           Expanded(
-            child: _channels.isEmpty
-                ? Center(child: Text(l10n.guideEmpty))
-                : Row(
+            child: Row(
+              children: [
+                if (_overlay) groups,
+                Expanded(
+                  child: Column(
                     children: [
-                      column,
-                      Expanded(child: body),
+                      ruler,
+                      Expanded(
+                        child: _channels.isEmpty
+                            ? Center(child: Text(l10n.guideEmpty))
+                            : Row(
+                                children: [
+                                  column,
+                                  Expanded(child: body),
+                                ],
+                              ),
+                      ),
                     ],
                   ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -548,12 +722,18 @@ class _GuideRowView extends StatelessWidget {
     required this.pxPerMin,
     required this.now,
     required this.onOpen,
+    this.runningNode,
+    this.onFocus,
   });
   final ScrollController scroll;
   final List<ProgrammeInfo> programmes;
   final int from, to, now;
   final double pxPerMin;
   final void Function(ProgrammeInfo) onOpen;
+
+  /// The running programme's node (the overlay's start), and who hears which cell has the focus (TV's details).
+  final FocusNode? runningNode;
+  final void Function(ProgrammeInfo)? onFocus;
 
   /// On air now: drawn on the accent's container colour.
   bool _running(ProgrammeInfo p) => p.start <= now && now < p.stop;
@@ -595,6 +775,10 @@ class _GuideRowView extends StatelessWidget {
                       borderRadius: BorderRadius.circular(Tokens.radius / 2),
                       child: InkWell(
                         key: Key('guide.cell.${p.id}'),
+                        focusNode: _running(p) ? runningNode : null,
+                        onFocusChange: (f) {
+                          if (f) onFocus?.call(p);
+                        },
                         borderRadius: BorderRadius.circular(Tokens.radius / 2),
                         focusColor: Colors.transparent,
                         hoverColor: Colors.transparent,
@@ -630,6 +814,91 @@ class _GuideRowView extends StatelessWidget {
               ),
         ],
       ),
+    );
+  }
+}
+
+/// TV: the focused programme above the grid (TiviMate): its channel, title, time, how far it got and what it's about;
+/// a focused channel name shows just the channel. Nothing focused yet: an empty band of the same height.
+class GuideDetails extends StatelessWidget {
+  const GuideDetails({
+    super.key,
+    required this.focused,
+    required this.locale,
+    required this.now,
+  });
+  final (ProgrammeInfo?, ItemInfo)? focused;
+  final String locale;
+  final int now;
+
+  @override
+  Widget build(BuildContext context) {
+    final (p, channel) = focused ?? (null, null);
+    if (channel == null) return const SizedBox.shrink();
+    final l10n = AppLocalizations.of(context);
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final running = p != null && p.start <= now && now < p.stop;
+    return Column(
+      key: const Key('guide.details'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Logo(url: channel.logo, size: 28, icon: kindIcon(channel.kind)),
+            const SizedBox(width: Tokens.space),
+            Flexible(
+              child: Text(
+                [
+                  if (channel.number case final n?) '$n',
+                  channel.name,
+                ].join('  '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.titleSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (p != null) ...[
+          const SizedBox(height: Tokens.space / 2),
+          Text(
+            p.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: text.titleLarge,
+          ),
+          Row(
+            children: [
+              Text(
+                programmeWhen(l10n, locale, p),
+                style: text.bodyMedium?.copyWith(color: scheme.primary),
+              ),
+              if (running) ...[
+                const SizedBox(width: Tokens.space),
+                SizedBox(
+                  width: 96,
+                  child: LinearProgressIndicator(
+                    value: (now - p.start) / (p.stop - p.start),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (p.desc.isNotEmpty)
+            Flexible(
+              child: Text(
+                p.desc,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: text.bodyMedium,
+              ),
+            ),
+        ],
+      ],
     );
   }
 }

@@ -199,7 +199,8 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "setFloating" -> {
-                        floating = call.argument<Boolean>("on") ?: false
+                        // A TV plays only in front (owner decision): no picture-in-picture there.
+                        floating = !isTv() && (call.argument<Boolean>("on") ?: false)
                         updatePipParams()
                         result.success(null)
                     }
