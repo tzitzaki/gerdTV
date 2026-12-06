@@ -89,6 +89,35 @@ ListSort groupSort(Session session, ItemKind kind) =>
 
 /// The groups' sort, beside the section's search field (owner decision: no row of its own above the groups). A pick
 /// is stored and every list reloads (Session.groupsChanged), so the BrowseScreen below shows the new order.
+/// Surprise me, beside the groups' sort: a random pick of the section (a movie or series not watched or started,
+/// leaning to the better rated; a channel, a favourite when there are any: db::surprise in the core), opened as a
+/// tap on it would. Nothing to pick (all watched, or hidden): a short note.
+class SurpriseButton extends StatelessWidget {
+  const SurpriseButton({super.key, required this.session, required this.kind});
+  final Session session;
+  final ItemKind kind;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return IconButton(
+      key: Key('surprise.${kind.name}'),
+      tooltip: l10n.surpriseMe,
+      icon: Icon(Icons.casino_outlined, semanticLabel: l10n.surpriseMe),
+      onPressed: () async {
+        final pick = await session.library!.surprise(kind: kind);
+        if (!context.mounted) return;
+        if (pick == null) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(l10n.surpriseNone)));
+        } else {
+          openItem(context, session, pick);
+        }
+      },
+    );
+  }
+}
+
 class GroupSortButton extends StatelessWidget {
   const GroupSortButton({super.key, required this.session, required this.kind});
   final Session session;

@@ -300,13 +300,18 @@ class _ShellState extends State<Shell> {
     child: Focus(focusNode: _contentFocus, child: child),
   );
 
-  /// Beside the search field: on TV the list/guide switch, and with the lists the groups' sort.
+  /// Beside the search field: on TV the list/guide switch, and with the lists Surprise me and the groups' sort.
   Widget? _actions(ItemKind? sortKind) {
-    final sort = sortKind == null
+    final lists = sortKind == null
+        ? const <Widget>[]
+        : [
+            SurpriseButton(session: widget.session, kind: sortKind),
+            GroupSortButton(session: widget.session, kind: sortKind),
+          ];
+    final all = [if (_page == ShellPage.tv) _tvView(), ...lists];
+    return all.isEmpty
         ? null
-        : GroupSortButton(session: widget.session, kind: sortKind);
-    if (_page != ShellPage.tv) return sort;
-    return Row(mainAxisSize: MainAxisSize.min, children: [_tvView(), ?sort]);
+        : Row(mainAxisSize: MainAxisSize.min, children: all);
   }
 
   /// TV: the channel lists or the guide.

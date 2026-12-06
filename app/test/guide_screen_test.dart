@@ -4,7 +4,7 @@
 // favourites' programmes, and an unstarred channel leaves it; extended: the running cell's title keeps AA contrast on
 // its fill in every theme; extended: a focused cell shows its ring (3:1 to the fill) and no tint; extended: the
 // player's guide overlay (TV) opens on the playing channel's running programme with its details above the grid, and
-// the groups are one step Left.
+// the groups are one step Left; extended: Surprise me beside the groups' sort opens its pick or says there is none.
 import 'dart:async';
 
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -12,6 +12,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/screens/browse_screen.dart';
+import 'package:gerdtv/screens/details_screen.dart' show MovieScreen;
 import 'package:gerdtv/screens/guide_screen.dart';
 import 'package:gerdtv/screens/list_modes.dart';
 import 'package:gerdtv/services/session.dart';
@@ -100,6 +101,22 @@ class _Library implements Library {
     return refreshes.last.future;
   }
 
+  /// Surprise me's pick (null: nothing left).
+  ItemInfo? pick;
+
+  @override
+  Future<ItemInfo?> surprise({required ItemKind kind}) async => pick;
+
+  @override
+  Future<ItemDetails> details({required String key, String? tmdbKey}) async =>
+      throw 'no panel';
+
+  @override
+  Future<List<ItemInfo>> similar({required String key}) async => const [];
+
+  @override
+  List<String> watchedKeys() => const [];
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -161,6 +178,40 @@ void main() {
     await tester.pumpAndSettle();
     expect(lib.settings[sortSetting(ItemKind.movie, groups: true)], 'name_asc');
     expect(session.generation, greaterThan(before));
+  });
+
+  // Surprise me, beside it: the pick opens as a tap would (a movie its page); nothing to pick says so.
+  testWidgets('surprise me opens the pick or says there is none', (
+    tester,
+  ) async {
+    final lib = _Library();
+    final session = Session(appDir: 'unused')..library = lib;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: SurpriseButton(session: session, kind: ItemKind.movie),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('surprise.movie')));
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing left to pick here'), findsOneWidget);
+    lib.pick = const ItemInfo(
+      key: 'movie:9',
+      kind: ItemKind.movie,
+      name: 'A surprise',
+      category: 'g',
+      logo: '',
+      archiveDays: 0,
+      group: '',
+    );
+    await tester.tap(find.byKey(const Key('surprise.movie')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(MovieScreen), findsOneWidget);
+    expect(find.text('A surprise'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('a running title sticks to the left edge of the view', (

@@ -395,6 +395,8 @@
   "subtitlesLoginHint": "Optional: die täglichen Downloads deines OpenSubtitles-Kontos statt der 5 des Schlüssels.",
   "subtitlesNone": "Nichts gefunden.",
   "subtitlesTranslated": "maschinell übersetzt",
+  "surpriseMe": "Überrasch mich",
+  "surpriseNone": "Hier gibt es nichts mehr zu entdecken",
   "syncFailed": "Aktualisierung fehlgeschlagen: {message}",
   "syncing": "Katalog wird aktualisiert…",
   "themeBlack": "Reines Schwarz",

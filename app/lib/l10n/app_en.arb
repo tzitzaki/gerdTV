@@ -714,6 +714,14 @@
   "subtitlesLoginHint": "Optional: your OpenSubtitles account's daily downloads instead of the key's 5.",
   "subtitlesNone": "Nothing found.",
   "subtitlesTranslated": "machine-translated",
+  "surpriseMe": "Surprise me",
+  "@surpriseMe": {
+    "description": "Button beside a section's sort: opens a random pick (unwatched titles, or a channel)."
+  },
+  "surpriseNone": "Nothing left to pick here",
+  "@surpriseNone": {
+    "description": "Note when Surprise me finds nothing (all watched or hidden)."
+  },
   "syncFailed": "Update failed: {message}",
   "@syncFailed": {
     "placeholders": {
