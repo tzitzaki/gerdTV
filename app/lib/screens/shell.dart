@@ -31,8 +31,7 @@ import 'recordings_screen.dart';
 import 'settings_screen.dart';
 import 'tv_menu.dart';
 
-/// A section of the navigation. Home and Guide are sections only in the TV layout (elsewhere TV switches to the
-/// guide beside its search field).
+/// A section of the navigation (the guide is TV's switch beside its search field).
 enum ShellPage { home, tv, movies, series, premiumize, settings }
 
 /// How long "Press Back again to exit" waits for the second Back (Android).
@@ -41,17 +40,17 @@ const exitBackWindow = Duration(seconds: 2);
 /// Profile setting: TV shows the guide grid ("guide") or the channel lists (default).
 const tvViewSetting = 'tv_view';
 
-/// The sections shown: TV, Movies and Series only with a provider (Home too in the [tv] layout),
-/// Premiumize only while an account is linked.
+/// The sections shown: Home, TV, Movies and Series only with a provider, Premiumize only while an account is linked.
 List<ShellPage> shellPages({
   required bool provider,
   required bool premiumize,
-  bool tv = false,
 }) => [
   for (final p in ShellPage.values)
     if (switch (p) {
-      ShellPage.home => provider && tv,
-      ShellPage.tv || ShellPage.movies || ShellPage.series => provider,
+      ShellPage.home ||
+      ShellPage.tv ||
+      ShellPage.movies ||
+      ShellPage.series => provider,
       ShellPage.premiumize => premiumize,
       ShellPage.settings => true,
     })
@@ -67,8 +66,8 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> {
-  /// By name, not by index: linking or unlinking Premiumize (in Settings) moves the indexes. Home to start with,
-  /// which outside the TV layout isn't shown, so the first section there is takes its place (build).
+  /// By name, not by index: linking or unlinking Premiumize (in Settings) moves the indexes. Home to start with
+  /// (without a provider Settings takes its place, build).
   ShellPage _page = ShellPage.home;
 
   /// The TV layout (TvScope), as of the last build.
@@ -217,7 +216,6 @@ class _ShellState extends State<Shell> {
     final pages = shellPages(
       provider: widget.session.hasProvider,
       premiumize: widget.session.premiumizeToken != null,
-      tv: _tv,
     );
     // The TV menu has Search (and Now playing while a stream runs) above the sections.
     final i = (pages.indexOf(_page) + targets.length - pages.length).clamp(
@@ -475,7 +473,6 @@ class _ShellState extends State<Shell> {
     final pages = shellPages(
       provider: s.hasProvider,
       premiumize: s.premiumizeToken != null,
-      tv: _tv,
     );
     // Unlinked while shown (another profile), or no provider: the first section there is.
     if (!pages.contains(_page)) _page = pages.first;

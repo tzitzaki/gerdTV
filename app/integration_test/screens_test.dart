@@ -448,18 +448,20 @@ void main() {
         await settle(tester);
       }
 
+      // Every form factor starts on Home: on TV with its menu along the left edge and Jump in, elsewhere beside the
+      // rail or above the bottom bar.
       if (form == 'tv') {
-        // The TV layout starts on Home, its menu along the left edge.
         await waitFor(tester, find.byKey(const Key('tv.menu')));
         await waitFor(tester, find.byKey(const Key('home.jump.tv')));
-        await checkScreen(tester, form, 'home', size);
-        await section('TV');
       } else {
         await waitFor(
           tester,
           find.byType(rail ? NavigationRail : NavigationBar),
         );
+        await waitFor(tester, find.byKey(const Key('home.greeting')));
       }
+      await checkScreen(tester, form, 'home', size);
+      await section('TV');
       await waitFor(tester, find.byType(ListTile));
       await checkScreen(tester, form, 'live', size);
       // The logo: at the rail's top, or where there is no rail, left of the section's search field.

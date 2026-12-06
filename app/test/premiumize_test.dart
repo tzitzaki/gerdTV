@@ -62,6 +62,7 @@ void main() {
     expect(session.premiumizeToken, 'good-key');
     // Linked, it is a section of its own after Series.
     expect(shellPages(provider: true, premiumize: true).map((p) => p.name), [
+      'home',
       'tv',
       'movies',
       'series',

@@ -1,6 +1,8 @@
-// Home, the TV layout's first section (docs/DESIGN.md, form factors; SPEC "Home"): a greeting with the time, the
-// focused item big over a blurred picture of it, then rows the remote walks: Jump in (TV, Movies, Series),
-// Continue watching, Favourite channels (with what's on), Recently watched channels, Favourite movies and series.
+// Home, the first section with a provider (docs/DESIGN.md, form factors; SPEC "Home"): a greeting with the time, then
+// rows: Continue watching, Favourite channels (with what's on), Recently watched channels, Favourite movies and
+// series. In the TV layout also the focused item big over a blurred picture of it and Jump in (TV, Movies, Series)
+// first, the remote's way to the sections; phones and desktop have their bottom bar or rail for that, and no focus
+// to follow, so neither shows there.
 // Rows that would be empty don't show; with none at all, a hint says how favourites get here. Down moves from row
 // to row, Left/Right along a row (the focused tile is scrolled into view, revealFocus in main.dart), OK opens or
 // plays, holding OK or the menu key opens a channel's menu or toggles a movie's or series' favourite (LongOk).
@@ -127,31 +129,33 @@ class _HomeScreenState extends State<HomeScreen> {
       future: _rows,
       builder: (context, snap) {
         final rows = snap.data;
+        final tv = TvScope.of(context);
         final children = <Widget>[
-          SpotHeader(spot: _spot),
-          RowLabel(l10n.homeJumpIn),
-          SizedBox(
-            height: 128,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: spotRowPadding,
-              children: [
-                // The running stream first: OK goes back to it (rebuilt on nowPlaying, _changes).
-                if (session.nowPlaying.value case final playing?)
-                  _JumpTile(
-                    jump: (
-                      icon: Icons.play_circle_filled,
-                      label: '${l10n.navNowPlaying}: ${playing.name}',
-                      key: const Key('home.jump.playing'),
-                      onTap: () => reopenPlayer(session),
+          SpotHeader(spot: _spot, name: tv),
+          if (tv) RowLabel(l10n.homeJumpIn),
+          if (tv)
+            SizedBox(
+              height: 128,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: spotRowPadding,
+                children: [
+                  // The running stream first: OK goes back to it (rebuilt on nowPlaying, _changes).
+                  if (session.nowPlaying.value case final playing?)
+                    _JumpTile(
+                      jump: (
+                        icon: Icons.play_circle_filled,
+                        label: '${l10n.navNowPlaying}: ${playing.name}',
+                        key: const Key('home.jump.playing'),
+                        onTap: () => reopenPlayer(session),
+                      ),
+                      colour: widget.jumps.length,
                     ),
-                    colour: widget.jumps.length,
-                  ),
-                for (final (i, j) in widget.jumps.indexed)
-                  _JumpTile(jump: j, colour: i),
-              ],
+                  for (final (i, j) in widget.jumps.indexed)
+                    _JumpTile(jump: j, colour: i),
+                ],
+              ),
             ),
-          ),
         ];
         if (rows != null) {
           if (rows.resume.isNotEmpty) {
@@ -218,7 +222,7 @@ class _HomeScreenState extends State<HomeScreen> {
         }
         return Stack(
           children: [
-            Positioned.fill(child: SpotBackdrop(spot: _spot)),
+            if (tv) Positioned.fill(child: SpotBackdrop(spot: _spot)),
             ListView(
               key: const Key('home'),
               padding: const EdgeInsets.only(bottom: Tokens.space * 4),
@@ -336,11 +340,19 @@ class RowLabel extends StatelessWidget {
 
 /// The greeting and the clock (current to the minute), and below them the focused item's name.
 class SpotHeader extends StatefulWidget {
-  const SpotHeader({super.key, required this.spot, this.greet = true});
+  const SpotHeader({
+    super.key,
+    required this.spot,
+    this.greet = true,
+    this.name = true,
+  });
   final ValueListenable<ItemInfo?> spot;
 
   /// Home's greeting and clock above the name (Movies' and Series' rows show only the name).
   final bool greet;
+
+  /// The focused item's name (TV only: touch and the mouse focus nothing, so phones and desktop greet only).
+  final bool name;
 
   @override
   State<SpotHeader> createState() => _SpotHeaderState();
@@ -399,28 +411,29 @@ class _SpotHeaderState extends State<SpotHeader> {
               ],
             ),
           // The focused item, big: room for two lines, so the rows below don't jump as the focus moves.
-          SizedBox(
-            height: 76,
-            child: ValueListenableBuilder<ItemInfo?>(
-              valueListenable: spot,
-              builder: (context, item, _) => AnimatedSwitcher(
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : Tokens.motion,
-                layoutBuilder: (current, previous) =>
-                    spotLayout(current, previous, Alignment.centerLeft),
-                child: Text(
-                  item?.name ?? 'gerdTV',
-                  key: ValueKey(item?.key),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
+          if (widget.name)
+            SizedBox(
+              height: 76,
+              child: ValueListenableBuilder<ItemInfo?>(
+                valueListenable: spot,
+                builder: (context, item, _) => AnimatedSwitcher(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : Tokens.motion,
+                  layoutBuilder: (current, previous) =>
+                      spotLayout(current, previous, Alignment.centerLeft),
+                  child: Text(
+                    item?.name ?? 'gerdTV',
+                    key: ValueKey(item?.key),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );
