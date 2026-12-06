@@ -102,6 +102,24 @@ Future<PairConnection> pairConnectPeer({
   relayWeb: relayWeb,
 );
 
+/// Sends a remote command (the app's JSON) to a remembered device and returns its status (the app's JSON): on the LAN
+/// at `addr` (empty: unknown), else at its doorbell on `relay_web`.
+Future<String> pairRemote({
+  required String addr,
+  required DeviceInfo me,
+  int? port,
+  required PeerInfo peer,
+  String? relayWeb,
+  required String command,
+}) => RustLib.instance.api.crateApiPairingPairRemote(
+  addr: addr,
+  me: me,
+  port: port,
+  peer: peer,
+  relayWeb: relayWeb,
+  command: command,
+);
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PairConnection>>
 abstract class PairConnection implements RustOpaqueInterface {
   /// Sends this device's bundle, takes the other's and merges it here (once).
@@ -124,6 +142,9 @@ abstract class PairListener implements RustOpaqueInterface {
 
   /// Also listen at the relay `web` (this device's doorbell; None: the LAN only). Same relay again: no change.
   void setRelay({String? web});
+
+  /// What a remote gets back from now on (the app's JSON: what plays here).
+  void setRemoteStatus({required String status});
 
   /// `announce`: tell the network (mDNS); iOS passes false (it can't use multicast without an entitlement).
   static Future<PairListener> start({
@@ -360,10 +381,25 @@ class PairEvent {
   /// Show this code instead (the old one was used or ran out); formatted.
   final String? newCode;
 
-  const PairEvent({this.applied, this.failed, this.newCode});
+  /// A remembered device's remote command (the app's JSON) and that device's id.
+  final String? remoteCommand;
+  final String? remoteFrom;
+
+  const PairEvent({
+    this.applied,
+    this.failed,
+    this.newCode,
+    this.remoteCommand,
+    this.remoteFrom,
+  });
 
   @override
-  int get hashCode => applied.hashCode ^ failed.hashCode ^ newCode.hashCode;
+  int get hashCode =>
+      applied.hashCode ^
+      failed.hashCode ^
+      newCode.hashCode ^
+      remoteCommand.hashCode ^
+      remoteFrom.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -372,7 +408,9 @@ class PairEvent {
           runtimeType == other.runtimeType &&
           applied == other.applied &&
           failed == other.failed &&
-          newCode == other.newCode;
+          newCode == other.newCode &&
+          remoteCommand == other.remoteCommand &&
+          remoteFrom == other.remoteFrom;
 }
 
 class PairLink {

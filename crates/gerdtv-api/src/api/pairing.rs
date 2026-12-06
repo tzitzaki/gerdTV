@@ -88,6 +88,9 @@ pub struct PairEvent {
     pub failed: Option<String>,
     /// Show this code instead (the old one was used or ran out); formatted.
     pub new_code: Option<String>,
+    /// A remembered device's remote command (the app's JSON) and that device's id.
+    pub remote_command: Option<String>,
+    pub remote_from: Option<String>,
 }
 
 pub struct FoundDevice {
@@ -386,6 +389,12 @@ impl PairListener {
         self.inner.set_relay(relay(web, Some(me)));
     }
 
+    /// What a remote gets back from now on (the app's JSON: what plays here).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn set_remote_status(&self, status: String) {
+        self.inner.set_remote_status(status)
+    }
+
     /// The open profile, secrets or remembered devices changed.
     #[flutter_rust_bridge::frb(sync)]
     pub fn update(&self, local: LocalInfo) {
@@ -398,6 +407,8 @@ impl PairListener {
             applied: None,
             failed: None,
             new_code: None,
+            remote_command: None,
+            remote_from: None,
         };
         Some(match self.events.lock().await.recv().await? {
             core::Event::Applied(a) => PairEvent {
@@ -410,6 +421,11 @@ impl PairListener {
             },
             core::Event::NewCode(c) => PairEvent {
                 new_code: Some(core::format_code(&c)),
+                ..none
+            },
+            core::Event::Remote { from, command } => PairEvent {
+                remote_command: Some(command),
+                remote_from: Some(from),
                 ..none
             },
         })
@@ -475,4 +491,27 @@ pub async fn pair_connect_peer(
             .await
             .map_err(err)?,
     ))
+}
+
+/// Sends a remote command (the app's JSON) to a remembered device and returns its status (the app's JSON): on the LAN
+/// at `addr` (empty: unknown), else at its doorbell on `relay_web`.
+pub async fn pair_remote(
+    addr: String,
+    me: DeviceInfo,
+    port: Option<u16>,
+    peer: PeerInfo,
+    relay_web: Option<String>,
+    command: String,
+) -> Result<String, String> {
+    let relay = relay(relay_web, Some(peer.device.id.clone()));
+    core::remote(
+        &addr,
+        &me.into(),
+        port,
+        &peer.into(),
+        relay.as_ref(),
+        command,
+    )
+    .await
+    .map_err(err)
 }
