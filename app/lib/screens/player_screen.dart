@@ -38,6 +38,7 @@ import '../player/stream_facts.dart';
 import '../player/track_prefs.dart';
 import 'buffer_picker.dart';
 import 'cast_ui.dart';
+import 'remote_sheet.dart';
 import 'guide_screen.dart';
 import 'list_modes.dart';
 import 'logo.dart';
@@ -790,6 +791,31 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         setSheet(() {});
                       },
                     ),
+                    // Another paired app answers: hand this over to it, from where it stands (remote_sheet.dart).
+                    if (canPlayOn(widget.session))
+                      ListTile(
+                        key: const Key('player.playOn'),
+                        leading: const Icon(Icons.cast_connected),
+                        title: Text(l10n.playOn),
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          final it = _current;
+                          playOn(
+                            this.context,
+                            widget.session,
+                            it,
+                            pos: it.kind == ItemKind.live
+                                ? 0
+                                : widget
+                                          .session
+                                          .player
+                                          .state
+                                          .position
+                                          .inMilliseconds /
+                                      1000,
+                          );
+                        },
+                      ),
                     if (castable(_current))
                       ListTile(
                         key: const Key('player.cast'),

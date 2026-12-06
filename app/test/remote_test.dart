@@ -1,24 +1,28 @@
 // New, because nothing owns the phone as remote (services/remote.dart): on the target, the D-pad and Back reach the
 // screens as its own remote's keys would, and each command goes where it belongs (the player's zapping, Play on…,
 // the system volume); on the remote, a command goes over the LAN, a device reached through the relay skips its LAN
-// address for a while, and the status' position moves on while it plays. The transport (keys, LAN, relay, strangers
+// address for a while, and the status' position moves on while it plays; the remote button shows only while an app
+// answers, its sheet sends the presses, and Play on… sends the item and opens the remote (remote_sheet.dart). The transport (keys, LAN, relay, strangers
 // refused) is the core's test (pairing.rs).
 import 'dart:convert';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/platform/platform_bridge.dart';
+import 'package:gerdtv/screens/remote_sheet.dart';
 import 'package:gerdtv/services/devices.dart';
 import 'package:gerdtv/services/remote.dart';
 import 'package:gerdtv/services/session.dart';
+import 'package:gerdtv/src/rust/api/library.dart';
 import 'package:gerdtv/src/rust/api/pairing.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/fake_core.dart';
 
 class _RemoteCore extends FakeCore {
-  /// The address of every command sent, and the next answers' route.
+  /// The address and command of everything sent, and the next answers' route.
   final sentTo = <String>[];
+  final commands = <String>[];
   bool lan = true;
   String? fails;
 
@@ -32,6 +36,7 @@ class _RemoteCore extends FakeCore {
     required String command,
   }) async {
     sentTo.add(addr);
+    commands.add(command);
     final f = fails;
     if (f != null) throw f;
     return RemoteAnswer(
@@ -45,6 +50,16 @@ class _RemoteCore extends FakeCore {
     );
   }
 }
+
+const _movie = ItemInfo(
+  key: 'movie:7',
+  kind: ItemKind.movie,
+  name: 'A film',
+  category: '',
+  logo: '',
+  archiveDays: 0,
+  group: '',
+);
 
 const _tv = PeerInfo(
   device: DeviceInfo(id: 'tv1', name: 'Living room TV', platform: 'android'),
@@ -167,4 +182,66 @@ void main() {
       ..fails = null
       ..lan = true;
   });
+
+  testWidgets(
+    'the remote button shows while an app answers; its sheet sends presses; Play on… hands over',
+    (tester) async {
+      final session = Session(appDir: '/nonexistent');
+      final d = session.devices;
+      d.peers.value = [_tv];
+      core
+        ..fails = 'not running'
+        ..commands.clear();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: session.navigatorKey,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(
+            body: Column(
+              children: [
+                RemoteButton(session: session),
+                PlayOnButton(session: session, item: _movie),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(const Key('remote.open')), findsNothing);
+      expect(find.byKey(const Key('details.playOn')), findsNothing);
+
+      // The TV is switched on: the next probe reaches it.
+      core.fails = null;
+      await tester.pump(RemoteButton.probeEvery);
+      await tester.pump();
+      expect(find.byKey(const Key('remote.open')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('remote.open')));
+      await tester.pumpAndSettle();
+      expect(find.text('News'), findsOneWidget);
+      expect(find.byKey(const Key('remote.progress')), findsOneWidget);
+      core.commands.clear();
+      await tester.tap(find.byKey(const Key('remote.toggle')));
+      await tester.tap(find.byKey(const Key('remote.down')));
+      await tester.pump(RemoteSheet.afterPress);
+      expect(core.commands, [
+        '{"c":"toggle"}',
+        '{"c":"key","key":"down"}',
+        '{"c":"status"}',
+      ]);
+      Navigator.of(tester.element(find.text('News'))).pop();
+      await tester.pumpAndSettle();
+
+      core.commands.clear();
+      await tester.tap(find.byKey(const Key('details.playOn')));
+      await tester.pumpAndSettle();
+      expect(core.commands.first, '{"c":"play","item":"movie:7"}');
+      expect(
+        find.byKey(const Key('remote.device.tv1')),
+        findsOneWidget,
+        reason: 'the remote opens for the device it plays on',
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

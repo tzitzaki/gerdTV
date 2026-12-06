@@ -28,6 +28,7 @@ import 'now_playing_bar.dart';
 import 'premiumize_screen.dart';
 import 'section_search.dart';
 import 'recordings_screen.dart';
+import 'remote_sheet.dart';
 import 'settings_screen.dart';
 import 'tv_menu.dart';
 
@@ -300,7 +301,8 @@ class _ShellState extends State<Shell> {
     child: Focus(focusNode: _contentFocus, child: child),
   );
 
-  /// Beside the search field: on TV the list/guide switch, and with the lists Surprise me and the groups' sort.
+  /// Beside the search field: on TV the list/guide switch, with the lists Surprise me and the groups' sort, and
+  /// outside the TV layout the remote for another paired app (it shows only while one answers).
   Widget? _actions(ItemKind? sortKind) {
     final lists = sortKind == null
         ? const <Widget>[]
@@ -308,7 +310,11 @@ class _ShellState extends State<Shell> {
             SurpriseButton(session: widget.session, kind: sortKind),
             GroupSortButton(session: widget.session, kind: sortKind),
           ];
-    final all = [if (_page == ShellPage.tv) _tvView(), ...lists];
+    final all = [
+      if (_page == ShellPage.tv) _tvView(),
+      ...lists,
+      if (!_tv) RemoteButton(session: widget.session),
+    ];
     return all.isEmpty
         ? null
         : Row(mainAxisSize: MainAxisSize.min, children: all);

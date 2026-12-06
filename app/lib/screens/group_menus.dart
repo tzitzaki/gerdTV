@@ -9,6 +9,7 @@ import '../l10n/gen/app_localizations.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
+import 'remote_sheet.dart';
 
 bool isOwnGroup(String category) => category.startsWith('custom:');
 
@@ -186,6 +187,14 @@ List<MenuEntry> itemMenu(
 
   final at = group?.keys.indexOf(item.key) ?? -1;
   return [
+    // Another paired app answers (remote_sheet.dart): play it there instead (a series opens its episodes first).
+    if (item.kind != ItemKind.series && canPlayOn(session))
+      (
+        key: 'playOn',
+        icon: Icons.cast_connected,
+        label: l10n.playOn,
+        run: () => playOn(context, session, item),
+      ),
     (
       key: 'addToGroup',
       icon: Icons.playlist_add,
