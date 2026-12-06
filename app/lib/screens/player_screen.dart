@@ -721,16 +721,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           _startPip();
                         },
                       ),
-                    SwitchListTile(
-                      key: const Key('player.factsSwitch'),
-                      secondary: const Icon(Icons.info_outline),
-                      title: Text(l10n.streamFacts),
-                      value: _facts,
-                      onChanged: (on) {
-                        setState(() => _facts = on);
-                        setSheet(() {});
-                      },
-                    ),
                     ListTile(
                       title: Text(
                         l10n.bufferThisChannel,
@@ -766,7 +756,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           '${l10n.bufferUseDefault} (${presetLabel(l10n, lib.bufferFor(key: key))})',
                         ),
                       ),
-                    // Below the channel's buffer, which the sheet is named after (the Mac's small window shows it first).
+                    // Below the channel's buffer, which the sheet is named after (the Mac's small window shows it first;
+                    // the facts switch above it pushed Smooth out of reach there).
+                    SwitchListTile(
+                      key: const Key('player.factsSwitch'),
+                      secondary: const Icon(Icons.info_outline),
+                      title: Text(l10n.streamFacts),
+                      value: _facts,
+                      onChanged: (on) {
+                        setState(() => _facts = on);
+                        setSheet(() {});
+                      },
+                    ),
                     if (castable(_current))
                       ListTile(
                         key: const Key('player.cast'),
