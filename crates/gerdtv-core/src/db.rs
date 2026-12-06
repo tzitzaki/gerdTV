@@ -206,6 +206,11 @@ const MIGRATIONS: &[&str] = &[
     // key column ('' for one-column keys): hidden_groups (kind, category), reminders (item_key, start).
     "CREATE TABLE removed (tbl TEXT NOT NULL, k1 TEXT NOT NULL, k2 TEXT NOT NULL DEFAULT '',
         updated_at INTEGER NOT NULL, PRIMARY KEY (tbl, k1, k2));",
+    // 12 → 13: seconds watched per local day and item, for "Your week" (Settings → Playback). `day` is the local
+    // date as days since 1970-01-01 (the app knows the time zone, the core doesn't). Stays on this device: summed
+    // seconds can't merge by "newer wins", so userdata.rs leaves it out. Rows older than WATCH_DAYS go at an open.
+    "CREATE TABLE watch_time (day INTEGER NOT NULL, key TEXT NOT NULL, secs INTEGER NOT NULL,
+        PRIMARY KEY (day, key));",
 ];
 const SCHEMA_VERSION: i64 = 1 + MIGRATIONS.len() as i64;
 
@@ -269,6 +274,11 @@ pub fn open(path: &Path) -> Result<Connection> {
     conn.execute(
         "DELETE FROM removed WHERE updated_at < ?1",
         [unix_now() - REMOVAL_DAYS * 86_400],
+    )?;
+    // A day of slack for the local date's offset from UTC.
+    conn.execute(
+        "DELETE FROM watch_time WHERE day < ?1",
+        [unix_now() / 86_400 - WATCH_DAYS - 1],
     )?;
     if path != Path::new(":memory:") {
         prune_backups(&conn, path);
@@ -772,6 +782,23 @@ pub fn import_m3u(
     Ok(stats)
 }
 
+/// The columns [hit] reads, in its order: `SELECT {HIT_COLS} FROM items i …`.
+pub const HIT_COLS: &str = "i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days";
+
+/// A [Hit] from a row that starts with [HIT_COLS] (without the group's name).
+pub fn hit(r: &rusqlite::Row) -> Result<Hit> {
+    Ok(Hit {
+        key: r.get(0)?,
+        kind: Kind::from_i64(r.get(1)?),
+        name: r.get(2)?,
+        category: r.get(3)?,
+        logo: r.get(4)?,
+        number: r.get(5)?,
+        archive_days: r.get(6)?,
+        group: String::new(),
+    })
+}
+
 /// One search result row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hit {
@@ -1136,18 +1163,7 @@ pub fn search(
         );
         let rows: Vec<Hit> = conn
             .prepare_cached(&sql)?
-            .query_map(rusqlite::params_from_iter(params.iter()), |r| {
-                Ok(Hit {
-                    key: r.get(0)?,
-                    kind: Kind::from_i64(r.get(1)?),
-                    name: r.get(2)?,
-                    category: r.get(3)?,
-                    logo: r.get(4)?,
-                    number: r.get(5)?,
-                    archive_days: r.get(6)?,
-                    group: String::new(),
-                })
-            })?
+            .query_map(rusqlite::params_from_iter(params.iter()), hit)?
             .collect::<Result<_>>()?;
         // How many rows the tier has, as far as it matters: it lay wholly before the page (skip by its size), it
         // reached into the page, or it is empty (then later tiers needn't exclude it: the mid-word scan twice
@@ -1348,14 +1364,8 @@ pub fn favourites(conn: &Connection, kinds: &[Kind], sort: Sort) -> Result<Vec<H
     ))?;
     let rows = st.query_map([kind_mask(kinds)], |r| {
         Ok(Hit {
-            key: r.get(0)?,
-            kind: Kind::from_i64(r.get(1)?),
-            name: r.get(2)?,
-            category: r.get(3)?,
-            logo: r.get(4)?,
-            number: r.get(5)?,
-            archive_days: r.get(6)?,
             group: r.get(7)?,
+            ..hit(r)?
         })
     })?;
     rows.collect()
@@ -1455,16 +1465,7 @@ pub fn next_episode(conn: &Connection, key: &str) -> Result<Option<Hit>> {
     )?;
     let mut rows = st.query([key])?;
     while let Some(r) = rows.next()? {
-        let hit = Hit {
-            key: r.get(0)?,
-            kind: Kind::from_i64(r.get(1)?),
-            name: r.get(2)?,
-            category: r.get(3)?,
-            logo: r.get(4)?,
-            number: r.get(5)?,
-            archive_days: r.get(6)?,
-            group: String::new(),
-        };
+        let hit = hit(r)?;
         let current: String = r.get(7)?;
         if hit.category.starts_with("series:") || show_of(&hit.name) == show_of(&current) {
             return Ok(Some(hit));
@@ -1503,14 +1504,8 @@ pub fn continue_watching(
     let rows = st.query_map(params![kind_mask(kinds), limit as i64], |r| {
         Ok((
             Hit {
-                key: r.get(0)?,
-                kind: Kind::from_i64(r.get(1)?),
-                name: r.get(2)?,
-                category: r.get(3)?,
-                logo: r.get(4)?,
-                number: r.get(5)?,
-                archive_days: r.get(6)?,
                 group: r.get(7)?,
+                ..hit(r)?
             },
             r.get(8)?,
             r.get(9)?,
@@ -1536,19 +1531,48 @@ pub fn recent_channels(conn: &Connection, limit: usize) -> Result<Vec<Hit>> {
          WHERE i.kind = 0 {} ORDER BY r.updated_at DESC, r.rowid DESC LIMIT ?1",
         visible_and(conn, "i")?
     ))?;
-    let rows = st.query_map([limit as i64], |r| {
-        Ok(Hit {
-            key: r.get(0)?,
-            kind: Kind::from_i64(r.get(1)?),
-            name: r.get(2)?,
-            category: r.get(3)?,
-            logo: r.get(4)?,
-            number: r.get(5)?,
-            archive_days: r.get(6)?,
-            group: String::new(),
-        })
-    })?;
+    let rows = st.query_map([limit as i64], hit)?;
     rows.collect()
+}
+
+/// How many days of watch time are kept: "Your week" shows 7, the rest is room for a longer view later.
+pub const WATCH_DAYS: i64 = 35;
+
+/// Adds `secs` of watching `key` on the local `day` (days since 1970-01-01 of the local date; the app's 10 s tick).
+pub fn add_watch_time(conn: &Connection, day: i64, key: &str, secs: i64) -> Result<()> {
+    conn.prepare_cached(
+        "INSERT INTO watch_time (day, key, secs) VALUES (?1, ?2, ?3)
+         ON CONFLICT (day, key) DO UPDATE SET secs = secs + ?3",
+    )?
+    .execute(params![day, key, secs])?;
+    Ok(())
+}
+
+/// Seconds per day (7, oldest first) and the top channels with their seconds (watch_week).
+pub type Week = (Vec<i64>, Vec<(Hit, i64)>);
+
+/// "Your week": seconds watched on each of the 7 local days up to `today` (oldest first, a gone item still counts),
+/// and the channels watched most in them (hidden groups left out), with their seconds.
+pub fn watch_week(conn: &Connection, today: i64, top: usize) -> Result<Week> {
+    let mut days = vec![0; 7];
+    let mut st = conn.prepare_cached(
+        "SELECT day, sum(secs) FROM watch_time WHERE day > ?1 - 7 AND day <= ?1 GROUP BY day",
+    )?;
+    let mut rows = st.query([today])?;
+    while let Some(r) = rows.next()? {
+        let day: i64 = r.get(0)?;
+        days[(day - today + 6) as usize] = r.get(1)?;
+    }
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {HIT_COLS}, sum(w.secs) FROM watch_time w JOIN items i ON i.key = w.key
+         WHERE w.day > ?1 - 7 AND w.day <= ?1 AND i.kind = 0 {}
+         GROUP BY i.key ORDER BY sum(w.secs) DESC, i.position LIMIT ?2",
+        visible_and(conn, "i")?
+    ))?;
+    let channels = st
+        .query_map(params![today, top as i64], |r| Ok((hit(r)?, r.get(7)?)))?
+        .collect::<Result<_>>()?;
+    Ok((days, channels))
 }
 
 /// A section's newest titles by the provider's date added, across groups (hidden ones left out), for the Android
@@ -1560,18 +1584,7 @@ pub fn recently_added(conn: &Connection, kind: Kind, limit: usize) -> Result<Vec
          ORDER BY i.added DESC, i.position LIMIT ?2",
         visible_and(conn, "i")?
     ))?;
-    let rows = st.query_map(params![kind as i64, limit as i64], |r| {
-        Ok(Hit {
-            key: r.get(0)?,
-            kind: Kind::from_i64(r.get(1)?),
-            name: r.get(2)?,
-            category: r.get(3)?,
-            logo: r.get(4)?,
-            number: r.get(5)?,
-            archive_days: r.get(6)?,
-            group: String::new(),
-        })
-    })?;
+    let rows = st.query_map(params![kind as i64, limit as i64], hit)?;
     rows.collect()
 }
 
@@ -2182,6 +2195,30 @@ http://h.example.invalid/live/alice/s3cret/404.ts
     }
 
     /// A version-1 database on disk gets the new column, a backup copy, and keeps its rows.
+    /// "Your week": the app's ticks add up per day and item; the week is the 7 days up to today, oldest first; the
+    /// top list has channels only, hidden groups left out, most watched first.
+    #[test]
+    fn watch_time_adds_up_per_day_with_the_top_channels() {
+        let c = db();
+        let today = 20_000;
+        for (day, key, secs) in [
+            (today, "live:101", 10),
+            (today, "live:101", 10),
+            (today, "live:102", 30),
+            (today - 6, "movie:201", 600),
+            (today - 7, "live:101", 999), // a day before the week
+        ] {
+            add_watch_time(&c, day, key, secs).unwrap();
+        }
+        let (days, top) = watch_week(&c, today, 5).unwrap();
+        assert_eq!(days, [600, 0, 0, 0, 0, 0, 50]);
+        let top: Vec<_> = top.iter().map(|(h, s)| (h.key.as_str(), *s)).collect();
+        assert_eq!(top, [("live:102", 30), ("live:101", 20)]);
+        set_group_hidden(&c, Kind::Live, "DE | Regional", true).unwrap();
+        let (_, top) = watch_week(&c, today, 5).unwrap();
+        assert_eq!(top.len(), 1, "the hidden group's channel is left out");
+    }
+
     #[test]
     fn migrates_forward_with_a_backup() {
         let dir = std::env::temp_dir().join(format!("gerdtv-migrate-{}", std::process::id()));
@@ -2265,7 +2302,24 @@ http://h.example.invalid/live/alice/s3cret/404.ts
                 [recent],
             )
             .unwrap();
+        // Watch time older than WATCH_DAYS goes too (version 13's table).
+        let today = unix_now() / 86_400;
+        Connection::open(&path)
+            .unwrap()
+            .execute(
+                "INSERT INTO watch_time (day, key, secs) VALUES (5, 'live:1', 60), (?1, 'live:1', 60)",
+                [today],
+            )
+            .unwrap();
         let c = open(&path).unwrap();
+        let days: Vec<i64> = c
+            .prepare("SELECT day FROM watch_time")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_>>()
+            .unwrap();
+        assert_eq!(days, [today]);
         let kept: Vec<String> = c
             .prepare("SELECT k1 FROM removed")
             .unwrap()

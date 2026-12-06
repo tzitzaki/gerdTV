@@ -692,6 +692,8 @@ mod tests {
     fn export_then_import_into_an_empty_profile_restores_it() {
         let a = db();
         seed(&a);
+        // Watch time stays on the device (summed seconds can't merge by "newer wins").
+        crate::db::add_watch_time(&a, 20_000, "live:3", 60).unwrap();
         let json = export(&a).unwrap();
         assert!(
             !json.contains("xc_time_offset")

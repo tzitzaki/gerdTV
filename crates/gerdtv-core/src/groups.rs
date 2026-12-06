@@ -220,18 +220,7 @@ pub fn items(
             limit as i64,
             offset as i64
         ],
-        |r| {
-            Ok(Hit {
-                key: r.get(0)?,
-                kind: Kind::from_i64(r.get(1)?),
-                name: r.get(2)?,
-                category: r.get(3)?,
-                logo: r.get(4)?,
-                number: r.get(5)?,
-                archive_days: r.get(6)?,
-                group: String::new(),
-            })
-        },
+        db::hit,
     )?;
     rows.collect()
 }

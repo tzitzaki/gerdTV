@@ -266,6 +266,18 @@ pub struct ResumeItem {
     pub duration: u32,
 }
 
+/// "Your week" (Settings → Playback): seconds watched on each of the last 7 local days, oldest first, and the
+/// channels watched most in them.
+pub struct WatchWeek {
+    pub days: Vec<i64>,
+    pub channels: Vec<WatchedChannel>,
+}
+
+pub struct WatchedChannel {
+    pub item: ItemInfo,
+    pub secs: i64,
+}
+
 /// A group whose name matches a search (opens like a group in the browse list).
 pub struct GroupHit {
     pub kind: ItemKind,
@@ -812,6 +824,26 @@ impl Library {
     }
 
     /// A section's newest titles by the provider's date added (the Android TV rows' "Recently added").
+    /// Adds watched seconds to the local `day` (days since 1970-01-01 of the local date): the app's tick.
+    pub fn add_watch_time(&self, day: i64, key: String, secs: i64) -> Result<(), String> {
+        self.0.add_watch_time(day, &key, secs).map_err(err)
+    }
+
+    /// "Your week" up to the local `today`, with the five channels watched most.
+    pub fn watch_week(&self, today: i64) -> Result<WatchWeek, String> {
+        let (days, top) = self.0.watch_week(today, 5).map_err(err)?;
+        Ok(WatchWeek {
+            days,
+            channels: top
+                .into_iter()
+                .map(|(h, secs)| WatchedChannel {
+                    item: h.into(),
+                    secs,
+                })
+                .collect(),
+        })
+    }
+
     pub fn recently_added(&self, kind: ItemKind, limit: u32) -> Result<Vec<ItemInfo>, String> {
         Ok(self
             .0

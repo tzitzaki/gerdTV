@@ -869,18 +869,7 @@ impl Library {
             .query_row(
                 "SELECT key, kind, name, category, logo, number, archive_days FROM items WHERE key = ?1",
                 [key],
-                |r| {
-                    Ok(Hit {
-                        key: r.get(0)?,
-                        kind: Kind::from_i64(r.get(1)?),
-                        name: r.get(2)?,
-                        category: r.get(3)?,
-                        logo: r.get(4)?,
-                        number: r.get(5)?,
-                        archive_days: r.get(6)?,
-                        group: String::new(),
-                    })
-                },
+                db::hit,
             )
             .optional()?)
     }
@@ -905,18 +894,7 @@ impl Library {
         ))?;
         let rows = stmt.query_map(
             params![kind as i64, category, limit as i64, offset as i64],
-            |r| {
-                Ok(Hit {
-                    key: r.get(0)?,
-                    kind: Kind::from_i64(r.get(1)?),
-                    name: r.get(2)?,
-                    category: r.get(3)?,
-                    logo: r.get(4)?,
-                    number: r.get(5)?,
-                    archive_days: r.get(6)?,
-                    group: String::new(),
-                })
-            },
+            db::hit,
         )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -1213,6 +1191,21 @@ impl Library {
 
     pub fn recently_added(&self, kind: Kind, limit: usize) -> Result<Vec<Hit>> {
         Ok(db::recently_added(&self.conn.lock().unwrap(), kind, limit)?)
+    }
+
+    /// Adds watched seconds (db::add_watch_time; the app's tick while something plays).
+    pub fn add_watch_time(&self, day: i64, key: &str, secs: i64) -> Result<()> {
+        Ok(db::add_watch_time(
+            &self.conn.lock().unwrap(),
+            day,
+            key,
+            secs,
+        )?)
+    }
+
+    /// "Your week" (db::watch_week).
+    pub fn watch_week(&self, today: i64, top: usize) -> Result<db::Week> {
+        Ok(db::watch_week(&self.conn.lock().unwrap(), today, top)?)
     }
 
     pub fn favourite_keys(&self) -> Result<Vec<String>> {
@@ -2195,10 +2188,10 @@ mod tests {
             lib.set_favourite(fav, true).unwrap();
         }
         {
-            // pa as version 11 left it: no `removed` table yet (12 adds it).
+            // pa as version 11 left it: no `removed` table yet (12 adds it), nor `watch_time` (13).
             let c = rusqlite::Connection::open(dir.join("profiles/pa.db")).unwrap();
             c.execute_batch(
-                "DROP TABLE removed; UPDATE meta SET value = '11' WHERE key = 'schema'",
+                "DROP TABLE removed; DROP TABLE watch_time; UPDATE meta SET value = '11' WHERE key = 'schema'",
             )
             .unwrap();
         }
