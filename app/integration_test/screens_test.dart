@@ -367,6 +367,32 @@ Future<void> dpadReach(
   await settle(tester);
 }
 
+/// Waits for a guide cell that can take a tap and returns a point of it. hitTestable checks only a widget's centre, and
+/// a long programme's centre lies past the window or under the channel column; which cells have theirs on screen
+/// depends on the clock, so a check by centre failed at some times of day. Points along the cell's middle line are
+/// tried instead.
+Future<Offset> tappableCell(WidgetTester tester, Finder cells) async {
+  final end = DateTime.now().add(const Duration(seconds: 30));
+  while (DateTime.now().isBefore(end)) {
+    for (final e in cells.evaluate()) {
+      final box = e.renderObject! as RenderBox;
+      for (var f = 0.025; f < 1; f += 0.05) {
+        final p = box.localToGlobal(
+          Offset(box.size.width * f, box.size.height / 2),
+        );
+        if (tester.hitTestOnBinding(p).path.any((h) => h.target == box)) {
+          return p;
+        }
+      }
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+  }
+  fail('no guide cell can take a tap');
+}
+
 Future<void> screenshot(WidgetTester tester, String name) async {
   if (screensDir.isEmpty) return;
   final boundary =
@@ -596,9 +622,9 @@ void main() {
             w.key is ValueKey<String> &&
             (w.key! as ValueKey<String>).value.startsWith('guide.cell.'),
       );
-      await waitFor(tester, cell.hitTestable());
+      await tappableCell(tester, cell);
       await checkScreen(tester, form, 'guide', size);
-      await tapReady(tester, cell);
+      await tester.tapAt(await tappableCell(tester, cell));
       await waitFor(tester, find.byKey(const Key('guide.sheet.watch')));
       await checkScreen(tester, form, 'guide-sheet', size);
       await tester.tapAt(const Offset(10, 10)); // the sheet's barrier closes it
