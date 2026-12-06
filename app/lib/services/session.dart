@@ -54,6 +54,16 @@ int localDay(DateTime t) =>
 
 class Session extends ChangeNotifier {
   Session({Secrets? secrets, this.appDir}) : secrets = secrets ?? Secrets() {
+    // The Mac menu bar's channels follow favourites, playback and the open profile (at start the library comes
+    // later; a profile switch brings another).
+    favouritesChanged.addListener(() => unawaited(_applyMenuBar()));
+    nowPlaying.addListener(() => unawaited(_applyMenuBar()));
+    Library? menuFor;
+    addListener(() {
+      if (identical(library, menuFor)) return;
+      menuFor = library;
+      unawaited(_applyMenuBar());
+    });
     // Every start and stop reaches the native side in one place: Android keeps its foreground service (playback
     // with the screen off). Floating on leaving is stricter: see [_updateFloating].
     nowPlaying.addListener(() {
@@ -535,7 +545,8 @@ class Session extends ChangeNotifier {
   /// macOS: the menu bar mode with the menu's channels (favourites, then recently watched, with what's on). Sent again
   /// when favourites or playback change, so the menu follows them.
   Future<void> _applyMenuBar() async {
-    if (!Platform.isMacOS) return;
+    // defaultTargetPlatform, not Platform: a test can stand in for the Mac.
+    if (defaultTargetPlatform != TargetPlatform.macOS) return;
     final lib = library;
     var channels = const <MenuBarChannel>[];
     if (menuBar && lib != null) {
@@ -585,15 +596,6 @@ class Session extends ChangeNotifier {
     _loadLook(dir);
     unawaited(_applyMenuBar());
     unawaited(_applyTray());
-    favouritesChanged.addListener(() => unawaited(_applyMenuBar()));
-    nowPlaying.addListener(() => unawaited(_applyMenuBar()));
-    // A profile opened (at start the library comes after this) or switched: its channels.
-    Library? menuFor;
-    addListener(() {
-      if (identical(library, menuFor)) return;
-      menuFor = library;
-      unawaited(_applyMenuBar());
-    });
     platform.onMenuBar = (action) async {
       if (action == 'stop') return stopPlayback();
       if (action.startsWith('play:')) return openKey?.call(action.substring(5));

@@ -1,6 +1,7 @@
 // New, because nothing owns the home screen's entries: one that started the app waits for the profile to open, and one
 // of another profile opens nothing. Extended: on a phone the same update sets the app icon's quick actions: the last
-// channel, the first of Continue watching and a favourite channel not already there, each once.
+// channel, the first of Continue watching and a favourite channel not already there, each once, and again when a
+// favourite changes.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/platform/platform_bridge.dart';
 import 'package:gerdtv/services/session.dart';
@@ -80,6 +81,10 @@ void main() {
         [for (final i in args['items'] as List) (i as Map)['key']],
         ['live:1', 'movie:1', 'live:2'],
       );
+      // A favourite toggled: the quick actions are set again (they offer one).
+      session.favouritesChanged.value++;
+      await pumpEventQueue();
+      expect(quick, hasLength(2));
     });
   }
 }

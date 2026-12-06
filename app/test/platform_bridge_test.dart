@@ -1,7 +1,7 @@
 // Owns: the platform channel: the multicast lock is counted across its users, picture mode follows the system's Picture-in-Picture, every start and stop of
 // playback reaches the native side (Android's foreground service and auto-PiP depend on it), setLogo hands it the
 // logo's name plus, on desktop, its PNG, openUrl reaches the phone side, the macOS menu bar
-// gets its setting and channels and calls back (a channel too), the Linux tray's switch reaches the native side, iOS PiP's window buttons (and its X) come back as commands, and voice search exists only on Android and returns what was heard.
+// gets its setting and channels (again once a profile opens) and calls back (a channel too), the Linux tray's switch reaches the native side, iOS PiP's window buttons (and its X) come back as commands, and voice search exists only on Android and returns what was heard.
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +11,26 @@ import 'package:gerdtv/platform/tray.dart';
 import 'package:gerdtv/screens/app_logo.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
+
+/// The menu bar's channels: one favourite, nothing recent, no guide.
+class _MenuLibrary extends Fake implements Library {
+  _MenuLibrary(this.favourite);
+  final ItemInfo favourite;
+
+  @override
+  Future<List<ItemInfo>> favourites({
+    required List<ItemKind> kinds,
+    required String sort,
+  }) async => [favourite];
+
+  @override
+  Future<List<ItemInfo>> recentChannels({required int limit}) async => [];
+
+  @override
+  Future<List<NowNext>> nowNext({required List<String> keys}) async => [
+    for (final _ in keys) const NowNext(),
+  ];
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -192,6 +212,20 @@ void main() {
       expect(
         (args['labels'] as Map).keys,
         containsAll(['open', 'toggle', 'stop', 'quit']),
+      );
+      // A profile opening (its library arrives after the session started) fills the menu with its channels.
+      sent.clear();
+      final session = Session(appDir: '/nonexistent')
+        ..library = _MenuLibrary(ch(1));
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      session.notifyListeners();
+      await pumpEventQueue();
+      expect(
+        [
+          for (final c in (sent.last as Map)['channels'] as List)
+            (c as Map)['key'],
+        ],
+        ['live:1'],
       );
       final actions = <String>[];
       PlatformBridge(pictureMode: ValueNotifier(false))

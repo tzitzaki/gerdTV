@@ -80,7 +80,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// The catalogue or guide changed (a sync, a guide refresh, another profile): the rows, the on-now ones above all,
   /// load again.
-  late int _generation = session.generation;
+  late int _generation; // set in initState: a lazy initialiser would first run in _onSession, after the change
   void _onSession() {
     if (session.generation == _generation || session.library == null) return;
     _generation = session.generation;
@@ -95,6 +95,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _generation = session.generation;
     _changes.addListener(_reload);
     session.addListener(_onSession);
   }

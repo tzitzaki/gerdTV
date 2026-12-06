@@ -1,12 +1,14 @@
 // New, because nothing owned the movie page: the facts line keeps what the panel knows in order, the page shows the
 // details with Play and Trailer, and a panel without details (M3U, an error) still leaves title and Play. The
 // trailer's HTML carries the id and mutes only the preview. The web view itself is a device check.
-// Extended: "More like this" shows the catalogue's recommendations once the details loaded, and nothing without any.
+// Extended: "More like this" shows the catalogue's recommendations once the details loaded, and nothing without any;
+// a star toggled on one of them shows at once.
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/screens/browse_screen.dart' show SimilarRow;
 import 'package:gerdtv/screens/details_screen.dart';
+import 'package:gerdtv/screens/list_modes.dart' show ItemCard;
 import 'package:gerdtv/screens/trailer.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
@@ -49,6 +51,9 @@ class _Library implements Library {
 
   @override
   List<String> favouriteKeys() => const [];
+
+  @override
+  void setFavourite({required String key, required bool favourite}) {}
 
   @override
   List<String> watchedKeys() => const [];
@@ -187,6 +192,11 @@ void main() {
         find.text('Another film'),
         like.isEmpty ? findsNothing : findsOneWidget,
       );
+      if (like.isEmpty) return;
+      // Favourited (held OK, its menu): the tile's star shows at once.
+      session.toggleFavourite(movie2);
+      await tester.pump();
+      expect(tester.widget<ItemCard>(find.byType(ItemCard)).favourite, isTrue);
     });
   }
 }
