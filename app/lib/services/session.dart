@@ -26,6 +26,7 @@ import '../player/stream_facts.dart';
 import '../player/switch_player.dart';
 import '../player/track_prefs.dart';
 import '../screens/app_logo.dart';
+import '../screens/list_modes.dart' show ListSort;
 import '../player/watchdog_adapter.dart';
 import '../src/rust/api/hls.dart';
 import '../src/rust/api/library.dart';
@@ -512,7 +513,35 @@ class Session extends ChangeNotifier {
       value: on ? 'on' : 'off',
     );
     menuBar = on;
-    await applyMenuBar(on);
+    await _applyMenuBar();
+  }
+
+  /// Plays an item by its key in the player (main.dart's openKey: reminders, the Mac's menu bar channels).
+  Future<void> Function(String key)? openKey;
+
+  /// macOS: the menu bar mode with the menu's channels (favourites, then recently watched, with what's on). Sent again
+  /// when favourites or playback change, so the menu follows them.
+  Future<void> _applyMenuBar() async {
+    if (!Platform.isMacOS) return;
+    final lib = library;
+    var channels = const <MenuBarChannel>[];
+    if (menuBar && lib != null) {
+      final picks = menuBarPicks(
+        await lib.favourites(
+          kinds: const [ItemKind.live],
+          sort: ListSort.provider.value,
+        ),
+        await lib.recentChannels(limit: menuBarMax),
+      );
+      final nn = picks.isEmpty
+          ? const <NowNext>[]
+          : await lib.nowNext(keys: [for (final c in picks) c.key]);
+      channels = [
+        for (final (i, c) in picks.indexed)
+          (key: c.key, title: c.name, subtitle: nn[i].now?.title ?? ''),
+      ];
+    }
+    await applyMenuBar(menuBar, channels: channels);
   }
 
   /// Reads the app-wide look from app.json: the logo, the theme, the banner's translucency, the menu bar mode (and this
@@ -541,9 +570,12 @@ class Session extends ChangeNotifier {
     final dir = await _dir();
     runningPlayers; // captured now, before Settings can change them
     _loadLook(dir);
-    unawaited(applyMenuBar(menuBar));
+    unawaited(_applyMenuBar());
+    favouritesChanged.addListener(() => unawaited(_applyMenuBar()));
+    nowPlaying.addListener(() => unawaited(_applyMenuBar()));
     platform.onMenuBar = (action) async {
       if (action == 'stop') return stopPlayback();
+      if (action.startsWith('play:')) return openKey?.call(action.substring(5));
       await userPause(player.state.playing);
     };
     // The launcher icons of Android and iOS stay switched; the Dock and window icons are set again on every start.

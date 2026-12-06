@@ -6,8 +6,9 @@ import Vision
 
 // The "gerdtv/platform" channel on macOS: setLogo(name, png) sets the Dock icon for this run (Dart sends it again at
 // every start). The Finder icon stays the bundled one: changing the app bundle would break its code signature.
-// setMenuBar(enabled, labels) turns the menu bar mode on or off (Settings → Playback, app/lib/platform/menu_bar.dart);
-// its menu calls back "menuBar" with "toggle" or "stop". nowPlaying(…) and clearNowPlaying drive the media keys and
+// setMenuBar(enabled, labels, channels) turns the menu bar mode on or off (Settings → Playback,
+// app/lib/platform/menu_bar.dart); its menu calls back "menuBar" with "toggle", "stop" or "play:<key>" (a channel it
+// lists). nowPlaying(…) and clearNowPlaying drive the media keys and
 // Control Center (NowPlaying below), which call back "mediaCommand" with "play" or "pause". scanQr(title) opens the
 // webcam and answers with the first QR code's text, or nil (QrScanner below; Devices & sync on the Mac).
 class MainFlutterWindow: NSWindow {
@@ -39,7 +40,8 @@ class MainFlutterWindow: NSWindow {
     channel?.setMethodCallHandler { call, result in
       if call.method == "setMenuBar", let args = call.arguments as? [String: Any] {
         MenuBar.shared.configure(
-          enabled: args["enabled"] as? Bool ?? false, labels: args["labels"] as? [String: String] ?? [:])
+          enabled: args["enabled"] as? Bool ?? false, labels: args["labels"] as? [String: String] ?? [:],
+          channels: args["channels"] as? [[String: String]] ?? [])
         result(nil)
       } else if call.method == "setLogo",
         let png = (call.arguments as? [String: Any])?["png"] as? FlutterStandardTypedData
@@ -121,7 +123,8 @@ final class NowPlaying {
 
 /// The menu bar mode (owner request): with it on, closing the window or quitting from the Dock or with Cmd-Q hides
 /// gerdTV into the menu bar (no Dock icon) and playback goes on; the menu bar item opens it again, pauses, stops or
-/// really quits. Logging out, restarting and shutting down still quit at once.
+/// really quits. Logging out, restarting and shutting down still quit at once. Above Open: channels Dart picks
+/// (favourites, then recently watched) with what's on; a click opens the window and sends "play:<key>".
 /// Debugging: no item in the menu bar means Dart never sent setMenuBar(enabled: true) (the setting is off, or the
 /// call failed before the first frame).
 final class MenuBar: NSObject {
@@ -132,7 +135,7 @@ final class MenuBar: NSObject {
   private var item: NSStatusItem?
   private var quitting = false
 
-  func configure(enabled: Bool, labels: [String: String]) {
+  func configure(enabled: Bool, labels: [String: String], channels: [[String: String]]) {
     self.enabled = enabled
     guard enabled else {
       if let item { NSStatusBar.system.removeStatusItem(item) }
@@ -144,6 +147,18 @@ final class MenuBar: NSObject {
     item.button?.image = NSImage(systemSymbolName: "tv", accessibilityDescription: "gerdTV")
     item.button?.image?.isTemplate = true
     let menu = NSMenu()
+    for channel in channels {
+      guard let key = channel["key"] else { continue }
+      let entry = NSMenuItem(title: channel["title"] ?? key, action: #selector(play(_:)), keyEquivalent: "")
+      entry.target = self
+      entry.representedObject = key
+      // What's on below the name (macOS 14.4+), else as the tooltip.
+      if let on = channel["subtitle"], !on.isEmpty {
+        if #available(macOS 14.4, *) { entry.subtitle = on } else { entry.toolTip = on }
+      }
+      menu.addItem(entry)
+    }
+    if !channels.isEmpty { menu.addItem(.separator()) }
     for (key, action) in [("open", #selector(open)), ("toggle", #selector(toggle)), ("stop", #selector(stop))] {
       let entry = NSMenuItem(title: labels[key] ?? key, action: action, keyEquivalent: "")
       entry.target = self
@@ -171,6 +186,12 @@ final class MenuBar: NSObject {
 
   @objc private func toggle() { channel?.invokeMethod("menuBar", arguments: "toggle") }
   @objc private func stop() { channel?.invokeMethod("menuBar", arguments: "stop") }
+
+  @objc private func play(_ sender: NSMenuItem) {
+    guard let key = sender.representedObject as? String else { return }
+    open()
+    channel?.invokeMethod("menuBar", arguments: "play:\(key)")
+  }
 
   @objc private func quit() {
     quitting = true

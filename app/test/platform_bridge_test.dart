@@ -1,7 +1,7 @@
 // Owns: the platform channel: the multicast lock is counted across its users, picture mode follows the system's Picture-in-Picture, every start and stop of
 // playback reaches the native side (Android's foreground service and auto-PiP depend on it), setLogo hands it the
 // logo's name plus, on desktop, its PNG, openUrl reaches the phone side, the macOS menu bar
-// gets its setting and calls back, iOS PiP's window buttons (and its X) come back as commands, and voice search exists only on Android and returns what was heard.
+// gets its setting and channels and calls back (a channel too), iOS PiP's window buttons (and its X) come back as commands, and voice search exists only on Android and returns what was heard.
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -158,9 +158,36 @@ void main() {
       addTearDown(
         () => messenger.setMockMethodCallHandler(PlatformBridge.channel, null),
       );
-      await applyMenuBar(true);
+      ItemInfo ch(int i) => ItemInfo(
+        key: 'live:$i',
+        kind: ItemKind.live,
+        name: 'Channel $i',
+        category: 'g',
+        logo: '',
+        archiveDays: 0,
+        group: '',
+      );
+      // Favourites first, then recent ones not among them, ten at most.
+      final picks = menuBarPicks(
+        [ch(1), ch(2)],
+        [for (var i = 2; i < 20; i++) ch(i)],
+      );
+      expect(picks.map((c) => c.key).take(4), [
+        'live:1',
+        'live:2',
+        'live:3',
+        'live:4',
+      ]);
+      expect(picks.length, menuBarMax);
+      await applyMenuBar(
+        true,
+        channels: [(key: 'live:1', title: 'Channel 1', subtitle: 'News')],
+      );
       final args = sent.single as Map;
       expect(args['enabled'], isTrue);
+      expect(args['channels'], [
+        {'key': 'live:1', 'title': 'Channel 1', 'subtitle': 'News'},
+      ]);
       expect(
         (args['labels'] as Map).keys,
         containsAll(['open', 'toggle', 'stop', 'quit']),
@@ -176,7 +203,14 @@ void main() {
         ),
         (_) {},
       );
-      expect(actions, ['stop']);
+      await messenger.handlePlatformMessage(
+        PlatformBridge.channel.name,
+        PlatformBridge.channel.codec.encodeMethodCall(
+          const MethodCall('menuBar', 'play:live:1'),
+        ),
+        (_) {},
+      );
+      expect(actions, ['stop', 'play:live:1']);
     },
   );
 

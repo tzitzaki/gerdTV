@@ -61,6 +61,7 @@ Future<void> main() async {
     );
   }
 
+  session.openKey = openKey;
   session.reminders = Reminders(onOpen: openKey);
   unawaited(TvHome(session, onOpen: openKey).init());
   session.onPipRestore = () => reopenPlayer(session);
