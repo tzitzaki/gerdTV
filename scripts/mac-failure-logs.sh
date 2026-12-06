@@ -10,7 +10,20 @@ echo "== gerdTV crash reports (newest first)"
 reports="$(ls -t "$HOME"/Library/Logs/DiagnosticReports/gerdTV*.ips 2>/dev/null | head -1)"
 if [[ -n "$reports" ]]; then
   echo "$reports"
-  head -n 80 "$reports"
+  head -n 60 "$reports"
+  # The report's head ends before the threads: print the crashed thread's frames (image + symbol), which name where
+  # it died. An .ips file is a one-line JSON header followed by the JSON report.
+  echo "== crashed thread"
+  python3 - "$reports" <<'PY' || true
+import json, sys
+body = json.loads(open(sys.argv[1]).read().split("\n", 1)[1])
+images = body.get("usedImages", [])
+t = body["threads"][body["faultingThread"]]
+print("thread", body["faultingThread"], t.get("name", ""), t.get("queue", ""))
+for f in t.get("frames", [])[:30]:
+    img = images[f["imageIndex"]].get("name", "?") if f.get("imageIndex", -1) < len(images) else "?"
+    print(f"  {img:32} {f.get('symbol', hex(f.get('imageOffset', 0)))}")
+PY
 else
   echo "(none: gerdTV didn't crash)"
 fi
