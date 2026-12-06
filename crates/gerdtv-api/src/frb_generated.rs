@@ -9265,6 +9265,18 @@ impl SseDecode for crate::api::library::ReminderInfo {
     }
 }
 
+impl SseDecode for crate::api::pairing::RemoteAnswer {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_status = <String>::sse_decode(deserializer);
+        let mut var_lan = <bool>::sse_decode(deserializer);
+        return crate::api::pairing::RemoteAnswer {
+            status: var_status,
+            lan: var_lan,
+        };
+    }
+}
+
 impl SseDecode for crate::api::library::ResumeItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -10959,6 +10971,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::library::ReminderInfo>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::pairing::RemoteAnswer {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.status.into_into_dart().into_dart(),
+            self.lan.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::pairing::RemoteAnswer
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::pairing::RemoteAnswer>
+    for crate::api::pairing::RemoteAnswer
+{
+    fn into_into_dart(self) -> crate::api::pairing::RemoteAnswer {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::library::ResumeItem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -12543,6 +12576,14 @@ impl SseEncode for crate::api::library::ReminderInfo {
         <i64>::sse_encode(self.start, serializer);
         <i64>::sse_encode(self.stop, serializer);
         <String>::sse_encode(self.title, serializer);
+    }
+}
+
+impl SseEncode for crate::api::pairing::RemoteAnswer {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.status, serializer);
+        <bool>::sse_encode(self.lan, serializer);
     }
 }
 

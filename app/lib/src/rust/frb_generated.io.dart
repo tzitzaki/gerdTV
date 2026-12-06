@@ -569,6 +569,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ReminderInfo dco_decode_reminder_info(dynamic raw);
 
   @protected
+  RemoteAnswer dco_decode_remote_answer(dynamic raw);
+
+  @protected
   ResumeItem dco_decode_resume_item(dynamic raw);
 
   @protected
@@ -1225,6 +1228,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReminderInfo sse_decode_reminder_info(SseDeserializer deserializer);
+
+  @protected
+  RemoteAnswer sse_decode_remote_answer(SseDeserializer deserializer);
 
   @protected
   ResumeItem sse_decode_resume_item(SseDeserializer deserializer);
@@ -2032,6 +2038,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_reminder_info(ReminderInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_remote_answer(RemoteAnswer self, SseSerializer serializer);
 
   @protected
   void sse_encode_resume_item(ResumeItem self, SseSerializer serializer);

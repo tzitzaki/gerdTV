@@ -493,8 +493,14 @@ pub async fn pair_connect_peer(
     ))
 }
 
-/// Sends a remote command (the app's JSON) to a remembered device and returns its status (the app's JSON): on the LAN
-/// at `addr` (empty: unknown), else at its doorbell on `relay_web`.
+/// A remote command's answer: the other device's status (the app's JSON), and whether it came over the LAN.
+pub struct RemoteAnswer {
+    pub status: String,
+    pub lan: bool,
+}
+
+/// Sends a remote command (the app's JSON) to a remembered device and returns its answer: on the LAN at `addr` (empty:
+/// unknown), else at its doorbell on `relay_web`.
 pub async fn pair_remote(
     addr: String,
     me: DeviceInfo,
@@ -502,9 +508,9 @@ pub async fn pair_remote(
     peer: PeerInfo,
     relay_web: Option<String>,
     command: String,
-) -> Result<String, String> {
+) -> Result<RemoteAnswer, String> {
     let relay = relay(relay_web, Some(peer.device.id.clone()));
-    core::remote(
+    let (status, lan) = core::remote(
         &addr,
         &me.into(),
         port,
@@ -513,5 +519,6 @@ pub async fn pair_remote(
         command,
     )
     .await
-    .map_err(err)
+    .map_err(err)?;
+    Ok(RemoteAnswer { status, lan })
 }

@@ -102,9 +102,9 @@ Future<PairConnection> pairConnectPeer({
   relayWeb: relayWeb,
 );
 
-/// Sends a remote command (the app's JSON) to a remembered device and returns its status (the app's JSON): on the LAN
-/// at `addr` (empty: unknown), else at its doorbell on `relay_web`.
-Future<String> pairRemote({
+/// Sends a remote command (the app's JSON) to a remembered device and returns its answer: on the LAN at `addr` (empty:
+/// unknown), else at its doorbell on `relay_web`.
+Future<RemoteAnswer> pairRemote({
   required String addr,
   required DeviceInfo me,
   int? port,
@@ -525,6 +525,25 @@ class QrInfo {
           runtimeType == other.runtimeType &&
           width == other.width &&
           modules == other.modules;
+}
+
+/// A remote command's answer: the other device's status (the app's JSON), and whether it came over the LAN.
+class RemoteAnswer {
+  final String status;
+  final bool lan;
+
+  const RemoteAnswer({required this.status, required this.lan});
+
+  @override
+  int get hashCode => status.hashCode ^ lan.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RemoteAnswer &&
+          runtimeType == other.runtimeType &&
+          status == other.status &&
+          lan == other.lan;
 }
 
 /// A web session on a host, as its list shows it.

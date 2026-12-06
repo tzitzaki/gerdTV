@@ -573,9 +573,10 @@ enum Base<'a> {
     Peer(Vec<u8>),
 }
 
-/// Sends a remote `command` (the app's JSON) to a remembered device and returns its status (the app's JSON). LAN at
-/// `addr` first, then `relay`, like a sync; a device that doesn't know remotes answers with a sync hello, which fails
-/// here as a protocol error.
+/// Sends a remote `command` (the app's JSON) to a remembered device and returns its status (the app's JSON) and whether
+/// it went over the LAN (false: the relay; the app then skips a dead LAN address for a while instead of waiting for it
+/// at every press). LAN at `addr` first, then `relay`, like a sync; a device that doesn't know remotes answers with a
+/// sync hello, which fails here as a protocol error.
 pub async fn remote(
     addr: &str,
     me: &Device,
@@ -583,9 +584,9 @@ pub async fn remote(
     peer: &Peer,
     relay: Option<&Relay>,
     command: String,
-) -> Result<String> {
+) -> Result<(String, bool)> {
     let key = unhex(&peer.key).ok_or(PairError::UnknownPeer)?;
-    let (mut channel, _) = open_channel(addr, relay, Base::Peer(key), me).await?;
+    let (mut channel, lan) = open_channel(addr, relay, Base::Peer(key), me).await?;
     channel
         .send(&Hello {
             device: me.clone(),
@@ -595,7 +596,7 @@ pub async fn remote(
             remote: Some(command),
         })
         .await?;
-    channel.receive().await
+    Ok((channel.receive().await?, lan))
 }
 
 async fn connect(
@@ -1882,7 +1883,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(status, r#"{"title":"News"}"#);
+        assert_eq!(status, (r#"{"title":"News"}"#.to_string(), true));
         assert_eq!(
             rx.recv().await.unwrap(),
             Event::Remote {

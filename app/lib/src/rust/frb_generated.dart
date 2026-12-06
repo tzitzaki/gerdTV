@@ -768,7 +768,7 @@ abstract class RustLibApi extends BaseApi {
 
   QrInfo crateApiPairingPairQr({required String text});
 
-  Future<String> crateApiPairingPairRemote({
+  Future<RemoteAnswer> crateApiPairingPairRemote({
     required String addr,
     required DeviceInfo me,
     int? port,
@@ -5849,7 +5849,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "pair_qr", argNames: ["text"]);
 
   @override
-  Future<String> crateApiPairingPairRemote({
+  Future<RemoteAnswer> crateApiPairingPairRemote({
     required String addr,
     required DeviceInfo me,
     int? port,
@@ -5875,7 +5875,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_String,
+          decodeSuccessData: sse_decode_remote_answer,
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiPairingPairRemoteConstMeta,
@@ -7914,6 +7914,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RemoteAnswer dco_decode_remote_answer(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return RemoteAnswer(
+      status: dco_decode_String(arr[0]),
+      lan: dco_decode_bool(arr[1]),
+    );
+  }
+
+  @protected
   ResumeItem dco_decode_resume_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -9912,6 +9924,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RemoteAnswer sse_decode_remote_answer(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_status = sse_decode_String(deserializer);
+    var var_lan = sse_decode_bool(deserializer);
+    return RemoteAnswer(status: var_status, lan: var_lan);
+  }
+
+  @protected
   ResumeItem sse_decode_resume_item(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_item = sse_decode_item_info(deserializer);
@@ -11761,6 +11781,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_64(self.start, serializer);
     sse_encode_i_64(self.stop, serializer);
     sse_encode_String(self.title, serializer);
+  }
+
+  @protected
+  void sse_encode_remote_answer(RemoteAnswer self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.status, serializer);
+    sse_encode_bool(self.lan, serializer);
   }
 
   @protected
