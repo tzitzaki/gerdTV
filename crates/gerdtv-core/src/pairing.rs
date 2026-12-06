@@ -498,6 +498,10 @@ struct Hello {
     web: Option<String>,
     /// Code pairing only: the key both keep.
     new_key: Option<String>,
+    /// A remote command (the app's JSON) instead of a sync: the listener answers with its status and stops there.
+    /// Remembered peers only. Left out when absent, so a listener without remotes sees the old hello.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    remote: Option<String>,
 }
 
 // ---- the two sides ----
@@ -569,6 +573,32 @@ enum Base<'a> {
     Peer(Vec<u8>),
 }
 
+/// Sends a remote `command` (the app's JSON) to a remembered device and returns its status (the app's JSON) and whether
+/// it went over the LAN (false: the relay; the app then skips a dead LAN address for a while instead of waiting for it
+/// at every press). LAN at `addr` first, then `relay`, like a sync; a device that doesn't know remotes answers with a
+/// sync hello, which fails here as a protocol error.
+pub async fn remote(
+    addr: &str,
+    me: &Device,
+    port: Option<u16>,
+    peer: &Peer,
+    relay: Option<&Relay>,
+    command: String,
+) -> Result<(String, bool)> {
+    let key = unhex(&peer.key).ok_or(PairError::UnknownPeer)?;
+    let (mut channel, lan) = open_channel(addr, relay, Base::Peer(key), me).await?;
+    channel
+        .send(&Hello {
+            device: me.clone(),
+            port,
+            web: None,
+            new_key: None,
+            remote: Some(command),
+        })
+        .await?;
+    Ok((channel.receive().await?, lan))
+}
+
 async fn connect(
     addr: &str,
     relay: Option<&Relay>,
@@ -577,6 +607,34 @@ async fn connect(
     port: Option<u16>,
     new_key: Option<String>,
 ) -> Result<Connection> {
+    let (mut channel, lan) = open_channel(addr, relay, base, me).await?;
+    channel
+        .send(&Hello {
+            device: me.clone(),
+            port,
+            web: None,
+            new_key: new_key.clone(),
+            remote: None,
+        })
+        .await?;
+    let hello: Hello = channel.receive().await?;
+    let host = addr.rsplit_once(':').map_or(addr, |(h, _)| h);
+    Ok(Connection {
+        channel,
+        peer: hello.device,
+        peer_addr: hello.port.filter(|_| lan).map(|p| format!("{host}:{p}")),
+        peer_web: hello.web,
+        new_key,
+    })
+}
+
+/// The pipe (LAN first, then the relay), the header and the salts: a sealed channel, and whether it is on the LAN.
+async fn open_channel(
+    addr: &str,
+    relay: Option<&Relay>,
+    base: Base<'_>,
+    me: &Device,
+) -> Result<(Channel, bool)> {
     let mut stream = open_pipe(addr, relay).await?;
     // Through the relay the other side's LAN address stays unknown (the next sync finds it by mDNS or the relay).
     let lan = matches!(stream, Pipe::Tcp(_));
@@ -604,24 +662,10 @@ async fn connect(
         (Base::Code(_), Some((state, _))) => spake_finish(state, their_spake)?,
         (Base::Code(_), None) => unreachable!("a code always starts SPAKE2"),
     };
-    let mut channel = Channel::new(stream, session_key(&base, &salt, theirs), false);
-    channel
-        .send(&Hello {
-            device: me.clone(),
-            port,
-            web: None,
-            new_key: new_key.clone(),
-        })
-        .await?;
-    let hello: Hello = channel.receive().await?;
-    let host = addr.rsplit_once(':').map_or(addr, |(h, _)| h);
-    Ok(Connection {
-        channel,
-        peer: hello.device,
-        peer_addr: hello.port.filter(|_| lan).map(|p| format!("{host}:{p}")),
-        peer_web: hello.web,
-        new_key,
-    })
+    Ok((
+        Channel::new(stream, session_key(&base, &salt, theirs), false),
+        lan,
+    ))
 }
 
 impl Connection {
@@ -650,6 +694,11 @@ pub enum Event {
     Failed(String),
     /// The code was burnt (a wrong attempt) or ran out: show this one instead.
     NewCode(String),
+    /// A remembered device sent a remote command (the app's JSON; `from` is its device id).
+    Remote {
+        from: String,
+        command: String,
+    },
 }
 
 /// A listening device. Stops when dropped.
@@ -663,6 +712,8 @@ pub struct Listener {
     rotate: tokio::task::JoinHandle<()>,
     /// The doorbell at the relay while one is set ([Listener::set_relay]).
     bell: Mutex<Option<(Relay, tokio::task::JoinHandle<()>)>>,
+    /// What a remote gets back (the app's JSON: what plays here), set by the owner ([Listener::set_remote_status]).
+    status: Arc<Mutex<String>>,
     /// The runtime it was started on: [Listener::set_relay] spawns there, since the app calls it from Dart's thread
     /// (a sync bridge call), where `tokio::spawn` panics ("there is no reactor running").
     rt: tokio::runtime::Handle,
@@ -689,12 +740,17 @@ async fn answer_and_report(
     local: Arc<Mutex<Local>>,
     codes: Arc<Mutex<CodeState>>,
     events: UnboundedSender<Event>,
+    status: Arc<Mutex<String>>,
 ) -> bool {
-    match answer(pipe, &local, &codes, &events).await {
-        Ok((mut applied, port)) => {
+    match answer(pipe, &local, &codes, &events, &status).await {
+        Ok(Answered::Remote { from, command }) => {
+            let _ = events.send(Event::Remote { from, command });
+            false
+        }
+        Ok(Answered::Synced(mut applied, port)) => {
             applied.peer_addr = from.zip(port).map(|(ip, p)| format!("{ip}:{p}"));
             applied.peer.name.truncate(64);
-            let _ = events.send(Event::Applied(Box::new(applied)));
+            let _ = events.send(Event::Applied(applied));
             false
         }
         Err(e) => {
@@ -740,6 +796,7 @@ impl Listener {
         let port = listener.local_addr()?.port();
         let (local_for_relay, events_for_relay) = (local.clone(), events.clone());
         let codes = Arc::new(Mutex::new(CodeState::default()));
+        let status = Arc::new(Mutex::new(String::new()));
         let (c, rotate_events) = (codes.clone(), events.clone());
         let rotate = tokio::spawn(async move {
             loop {
@@ -749,7 +806,7 @@ impl Listener {
                 }
             }
         });
-        let c = codes.clone();
+        let (c, st) = (codes.clone(), status.clone());
         let task = tokio::spawn(async move {
             loop {
                 let Ok((stream, from)) = listener.accept().await else {
@@ -763,6 +820,7 @@ impl Listener {
                     local.clone(),
                     c.clone(),
                     events.clone(),
+                    st.clone(),
                 ));
             }
         });
@@ -774,6 +832,7 @@ impl Listener {
             task,
             rotate,
             bell: Mutex::new(None),
+            status,
             rt: tokio::runtime::Handle::current(),
         })
     }
@@ -790,14 +849,15 @@ impl Listener {
         }
         let Some(relay) = relay else { return };
         let (local, codes, events) = (self.local.clone(), self.codes.clone(), self.events.clone());
+        let status = self.status.clone();
         let r = relay.clone();
         let task = self.rt.spawn(async move {
             loop {
                 match crate::relay::wait_bell(&r.web, &r.bell).await {
                     Ok(Some(session)) => match RelayPipe::answer(&r.web, &session) {
                         Ok(pipe) => {
-                            let (local, codes, events) =
-                                (local.clone(), codes.clone(), events.clone());
+                            let (local, codes, events, status) =
+                                (local.clone(), codes.clone(), events.clone(), status.clone());
                             let (web, session) = (r.web.clone(), session.clone());
                             tokio::spawn(async move {
                                 let failed = answer_and_report(
@@ -806,6 +866,7 @@ impl Listener {
                                     local,
                                     codes,
                                     events,
+                                    status,
                                 )
                                 .await;
                                 // A refused or broken session: tell the connector at once (no socket to close).
@@ -835,6 +896,21 @@ impl Listener {
     pub fn clear_code(&self) {
         self.codes.lock().unwrap().code = None;
     }
+
+    /// What a remote gets back from now on (the app's JSON: what plays here).
+    pub fn set_remote_status(&self, status: String) {
+        *self.status.lock().unwrap() = status;
+    }
+}
+
+/// How a connection ended on the listener's side.
+enum Answered {
+    /// Boxed: a sync's result is large, a remote command small.
+    Synced(Box<Applied>, Option<u16>),
+    Remote {
+        from: String,
+        command: String,
+    },
 }
 
 async fn answer(
@@ -842,7 +918,8 @@ async fn answer(
     local: &Mutex<Local>,
     codes: &Mutex<CodeState>,
     events: &UnboundedSender<Event>,
-) -> Result<(Applied, Option<u16>)> {
+    status: &Mutex<String>,
+) -> Result<Answered> {
     let header: Header =
         serde_json::from_slice(&read_frame(&mut stream).await?).map_err(|_| PairError::Protocol)?;
     if header.v != VERSION {
@@ -891,6 +968,19 @@ async fn answer(
     {
         return Err(PairError::UnknownPeer);
     }
+    // A remote command: only from a remembered device (a code pairs, it never steers); the status goes back instead
+    // of this side's hello, and nothing is synced.
+    if let Some(command) = hello.remote {
+        if header.from.is_none() {
+            return Err(PairError::Auth);
+        }
+        let now = status.lock().unwrap().clone();
+        channel.send(&now).await?;
+        return Ok(Answered::Remote {
+            from: hello.device.id,
+            command,
+        });
+    }
     let snapshot_local = local.lock().unwrap().clone();
     channel
         .send(&Hello {
@@ -898,14 +988,15 @@ async fn answer(
             port: snapshot_local.port,
             web: snapshot_local.web.clone(),
             new_key: None,
+            remote: None,
         })
         .await?;
     let theirs: Bundle = channel.receive().await?;
     // This side's state at the moment the other's arrives (its owner may have changed it meanwhile).
     let now_local = local.lock().unwrap().clone();
     channel.send(&snapshot(&now_local)?).await?;
-    Ok((
-        apply(&now_local, &hello.device, hello.new_key, theirs)?,
+    Ok(Answered::Synced(
+        Box::new(apply(&now_local, &hello.device, hello.new_key, theirs)?),
         hello.port,
     ))
 }
@@ -1520,6 +1611,7 @@ mod tests {
                 Event::Applied(a) => return *a,
                 Event::NewCode(_) => continue,
                 Event::Failed(e) => panic!("{e}"),
+                Event::Remote { .. } => panic!("a remote, not a sync"),
             }
         }
     }
@@ -1690,7 +1782,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn pairing_by_code_moves_the_profile_both_ways_merge_and_remembers_the_peer() {
+    async fn pairing_by_code_moves_the_profile_both_ways_merge_and_remembers_the_peer_who_can_then_steer()
+     {
         // The new device (listening, showing the code) has nothing; the phone has the profile and a TMDB key.
         let (listener, shared, mut rx) = listen(side("tv", None, None, 0)).await;
         let code = listener.new_code();
@@ -1782,7 +1875,28 @@ mod tests {
         let phone_lib = Library::open(&phone.dir, "p1", vec!["u".into(), "p".into()]).unwrap();
         assert!(phone_lib.export_user_data().unwrap().contains("movie:9"));
 
-        // A device that isn't remembered can't sync as a peer.
+        // The remembered phone as a remote: the command reaches the TV's app, the TV's status comes back, no sync.
+        listener.set_remote_status(r#"{"title":"News"}"#.into());
+        let status = remote(
+            &addr,
+            &phone.me,
+            None,
+            &peer,
+            None,
+            r#"{"cmd":"toggle"}"#.into(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, (r#"{"title":"News"}"#.to_string(), true));
+        assert_eq!(
+            rx.recv().await.unwrap(),
+            Event::Remote {
+                from: phone.me.id.clone(),
+                command: r#"{"cmd":"toggle"}"#.into()
+            }
+        );
+
+        // A device that isn't remembered can't sync as a peer, nor steer.
         let stranger = Peer {
             device: device("tv"),
             key: hex(&random::<32>()),
@@ -1791,6 +1905,11 @@ mod tests {
         };
         assert!(
             connect_peer(&addr, &device("other"), None, &stranger, None)
+                .await
+                .is_err()
+        );
+        assert!(
+            remote(&addr, &device("other"), None, &stranger, None, "{}".into())
                 .await
                 .is_err()
         );

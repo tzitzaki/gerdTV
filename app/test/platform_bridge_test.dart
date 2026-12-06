@@ -1,7 +1,7 @@
 // Owns: the platform channel: the multicast lock is counted across its users, picture mode follows the system's Picture-in-Picture, every start and stop of
 // playback reaches the native side (Android's foreground service and auto-PiP depend on it), setLogo hands it the
 // logo's name plus, on desktop, its PNG, openUrl reaches the phone side, the macOS menu bar
-// gets its setting and channels (again once a profile opens) and calls back (a channel too), the Linux tray's switch reaches the native side, iOS PiP's window buttons (and its X) come back as commands, and voice search exists only on Android and returns what was heard.
+// gets its setting and channels (again once a profile opens, and when the first listed programme ends) and calls back (a channel too), the Linux tray's switch reaches the native side, iOS PiP's window buttons (and its X) come back as commands, and voice search exists only on Android and returns what was heard.
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -200,6 +200,40 @@ void main() {
         'live:4',
       ]);
       expect(picks.length, menuBarMax);
+      // What's on goes stale at the earliest end among the listed programmes: the menu is sent again then (a second
+      // later, so the guide has the next one); no programme, no wake.
+      ProgrammeInfo prog(int stop, {int start = 0}) => ProgrammeInfo(
+        id: 1,
+        channel: 'c',
+        start: start,
+        stop: stop,
+        title: 't',
+        subTitle: '',
+        desc: '',
+        category: '',
+        episode: '',
+        icon: '',
+      );
+      final at = DateTime.fromMillisecondsSinceEpoch(1000 * 1000);
+      expect(
+        menuBarRefreshIn([
+          NowNext(now: prog(1600)),
+          const NowNext(),
+          NowNext(now: prog(1300)),
+        ], at),
+        const Duration(seconds: 301),
+      );
+      expect(menuBarRefreshIn([const NowNext()], at), isNull);
+      expect(
+        menuBarRefreshIn([NowNext(next: prog(1300, start: 1100))], at),
+        const Duration(seconds: 101),
+        reason: 'a channel between programmes: the next one starts',
+      );
+      expect(
+        menuBarRefreshIn([NowNext(now: prog(900))], at),
+        isNull,
+        reason: 'already over: no busy loop',
+      );
       await applyMenuBar(
         true,
         channels: [(key: 'live:1', title: 'Channel 1', subtitle: 'News')],

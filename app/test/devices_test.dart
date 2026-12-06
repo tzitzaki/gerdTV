@@ -109,6 +109,12 @@ class _Listener extends Fake implements PairListener {
   @override
   void setRelay({String? web}) => relay = web;
 
+  /// What it answers a remote with (remote.dart's status).
+  String? remoteStatus;
+
+  @override
+  void setRemoteStatus({required String status}) => remoteStatus = status;
+
   /// Set by a test that plays syncs another device started ([send]); else the event loop ends at once.
   Completer<PairEvent?>? feed;
 

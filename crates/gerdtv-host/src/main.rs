@@ -126,6 +126,8 @@ fn stored(host: &Host, e: Event, first_round: bool) -> bool {
             println!("New code: {}", pairing::format_code(&c));
             false
         }
+        // The host plays nothing: a remote command has nothing to steer (its status stays empty).
+        Event::Remote { .. } => false,
     }
 }
 

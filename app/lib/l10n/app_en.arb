@@ -378,6 +378,15 @@
   "pictureFormat": "Picture format",
   "pictureStretch": "Stretch",
   "pictureZoom": "Zoom",
+  "playOn": "Play on…",
+  "playOnDone": "Playing on {device}",
+  "@playOnDone": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
   "playerAudio": "Audio",
   "playerBackAgain": "Back again: the channel before",
   "playerChannels": "Channels",
@@ -512,6 +521,27 @@
     }
   },
   "relayHint": "Lets devices on other networks pair and sync through your host; found by itself at home.",
+  "remote": "Remote",
+  "remoteBack10": "Back 10 s",
+  "remoteChannelDown": "Previous channel",
+  "remoteChannelUp": "Next channel",
+  "remoteDown": "Down",
+  "remoteForward10": "Forward 10 s",
+  "remoteLeft": "Left",
+  "remoteNoAnswer": "{device} doesn't answer. Is gerdTV running there?",
+  "@remoteNoAnswer": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteNothing": "Nothing is playing there.",
+  "remoteOk": "OK",
+  "remoteRight": "Right",
+  "remoteUp": "Up",
+  "remoteVolumeDown": "Volume down",
+  "remoteVolumeUp": "Volume up",
   "remove": "Remove",
   "rename": "Rename",
   "renameHint": "Name (empty: the provider's)",

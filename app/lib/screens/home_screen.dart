@@ -27,6 +27,7 @@ import 'programme_sheet.dart' show showProgrammeSheet;
 import 'list_modes.dart';
 import 'logo.dart';
 import 'now_playing_bar.dart';
+import 'remote_sheet.dart';
 import 'section_search.dart' show sectionKinds, SearchSection;
 
 /// A Jump in tile: a section to go to.
@@ -165,7 +166,12 @@ class _HomeScreenState extends State<HomeScreen> {
         final rows = snap.data;
         final tv = TvScope.of(context);
         final children = <Widget>[
-          SpotHeader(spot: _spot, name: tv),
+          SpotHeader(
+            spot: _spot,
+            name: tv,
+            // The phone as remote (the TV is what it steers): beside the clock, as Home has no search bar.
+            trailing: tv ? null : RemoteButton(session: widget.session),
+          ),
           if (tv) RowLabel(l10n.homeJumpIn),
           if (tv)
             SizedBox(
@@ -310,21 +316,36 @@ const spotRowPadding = EdgeInsets.symmetric(
   vertical: Tokens.space * 2,
 );
 
-/// A row of tiles (posters or channel cards), walked with Left/Right.
+/// A row of tiles (posters or channel cards), walked with Left/Right, swiped, or dragged with the mouse ([_DragRow]).
 Widget spotRow(List<Widget> cards, {required bool poster}) => SizedBox(
   height: poster ? 252 : 212,
-  child: ListView(
-    scrollDirection: Axis.horizontal,
-    padding: spotRowPadding,
-    children: [
-      for (final c in cards)
-        Padding(
-          padding: const EdgeInsets.only(right: Tokens.space * 1.5),
-          child: SizedBox(width: poster ? 140 : 168, child: c),
-        ),
-    ],
+  child: ScrollConfiguration(
+    behavior: const _DragRow(),
+    child: ListView(
+      scrollDirection: Axis.horizontal,
+      padding: spotRowPadding,
+      children: [
+        for (final c in cards)
+          Padding(
+            padding: const EdgeInsets.only(right: Tokens.space * 1.5),
+            child: SizedBox(width: poster ? 140 : 168, child: c),
+          ),
+      ],
+    ),
   ),
 );
+
+/// Flutter drags lists only by touch, stylus and trackpad: a mouse moved a row only by its wheel (sideways, or with
+/// Shift) or the keys. Rows of tiles drag with the mouse too (owner decision); a click without moving still opens the tile.
+class _DragRow extends MaterialScrollBehavior {
+  const _DragRow();
+
+  @override
+  Set<ui.PointerDeviceKind> get dragDevices => {
+    ...super.dragDevices,
+    ui.PointerDeviceKind.mouse,
+  };
+}
 
 /// A tile whose focus fills [spot] (the header and backdrop): OK opens (a movie its page unless [page] is false: Continue watching plays on), a channel plays with
 /// [channels] to zap through, or [onTap] instead; held OK or ≡ the menu or the favourite. [progress]: how far it got.
@@ -416,8 +437,12 @@ class SpotHeader extends StatefulWidget {
     required this.spot,
     this.greet = true,
     this.name = true,
+    this.trailing,
   });
   final ValueListenable<ItemInfo?> spot;
+
+  /// After the clock (Home's remote button).
+  final Widget? trailing;
 
   /// Home's greeting and clock above the name (Movies' and Series' rows show only the name).
   final bool greet;
@@ -479,6 +504,7 @@ class _SpotHeaderState extends State<SpotHeader> {
                   '${two(now.hour)}:${two(now.minute)}',
                   style: text.titleMedium,
                 ),
+                ?widget.trailing,
               ],
             ),
           // The focused item, big: room for two lines, so the rows below don't jump as the focus moves.

@@ -16,7 +16,7 @@ package world.zakis.gerdtv
 //   10+, no permission needed); older Android gets the app's own Downloads folder and the path is returned.
 // Channel "gerdtv/platform": Dart → setPlaying(Boolean, String title), nowPlaying(…) and
 // clearNowPlaying() (the media session's card, PlaybackService; its play/pause → mediaCommand(String)), setFloating(Boolean), setLogo(String name), installApk(String
-// path), saveToDownloads(String name, String text) → String, voiceAvailable(), listen(String prompt) → String?
+// path), saveToDownloads(String name, String text) → String, systemVolume(String change) → true, voiceAvailable(), listen(String prompt) → String?
 // (null: cancelled or nothing heard); native →
 // pictureMode(Boolean).
 // Debug hints: `adb shell dumpsys activity services world.zakis.gerdtv` shows the service; PiP needs
@@ -160,6 +160,20 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "isTv" -> result.success(isTv())
+                    // A remote's volume buttons (Dart: services/remote.dart): the media stream, with the system's
+                    // volume bar, as the device's own remote would move it.
+                    "systemVolume" -> {
+                        val audio = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+                        val direction = when (call.argument<String>("change")) {
+                            "volUp" -> android.media.AudioManager.ADJUST_RAISE
+                            "volDown" -> android.media.AudioManager.ADJUST_LOWER
+                            else -> android.media.AudioManager.ADJUST_TOGGLE_MUTE
+                        }
+                        audio.adjustStreamVolume(
+                            android.media.AudioManager.STREAM_MUSIC, direction, android.media.AudioManager.FLAG_SHOW_UI
+                        )
+                        result.success(true)
+                    }
                     // The pairing link gerdTV was started with (once; null without one).
                     "takePairLink" -> {
                         result.success(pairLink(intent))

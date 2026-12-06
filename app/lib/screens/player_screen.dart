@@ -38,6 +38,7 @@ import '../player/stream_facts.dart';
 import '../player/track_prefs.dart';
 import 'buffer_picker.dart';
 import 'cast_ui.dart';
+import 'remote_sheet.dart';
 import 'guide_screen.dart';
 import 'list_modes.dart';
 import 'logo.dart';
@@ -265,6 +266,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       unawaited(session.stopApplePip());
     }
     session.floating.addListener(_onFloating);
+    session.playerRemote = _onRemote;
     session.userPaused.addListener(_onPaused);
     session.nextUp.addListener(_onNextUp);
     session.nowPlaying.addListener(_onStopped);
@@ -448,6 +450,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
     });
   }
 
+  /// A remote's commands that need this screen (services/remote.dart): zapping through this list, and ±10 s the way
+  /// the keys seek here (within timeshift's buffer).
+  bool _onRemote(String command) {
+    switch (command) {
+      case 'next':
+        unawaited(_zap(1));
+      case 'prev':
+        unawaited(_zap(-1));
+      case 'back10':
+        _seekBy(-10);
+      case 'fwd10':
+        _seekBy(10);
+      default:
+        return false;
+    }
+    return true;
+  }
+
   /// Back to the channel before this one, and forth again.
   void _lastChannel() {
     final last = widget.session.lastChannel;
@@ -608,6 +628,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    if (widget.session.playerRemote == _onRemote) {
+      widget.session.playerRemote = null;
+    }
     widget.session.pipFailure.removeListener(_showPipFailure);
     widget.session.floating.removeListener(_onFloating);
     widget.session.userPaused.removeListener(_onPaused);
@@ -768,6 +791,31 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         setSheet(() {});
                       },
                     ),
+                    // Another paired app answers: hand this over to it, from where it stands (remote_sheet.dart).
+                    if (canPlayOn(widget.session, _current))
+                      ListTile(
+                        key: const Key('player.playOn'),
+                        leading: const Icon(Icons.cast_connected),
+                        title: Text(l10n.playOn),
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          final it = _current;
+                          playOn(
+                            this.context,
+                            widget.session,
+                            it,
+                            pos: it.kind == ItemKind.live
+                                ? 0
+                                : widget
+                                          .session
+                                          .player
+                                          .state
+                                          .position
+                                          .inMilliseconds /
+                                      1000,
+                          );
+                        },
+                      ),
                     if (castable(_current))
                       ListTile(
                         key: const Key('player.cast'),

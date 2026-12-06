@@ -42,6 +42,7 @@ import 'package:flutter/widgets.dart'
 import '../platform/platform_bridge.dart';
 import '../src/rust/api/library.dart';
 import '../src/rust/api/pairing.dart';
+import 'remote.dart';
 import 'session.dart';
 
 class Devices {
@@ -447,6 +448,7 @@ class Devices {
       listener.setRelay(web: relay.value);
       await refresh(); // now with its port
       unawaited(_events(listener));
+      _session.remote.attach(); // the status it answers a remote with
       return listener;
     }();
   }
@@ -462,6 +464,13 @@ class Devices {
           if (code.value != null) code.value = e.newCode;
         } else if (e.failed != null) {
           fail(e.failed!);
+        } else if (e.remoteCommand != null) {
+          // Not awaited: Play on… waits for the stream's length (up to 20 s), and the next press must not wait for it.
+          unawaited(
+            _session.remote
+                .handle(e.remoteCommand!)
+                .catchError((Object err) => debugPrint('remote: $err')),
+          );
         } else if (e.applied != null) {
           // A profile that came but can't open throws here (Session.afterDeviceSync), so it's reported as failed and
           // never as applied ("Synced with …").
@@ -474,6 +483,95 @@ class Devices {
       }
     }
   }
+
+  /// What this device answers a remote with from now on (remote.dart's status JSON).
+  void setRemoteStatus(String status) =>
+      _listener?.setRemoteStatus(status: status);
+
+  /// The remembered devices a remote can steer: the apps (a host has no player).
+  Iterable<PeerInfo> get remotePeers => peers.value.where((p) => p.web.isEmpty);
+
+  /// The remote devices that answered their last command or probe, with their status.
+  final reachable = ValueNotifier<Map<String, RemoteStatus>>(const {});
+
+  /// Per device: where mDNS found it ([discover]), and until when its LAN address is skipped after a command went
+  /// over the relay (it was away, or its address changed): each press would wait for the LAN first otherwise.
+  final _foundAt = <String, String>{};
+  final _relayUntil = <String, DateTime>{};
+  static const remoteRelayFor = Duration(minutes: 2);
+  DateTime? _probedAt;
+  bool _probing = false;
+  static const remoteProbeGap = Duration(seconds: 30);
+
+  /// Sends a remote [command] (remote.dart) to [peer]: on the LAN where it was found or reached last, else (or
+  /// while its LAN address is skipped) through the relay. Returns its status; a failure takes it off [reachable].
+  Future<RemoteStatus> remote(
+    PeerInfo peer,
+    Map<String, Object?> command,
+  ) async {
+    final id = peer.device.id;
+    final skip = _relayUntil[id]?.isAfter(clock()) ?? false;
+    final addr = skip ? '' : _foundAt[id] ?? peer.addr;
+    try {
+      if (addr.isEmpty && relay.value == null) {
+        throw 'not found on this network';
+      }
+      final a = await pairRemote(
+        addr: addr,
+        me: me,
+        port: _listener?.port(),
+        peer: peer,
+        relayWeb: relay.value,
+        command: jsonEncode(command),
+      );
+      if (!a.lan && addr.isNotEmpty) {
+        _relayUntil[id] = clock().add(remoteRelayFor);
+      }
+      final st = parseRemoteStatus(a.status, clock());
+      reachable.value = {...reachable.value, id: st};
+      return st;
+    } catch (_) {
+      reachable.value = {...reachable.value}..remove(id);
+      rethrow;
+    }
+  }
+
+  /// Asks every remote device for its status ([reachable]); the remote button shows while one answers. A search on
+  /// the network first, so a device that moved is reached on the LAN again.
+  Future<void> probeRemotes() async {
+    final targets = remotePeers.toList();
+    final last = _probedAt;
+    // Every section brings its own remote button, which asks at once: switching sections quickly asks only once.
+    // One round at a time: through the relay an absent device's answer waits up to 2 minutes.
+    if (targets.isEmpty ||
+        _probing ||
+        (last != null && clock().difference(last) < remoteProbeGap)) {
+      return;
+    }
+    _probedAt = clock();
+    _probing = true;
+    try {
+      for (final f in await discover()) {
+        _foundAt[f.device.id] = f.addr;
+        _relayUntil.remove(f.device.id);
+      }
+    } catch (_) {
+      // No search here (the network refused multicast): the stored addresses and the relay remain.
+    }
+    try {
+      await Future.wait([
+        for (final p in targets)
+          remote(p, const {'c': 'status'}).then<void>((_) {}, onError: (_) {}),
+      ]);
+    } finally {
+      _probing = false;
+    }
+  }
+
+  /// Whether [peer] is reached through the relay right now: each command there costs the host two mailboxes for
+  /// 10 minutes (core relay.rs, 256 at most), so the remote asks less often.
+  bool viaRelay(PeerInfo peer) =>
+      _relayUntil[peer.device.id]?.isAfter(clock()) ?? false;
 
   /// The pairing screen opens: listen (and announce), with a fresh code; returns the QR's text.
   Future<String> startPairing() async {
@@ -588,6 +686,8 @@ class Devices {
   }
 
   Future<void> forget(PeerInfo peer) async {
+    // Its remote button and Play on… go with it.
+    reachable.value = {...reachable.value}..remove(peer.device.id);
     peers.value = [
       for (final p in peers.value)
         if (p.device.id != peer.device.id) p,

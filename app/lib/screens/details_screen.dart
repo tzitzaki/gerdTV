@@ -151,10 +151,14 @@ class DetailsInfo extends StatelessWidget {
     this.onPlay,
     this.watched = false,
     this.onWatched,
+    this.playOn,
   });
   final ItemInfo item;
   final ItemDetails? details;
   final VoidCallback? onPlay;
+
+  /// Beside Play: Play on… another paired app (remote_sheet.dart PlayOnButton).
+  final Widget? playOn;
 
   /// A movie's watched check mark (null: none, as on a series).
   final bool watched;
@@ -193,6 +197,7 @@ class DetailsInfo extends StatelessWidget {
                   label: Text(l10n.detailsPlay),
                   onPressed: onPlay,
                 ),
+              ?playOn,
               if (trailer.isNotEmpty)
                 OutlinedButton.icon(
                   key: const Key('details.trailer'),
@@ -239,8 +244,12 @@ class MovieScreen extends StatefulWidget {
     this.onWatched,
     this.tmdbKey,
     this.below,
+    this.playOn,
   });
   final Library library;
+
+  /// Beside Play (DetailsInfo.playOn).
+  final Widget? playOn;
 
   /// What follows the details (the "More like this" row, browse_screen.dart), given the details' load: TMDB's
   /// answer is cached by then.
@@ -297,6 +306,7 @@ class _MovieScreenState extends State<MovieScreen> {
                 item: widget.movie,
                 details: snap.data,
                 onPlay: widget.onPlay,
+                playOn: widget.playOn,
                 watched: widget.isWatched?.call() ?? false,
                 onWatched: widget.onWatched == null
                     ? null

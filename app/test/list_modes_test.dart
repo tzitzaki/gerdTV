@@ -3,7 +3,8 @@
 // not compact). Favourites: a star marks one; a right click, the hover ⋮, a long press or long OK opens the menu; a
 // short OK opens. Extended: a star pops in once when its item becomes a favourite where it is shown, never when a
 // favourite scrolls or opens into view, and not with reduced motion; a picture is decoded at the size it shows at
-// (device pixels), not the file's (providers ship 1000 px logos).
+// (device pixels), not the file's (providers ship 1000 px logos); a row of posters drags with the mouse too (desktop
+// has no touch to swipe it).
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,6 +12,7 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
+import 'package:gerdtv/screens/home_screen.dart' show spotRow;
 import 'package:gerdtv/screens/list_modes.dart';
 import 'package:gerdtv/screens/logo.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
@@ -232,6 +234,28 @@ void main() {
     await show(const {'live:2'});
     await show(const {'live:1', 'live:2'}, still: true);
     expect(pop, findsNothing, reason: 'reduced motion');
+  });
+
+  testWidgets('a row of posters drags with the mouse', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: spotRow([
+            for (var i = 0; i < 20; i++) Text('poster $i'),
+          ], poster: true),
+        ),
+      ),
+    );
+    await tester.drag(
+      find.text('poster 1'),
+      const Offset(-300, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.state<ScrollableState>(find.byType(Scrollable)).position.pixels,
+      greaterThan(0),
+    );
   });
 
   testWidgets('a picture is decoded at the size it shows at', (tester) async {

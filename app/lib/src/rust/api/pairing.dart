@@ -102,6 +102,24 @@ Future<PairConnection> pairConnectPeer({
   relayWeb: relayWeb,
 );
 
+/// Sends a remote command (the app's JSON) to a remembered device and returns its answer: on the LAN at `addr` (empty:
+/// unknown), else at its doorbell on `relay_web`.
+Future<RemoteAnswer> pairRemote({
+  required String addr,
+  required DeviceInfo me,
+  int? port,
+  required PeerInfo peer,
+  String? relayWeb,
+  required String command,
+}) => RustLib.instance.api.crateApiPairingPairRemote(
+  addr: addr,
+  me: me,
+  port: port,
+  peer: peer,
+  relayWeb: relayWeb,
+  command: command,
+);
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PairConnection>>
 abstract class PairConnection implements RustOpaqueInterface {
   /// Sends this device's bundle, takes the other's and merges it here (once).
@@ -124,6 +142,9 @@ abstract class PairListener implements RustOpaqueInterface {
 
   /// Also listen at the relay `web` (this device's doorbell; None: the LAN only). Same relay again: no change.
   void setRelay({String? web});
+
+  /// What a remote gets back from now on (the app's JSON: what plays here).
+  void setRemoteStatus({required String status});
 
   /// `announce`: tell the network (mDNS); iOS passes false (it can't use multicast without an entitlement).
   static Future<PairListener> start({
@@ -360,10 +381,25 @@ class PairEvent {
   /// Show this code instead (the old one was used or ran out); formatted.
   final String? newCode;
 
-  const PairEvent({this.applied, this.failed, this.newCode});
+  /// A remembered device's remote command (the app's JSON) and that device's id.
+  final String? remoteCommand;
+  final String? remoteFrom;
+
+  const PairEvent({
+    this.applied,
+    this.failed,
+    this.newCode,
+    this.remoteCommand,
+    this.remoteFrom,
+  });
 
   @override
-  int get hashCode => applied.hashCode ^ failed.hashCode ^ newCode.hashCode;
+  int get hashCode =>
+      applied.hashCode ^
+      failed.hashCode ^
+      newCode.hashCode ^
+      remoteCommand.hashCode ^
+      remoteFrom.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -372,7 +408,9 @@ class PairEvent {
           runtimeType == other.runtimeType &&
           applied == other.applied &&
           failed == other.failed &&
-          newCode == other.newCode;
+          newCode == other.newCode &&
+          remoteCommand == other.remoteCommand &&
+          remoteFrom == other.remoteFrom;
 }
 
 class PairLink {
@@ -487,6 +525,25 @@ class QrInfo {
           runtimeType == other.runtimeType &&
           width == other.width &&
           modules == other.modules;
+}
+
+/// A remote command's answer: the other device's status (the app's JSON), and whether it came over the LAN.
+class RemoteAnswer {
+  final String status;
+  final bool lan;
+
+  const RemoteAnswer({required this.status, required this.lan});
+
+  @override
+  int get hashCode => status.hashCode ^ lan.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RemoteAnswer &&
+          runtimeType == other.runtimeType &&
+          status == other.status &&
+          lan == other.lan;
 }
 
 /// A web session on a host, as its list shows it.

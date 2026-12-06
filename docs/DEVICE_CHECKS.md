@@ -57,7 +57,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Logo: another logo in Settings → Appearance changes the launcher icon within seconds, gerdTV runs on; a long press offers three items that play.
 - Voice search: the mic in TV's search field opens Google's speech prompt; the spoken words become the search.
 - Swipe: left edge closes a page; fast sideways switches section (not on Guide); player: double-tap seek ticks, right half volume, left brightness.
-- Cast: the local network prompt comes once, then Cast to a device lists the Shield; casting a channel works.
+- Cast, remote: Cast to a device lists the Shield; with gerdTV open there the remote button steers it (D-pad, TV volume), Play on… moves a movie over.
 - Languages: Settings → Playback → Audio language German picks the German track of a two-language movie.
 - One-hand use (also iPhone): Play, Stop, audio/subtitles, tune on the right; Appearance → Left-handed moves them left; Search at the bottom sits above the bar.
 

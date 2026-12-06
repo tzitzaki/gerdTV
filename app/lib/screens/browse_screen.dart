@@ -18,6 +18,7 @@ import 'group_menus.dart';
 import 'home_screen.dart' show RowLabel, spotCard, spotRow;
 import 'guide_screen.dart' show GuideDetails;
 import 'recordings_screen.dart';
+import 'remote_sheet.dart';
 import '../services/recordings.dart' show canRecord;
 import 'item_tile.dart';
 import 'list_modes.dart';
@@ -56,6 +57,7 @@ void openItem(
           isWatched: () => session.watched.contains(item.key),
           onWatched: () => session.toggleWatched(item),
           tmdbKey: session.tmdbKey,
+          playOn: PlayOnButton(session: session, item: item),
           below: (details) =>
               SimilarRow(session: session, item: item, after: details),
         ),
