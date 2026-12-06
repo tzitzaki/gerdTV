@@ -265,6 +265,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       unawaited(session.stopApplePip());
     }
     session.floating.addListener(_onFloating);
+    session.playerRemote = _onRemote;
     session.userPaused.addListener(_onPaused);
     session.nextUp.addListener(_onNextUp);
     session.nowPlaying.addListener(_onStopped);
@@ -448,6 +449,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
     });
   }
 
+  /// A remote's commands that need this screen (services/remote.dart): zapping through this list, and ±10 s the way
+  /// the keys seek here (within timeshift's buffer).
+  bool _onRemote(String command) {
+    switch (command) {
+      case 'next':
+        unawaited(_zap(1));
+      case 'prev':
+        unawaited(_zap(-1));
+      case 'back10':
+        _seekBy(-10);
+      case 'fwd10':
+        _seekBy(10);
+      default:
+        return false;
+    }
+    return true;
+  }
+
   /// Back to the channel before this one, and forth again.
   void _lastChannel() {
     final last = widget.session.lastChannel;
@@ -608,6 +627,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    if (widget.session.playerRemote == _onRemote) {
+      widget.session.playerRemote = null;
+    }
     widget.session.pipFailure.removeListener(_showPipFailure);
     widget.session.floating.removeListener(_onFloating);
     widget.session.userPaused.removeListener(_onPaused);

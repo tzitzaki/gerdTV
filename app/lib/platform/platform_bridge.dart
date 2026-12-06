@@ -323,6 +323,60 @@ class PlatformBridge {
     }
   }
 
+  /// The system's output volume for a remote's buttons (services/remote.dart): "volUp", "volDown" or "mute" (toggles).
+  /// Android: the media stream (with the system's volume bar); macOS: the output volume by AppleScript's `set volume`
+  /// (no automation permission needed: it addresses no other app); Linux: PipeWire's default sink (wpctl), else
+  /// PulseAudio's (pactl). False where it can't (iOS has no public API; nothing found): the caller moves the
+  /// player's volume instead. Debugging on Linux: run the same wpctl or pactl line in a terminal.
+  static Future<bool> systemVolume(String change) async {
+    if (kIsWeb) return false;
+    try {
+      switch (defaultTargetPlatform) {
+        case TargetPlatform.android:
+          return await channel.invokeMethod<bool>('systemVolume', {
+                'change': change,
+              }) ??
+              false;
+        case TargetPlatform.macOS:
+          final script = switch (change) {
+            'mute' => 'set volume output muted not (output muted of (get volume settings))',
+            _ =>
+              'set volume output volume ((output volume of (get volume settings)) '
+                  '${change == 'volUp' ? '+' : '-'} 6)',
+          };
+          return (await Process.run('osascript', ['-e', script])).exitCode == 0;
+        case TargetPlatform.linux:
+          final up = change == 'volUp';
+          final wp = change == 'mute'
+              ? ['set-mute', '@DEFAULT_AUDIO_SINK@', 'toggle']
+              : [
+                  'set-volume',
+                  '-l',
+                  '1.0',
+                  '@DEFAULT_AUDIO_SINK@',
+                  up ? '5%+' : '5%-',
+                ];
+          final pa = change == 'mute'
+              ? ['set-sink-mute', '@DEFAULT_SINK@', 'toggle']
+              : ['set-sink-volume', '@DEFAULT_SINK@', up ? '+5%' : '-5%'];
+          for (final (cmd, args) in [('wpctl', wp), ('pactl', pa)]) {
+            try {
+              if ((await Process.run(cmd, args)).exitCode == 0) return true;
+            } on ProcessException {
+              // Not installed: the next one.
+            }
+          }
+          return false;
+        default:
+          return false;
+      }
+    } on MissingPluginException {
+      return false;
+    } on ProcessException {
+      return false;
+    }
+  }
+
   /// Phones and tablets: the screen's brightness for the player's swipe (0–1), null where there is none.
   /// Android sets only gerdTV's window (the system setting stays); iOS sets the screen's and puts the old value back on
   /// [resetBrightness] and when the app leaves the foreground, since iOS keeps it otherwise.

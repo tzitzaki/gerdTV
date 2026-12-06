@@ -38,6 +38,7 @@ import '../theme.dart';
 import 'casting.dart';
 import 'recordings.dart';
 import 'reminders.dart';
+import 'remote.dart';
 import 'media_card.dart';
 import 'devices.dart';
 import 'updater.dart';
@@ -206,6 +207,13 @@ class Session extends ChangeNotifier {
 
   /// Devices & sync: pairing with and syncing to other gerdTV installs (services/devices.dart).
   late final devices = Devices(this);
+
+  /// Another paired gerdTV steering this one (services/remote.dart); it starts with the pairing listener.
+  late final remote = RemoteTarget(this);
+
+  /// The open player screen's part of a remote's commands ("next", "prev", "back10", "fwd10"): true when it took the
+  /// command. Set while the player screen is open.
+  bool Function(String command)? playerRemote;
 
   /// New versions: checked by itself, fetched in the background (services/updater.dart).
   final updater = Updater();

@@ -12,13 +12,13 @@ Task start 19:08. Branch `feat/remote-and-polish`.
 - Remote commands ride the pairing channel: a Hello with `remote` (remembered peers only) is answered with the target's
   status instead of a sync; the core carries the command and status as opaque JSON, the app gives them meaning.
 - Play on… stops playback here first (the provider account allows one stream).
-- System volume: Android AudioManager, macOS CoreAudio, Linux wpctl then pactl (no new library); iOS has no public API,
+- System volume: Android AudioManager, macOS AppleScript `set volume` via osascript (no native code, no permission), Linux wpctl then pactl (no new library); iOS has no public API,
   so an iPhone or iPad as the target changes gerdTV's player volume.
 
 ## Steps
 1. Core: remote frames in pairing.rs, bridge API, tests (19:11)
-2. App target: commands into the session, status out, system volume per platform
-3. App remote: top-bar button, remote sheet, Play on…
+2. App target: commands into the session, status out, system volume per platform (19:14)
+3. App remote: top-bar button, remote sheet, Play on… (19:25)
 4. Mac menu bar refresh at the next programme change
 5. Mouse drag on desktop poster rows
 6. just ready bench control
@@ -26,3 +26,5 @@ Task start 19:08. Branch `feat/remote-and-polish`.
 
 ## Open questions
 - none
+- D-pad keys are walked through the focus tree by hand (FocusManager's own entry point takes only a deprecated
+  native key message).
