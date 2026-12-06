@@ -95,6 +95,10 @@ Future<void> showProgrammeSheet(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (hasProgrammePicture(p)) ...[
+                  ProgrammePicture(programme: p, width: 320),
+                  const SizedBox(height: Tokens.space),
+                ],
                 Text(p.title, style: text.titleLarge),
                 if (p.subTitle.isNotEmpty || p.episode.isNotEmpty)
                   Text(

@@ -41,6 +41,7 @@ import 'cast_ui.dart';
 import 'guide_screen.dart';
 import 'list_modes.dart';
 import 'logo.dart';
+import 'programme_text.dart' show ProgrammePicture, hasProgrammePicture;
 import 'track_sheet.dart';
 
 /// The profile setting for the player gestures: on unless "off" (Settings → Playback).
@@ -2237,56 +2238,67 @@ class NowNextBanner extends StatelessWidget {
         .apply(bodyColor: Colors.white, displayColor: Colors.white);
     final now = nowNext?.now;
     final next = nowNext?.next;
+    final lines = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          channel.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: text.titleMedium,
+        ),
+        if (now != null) ...[
+          const SizedBox(height: Tokens.space / 2),
+          Text(
+            now.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: text.bodyMedium,
+          ),
+          const SizedBox(height: Tokens.space / 2),
+          LinearProgressIndicator(
+            value: progressOf(now, DateTime.now()),
+            minHeight: 3,
+          ),
+        ],
+        if (next != null)
+          Padding(
+            padding: const EdgeInsets.only(top: Tokens.space / 2),
+            child: Text(
+              l10n.playerNext(next.title),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: text.bodySmall,
+            ),
+          ),
+        if (showHint)
+          Padding(
+            padding: const EdgeInsets.only(top: Tokens.space / 2),
+            child: Text(
+              tv ? l10n.playerZapHintTv : l10n.playerZapHint,
+              style: text.labelSmall,
+            ),
+          ),
+      ],
+    );
     return Card(
       key: const Key('player.banner'),
       elevation: 0, // a shadow would darken what shows through
       color: Colors.black.withValues(alpha: 1 - translucency / 100),
       child: Padding(
         padding: const EdgeInsets.all(Tokens.space * 2),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              channel.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: text.titleMedium,
-            ),
-            if (now != null) ...[
-              const SizedBox(height: Tokens.space / 2),
-              Text(
-                now.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: text.bodyMedium,
+        // The running programme's picture from the guide to the left, where it has one.
+        child: now == null || !hasProgrammePicture(now)
+            ? lines
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ProgrammePicture(programme: now, width: 112),
+                  const SizedBox(width: Tokens.space * 1.5),
+                  Flexible(child: lines),
+                ],
               ),
-              const SizedBox(height: Tokens.space / 2),
-              LinearProgressIndicator(
-                value: progressOf(now, DateTime.now()),
-                minHeight: 3,
-              ),
-            ],
-            if (next != null)
-              Padding(
-                padding: const EdgeInsets.only(top: Tokens.space / 2),
-                child: Text(
-                  l10n.playerNext(next.title),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodySmall,
-                ),
-              ),
-            if (showHint)
-              Padding(
-                padding: const EdgeInsets.only(top: Tokens.space / 2),
-                child: Text(
-                  tv ? l10n.playerZapHintTv : l10n.playerZapHint,
-                  style: text.labelSmall,
-                ),
-              ),
-          ],
-        ),
       ),
     );
   }

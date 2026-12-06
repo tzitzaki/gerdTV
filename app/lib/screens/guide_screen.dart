@@ -839,7 +839,7 @@ class GuideDetails extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final running = p != null && p.start <= now && now < p.stop;
-    return Column(
+    final details = Column(
       key: const Key('guide.details'),
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -898,6 +898,16 @@ class GuideDetails extends StatelessWidget {
               ),
             ),
         ],
+      ],
+    );
+    // The guide's picture of the programme to the right, where it has one.
+    if (p == null || !hasProgrammePicture(p)) return details;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: details),
+        const SizedBox(width: Tokens.space * 2),
+        ProgrammePicture(programme: p, width: 160),
       ],
     );
   }

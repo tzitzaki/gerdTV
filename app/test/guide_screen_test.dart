@@ -4,7 +4,8 @@
 // favourites' programmes, and an unstarred channel leaves it; extended: the running cell's title keeps AA contrast on
 // its fill in every theme; extended: a focused cell shows its ring (3:1 to the fill) and no tint; extended: the
 // player's guide overlay (TV) opens on the playing channel's running programme with its details above the grid, and
-// the groups are one step Left; extended: Surprise me beside the groups' sort opens its pick or says there is none.
+// the groups are one step Left; extended: Surprise me beside the groups' sort opens its pick or says there is none;
+// extended: the details show the guide's picture of the programme only for a fetchable (http) one.
 import 'dart:async';
 
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -21,6 +22,7 @@ import 'package:gerdtv/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/contrast.dart';
+import 'support/fake_core.dart';
 
 class _Library implements Library {
   final settings = <String, String>{};
@@ -213,6 +215,63 @@ void main() {
     expect(find.text('A surprise'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+
+  for (final (icon, shown) in [
+    ('http://example.invalid/p.jpg', true),
+    ('', false),
+    ('/var/guide/p.jpg', false), // a path on the guide's machine
+  ]) {
+    testWidgets('the details show a picture: ${icon.isEmpty ? 'none' : icon}', (
+      tester,
+    ) async {
+      useFakeCore();
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(
+            body: SizedBox(
+              height: 200,
+              child: GuideDetails(
+                focused: (
+                  ProgrammeInfo(
+                    id: 1,
+                    channel: 'c',
+                    start: now - 600,
+                    stop: now + 600,
+                    title: 'With a picture',
+                    subTitle: '',
+                    desc: 'About it',
+                    category: '',
+                    episode: '',
+                    icon: icon,
+                  ),
+                  const ItemInfo(
+                    key: 'live:1',
+                    kind: ItemKind.live,
+                    name: 'Channel',
+                    category: 'g',
+                    logo: '',
+                    archiveDays: 0,
+                    group: '',
+                  ),
+                ),
+                locale: 'en',
+                now: now,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const Key('programme.picture')),
+        shown ? findsOneWidget : findsNothing,
+      );
+      expect(find.text('With a picture'), findsOneWidget);
+    });
+  }
 
   testWidgets('a running title sticks to the left edge of the view', (
     tester,
