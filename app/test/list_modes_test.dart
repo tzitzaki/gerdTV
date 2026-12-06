@@ -1,7 +1,8 @@
 // New, because nothing owns how the list modes render: every mode at phone and desktop width lays out without
 // overflow (stars included), shows the name (without the channel number), and shows what's on now where the mode has room for it (list and tiles,
 // not compact). Favourites: a star marks one; a right click, the hover ⋮, a long press or long OK opens the menu; a
-// short OK opens.
+// short OK opens. Extended: a star pops in once when its item becomes a favourite where it is shown, never when a
+// favourite scrolls or opens into view, and not with reduced motion.
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -190,6 +191,41 @@ void main() {
   );
 
   // Sort: each list offers only the orders that make sense for it, and the menu reports the pick.
+  testWidgets('the star pops in only when the item becomes a favourite', (
+    tester,
+  ) async {
+    Future<void> show(Set<String> favourites, {bool still = false}) =>
+        tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            home: MediaQuery(
+              data: MediaQueryData(disableAnimations: still),
+              child: Scaffold(
+                body: ItemsView(
+                  mode: ListMode.tiles,
+                  items: [channel(1), channel(2)],
+                  nowNext: const {},
+                  now: now,
+                  onTap: (_) {},
+                  favourites: favourites,
+                  onFavourite: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+    final pop = find.byKey(const Key('favourite.pop'));
+    await show(const {'live:2'});
+    expect(find.byType(FavouriteMark), findsOneWidget);
+    expect(pop, findsNothing, reason: 'shown as a favourite already');
+    await show(const {'live:1', 'live:2'});
+    expect(pop, findsOneWidget, reason: 'live:1 just became one');
+    await tester.pumpAndSettle();
+    await show(const {'live:2'});
+    await show(const {'live:1', 'live:2'}, still: true);
+    expect(pop, findsNothing, reason: 'reduced motion');
+  });
+
   test('sort options per list', () {
     const p = ListSort.provider, a = ListSort.nameAsc, z = ListSort.nameDesc;
     for (final (kind, groups, xtream, want) in [
