@@ -838,7 +838,6 @@ impl Library {
             .collect())
     }
 
-    /// A section's newest titles by the provider's date added (the Android TV rows' "Recently added").
     /// Adds watched seconds to the local `day` (days since 1970-01-01 of the local date): the app's tick.
     pub fn add_watch_time(&self, day: i64, key: String, secs: i64) -> Result<(), String> {
         self.0.add_watch_time(day, &key, secs).map_err(err)
@@ -859,6 +858,7 @@ impl Library {
         })
     }
 
+    /// A section's newest titles by the provider's date added (the Android TV rows' "Recently added").
     pub fn recently_added(&self, kind: ItemKind, limit: u32) -> Result<Vec<ItemInfo>, String> {
         Ok(self
             .0

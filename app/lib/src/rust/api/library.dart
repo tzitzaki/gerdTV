@@ -76,7 +76,6 @@ void setPlutoBootUrl({required String url}) =>
 abstract class Library implements RustOpaqueInterface {
   Future<void> addGuideUrl({required String url});
 
-  /// A section's newest titles by the provider's date added (the Android TV rows' "Recently added").
   /// Adds watched seconds to the local `day` (days since 1970-01-01 of the local date): the app's tick.
   Future<void> addWatchTime({
     required PlatformInt64 day,
@@ -239,6 +238,7 @@ abstract class Library implements RustOpaqueInterface {
   /// The section's newest searches, newest first (the field's suggestions while empty).
   List<String> recentSearches({required String section, required int limit});
 
+  /// A section's newest titles by the provider's date added (the Android TV rows' "Recently added").
   Future<List<ItemInfo>> recentlyAdded({
     required ItemKind kind,
     required int limit,
