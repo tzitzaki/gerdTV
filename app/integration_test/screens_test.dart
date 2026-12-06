@@ -602,6 +602,21 @@ void main() {
         await checkScreen(tester, form, 'movies-rows', size);
       }
       await tester.enterText(find.byKey(const Key('search.movies')), 'sport');
+      // TV: the rows give way to the results only in the next frame, and waitFor looks before it pumps, so the rows'
+      // own tiles passed it and the walk started on them (Right from the menu then found nothing: flaky on main too).
+      for (
+        var i = 0;
+        find.byKey(const Key('rows.movie')).evaluate().isNotEmpty;
+        i++
+      ) {
+        if (i == 300) {
+          fail('the movie rows never gave way to the search results');
+        }
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await tester.pump();
+      }
       await waitFor(tester, find.byType(ItemCard).hitTestable());
       await checkScreen(tester, form, 'search-movies', size);
       // A movie's page: its details from the panel, Play and Trailer (the trailer itself plays in a web view, which
