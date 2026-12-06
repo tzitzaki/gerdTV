@@ -7,6 +7,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:media_kit_video/media_kit_video_controls/src/controls/extensions/duration.dart';
 import 'package:media_kit_video/media_kit_video_controls/src/controls/methods/video_state.dart';
@@ -717,13 +718,16 @@ class _MaterialVideoControlsState extends State<_MaterialVideoControls> {
     }
   }
 
+  // gerdTV: a light tick on phones as the seek is taken (a no-op where there is no vibrator).
   void onDoubleTapSeekBackward() {
+    HapticFeedback.selectionClick();
     setState(() {
       _mountSeekBackwardButton = true;
     });
   }
 
   void onDoubleTapSeekForward() {
+    HapticFeedback.selectionClick();
     setState(() {
       _mountSeekForwardButton = true;
     });
