@@ -494,6 +494,8 @@ class Devices {
   final _foundAt = <String, String>{};
   final _relayUntil = <String, DateTime>{};
   static const remoteRelayFor = Duration(minutes: 2);
+  DateTime? _probedAt;
+  static const remoteProbeGap = Duration(seconds: 30);
 
   /// Sends a remote [command] (remote.dart) to [peer]: on the LAN where it was found or reached last, else (or
   /// while its LAN address is skipped) through the relay. Returns its status; a failure takes it off [reachable].
@@ -532,7 +534,13 @@ class Devices {
   /// the network first, so a device that moved is reached on the LAN again.
   Future<void> probeRemotes() async {
     final targets = remotePeers.toList();
-    if (targets.isEmpty) return;
+    final last = _probedAt;
+    // Every section brings its own remote button, which asks at once: switching sections quickly asks only once.
+    if (targets.isEmpty ||
+        (last != null && clock().difference(last) < remoteProbeGap)) {
+      return;
+    }
+    _probedAt = clock();
     try {
       for (final f in await discover()) {
         _foundAt[f.device.id] = f.addr;

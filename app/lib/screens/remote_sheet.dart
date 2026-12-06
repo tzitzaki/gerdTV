@@ -221,10 +221,15 @@ class _RemoteSheetState extends State<RemoteSheet> {
     super.dispose();
   }
 
+  /// A status question is out: the next one waits (over a slow relay they would pile up).
+  bool _asking = false;
+
   Future<void> _send(Map<String, Object?> command) async {
     final peer = _peer;
     if (peer == null) return;
     final asks = command['c'] == 'status';
+    if (asks && _asking) return;
+    _asking = _asking || asks;
     if (!asks) {
       unawaited(
         HapticFeedback.selectionClick(),
@@ -245,6 +250,8 @@ class _RemoteSheetState extends State<RemoteSheet> {
       }
     } catch (_) {
       if (mounted && peer.device.id == _id) setState(() => _failed = true);
+    } finally {
+      if (asks) _asking = false;
     }
   }
 

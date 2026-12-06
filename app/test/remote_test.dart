@@ -189,6 +189,8 @@ void main() {
       final session = Session(appDir: '/nonexistent');
       final d = session.devices;
       d.peers.value = [_tv];
+      var now = DateTime(2026, 12, 6, 20);
+      d.clock = () => now;
       core
         ..fails = 'not running'
         ..commands.clear();
@@ -210,8 +212,12 @@ void main() {
       expect(find.byKey(const Key('remote.open')), findsNothing);
       expect(find.byKey(const Key('details.playOn')), findsNothing);
 
+      // A second button (another section) right after asks no second time.
+      await d.probeRemotes();
+      expect(core.commands, hasLength(1));
       // The TV is switched on: the next probe reaches it.
       core.fails = null;
+      now = now.add(RemoteButton.probeEvery);
       await tester.pump(RemoteButton.probeEvery);
       await tester.pump();
       expect(find.byKey(const Key('remote.open')), findsOneWidget);
