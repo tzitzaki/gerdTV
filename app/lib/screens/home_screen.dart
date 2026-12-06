@@ -316,21 +316,36 @@ const spotRowPadding = EdgeInsets.symmetric(
   vertical: Tokens.space * 2,
 );
 
-/// A row of tiles (posters or channel cards), walked with Left/Right.
+/// A row of tiles (posters or channel cards), walked with Left/Right, swiped, or dragged with the mouse ([_DragRow]).
 Widget spotRow(List<Widget> cards, {required bool poster}) => SizedBox(
   height: poster ? 252 : 212,
-  child: ListView(
-    scrollDirection: Axis.horizontal,
-    padding: spotRowPadding,
-    children: [
-      for (final c in cards)
-        Padding(
-          padding: const EdgeInsets.only(right: Tokens.space * 1.5),
-          child: SizedBox(width: poster ? 140 : 168, child: c),
-        ),
-    ],
+  child: ScrollConfiguration(
+    behavior: const _DragRow(),
+    child: ListView(
+      scrollDirection: Axis.horizontal,
+      padding: spotRowPadding,
+      children: [
+        for (final c in cards)
+          Padding(
+            padding: const EdgeInsets.only(right: Tokens.space * 1.5),
+            child: SizedBox(width: poster ? 140 : 168, child: c),
+          ),
+      ],
+    ),
   ),
 );
+
+/// Flutter drags lists only by touch, stylus and trackpad: a mouse moved a row only by its wheel (sideways, or with
+/// Shift) or the keys. Rows of tiles drag with the mouse too (owner decision); a click without moving still opens the tile.
+class _DragRow extends MaterialScrollBehavior {
+  const _DragRow();
+
+  @override
+  Set<ui.PointerDeviceKind> get dragDevices => {
+    ...super.dragDevices,
+    ui.PointerDeviceKind.mouse,
+  };
+}
 
 /// A tile whose focus fills [spot] (the header and backdrop): OK opens (a movie its page unless [page] is false: Continue watching plays on), a channel plays with
 /// [channels] to zap through, or [onTap] instead; held OK or ≡ the menu or the favourite. [progress]: how far it got.
