@@ -194,6 +194,7 @@ void main() {
               desc: 'About the show',
               category: '',
               episode: '',
+              icon: '',
             ),
           ],
         ),
@@ -387,6 +388,7 @@ void main() {
         desc: 'About $title',
         category: '',
         episode: '',
+        icon: '',
       );
       final lib = _Library()
         ..channels = [for (var i = 1; i <= 5; i++) channel(i)];

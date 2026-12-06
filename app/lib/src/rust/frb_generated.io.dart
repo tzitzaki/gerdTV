@@ -224,6 +224,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProfileSecretsInfo dco_decode_box_autoadd_profile_secrets_info(dynamic raw);
 
   @protected
+  ProgrammeGenre dco_decode_box_autoadd_programme_genre(dynamic raw);
+
+  @protected
   ProgrammeInfo dco_decode_box_autoadd_programme_info(dynamic raw);
 
   @protected
@@ -368,6 +371,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<NowNext> dco_decode_list_now_next(dynamic raw);
 
   @protected
+  List<OnNow> dco_decode_list_on_now(dynamic raw);
+
+  @protected
   List<PeerInfo> dco_decode_list_peer_info(dynamic raw);
 
   @protected
@@ -375,6 +381,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PmTransfer> dco_decode_list_pm_transfer(dynamic raw);
+
+  @protected
+  Int64List dco_decode_list_prim_i_64_strict(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
@@ -415,6 +424,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<WatchdogCommand> dco_decode_list_watchdog_command(dynamic raw);
 
   @protected
+  List<WatchedChannel> dco_decode_list_watched_channel(dynamic raw);
+
+  @protected
   List<WebSessionInfo> dco_decode_list_web_session_info(dynamic raw);
 
   @protected
@@ -431,6 +443,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NowNext dco_decode_now_next(dynamic raw);
+
+  @protected
+  OnNow dco_decode_on_now(dynamic raw);
 
   @protected
   Map<String, String>? dco_decode_opt_Map_String_String_None(dynamic raw);
@@ -465,6 +480,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProfileSecretsInfo? dco_decode_opt_box_autoadd_profile_secrets_info(
     dynamic raw,
   );
+
+  @protected
+  ProgrammeGenre? dco_decode_opt_box_autoadd_programme_genre(dynamic raw);
 
   @protected
   ProgrammeInfo? dco_decode_opt_box_autoadd_programme_info(dynamic raw);
@@ -519,6 +537,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProfileSecretsInfo dco_decode_profile_secrets_info(dynamic raw);
+
+  @protected
+  ProgrammeGenre dco_decode_programme_genre(dynamic raw);
 
   @protected
   ProgrammeHit dco_decode_programme_hit(dynamic raw);
@@ -599,7 +620,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt dco_decode_usize(dynamic raw);
 
   @protected
+  WatchWeek dco_decode_watch_week(dynamic raw);
+
+  @protected
   WatchdogCommand dco_decode_watchdog_command(dynamic raw);
+
+  @protected
+  WatchedChannel dco_decode_watched_channel(dynamic raw);
 
   @protected
   WebSessionInfo dco_decode_web_session_info(dynamic raw);
@@ -789,6 +816,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ProgrammeGenre sse_decode_box_autoadd_programme_genre(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ProgrammeInfo sse_decode_box_autoadd_programme_info(
     SseDeserializer deserializer,
   );
@@ -949,6 +981,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<NowNext> sse_decode_list_now_next(SseDeserializer deserializer);
 
   @protected
+  List<OnNow> sse_decode_list_on_now(SseDeserializer deserializer);
+
+  @protected
   List<PeerInfo> sse_decode_list_peer_info(SseDeserializer deserializer);
 
   @protected
@@ -956,6 +991,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PmTransfer> sse_decode_list_pm_transfer(SseDeserializer deserializer);
+
+  @protected
+  Int64List sse_decode_list_prim_i_64_strict(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
@@ -1012,6 +1050,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<WatchedChannel> sse_decode_list_watched_channel(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<WebSessionInfo> sse_decode_list_web_session_info(
     SseDeserializer deserializer,
   );
@@ -1030,6 +1073,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NowNext sse_decode_now_next(SseDeserializer deserializer);
+
+  @protected
+  OnNow sse_decode_on_now(SseDeserializer deserializer);
 
   @protected
   Map<String, String>? sse_decode_opt_Map_String_String_None(
@@ -1070,6 +1116,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProfileSecretsInfo? sse_decode_opt_box_autoadd_profile_secrets_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProgrammeGenre? sse_decode_opt_box_autoadd_programme_genre(
     SseDeserializer deserializer,
   );
 
@@ -1138,6 +1189,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProfileSecretsInfo sse_decode_profile_secrets_info(
     SseDeserializer deserializer,
   );
+
+  @protected
+  ProgrammeGenre sse_decode_programme_genre(SseDeserializer deserializer);
 
   @protected
   ProgrammeHit sse_decode_programme_hit(SseDeserializer deserializer);
@@ -1224,7 +1278,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt sse_decode_usize(SseDeserializer deserializer);
 
   @protected
+  WatchWeek sse_decode_watch_week(SseDeserializer deserializer);
+
+  @protected
   WatchdogCommand sse_decode_watchdog_command(SseDeserializer deserializer);
+
+  @protected
+  WatchedChannel sse_decode_watched_channel(SseDeserializer deserializer);
 
   @protected
   WebSessionInfo sse_decode_web_session_info(SseDeserializer deserializer);
@@ -1464,6 +1524,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_programme_genre(
+    ProgrammeGenre self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_programme_info(
     ProgrammeInfo self,
     SseSerializer serializer,
@@ -1668,6 +1734,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_now_next(List<NowNext> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_on_now(List<OnNow> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_peer_info(List<PeerInfo> self, SseSerializer serializer);
 
   @protected
@@ -1676,6 +1745,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_pm_transfer(
     List<PmTransfer> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_prim_i_64_strict(
+    Int64List self,
     SseSerializer serializer,
   );
 
@@ -1752,6 +1827,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_watched_channel(
+    List<WatchedChannel> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_web_session_info(
     List<WebSessionInfo> self,
     SseSerializer serializer,
@@ -1774,6 +1855,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_now_next(NowNext self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_on_now(OnNow self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_Map_String_String_None(
@@ -1826,6 +1910,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_profile_secrets_info(
     ProfileSecretsInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_programme_genre(
+    ProgrammeGenre? self,
     SseSerializer serializer,
   );
 
@@ -1898,6 +1988,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_profile_secrets_info(
     ProfileSecretsInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_programme_genre(
+    ProgrammeGenre self,
     SseSerializer serializer,
   );
 
@@ -1992,8 +2088,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_usize(BigInt self, SseSerializer serializer);
 
   @protected
+  void sse_encode_watch_week(WatchWeek self, SseSerializer serializer);
+
+  @protected
   void sse_encode_watchdog_command(
     WatchdogCommand self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_watched_channel(
+    WatchedChannel self,
     SseSerializer serializer,
   );
 

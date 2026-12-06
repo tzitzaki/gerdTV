@@ -787,14 +787,19 @@ pub const HIT_COLS: &str = "i.key, i.kind, i.name, i.category, i.logo, i.number,
 
 /// A [Hit] from a row that starts with [HIT_COLS] (without the group's name).
 pub fn hit(r: &rusqlite::Row) -> Result<Hit> {
+    hit_at(r, 0)
+}
+
+/// A [Hit] from [HIT_COLS] starting at column `at` (after another table's columns, epg.rs).
+pub fn hit_at(r: &rusqlite::Row, at: usize) -> Result<Hit> {
     Ok(Hit {
-        key: r.get(0)?,
-        kind: Kind::from_i64(r.get(1)?),
-        name: r.get(2)?,
-        category: r.get(3)?,
-        logo: r.get(4)?,
-        number: r.get(5)?,
-        archive_days: r.get(6)?,
+        key: r.get(at)?,
+        kind: Kind::from_i64(r.get(at + 1)?),
+        name: r.get(at + 2)?,
+        category: r.get(at + 3)?,
+        logo: r.get(at + 4)?,
+        number: r.get(at + 5)?,
+        archive_days: r.get(at + 6)?,
         group: String::new(),
     })
 }
@@ -1535,6 +1540,35 @@ pub fn recent_channels(conn: &Connection, limit: usize) -> Result<Vec<Hit>> {
     rows.collect()
 }
 
+/// "Surprise me": one random title of `kind` the user hasn't watched or started (hidden groups left out), leaning
+/// toward the provider's better ratings (a random number times the rating, so a 9 wins about twice as often as a 4;
+/// no rating counts as 5). Series: none of their episodes started (only episodes of series opened before are
+/// known). Live: a random favourite, else any channel. None when nothing is left.
+pub fn surprise(conn: &Connection, kind: Kind) -> Result<Option<Hit>> {
+    let order = if kind == Kind::Live {
+        "(i.key IN (SELECT key FROM favourites)) DESC, random()"
+    } else {
+        "(abs(random()) % 1000) * (5 + coalesce(nullif(i.rating, 0), 5)) DESC"
+    };
+    let unseen = "NOT EXISTS (SELECT 1 FROM watched w WHERE w.key = i.key AND w.watched = 1)
+                  AND NOT EXISTS (SELECT 1 FROM resume r WHERE r.key = i.key)";
+    let filter = match kind {
+        Kind::Live => String::new(),
+        Kind::Series => format!(
+            "AND NOT EXISTS (SELECT 1 FROM items e WHERE e.kind = 2 AND e.category = i.key AND
+               (e.key IN (SELECT key FROM watched WHERE watched = 1) OR e.key IN (SELECT key FROM resume)))
+             AND {unseen}"
+        ),
+        Kind::Movie | Kind::Episode => format!("AND {unseen}"),
+    };
+    conn.prepare(&format!(
+        "SELECT {HIT_COLS} FROM items i WHERE i.kind = ?1 {filter} {} ORDER BY {order} LIMIT 1",
+        visible_and(conn, "i")?
+    ))?
+    .query_row([kind as i64], hit)
+    .optional()
+}
+
 /// How many days of watch time are kept: "Your week" shows 7, the rest is room for a longer view later.
 pub const WATCH_DAYS: i64 = 35;
 
@@ -2104,8 +2138,22 @@ http://h.example.invalid/live/alice/s3cret/404.ts
             hits.into_iter().map(|h| h.key).collect()
         };
         assert_eq!(recent(&c), ["live:102", "live:101"], "channels only");
+        // Surprise me: the favourite channel; an unwatched movie or series, none once watched or started.
+        let surprise = |c: &Connection, kind| surprise(c, kind).unwrap().map(|h| h.key);
+        assert_eq!(surprise(&c, Kind::Live).as_deref(), Some("live:102"));
+        assert_eq!(surprise(&c, Kind::Movie).as_deref(), Some("movie:201"));
+        assert_eq!(surprise(&c, Kind::Series).as_deref(), Some("series:9"));
+        set_watched(&c, "movie:201", true).unwrap();
+        set_watched(&c, "episode:91", true).unwrap();
+        assert_eq!(surprise(&c, Kind::Movie), None);
+        assert_eq!(surprise(&c, Kind::Series), None, "its episode was watched");
         set_group_hidden(&c, Kind::Live, "DE | Regional", true).unwrap();
         assert_eq!(recent(&c), ["live:101"]);
+        assert_ne!(
+            surprise(&c, Kind::Live).as_deref(),
+            Some("live:102"),
+            "never from a hidden group"
+        );
         set_group_hidden(&c, Kind::Series, "k", true).unwrap();
         assert!(
             search(&c, "munchen", &[], None, 10, 0).unwrap().is_empty(),

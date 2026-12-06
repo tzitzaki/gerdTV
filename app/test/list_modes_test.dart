@@ -41,6 +41,7 @@ ProgrammeInfo prog(String title, DateTime start, Duration length) =>
       desc: '',
       category: '',
       episode: '',
+      icon: '',
     );
 
 void main() {

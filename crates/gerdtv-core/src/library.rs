@@ -1779,6 +1779,21 @@ impl Library {
         Ok(epg::now_next(&self.conn.lock().unwrap(), keys, now())?)
     }
 
+    /// What runs at `at` on the live channels, favourites first (epg::on_at): Home's "on now" rows.
+    pub fn on_at(
+        &self,
+        at: i64,
+        genre: Option<epg::Genre>,
+        limit: usize,
+    ) -> Result<Vec<(epg::Programme, db::Hit)>> {
+        Ok(epg::on_at(&self.conn.lock().unwrap(), at, genre, limit)?)
+    }
+
+    /// A random unwatched pick of `kind` leaning to the better rated (db::surprise): "Surprise me".
+    pub fn surprise(&self, kind: db::Kind) -> Result<Option<db::Hit>> {
+        Ok(db::surprise(&self.conn.lock().unwrap(), kind)?)
+    }
+
     pub fn guide_window(
         &self,
         keys: &[String],

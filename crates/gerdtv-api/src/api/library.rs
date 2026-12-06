@@ -348,6 +348,8 @@ pub struct ProgrammeInfo {
     pub desc: String,
     pub category: String,
     pub episode: String,
+    /// The guide's picture URL (`<icon src>`), empty when it has none.
+    pub icon: String,
 }
 
 impl From<gerdtv_core::epg::Programme> for ProgrammeInfo {
@@ -362,6 +364,7 @@ impl From<gerdtv_core::epg::Programme> for ProgrammeInfo {
             desc: p.desc,
             category: p.category,
             episode: p.episode,
+            icon: p.icon,
         }
     }
 }
@@ -370,6 +373,18 @@ impl From<gerdtv_core::epg::Programme> for ProgrammeInfo {
 pub struct NowNext {
     pub now: Option<ProgrammeInfo>,
     pub next: Option<ProgrammeInfo>,
+}
+
+/// The kinds of programme Home's "on now" rows pick (from the guide's category).
+pub enum ProgrammeGenre {
+    Film,
+    Sport,
+}
+
+/// A programme running on one of the profile's channels (Home's "on now" rows).
+pub struct OnNow {
+    pub programme: ProgrammeInfo,
+    pub channel: ItemInfo,
 }
 
 /// One channel's programmes in a time window (the guide grid's row).
@@ -1142,6 +1157,35 @@ impl Library {
                 next: next.map(Into::into),
             })
             .collect())
+    }
+
+    /// What runs at `at` (UTC seconds) on the live channels, favourites first, one per guide channel, at most
+    /// `limit`; with `genre` only films or sport.
+    pub fn on_now(
+        &self,
+        at: i64,
+        genre: Option<ProgrammeGenre>,
+        limit: u32,
+    ) -> Result<Vec<OnNow>, String> {
+        let genre = genre.map(|g| match g {
+            ProgrammeGenre::Film => gerdtv_core::epg::Genre::Film,
+            ProgrammeGenre::Sport => gerdtv_core::epg::Genre::Sport,
+        });
+        Ok(self
+            .0
+            .on_at(at, genre, limit as usize)
+            .map_err(err)?
+            .into_iter()
+            .map(|(p, h)| OnNow {
+                programme: p.into(),
+                channel: h.into(),
+            })
+            .collect())
+    }
+
+    /// A random unwatched, not started pick of `kind`, leaning to the better rated (a favourite first for live).
+    pub fn surprise(&self, kind: ItemKind) -> Result<Option<ItemInfo>, String> {
+        Ok(self.0.surprise(to_core(kind)).map_err(err)?.map(Into::into))
     }
 
     /// Each item key's programmes overlapping `from`..`to` (UTC seconds), in the same order.
