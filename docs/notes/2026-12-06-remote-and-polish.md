@@ -20,7 +20,7 @@ Task start 19:08. Branch `feat/remote-and-polish`.
 2. App target: commands into the session, status out, system volume per platform (19:14)
 3. App remote: top-bar button, remote sheet, Play on… (19:25)
 4. Mac menu bar refresh at the next programme change (19:30)
-5. Mouse drag on desktop poster rows
+5. Mouse drag on desktop poster rows (19:32)
 6. just ready bench control
 7. Wrap-up
 

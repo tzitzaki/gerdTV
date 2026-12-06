@@ -550,11 +550,14 @@ class Session extends ChangeNotifier {
   /// Plays an item by its key in the player (main.dart's openKey: reminders, the Mac's menu bar channels).
   Future<void> Function(String key)? openKey;
 
+  Timer? _menuBarTimer;
+
   /// macOS: the menu bar mode with the menu's channels (favourites, then recently watched, with what's on). Sent again
   /// when favourites or playback change, so the menu follows them.
   Future<void> _applyMenuBar() async {
     // defaultTargetPlatform, not Platform: a test can stand in for the Mac.
     if (defaultTargetPlatform != TargetPlatform.macOS) return;
+    _menuBarTimer?.cancel();
     final lib = library;
     var channels = const <MenuBarChannel>[];
     if (menuBar && lib != null) {
@@ -572,6 +575,11 @@ class Session extends ChangeNotifier {
         for (final (i, c) in picks.indexed)
           (key: c.key, title: c.name, subtitle: nn[i].now?.title ?? ''),
       ];
+      // Sent again when the first listed programme ends, so what's on doesn't go stale until the next change.
+      final wait = menuBarRefreshIn(nn, DateTime.now());
+      if (wait != null) {
+        _menuBarTimer = Timer(wait, () => unawaited(_applyMenuBar()));
+      }
     }
     await applyMenuBar(menuBar, channels: channels);
   }
@@ -1804,6 +1812,7 @@ class Session extends ChangeNotifier {
     _card.dispose();
     _iconAtFront?.dispose();
     _progressTimer?.cancel();
+    _menuBarTimer?.cancel();
     _pipTimer?.cancel();
     for (final s in _floatSubs ?? const <StreamSubscription<Object?>>[]) {
       unawaited(s.cancel());
