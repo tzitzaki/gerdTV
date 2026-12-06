@@ -188,7 +188,7 @@ List<MenuEntry> itemMenu(
   final at = group?.keys.indexOf(item.key) ?? -1;
   return [
     // Another paired app answers (remote_sheet.dart): play it there instead (a series opens its episodes first).
-    if (item.kind != ItemKind.series && canPlayOn(session))
+    if (item.kind != ItemKind.series && canPlayOn(session, item))
       (
         key: 'playOn',
         icon: Icons.cast_connected,

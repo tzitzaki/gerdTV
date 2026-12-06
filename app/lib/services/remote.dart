@@ -80,7 +80,7 @@ class RemoteTarget {
   double _pos = 0;
   DateTime _posAt = DateTime.now();
   static const _drift = 2.0;
-  StreamSubscription<Duration>? _positionSub;
+  StreamSubscription<Duration>? _positionSub, _durationSub;
   String _sub = '';
   bool _attached = false;
 
@@ -103,9 +103,14 @@ class RemoteTarget {
     final it = _session.nowPlaying.value;
     _sub = '';
     unawaited(_positionSub?.cancel());
+    unawaited(_durationSub?.cancel());
     _positionSub = it == null
         ? null
         : _session.player.stream.position.listen(_onPosition);
+    // The length is known only once the stream opened (after nowPlaying changed): the remote's bar needs it.
+    _durationSub = it == null
+        ? null
+        : _session.player.stream.duration.listen((_) => publish());
     if (it != null && it.kind == ItemKind.live) unawaited(_loadSub(it));
     publish();
   }
@@ -193,19 +198,25 @@ class RemoteTarget {
   /// Plays [key] here (as a reminder or the menu bar does) and, for a movie or episode, goes to where the remote's
   /// device stopped once the stream knows its length.
   Future<void> _play(String key, Object? pos) async {
-    await _session.openKey?.call(key);
-    if (pos is! num || pos <= 0) return;
+    final open = _session.openKey;
+    if (open == null) return;
+    if (pos is! num || pos <= 0) return open(key);
+    // Watched before the open starts: the new stream's length, once this item is the one playing (the player may
+    // still hold the previous item's). openKey isn't awaited: with the player closed it pushes the player's route,
+    // which completes only when the player closes.
     final p = _session.player;
+    final opened = p.stream.duration
+        .firstWhere(
+          (d) => d > Duration.zero && _session.nowPlaying.value?.key == key,
+        )
+        .timeout(const Duration(seconds: 20));
+    unawaited(open(key));
     try {
-      if (p.state.duration == Duration.zero) {
-        await p.stream.duration
-            .firstWhere((d) => d > Duration.zero)
-            .timeout(const Duration(seconds: 20));
-      }
-      await p.seek(Duration(milliseconds: (pos * 1000).round()));
+      await opened;
     } on TimeoutException {
-      // The stream never said its length: it plays from where gerdTV itself starts it.
+      return; // the stream never said its length: it plays from where gerdTV itself starts it
     }
+    await p.seek(Duration(milliseconds: (pos * 1000).round()));
   }
 
   /// iOS: the player's own volume (0–100) in steps of 10; mute remembers the volume before.

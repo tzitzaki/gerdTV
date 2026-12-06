@@ -221,6 +221,23 @@ void main() {
       await tester.pump(RemoteButton.probeEvery);
       await tester.pump();
       expect(find.byKey(const Key('remote.open')), findsOneWidget);
+      expect(canPlayOn(session, _movie), isTrue);
+      expect(
+        canPlayOn(
+          session,
+          const ItemInfo(
+            key: 'recording:1',
+            kind: ItemKind.movie,
+            name: 'Recorded here',
+            category: '',
+            logo: '',
+            archiveDays: 0,
+            group: '',
+          ),
+        ),
+        isFalse,
+        reason: 'only what the other catalogue has',
+      );
 
       await tester.tap(find.byKey(const Key('remote.open')));
       await tester.pumpAndSettle();

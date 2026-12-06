@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../services/casting.dart' show castable;
 import '../services/remote.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
@@ -147,10 +148,10 @@ Future<void> playOn(
   }
 }
 
-/// Play on… as an entry of an item's menu (group_menus.dart itemMenu) or the tune sheet; none while no other app
-/// answers.
-bool canPlayOn(Session session) =>
-    session.devices.reachable.value.isNotEmpty && session.library != null;
+/// Play on… as an entry of an item's menu (group_menus.dart itemMenu) or the tune sheet: while another app answers,
+/// for what its catalogue has too (Cast's rule: not catch-up, Premiumize or recordings, which exist only here).
+bool canPlayOn(Session session, ItemInfo item) =>
+    session.devices.reachable.value.isNotEmpty && castable(item);
 
 /// Play on… on the movie page, beside Play: only while another app answers.
 class PlayOnButton extends StatelessWidget {
@@ -181,6 +182,10 @@ class RemoteSheet extends StatefulWidget {
   /// How often the sheet asks for the status while open, and how long after a press (the answer to a press is the
   /// state before it).
   static const pollEvery = Duration(seconds: 3);
+
+  /// Through the relay every question costs the host two mailboxes for 10 minutes (256 at most): it asks seldom
+  /// then, and not after a press.
+  static const pollEveryRelayed = Duration(seconds: 30);
   static const afterPress = Duration(milliseconds: 700);
 
   @override
@@ -206,7 +211,11 @@ class _RemoteSheetState extends State<RemoteSheet> {
     unawaited(_send(const {'c': 'status'}));
     // Once a second the bar moves on; every third one the target is asked again.
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (++_ticks % RemoteSheet.pollEvery.inSeconds == 0) {
+      final peer = _peer;
+      final every = peer != null && widget.session.devices.viaRelay(peer)
+          ? RemoteSheet.pollEveryRelayed
+          : RemoteSheet.pollEvery;
+      if (++_ticks % every.inSeconds == 0) {
         unawaited(_send(const {'c': 'status'}));
       } else if (_status?.playing ?? false) {
         setState(() {});
@@ -221,24 +230,26 @@ class _RemoteSheetState extends State<RemoteSheet> {
     super.dispose();
   }
 
-  /// A status question is out: the next one waits (over a slow relay they would pile up).
-  bool _asking = false;
+  /// The devices a status question is out to: the next one to the same device waits (over a slow relay they would
+  /// pile up); another device picked meanwhile is asked at once.
+  final _asking = <String>{};
 
   Future<void> _send(Map<String, Object?> command) async {
     final peer = _peer;
     if (peer == null) return;
+    final id = peer.device.id;
     final asks = command['c'] == 'status';
-    if (asks && _asking) return;
-    _asking = _asking || asks;
+    if (asks && !_asking.add(id)) return;
     if (!asks) {
-      unawaited(
-        HapticFeedback.selectionClick(),
-      ); // a light tick per press on phones; a no-op elsewhere
+      // A light tick per press on phones; a no-op elsewhere.
+      unawaited(HapticFeedback.selectionClick());
       _after?.cancel();
-      _after = Timer(
-        RemoteSheet.afterPress,
-        () => unawaited(_send(const {'c': 'status'})),
-      );
+      if (!widget.session.devices.viaRelay(peer)) {
+        _after = Timer(
+          RemoteSheet.afterPress,
+          () => unawaited(_send(const {'c': 'status'})),
+        );
+      }
     }
     try {
       final st = await widget.session.devices.remote(peer, command);
@@ -251,7 +262,7 @@ class _RemoteSheetState extends State<RemoteSheet> {
     } catch (_) {
       if (mounted && peer.device.id == _id) setState(() => _failed = true);
     } finally {
-      if (asks) _asking = false;
+      if (asks) _asking.remove(id);
     }
   }
 

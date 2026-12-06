@@ -45,13 +45,16 @@ List<ItemInfo> menuBarPicks(List<ItemInfo> favourites, List<ItemInfo> recent) {
   ].take(menuBarMax).toList();
 }
 
-/// When the menu's what's-on goes stale: the earliest end of the programmes it lists, a second later (the guide has
-/// the next one by then); null when none still runs (nothing to wait for).
+/// When the menu's what's-on goes stale: the earliest end of the programmes it lists, or start of the next one on a
+/// channel in a gap, a second later (the guide has the next one by then); null when nothing is ahead.
 Duration? menuBarRefreshIn(List<NowNext> nowNext, DateTime now) {
   final t = now.millisecondsSinceEpoch ~/ 1000;
   final ends = [
     for (final n in nowNext)
-      if (n.now case final p? when p.stop > t) p.stop,
+      if (n.now case final p? when p.stop > t)
+        p.stop
+      else if (n.next case final p? when p.start > t)
+        p.start,
   ];
   if (ends.isEmpty) return null;
   return Duration(seconds: ends.reduce((a, b) => a < b ? a : b) - t + 1);

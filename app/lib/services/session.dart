@@ -557,7 +557,6 @@ class Session extends ChangeNotifier {
   Future<void> _applyMenuBar() async {
     // defaultTargetPlatform, not Platform: a test can stand in for the Mac.
     if (defaultTargetPlatform != TargetPlatform.macOS) return;
-    _menuBarTimer?.cancel();
     final lib = library;
     var channels = const <MenuBarChannel>[];
     if (menuBar && lib != null) {
@@ -575,11 +574,15 @@ class Session extends ChangeNotifier {
         for (final (i, c) in picks.indexed)
           (key: c.key, title: c.name, subtitle: nn[i].now?.title ?? ''),
       ];
-      // Sent again when the first listed programme ends, so what's on doesn't go stale until the next change.
+      // Sent again when the first listed programme ends, so what's on doesn't go stale until the next change. Set
+      // after the reads above: of two overlapping calls the later one's timer stays, and none is left behind.
       final wait = menuBarRefreshIn(nn, DateTime.now());
-      if (wait != null) {
-        _menuBarTimer = Timer(wait, () => unawaited(_applyMenuBar()));
-      }
+      _menuBarTimer?.cancel();
+      _menuBarTimer = wait == null
+          ? null
+          : Timer(wait, () => unawaited(_applyMenuBar()));
+    } else {
+      _menuBarTimer?.cancel(); // the mode is off or no profile is open
     }
     await applyMenuBar(menuBar, channels: channels);
   }

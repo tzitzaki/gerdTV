@@ -792,7 +792,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       },
                     ),
                     // Another paired app answers: hand this over to it, from where it stands (remote_sheet.dart).
-                    if (canPlayOn(widget.session))
+                    if (canPlayOn(widget.session, _current))
                       ListTile(
                         key: const Key('player.playOn'),
                         leading: const Icon(Icons.cast_connected),

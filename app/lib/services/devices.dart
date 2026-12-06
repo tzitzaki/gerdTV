@@ -500,6 +500,7 @@ class Devices {
   final _relayUntil = <String, DateTime>{};
   static const remoteRelayFor = Duration(minutes: 2);
   DateTime? _probedAt;
+  bool _probing = false;
   static const remoteProbeGap = Duration(seconds: 30);
 
   /// Sends a remote [command] (remote.dart) to [peer]: on the LAN where it was found or reached last, else (or
@@ -541,11 +542,14 @@ class Devices {
     final targets = remotePeers.toList();
     final last = _probedAt;
     // Every section brings its own remote button, which asks at once: switching sections quickly asks only once.
+    // One round at a time: through the relay an absent device's answer waits up to 2 minutes.
     if (targets.isEmpty ||
+        _probing ||
         (last != null && clock().difference(last) < remoteProbeGap)) {
       return;
     }
     _probedAt = clock();
+    _probing = true;
     try {
       for (final f in await discover()) {
         _foundAt[f.device.id] = f.addr;
@@ -554,11 +558,20 @@ class Devices {
     } catch (_) {
       // No search here (the network refused multicast): the stored addresses and the relay remain.
     }
-    await Future.wait([
-      for (final p in targets)
-        remote(p, const {'c': 'status'}).then<void>((_) {}, onError: (_) {}),
-    ]);
+    try {
+      await Future.wait([
+        for (final p in targets)
+          remote(p, const {'c': 'status'}).then<void>((_) {}, onError: (_) {}),
+      ]);
+    } finally {
+      _probing = false;
+    }
   }
+
+  /// Whether [peer] is reached through the relay right now: each command there costs the host two mailboxes for
+  /// 10 minutes (core relay.rs, 256 at most), so the remote asks less often.
+  bool viaRelay(PeerInfo peer) =>
+      _relayUntil[peer.device.id]?.isAfter(clock()) ?? false;
 
   /// The pairing screen opens: listen (and announce), with a fresh code; returns the QR's text.
   Future<String> startPairing() async {
@@ -673,6 +686,8 @@ class Devices {
   }
 
   Future<void> forget(PeerInfo peer) async {
+    // Its remote button and Play on… go with it.
+    reachable.value = {...reachable.value}..remove(peer.device.id);
     peers.value = [
       for (final p in peers.value)
         if (p.device.id != peer.device.id) p,

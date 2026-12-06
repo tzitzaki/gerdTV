@@ -202,10 +202,10 @@ void main() {
       expect(picks.length, menuBarMax);
       // What's on goes stale at the earliest end among the listed programmes: the menu is sent again then (a second
       // later, so the guide has the next one); no programme, no wake.
-      ProgrammeInfo prog(int stop) => ProgrammeInfo(
+      ProgrammeInfo prog(int stop, {int start = 0}) => ProgrammeInfo(
         id: 1,
         channel: 'c',
-        start: 0,
+        start: start,
         stop: stop,
         title: 't',
         subTitle: '',
@@ -224,6 +224,11 @@ void main() {
         const Duration(seconds: 301),
       );
       expect(menuBarRefreshIn([const NowNext()], at), isNull);
+      expect(
+        menuBarRefreshIn([NowNext(next: prog(1300, start: 1100))], at),
+        const Duration(seconds: 101),
+        reason: 'a channel between programmes: the next one starts',
+      );
       expect(
         menuBarRefreshIn([NowNext(now: prog(900))], at),
         isNull,
