@@ -266,6 +266,18 @@ pub struct ResumeItem {
     pub duration: u32,
 }
 
+/// "Your week" (Settings → Playback): seconds watched on each of the last 7 local days, oldest first, and the
+/// channels watched most in them.
+pub struct WatchWeek {
+    pub days: Vec<i64>,
+    pub channels: Vec<WatchedChannel>,
+}
+
+pub struct WatchedChannel {
+    pub item: ItemInfo,
+    pub secs: i64,
+}
+
 /// A group whose name matches a search (opens like a group in the browse list).
 pub struct GroupHit {
     pub kind: ItemKind,
@@ -336,6 +348,8 @@ pub struct ProgrammeInfo {
     pub desc: String,
     pub category: String,
     pub episode: String,
+    /// The guide's picture URL (`<icon src>`), empty when it has none.
+    pub icon: String,
 }
 
 impl From<gerdtv_core::epg::Programme> for ProgrammeInfo {
@@ -350,6 +364,7 @@ impl From<gerdtv_core::epg::Programme> for ProgrammeInfo {
             desc: p.desc,
             category: p.category,
             episode: p.episode,
+            icon: p.icon,
         }
     }
 }
@@ -358,6 +373,18 @@ impl From<gerdtv_core::epg::Programme> for ProgrammeInfo {
 pub struct NowNext {
     pub now: Option<ProgrammeInfo>,
     pub next: Option<ProgrammeInfo>,
+}
+
+/// The kinds of programme Home's "on now" rows pick (from the guide's category).
+pub enum ProgrammeGenre {
+    Film,
+    Sport,
+}
+
+/// A programme running on one of the profile's channels (Home's "on now" rows).
+pub struct OnNow {
+    pub programme: ProgrammeInfo,
+    pub channel: ItemInfo,
 }
 
 /// One channel's programmes in a time window (the guide grid's row).
@@ -811,6 +838,26 @@ impl Library {
             .collect())
     }
 
+    /// Adds watched seconds to the local `day` (days since 1970-01-01 of the local date): the app's tick.
+    pub fn add_watch_time(&self, day: i64, key: String, secs: i64) -> Result<(), String> {
+        self.0.add_watch_time(day, &key, secs).map_err(err)
+    }
+
+    /// "Your week" up to the local `today`, with the five channels watched most.
+    pub fn watch_week(&self, today: i64) -> Result<WatchWeek, String> {
+        let (days, top) = self.0.watch_week(today, 5).map_err(err)?;
+        Ok(WatchWeek {
+            days,
+            channels: top
+                .into_iter()
+                .map(|(h, secs)| WatchedChannel {
+                    item: h.into(),
+                    secs,
+                })
+                .collect(),
+        })
+    }
+
     /// A section's newest titles by the provider's date added (the Android TV rows' "Recently added").
     pub fn recently_added(&self, kind: ItemKind, limit: u32) -> Result<Vec<ItemInfo>, String> {
         Ok(self
@@ -1110,6 +1157,47 @@ impl Library {
                 next: next.map(Into::into),
             })
             .collect())
+    }
+
+    /// What runs at `at` (UTC seconds) on the live channels, favourites first, one per guide channel, at most
+    /// `limit`; with `genre` only films or sport.
+    pub fn on_now(
+        &self,
+        at: i64,
+        genre: Option<ProgrammeGenre>,
+        limit: u32,
+    ) -> Result<Vec<OnNow>, String> {
+        let genre = genre.map(|g| match g {
+            ProgrammeGenre::Film => gerdtv_core::epg::Genre::Film,
+            ProgrammeGenre::Sport => gerdtv_core::epg::Genre::Sport,
+        });
+        Ok(self
+            .0
+            .on_at(at, genre, limit as usize)
+            .map_err(err)?
+            .into_iter()
+            .map(|(p, h)| OnNow {
+                programme: p.into(),
+                channel: h.into(),
+            })
+            .collect())
+    }
+
+    /// "More like this": TMDB's recommendations for a movie or series that the catalogue has (at most 12), from the
+    /// answer `details` cached; empty before that or without a TMDB key.
+    pub fn similar(&self, key: String) -> Result<Vec<ItemInfo>, String> {
+        Ok(self
+            .0
+            .similar(&key, 12)
+            .map_err(err)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// A random unwatched, not started pick of `kind`, leaning to the better rated (a favourite first for live).
+    pub fn surprise(&self, kind: ItemKind) -> Result<Option<ItemInfo>, String> {
+        Ok(self.0.surprise(to_core(kind)).map_err(err)?.map(Into::into))
     }
 
     /// Each item key's programmes overlapping `from`..`to` (UTC seconds), in the same order.

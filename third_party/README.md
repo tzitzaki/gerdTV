@@ -27,4 +27,6 @@ commits of their own, so `git log -p third_party/` shows every change. Its licen
   switch nothing is drawn until mpv has a picture (`hasPicture`, `MPV.renderContextGetInfo`): the last one stays.
   While mpv renders in software it also decodes in software (`hwdec`).
 
+- `media_kit_video` 2.0.1: a double tap that seeks gives a light haptic tick (`HapticFeedback.selectionClick`).
+
 Updating it: copy the new release over the folder in one commit, then re-apply the patches (see git log).

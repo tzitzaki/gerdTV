@@ -19,8 +19,36 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+// The tray (Dart: lib/platform/tray.dart, the icon and menu through tray_manager): with the menu bar mode on
+// (setTray(enabled)), closing the window hides it and playback goes on, but only while a tray host listens
+// (a StatusNotifierWatcher on the session bus: KDE, most panels, GNOME with the AppIndicator extension); without one
+// closing quits as before, so gerdTV is never left running invisibly. showWindow and quit serve the tray's menu.
+// Debugging: `gdbus call --session -d org.freedesktop.DBus -o /org/freedesktop/DBus -m
+// org.freedesktop.DBus.NameHasOwner org.kde.StatusNotifierWatcher` says whether a host is there.
+static gboolean hide_on_close = FALSE;
+
+static gboolean tray_host() {
+  g_autoptr(GDBusConnection) bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
+  if (bus == nullptr) return FALSE;
+  g_autoptr(GVariant) reply = g_dbus_connection_call_sync(
+      bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
+      g_variant_new("(s)", "org.kde.StatusNotifierWatcher"), G_VARIANT_TYPE("(b)"), G_DBUS_CALL_FLAGS_NONE, 500,
+      nullptr, nullptr);
+  gboolean owned = FALSE;
+  if (reply != nullptr) g_variant_get(reply, "(b)", &owned);
+  return owned;
+}
+
+// The window's close button: hide into the tray (TRUE stops the close) or close as usual.
+static gboolean delete_event_cb(GtkWidget* window, GdkEvent* event, gpointer user_data) {
+  if (!hide_on_close || !tray_host()) return FALSE;
+  gtk_widget_hide(window);
+  return TRUE;
+}
+
 // The "gerdtv/platform" channel on Linux: setLogo(name, png) sets the window icon (taskbar, Alt-Tab) for this run;
-// Dart sends it again at every start. The .desktop file's icon stays whatever the package installed.
+// Dart sends it again at every start. The .desktop file's icon stays whatever the package installed. setTray(enabled),
+// showWindow and quit: the tray, above.
 // Debugging: a PNG GdkPixbuf can't read leaves the previous icon; nothing else happens.
 static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call,
                            gpointer user_data) {
@@ -38,6 +66,19 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call,
       ok = gdk_pixbuf_loader_close(loader, nullptr) && ok;  // always close
       if (ok) gtk_window_set_icon(window, gdk_pixbuf_loader_get_pixbuf(loader));
     }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(fl_method_call_get_name(call), "setTray") == 0) {
+    FlValue* args = fl_method_call_get_args(call);
+    FlValue* on = fl_value_get_type(args) == FL_VALUE_TYPE_MAP ? fl_value_lookup_string(args, "enabled") : nullptr;
+    hide_on_close = on != nullptr && fl_value_get_type(on) == FL_VALUE_TYPE_BOOL && fl_value_get_bool(on);
+    g_autoptr(FlValue) host = fl_value_new_bool(tray_host());  // the response takes its own reference
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(host));
+  } else if (strcmp(fl_method_call_get_name(call), "showWindow") == 0) {
+    gtk_widget_show(GTK_WIDGET(window));
+    gtk_window_present(window);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(fl_method_call_get_name(call), "quit") == 0) {
+    g_application_quit(G_APPLICATION(gtk_window_get_application(window)));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
@@ -63,6 +104,7 @@ static void my_application_activate(GApplication* application) {
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
   gtk_window_set_title(window, "gerdTV");
+  g_signal_connect(window, "delete-event", G_CALLBACK(delete_event_cb), nullptr);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(

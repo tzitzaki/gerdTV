@@ -10,6 +10,8 @@ package world.zakis.gerdtv
 //   gerdTV needs no microphone permission. voiceAvailable says whether one is installed (<queries> in the manifest).
 // - Updates: installApk hands the downloaded APK to the system's installer through a FileProvider (res/xml/
 //   file_paths.xml); the user confirms there, and allows "install unknown apps" for gerdTV the first time.
+// - Quick actions: setQuickActions(profile, items) sets the launcher icon's shortcuts (ShortcutManager); each opens
+//   its item like a TV home screen entry (takeOpenItem at start, openItem while running).
 // - Settings → Your data: saveToDownloads writes the export into the public Downloads folder (MediaStore, Android
 //   10+, no permission needed); older Android gets the app's own Downloads folder and the path is returned.
 // Channel "gerdtv/platform": Dart → setPlaying(Boolean, String title), nowPlaying(…) and
@@ -166,6 +168,12 @@ class MainActivity : FlutterActivity() {
                     "takeOpenItem" -> {
                         result.success(openItem(intent))
                         intent.removeExtra(TvHome.EXTRA_ITEM)
+                    }
+                    "setQuickActions" -> {
+                        val profile = call.argument<String>("profile") ?: ""
+                        val items = call.argument<List<Map<String, String>>>("items") ?: emptyList()
+                        setQuickActions(profile, items)
+                        result.success(null)
                     }
                     "tvHome" -> {
                         val profile = call.argument<String>("profile") ?: ""
@@ -343,6 +351,37 @@ class MainActivity : FlutterActivity() {
     }
 
     private val tvHomeThread = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /// The launcher icon's shortcuts (a long press; Android 7.1+): each opens an item like a TV home screen entry
+    /// (EXTRA_PROFILE, EXTRA_ITEM → openItem), so a cold start and a running app are handled alike.
+    private fun setQuickActions(profile: String, items: List<Map<String, String>>) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return
+        // Shortcuts belong to a launcher entry: the logo's alias enabled now (setLogo switches them; the system drops
+        // a disabled one's shortcuts, and the next update sets them on the new one).
+        val launcher = packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(packageName), 0,
+        ).firstOrNull()?.activityInfo?.let { ComponentName(it.packageName, it.name) } ?: return
+        val shortcuts = items.mapNotNull { item ->
+            val key = item["key"] ?: return@mapNotNull null
+            val intent = Intent(this, MainActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .putExtra(TvHome.EXTRA_PROFILE, profile)
+                .putExtra(TvHome.EXTRA_ITEM, key)
+            android.content.pm.ShortcutInfo.Builder(this, key)
+                .setShortLabel(item["title"]?.ifEmpty { null } ?: key)
+                .setLongLabel(listOfNotNull(item["title"], item["subtitle"]).filter { it.isNotEmpty() }.joinToString(" · "))
+                .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher))
+                .setActivity(launcher)
+                .setIntent(intent)
+                .build()
+        }
+        try {
+            getSystemService(android.content.pm.ShortcutManager::class.java)?.dynamicShortcuts = shortcuts
+        } catch (e: IllegalStateException) {
+            // Rate limited while in the background (the system's limit); the next update sets them.
+            android.util.Log.w("gerdTV", "quick actions not set", e)
+        }
+    }
 
     /// What a home screen entry asks for (TvHome), or null for a plain start.
     private fun openItem(intent: Intent): Map<String, String>? {

@@ -1,6 +1,9 @@
-// Home, the TV layout's first section (docs/DESIGN.md, form factors; SPEC "Home"): a greeting with the time, the
-// focused item big over a blurred picture of it, then rows the remote walks: Jump in (TV, Movies, Series),
-// Continue watching, Favourite channels (with what's on), Recently watched channels, Favourite movies and series.
+// Home, the first section with a provider (docs/DESIGN.md, form factors; SPEC "Home"): a greeting with the time, then
+// rows: Continue watching, Favourite channels (with what's on), Recently watched channels, Films on now, Sport on
+// now, Tonight at 20:15 (before then; a tile opens the programme), Favourite movies and series. The on-now rows
+// come from the guide (epg::on_at in the core): without a guide, or one without categories, they stay away. In the TV layout also the focused item big over a blurred picture of it and Jump in (TV, Movies, Series)
+// first, the remote's way to the sections; phones and desktop have their bottom bar or rail for that, and no focus
+// to follow, so neither shows there.
 // Rows that would be empty don't show; with none at all, a hint says how favourites get here. Down moves from row
 // to row, Left/Right along a row (the focused tile is scrolled into view, revealFocus in main.dart), OK opens or
 // plays, holding OK or the menu key opens a channel's menu or toggles a movie's or series' favourite (LongOk).
@@ -20,6 +23,7 @@ import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'browse_screen.dart' show openItem;
+import 'programme_sheet.dart' show showProgrammeSheet;
 import 'list_modes.dart';
 import 'logo.dart';
 import 'now_playing_bar.dart';
@@ -52,7 +56,14 @@ typedef _Rows = ({
   List<ItemInfo> recent,
   List<ItemInfo> titles,
   Map<String, NowNext> nowNext,
+  List<OnNow> films,
+  List<OnNow> sport,
+  List<OnNow> tonight,
 });
+
+/// The evening's start in German TV (the main programmes begin at 20:15), today in local time.
+DateTime tonight(DateTime now) =>
+    DateTime(now.year, now.month, now.day, 20, 15);
 
 class _HomeScreenState extends State<HomeScreen> {
   Session get session => widget.session;
@@ -67,6 +78,15 @@ class _HomeScreenState extends State<HomeScreen> {
   ]);
   late Future<_Rows> _rows = _load();
 
+  /// The catalogue or guide changed (a sync, a guide refresh, another profile): the rows, the on-now ones above all,
+  /// load again.
+  late int _generation; // set in initState: a lazy initialiser would first run in _onSession, after the change
+  void _onSession() {
+    if (session.generation == _generation || session.library == null) return;
+    _generation = session.generation;
+    _reload();
+  }
+
   // A block, not an arrow: setState must not get the Future back (an assertion when favourites or playback changed).
   void _reload() => setState(() {
     _rows = _load();
@@ -75,12 +95,15 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _generation = session.generation;
     _changes.addListener(_reload);
+    session.addListener(_onSession);
   }
 
   @override
   void dispose() {
     _changes.removeListener(_reload);
+    session.removeListener(_onSession);
     _spot.dispose();
     super.dispose();
   }
@@ -90,6 +113,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final sort =
         lib.setting(key: sortSetting(ItemKind.live, groups: false)) ??
         ListSort.provider.value;
+    final now = DateTime.now();
+    final evening = tonight(now);
+    int secs(DateTime t) => t.millisecondsSinceEpoch ~/ 1000;
     final results = await Future.wait([
       lib.continueWatching(
         kinds: const [ItemKind.movie, ItemKind.episode],
@@ -101,6 +127,13 @@ class _HomeScreenState extends State<HomeScreen> {
         kinds: const [ItemKind.movie, ItemKind.series],
         sort: ListSort.provider.value,
       ),
+      lib.onNow(at: secs(now), genre: ProgrammeGenre.film, limit: 20),
+      lib.onNow(at: secs(now), genre: ProgrammeGenre.sport, limit: 20),
+      // After 20:15 the row would show what started hours ago: gone until tomorrow.
+      if (now.isBefore(evening))
+        lib.onNow(at: secs(evening), limit: 20)
+      else
+        Future.value(const <OnNow>[]),
     ]);
     final channels = results[1] as List<ItemInfo>;
     final recent = results[2] as List<ItemInfo>;
@@ -116,6 +149,9 @@ class _HomeScreenState extends State<HomeScreen> {
       recent: recent,
       titles: results[3] as List<ItemInfo>,
       nowNext: {for (var i = 0; i < keys.length; i++) keys[i]: rows[i]},
+      films: results[4] as List<OnNow>,
+      sport: results[5] as List<OnNow>,
+      tonight: results[6] as List<OnNow>,
     );
   }
 
@@ -127,31 +163,33 @@ class _HomeScreenState extends State<HomeScreen> {
       future: _rows,
       builder: (context, snap) {
         final rows = snap.data;
+        final tv = TvScope.of(context);
         final children = <Widget>[
-          SpotHeader(spot: _spot),
-          RowLabel(l10n.homeJumpIn),
-          SizedBox(
-            height: 128,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: spotRowPadding,
-              children: [
-                // The running stream first: OK goes back to it (rebuilt on nowPlaying, _changes).
-                if (session.nowPlaying.value case final playing?)
-                  _JumpTile(
-                    jump: (
-                      icon: Icons.play_circle_filled,
-                      label: '${l10n.navNowPlaying}: ${playing.name}',
-                      key: const Key('home.jump.playing'),
-                      onTap: () => reopenPlayer(session),
+          SpotHeader(spot: _spot, name: tv),
+          if (tv) RowLabel(l10n.homeJumpIn),
+          if (tv)
+            SizedBox(
+              height: 128,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: spotRowPadding,
+                children: [
+                  // The running stream first: OK goes back to it (rebuilt on nowPlaying, _changes).
+                  if (session.nowPlaying.value case final playing?)
+                    _JumpTile(
+                      jump: (
+                        icon: Icons.play_circle_filled,
+                        label: '${l10n.navNowPlaying}: ${playing.name}',
+                        key: const Key('home.jump.playing'),
+                        onTap: () => reopenPlayer(session),
+                      ),
+                      colour: widget.jumps.length,
                     ),
-                    colour: widget.jumps.length,
-                  ),
-                for (final (i, j) in widget.jumps.indexed)
-                  _JumpTile(jump: j, colour: i),
-              ],
+                  for (final (i, j) in widget.jumps.indexed)
+                    _JumpTile(jump: j, colour: i),
+                ],
+              ),
             ),
-          ),
         ];
         if (rows != null) {
           if (rows.resume.isNotEmpty) {
@@ -191,6 +229,38 @@ class _HomeScreenState extends State<HomeScreen> {
               ]),
             ]);
           }
+          // Films and sport play at a tap; tonight's tiles open the programme (a reminder or a recording from there).
+          for (final (label, list, key, later) in [
+            (l10n.homeFilmsOnNow, rows.films, 'home.films', false),
+            (l10n.homeSportOnNow, rows.sport, 'home.sport', false),
+            (l10n.homeTonight, rows.tonight, 'home.tonight', true),
+          ]) {
+            if (list.isEmpty) continue;
+            final channels = [for (final o in list) o.channel];
+            children.addAll([
+              RowLabel(label, key: Key(key)),
+              spotRow(poster: false, [
+                for (final o in list)
+                  spotCard(
+                    context,
+                    session,
+                    _spot,
+                    o.channel,
+                    channels: channels,
+                    nowNext: NowNext(now: o.programme),
+                    onTap: later
+                        ? () => showProgrammeSheet(
+                            context,
+                            session,
+                            o.programme,
+                            o.channel,
+                            channels: channels,
+                          )
+                        : null,
+                  ),
+              ]),
+            ]);
+          }
           if (rows.titles.isNotEmpty) {
             children.addAll([
               RowLabel(l10n.homeFavouriteTitles),
@@ -203,6 +273,9 @@ class _HomeScreenState extends State<HomeScreen> {
           if (rows.resume.isEmpty &&
               rows.channels.isEmpty &&
               rows.recent.isEmpty &&
+              rows.films.isEmpty &&
+              rows.sport.isEmpty &&
+              rows.tonight.isEmpty &&
               rows.titles.isEmpty) {
             children.add(
               Padding(
@@ -218,7 +291,7 @@ class _HomeScreenState extends State<HomeScreen> {
         }
         return Stack(
           children: [
-            Positioned.fill(child: SpotBackdrop(spot: _spot)),
+            if (tv) Positioned.fill(child: SpotBackdrop(spot: _spot)),
             ListView(
               key: const Key('home'),
               padding: const EdgeInsets.only(bottom: Tokens.space * 4),
@@ -254,7 +327,7 @@ Widget spotRow(List<Widget> cards, {required bool poster}) => SizedBox(
 );
 
 /// A tile whose focus fills [spot] (the header and backdrop): OK opens (a movie its page unless [page] is false: Continue watching plays on), a channel plays with
-/// [channels] to zap through; held OK or ≡ the menu or the favourite. [progress]: how far it got.
+/// [channels] to zap through, or [onTap] instead; held OK or ≡ the menu or the favourite. [progress]: how far it got.
 Widget spotCard(
   BuildContext context,
   Session session,
@@ -265,9 +338,11 @@ Widget spotCard(
   List<ItemInfo>? channels,
   NowNext? nowNext,
   double? progress,
+  VoidCallback? onTap,
 }) {
-  void open() =>
-      openItem(context, session, item, channels: channels, page: page);
+  final open =
+      onTap ??
+      () => openItem(context, session, item, channels: channels, page: page);
   final favourite = session.favourites.contains(item.key);
   void hold() => item.kind == ItemKind.live
       ? showChannelMenu(
@@ -336,11 +411,19 @@ class RowLabel extends StatelessWidget {
 
 /// The greeting and the clock (current to the minute), and below them the focused item's name.
 class SpotHeader extends StatefulWidget {
-  const SpotHeader({super.key, required this.spot, this.greet = true});
+  const SpotHeader({
+    super.key,
+    required this.spot,
+    this.greet = true,
+    this.name = true,
+  });
   final ValueListenable<ItemInfo?> spot;
 
   /// Home's greeting and clock above the name (Movies' and Series' rows show only the name).
   final bool greet;
+
+  /// The focused item's name (TV only: touch and the mouse focus nothing, so phones and desktop greet only).
+  final bool name;
 
   @override
   State<SpotHeader> createState() => _SpotHeaderState();
@@ -399,28 +482,29 @@ class _SpotHeaderState extends State<SpotHeader> {
               ],
             ),
           // The focused item, big: room for two lines, so the rows below don't jump as the focus moves.
-          SizedBox(
-            height: 76,
-            child: ValueListenableBuilder<ItemInfo?>(
-              valueListenable: spot,
-              builder: (context, item, _) => AnimatedSwitcher(
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : Tokens.motion,
-                layoutBuilder: (current, previous) =>
-                    spotLayout(current, previous, Alignment.centerLeft),
-                child: Text(
-                  item?.name ?? 'gerdTV',
-                  key: ValueKey(item?.key),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
+          if (widget.name)
+            SizedBox(
+              height: 76,
+              child: ValueListenableBuilder<ItemInfo?>(
+                valueListenable: spot,
+                builder: (context, item, _) => AnimatedSwitcher(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : Tokens.motion,
+                  layoutBuilder: (current, previous) =>
+                      spotLayout(current, previous, Alignment.centerLeft),
+                  child: Text(
+                    item?.name ?? 'gerdTV',
+                    key: ValueKey(item?.key),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -472,7 +556,7 @@ class SpotBackdrop extends StatelessWidget {
                         ),
                         child: Logo(
                           url: item.logo,
-                          size: 480,
+                          size: Logo.blurred,
                           icon: Icons.tv,
                           fill: true,
                         ),

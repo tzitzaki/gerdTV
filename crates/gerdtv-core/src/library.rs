@@ -718,8 +718,8 @@ impl Library {
         }))
     }
 
-    /// Downloads and writes the catalogue (the database is only locked for the final write), then re-matches the
-    /// channels to the guide, since items may have changed.
+    /// Downloads and writes the catalogue (the database locked only for each of db::Sync's write steps), then
+    /// re-matches the channels to the guide, since items may have changed.
     pub async fn sync(&self) -> Result<SyncResult> {
         let r = self.sync_catalogue().await?;
         // Free TV joins every provider's catalogue (a profile without provider shows no TV section, so not there):
@@ -735,7 +735,7 @@ impl Library {
         match self.profile.source {
             SourceKind::Xtream => {
                 let f = xtream::fetch(self.xc.as_ref().unwrap()).await?;
-                let stats = xtream::write(&mut self.conn.lock().unwrap(), &f)?;
+                let stats = xtream::write(&self.conn, &f.categories, f.lists)?;
                 // Catch-up URLs name the start in the server's local time.
                 self.set_setting(SETTING_XC_OFFSET, &f.account.time_offset.to_string())?;
                 let expires = f.account.expires.map(|e| e.to_string());
@@ -755,7 +755,7 @@ impl Library {
                     .download(&self.secrets[0].clone(), "playlist.m3u")
                     .await?;
                 let r = std::io::BufReader::new(std::fs::File::open(&tmp)?);
-                let stats = db::import_m3u(&mut self.conn.lock().unwrap(), r, &self.secret_refs());
+                let stats = db::import_m3u(&self.conn, r, &self.secret_refs());
                 let _ = std::fs::remove_file(&tmp);
                 let stats = stats?;
                 // Remember the playlist's own guide URL (credentials templated out) for the guide refresh.
@@ -773,7 +773,7 @@ impl Library {
             SourceKind::M3uFile => {
                 let r = std::io::BufReader::new(std::fs::File::open(&self.profile.server)?);
                 Ok(SyncResult {
-                    stats: db::import_m3u(&mut self.conn.lock().unwrap(), r, &[])?,
+                    stats: db::import_m3u(&self.conn, r, &[])?,
                     account: None,
                 })
             }
@@ -869,18 +869,7 @@ impl Library {
             .query_row(
                 "SELECT key, kind, name, category, logo, number, archive_days FROM items WHERE key = ?1",
                 [key],
-                |r| {
-                    Ok(Hit {
-                        key: r.get(0)?,
-                        kind: Kind::from_i64(r.get(1)?),
-                        name: r.get(2)?,
-                        category: r.get(3)?,
-                        logo: r.get(4)?,
-                        number: r.get(5)?,
-                        archive_days: r.get(6)?,
-                        group: String::new(),
-                    })
-                },
+                db::hit,
             )
             .optional()?)
     }
@@ -905,18 +894,7 @@ impl Library {
         ))?;
         let rows = stmt.query_map(
             params![kind as i64, category, limit as i64, offset as i64],
-            |r| {
-                Ok(Hit {
-                    key: r.get(0)?,
-                    kind: Kind::from_i64(r.get(1)?),
-                    name: r.get(2)?,
-                    category: r.get(3)?,
-                    logo: r.get(4)?,
-                    number: r.get(5)?,
-                    archive_days: r.get(6)?,
-                    group: String::new(),
-                })
-            },
+            db::hit,
         )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -1215,6 +1193,21 @@ impl Library {
         Ok(db::recently_added(&self.conn.lock().unwrap(), kind, limit)?)
     }
 
+    /// Adds watched seconds (db::add_watch_time; the app's tick while something plays).
+    pub fn add_watch_time(&self, day: i64, key: &str, secs: i64) -> Result<()> {
+        Ok(db::add_watch_time(
+            &self.conn.lock().unwrap(),
+            day,
+            key,
+            secs,
+        )?)
+    }
+
+    /// "Your week" (db::watch_week).
+    pub fn watch_week(&self, today: i64, top: usize) -> Result<db::Week> {
+        Ok(db::watch_week(&self.conn.lock().unwrap(), today, top)?)
+    }
+
     pub fn favourite_keys(&self) -> Result<Vec<String>> {
         Ok(db::favourite_keys(&self.conn.lock().unwrap())?)
     }
@@ -1345,6 +1338,34 @@ impl Library {
                 Ok(panel)
             }
         }
+    }
+
+    /// "More like this": TMDB's recommendations for a movie or series that the catalogue has, at most `limit`, from
+    /// the answer `details` cached (none before the page asked TMDB, or without a key).
+    pub fn similar(&self, key: &str, limit: usize) -> Result<Vec<Hit>> {
+        let Some(item) = self.item(key)? else {
+            return Ok(Vec::new());
+        };
+        let conn = self.conn.lock().unwrap();
+        let data: Option<String> = conn
+            .query_row("SELECT data FROM tmdb WHERE key = ?1", [key], |r| r.get(0))
+            .optional()?;
+        let Some(v) = data.and_then(|d| serde_json::from_str(&d).ok()) else {
+            return Ok(Vec::new());
+        };
+        let mut out: Vec<Hit> = Vec::new();
+        for (title, original, year) in tmdb::recommendations(&v) {
+            if out.len() >= limit {
+                break;
+            }
+            if let Some(h) = db::find_title(&conn, item.kind, &[&title, &original], year)?
+                && h.key != key
+                && !out.iter().any(|o| o.key == h.key)
+            {
+                out.push(h);
+            }
+        }
+        Ok(out)
     }
 
     /// The URL to play an item (live: `.ts` by default, `m3u8` when the watchdog asks; VOD: its container).
@@ -1786,6 +1807,21 @@ impl Library {
         Ok(epg::now_next(&self.conn.lock().unwrap(), keys, now())?)
     }
 
+    /// What runs at `at` on the live channels, favourites first (epg::on_at): Home's "on now" rows.
+    pub fn on_at(
+        &self,
+        at: i64,
+        genre: Option<epg::Genre>,
+        limit: usize,
+    ) -> Result<Vec<(epg::Programme, db::Hit)>> {
+        Ok(epg::on_at(&self.conn.lock().unwrap(), at, genre, limit)?)
+    }
+
+    /// A random unwatched pick of `kind` leaning to the better rated (db::surprise): "Surprise me".
+    pub fn surprise(&self, kind: db::Kind) -> Result<Option<db::Hit>> {
+        Ok(db::surprise(&self.conn.lock().unwrap(), kind)?)
+    }
+
     pub fn guide_window(
         &self,
         keys: &[String],
@@ -2067,6 +2103,139 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The app's sync calls (favourites, progress, settings) run on its UI thread and share the one connection, so a
+    /// catalogue sync must not hold the lock for the whole write (a TV box froze for seconds after every start):
+    /// a reader running beside the sync gets in between its steps and sees a part of the catalogue. Fails when the
+    /// write is one long locked transaction again (the reader then sees only "nothing" or "everything").
+    #[test]
+    fn a_catalogue_sync_lets_readers_in_between_its_steps() {
+        let dir = tempdir("steps");
+        std::fs::create_dir_all(&dir).unwrap();
+        let list = dir.join("list.m3u");
+        gerdtv_testkit::generate::write_m3u(
+            &mut std::io::BufWriter::new(std::fs::File::create(&list).unwrap()),
+            4 * epg::IMPORT_CHUNK + 1,
+            7,
+        )
+        .unwrap();
+        let p = save_profile(&dir, profile(SourceKind::M3uFile, list.to_str().unwrap())).unwrap();
+        let lib = Library::open(&dir, &p.id, vec![]).unwrap();
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let (started, ready) = std::sync::mpsc::channel();
+        let (n, seen) = std::thread::scope(|s| {
+            let reader = s.spawn(|| {
+                let mut seen = Vec::new();
+                started.send(()).unwrap();
+                // A cheap read (the newest rowid: rows come in key order, so it counts the rows written so far; the
+                // free rows come after the sync, above n), then a yield: std's Mutex isn't fair, and a reader that
+                // locks again at once can keep a waiting writer out for good (the UI doesn't call in a tight loop).
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    let count: i64 = lib
+                        .conn
+                        .lock()
+                        .unwrap()
+                        .query_row("SELECT coalesce(max(rowid), 0) FROM items", [], |r| {
+                            r.get(0)
+                        })
+                        .unwrap();
+                    seen.push(count);
+                    std::thread::yield_now();
+                }
+                seen
+            });
+            ready.recv().unwrap();
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let synced = rt.block_on(lib.sync());
+            done.store(true, std::sync::atomic::Ordering::Relaxed); // before any unwrap: the reader must end
+            (synced.unwrap().stats.entries as i64, reader.join().unwrap())
+        });
+        assert!(
+            seen.iter().any(|&c| c > 0 && c < n),
+            "no intermediate count seen: {:?}",
+            seen.iter().collect::<std::collections::BTreeSet<_>>()
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// New, because nothing owns "More like this": TMDB's recommendations become the catalogue's items by cleaned
+    /// title and year (the first twin, not the item itself, hidden groups left out); nothing without a cached answer.
+    #[test]
+    fn similar_finds_recommendations_in_the_catalogue() {
+        let dir = tempdir("similar");
+        std::fs::create_dir_all(&dir).unwrap();
+        let list = dir.join("list.m3u");
+        let films = [
+            ("Filme", "DE - Die Reise nach München (2019) 4K"),
+            ("Filme", "Die Reise nach München (2019) HD"), // its twin, later in the list
+            ("Filme", "Die Reise nach München (1972)"),    // another year
+            ("Filme", "Größe und Straße"),                 // no year: the title decides
+            ("Filme", "Planet Wissen (2011)"),             // the item itself
+            ("Versteckt", "Küche der Welt (2015)"),        // a hidden group
+        ];
+        let mut m3u = String::from("#EXTM3U\n");
+        for (i, (group, name)) in films.iter().enumerate() {
+            m3u += &format!(
+                "#EXTINF:-1 group-title=\"{group}\",{name}\nhttp://example.invalid/movie/u/p/{i}.mkv\n"
+            );
+        }
+        std::fs::write(&list, m3u).unwrap();
+        let p = save_profile(&dir, profile(SourceKind::M3uFile, list.to_str().unwrap())).unwrap();
+        let lib = Library::open(&dir, &p.id, vec![]).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(lib.sync())
+            .unwrap();
+        let key = |name: &str| {
+            lib.conn
+                .lock()
+                .unwrap()
+                .query_row("SELECT key FROM items WHERE name = ?1", [name], |r| {
+                    r.get::<_, String>(0)
+                })
+                .unwrap()
+        };
+        let me = key("Planet Wissen (2011)");
+        assert!(
+            lib.similar(&me, 12).unwrap().is_empty(),
+            "no TMDB answer cached"
+        );
+        let rec = |title: &str, original: &str, date: &str| serde_json::json!({"title": title, "original_title": original, "release_date": date});
+        let data = serde_json::json!({"id": 1004, "recommendations": {"results": [
+            rec("Planet Wissen", "Planet Knowledge", "2011-05-01"),
+            rec("Die Reise nach München", "The Journey to Munich", "2019-05-01"),
+            rec("Size and Street", "Größe und Straße", "2005-05-01"),
+            rec("World Kitchen", "Küche der Welt", "2015-05-01"),
+            rec("Unknown here", "", ""),
+        ]}});
+        lib.conn
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO tmdb (key, data, fetched_at) VALUES (?1, ?2, 0)",
+                params![me, data.to_string()],
+            )
+            .unwrap();
+        lib.set_group_hidden(Kind::Movie, "Versteckt", true)
+            .unwrap();
+        let names: Vec<String> = lib
+            .similar(&me, 12)
+            .unwrap()
+            .into_iter()
+            .map(|h| h.name)
+            .collect();
+        assert_eq!(
+            names,
+            ["DE - Die Reise nach München (2019) 4K", "Größe und Straße"]
+        );
+        assert_eq!(lib.similar(&me, 1).unwrap().len(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// One provider is one account (owner decision), however its address was typed; another user or list isn't.
     #[test]
     fn account_keys_name_one_provider() {
@@ -2138,10 +2307,10 @@ mod tests {
             lib.set_favourite(fav, true).unwrap();
         }
         {
-            // pa as version 11 left it: no `removed` table yet (12 adds it).
+            // pa as version 11 left it: no `removed` table yet (12 adds it), nor `watch_time` (13).
             let c = rusqlite::Connection::open(dir.join("profiles/pa.db")).unwrap();
             c.execute_batch(
-                "DROP TABLE removed; UPDATE meta SET value = '11' WHERE key = 'schema'",
+                "DROP TABLE removed; DROP TABLE watch_time; UPDATE meta SET value = '11' WHERE key = 'schema'",
             )
             .unwrap();
         }

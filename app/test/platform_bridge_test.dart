@@ -1,15 +1,36 @@
 // Owns: the platform channel: the multicast lock is counted across its users, picture mode follows the system's Picture-in-Picture, every start and stop of
 // playback reaches the native side (Android's foreground service and auto-PiP depend on it), setLogo hands it the
 // logo's name plus, on desktop, its PNG, openUrl reaches the phone side, the macOS menu bar
-// gets its setting and calls back, iOS PiP's window buttons (and its X) come back as commands, and voice search exists only on Android and returns what was heard.
+// gets its setting and channels (again once a profile opens) and calls back (a channel too), the Linux tray's switch reaches the native side, iOS PiP's window buttons (and its X) come back as commands, and voice search exists only on Android and returns what was heard.
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/platform/menu_bar.dart';
 import 'package:gerdtv/platform/platform_bridge.dart';
+import 'package:gerdtv/platform/tray.dart';
 import 'package:gerdtv/screens/app_logo.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
+
+/// The menu bar's channels: one favourite, nothing recent, no guide.
+class _MenuLibrary extends Fake implements Library {
+  _MenuLibrary(this.favourite);
+  final ItemInfo favourite;
+
+  @override
+  Future<List<ItemInfo>> favourites({
+    required List<ItemKind> kinds,
+    required String sort,
+  }) async => [favourite];
+
+  @override
+  Future<List<ItemInfo>> recentChannels({required int limit}) async => [];
+
+  @override
+  Future<List<NowNext>> nowNext({required List<String> keys}) async => [
+    for (final _ in keys) const NowNext(),
+  ];
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -158,12 +179,53 @@ void main() {
       addTearDown(
         () => messenger.setMockMethodCallHandler(PlatformBridge.channel, null),
       );
-      await applyMenuBar(true);
+      ItemInfo ch(int i) => ItemInfo(
+        key: 'live:$i',
+        kind: ItemKind.live,
+        name: 'Channel $i',
+        category: 'g',
+        logo: '',
+        archiveDays: 0,
+        group: '',
+      );
+      // Favourites first, then recent ones not among them, ten at most.
+      final picks = menuBarPicks(
+        [ch(1), ch(2)],
+        [for (var i = 2; i < 20; i++) ch(i)],
+      );
+      expect(picks.map((c) => c.key).take(4), [
+        'live:1',
+        'live:2',
+        'live:3',
+        'live:4',
+      ]);
+      expect(picks.length, menuBarMax);
+      await applyMenuBar(
+        true,
+        channels: [(key: 'live:1', title: 'Channel 1', subtitle: 'News')],
+      );
       final args = sent.single as Map;
       expect(args['enabled'], isTrue);
+      expect(args['channels'], [
+        {'key': 'live:1', 'title': 'Channel 1', 'subtitle': 'News'},
+      ]);
       expect(
         (args['labels'] as Map).keys,
         containsAll(['open', 'toggle', 'stop', 'quit']),
+      );
+      // A profile opening (its library arrives after the session started) fills the menu with its channels.
+      sent.clear();
+      final session = Session(appDir: '/nonexistent')
+        ..library = _MenuLibrary(ch(1));
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      session.notifyListeners();
+      await pumpEventQueue();
+      expect(
+        [
+          for (final c in (sent.last as Map)['channels'] as List)
+            (c as Map)['key'],
+        ],
+        ['live:1'],
       );
       final actions = <String>[];
       PlatformBridge(pictureMode: ValueNotifier(false))
@@ -176,7 +238,34 @@ void main() {
         ),
         (_) {},
       );
-      expect(actions, ['stop']);
+      await messenger.handlePlatformMessage(
+        PlatformBridge.channel.name,
+        PlatformBridge.channel.codec.encodeMethodCall(
+          const MethodCall('menuBar', 'play:live:1'),
+        ),
+        (_) {},
+      );
+      expect(actions, ['stop', 'play:live:1']);
+      // Linux: the same setting is the tray; turning it off tells the native side (no hiding on close), and macOS
+      // never gets setTray. (On needs nativeapi's library: the integration run starts it.)
+      final tray = <Object?>[];
+      messenger.setMockMethodCallHandler(PlatformBridge.channel, (call) async {
+        if (call.method == 'setTray') tray.add(call.arguments);
+        return null;
+      });
+      Future<void> off() => applyTray(
+        false,
+        labels: const {},
+        png: Uint8List(0),
+        onAction: actions.add,
+      );
+      await off();
+      expect(tray, isEmpty, reason: 'not on macOS');
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      await off();
+      expect(tray, [
+        {'enabled': false},
+      ]);
     },
   );
 

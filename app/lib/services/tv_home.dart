@@ -1,9 +1,12 @@
 // The Android TV home screen (Play Next and gerdTV's row of recent channels; native side: TvHome.kt): sends what they
 // should hold whenever playback stops or changes, a profile opens or groups are hidden, and opens what is picked there.
 // An entry of another profile than the open one opens nothing: its keys mean something else here.
+// On phones and tablets (Android, iOS) the same updates set the app icon's quick actions instead (a long press on the
+// icon): the last channel, the first title of Continue watching and a favourite channel; they open the same way.
 
 import 'dart:async';
 
+import '../platform/menu_bar.dart' show systemL10n;
 import '../platform/platform_bridge.dart';
 import '../src/rust/api/library.dart';
 import 'session.dart';
@@ -11,6 +14,8 @@ import 'session.dart';
 class TvHome {
   TvHome(this._session, {required this.onOpen}) {
     _session.nowPlaying.addListener(_update);
+    // The quick actions offer a favourite channel.
+    _session.favouritesChanged.addListener(_update);
     _session.addListener(_onSession);
     PlatformBridge.onOpenItem = _open;
   }
@@ -55,7 +60,8 @@ class TvHome {
   Future<void> _update() async {
     final lib = _session.library;
     final profile = _session.profile?.id;
-    if (lib == null || profile == null || !await PlatformBridge.isTv()) return;
+    if (lib == null || profile == null) return;
+    if (!await PlatformBridge.isTv()) return _quickActions(lib, profile);
     final resume = await lib.continueWatching(
       kinds: [ItemKind.movie, ItemKind.episode],
       limit: 10,
@@ -74,6 +80,38 @@ class TvHome {
           },
       ],
       channels: [for (final c in channels) _entry(c)],
+    );
+  }
+
+  /// The app icon's quick actions: up to three different items, each with what it is as the subtitle.
+  Future<void> _quickActions(Library lib, String profile) async {
+    final l10n = systemL10n();
+    final recent = await lib.recentChannels(limit: 1);
+    final resume = await lib.continueWatching(
+      kinds: [ItemKind.movie, ItemKind.episode],
+      limit: 1,
+    );
+    final favourites = await lib.favourites(
+      kinds: [ItemKind.live],
+      sort: 'provider',
+    );
+    if (!identical(lib, _session.library)) return;
+    final items = <String, Map<String, String>>{};
+    void add(ItemInfo? i, String what) {
+      if (i != null && !items.containsKey(i.key)) {
+        items[i.key] = {'key': i.key, 'title': i.name, 'subtitle': what};
+      }
+    }
+
+    add(recent.firstOrNull, l10n.quickLastChannel);
+    add(resume.firstOrNull?.item, l10n.continueWatching);
+    add(
+      favourites.where((f) => !items.containsKey(f.key)).firstOrNull,
+      l10n.homeFavouriteChannels,
+    );
+    await PlatformBridge.setQuickActions(
+      profile: profile,
+      items: items.values.toList(),
     );
   }
 

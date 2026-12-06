@@ -4,6 +4,9 @@ import UIKit
 // Device pairing: the system camera scanned another device's QR, a gerdtv://pair?a=…&c=… link (CFBundleURLTypes in
 // Info.plist). It arrives here, at a cold start in the connection options, otherwise as an open-URL call; both go to
 // Dart through the platform channel (GerdtvPlatform.pairLink). super is called first, so plugins still get theirs.
+// The app icon's quick actions (Dart sets them, setQuickActions) arrive the same two ways and go to Dart as openItem.
+// FlutterSceneDelegate declares performActionFor too (it hands it to scene plugins, none of gerdTV's uses it), so this
+// overrides it without calling super: one answer, one completionHandler call.
 class SceneDelegate: FlutterSceneDelegate {
   override func scene(
     _ scene: UIScene, willConnectTo session: UISceneSession,
@@ -11,6 +14,15 @@ class SceneDelegate: FlutterSceneDelegate {
   ) {
     super.scene(scene, willConnectTo: session, options: connectionOptions)
     if let url = connectionOptions.urlContexts.first?.url { GerdtvPlatform.pairLink(url) }
+    if let shortcut = connectionOptions.shortcutItem { GerdtvPlatform.openItem(shortcut) }
+  }
+
+  override func windowScene(
+    _ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
+    completionHandler: @escaping (Bool) -> Void
+  ) {
+    GerdtvPlatform.openItem(shortcutItem)
+    completionHandler(true)
   }
 
   override func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {

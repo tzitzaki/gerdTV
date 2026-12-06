@@ -3,7 +3,8 @@
 // that opens a page on phones), with the search narrowing the visible entries as you type; picking a logo stores it
 // app-wide; the player choices are stored for the next start, and say so only for a real
 // change; extended: Web player shows without a paired host, saying what it needs; every category's entries sit in
-// cards.
+// cards; extended: Your week draws a bar per day (today last, the longest full height) with the top channels, and a
+// hint when nothing was watched; its days are local calendar days.
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -17,10 +18,43 @@ import 'package:gerdtv/screens/player_settings.dart';
 import 'package:gerdtv/screens/settings_model.dart';
 import 'package:gerdtv/screens/settings_screen.dart';
 import 'package:gerdtv/services/session.dart';
+import 'package:gerdtv/src/rust/api/library.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show Int64List;
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/fake_core.dart';
+
+/// Your week's answer, and the day it was asked for.
+class _WeekLibrary extends Fake implements Library {
+  _WeekLibrary(this.days);
+  final List<int> days;
+  int? asked;
+
+  @override
+  Future<WatchWeek> watchWeek({required int today}) async {
+    asked = today;
+    return WatchWeek(
+      days: Int64List.fromList(days),
+      channels: [
+        if (days.any((d) => d > 0))
+          const WatchedChannel(
+            item: ItemInfo(
+              key: 'live:1',
+              kind: ItemKind.live,
+              name: 'Channel One',
+              category: 'g',
+              logo: '',
+              archiveDays: 0,
+              group: '',
+            ),
+            secs: 5400,
+          ),
+      ],
+    );
+  }
+}
 
 SettingsEntry entry(
   String id,
@@ -109,6 +143,48 @@ void main() {
       expect(ids(query), want, reason: 'query "$query"');
     }
   });
+
+  test('a local day runs from midnight to midnight', () {
+    final day = localDay(DateTime(2026, 12, 6, 0, 1));
+    expect(localDay(DateTime(2026, 12, 6, 23, 59)), day);
+    expect(localDay(DateTime(2026, 12, 7, 0, 1)), day + 1);
+    expect(
+      localDay(DateTime(2026, 3, 29, 12)),
+      localDay(DateTime(2026, 3, 28, 12)) + 1,
+    ); // summer time starts
+  });
+
+  for (final (name, days) in [
+    ('with watch time', [0, 600, 0, 3600, 1800, 0, 1200]),
+    ('without', [0, 0, 0, 0, 0, 0, 0]),
+  ]) {
+    testWidgets('Your week $name', (tester) async {
+      final lib = _WeekLibrary(days);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(body: YourWeek(library: lib)),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(lib.asked, localDay(DateTime.now()));
+      final empty = days.every((d) => d == 0);
+      expect(
+        find.text('Nothing watched in the last 7 days'),
+        empty ? findsOneWidget : findsNothing,
+      );
+      if (empty) return;
+      expect(find.text('2 h 0 min this week'), findsOneWidget);
+      double height(int i) =>
+          tester.getSize(find.byKey(Key('settings.week.bar$i'))).height;
+      expect(height(3), YourWeek.barHeight, reason: 'the longest day');
+      expect(height(4), YourWeek.barHeight / 2);
+      expect(height(0), 2, reason: 'an empty day still shows');
+      expect(find.text('Channel One'), findsOneWidget);
+      expect(find.text('1 h 30 min'), findsOneWidget);
+    });
+  }
 
   group('SettingsScreen', () {
     setUpAll(useFakeCore);

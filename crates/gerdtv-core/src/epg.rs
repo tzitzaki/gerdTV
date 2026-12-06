@@ -965,10 +965,13 @@ pub struct Programme {
     pub desc: String,
     pub category: String,
     pub episode: String,
+    /// The guide's picture of the programme (XMLTV `<icon>`), or empty.
+    pub icon: String,
 }
 
-const COLS: &str =
-    "p.id, p.channel, p.start, p.stop, p.title, p.sub_title, p.descr, p.category, p.episode";
+/// The columns [row] reads, in its order; [COLS_LEN] of them.
+const COLS: &str = "p.id, p.channel, p.start, p.stop, p.title, p.sub_title, p.descr, p.category, p.episode, p.icon";
+const COLS_LEN: usize = 10;
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Programme> {
     Ok(Programme {
@@ -981,7 +984,66 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Programme> {
         desc: r.get(6)?,
         category: r.get(7)?,
         episode: r.get(8)?,
+        icon: r.get(9)?,
     })
+}
+
+/// The kinds of programme the "on now" rows pick (Home: Films on now, Sport on now).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Genre {
+    Film,
+    Sport,
+}
+
+/// A programme's genre from its guide category (only the first `<category>` is stored), in German or English:
+/// "Spielfilm", "Movie / Drama", "Sport", "Fußball". Guides without categories (many community ones) give none.
+pub fn genre_of(category: &str) -> Option<Genre> {
+    let c = crate::db::fold(category);
+    let has = |words: &[&str]| words.iter().any(|w| c.contains(w));
+    if has(&["sport", "fussball", "fußball", "football", "soccer"]) {
+        Some(Genre::Sport)
+    } else if has(&["film", "movie", "kino"]) && !has(&["doku", "document", "magazin", "serie"]) {
+        Some(Genre::Film)
+    } else {
+        None
+    }
+}
+
+/// What runs at `at` on the profile's live channels (hidden groups left out), favourites first, then in provider
+/// order; one channel per guide channel (an HD and an SD twin show one), at most `limit`; with `genre` only that
+/// kind. Home's "on now" rows (now, or tonight's 20:15). Debugging an empty row: the channels' guide has no
+/// categories (genre_of), or nothing matched a guide (item_epg).
+pub fn on_at(
+    conn: &Connection,
+    at: i64,
+    genre: Option<Genre>,
+    limit: usize,
+) -> Result<Vec<(Programme, crate::db::Hit)>> {
+    // The channel index finds the running programme by its start (no programme is longer than 6 h here).
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {COLS}, {} FROM items i JOIN item_epg e ON e.item_key = i.key
+         JOIN programmes p ON p.channel = e.channel AND p.start <= ?1 AND p.start > ?1 - 21600 AND p.stop > ?1
+         WHERE i.kind = 0 {}
+         ORDER BY (i.key IN (SELECT key FROM favourites)) DESC, i.position",
+        crate::db::HIT_COLS,
+        crate::db::visible_and(conn, "i")?
+    ))?;
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    let mut rows = st.query([at])?;
+    while let Some(r) = rows.next()? {
+        let p = row(r)?;
+        if genre.is_some_and(|g| genre_of(&p.category) != Some(g))
+            || !seen.insert(p.channel.clone())
+        {
+            continue;
+        }
+        out.push((p, crate::db::hit_at(r, COLS_LEN)?));
+        if out.len() == limit {
+            break;
+        }
+    }
+    Ok(out)
 }
 
 /// Now and next for each item key (None where the item has no guide or nothing is on).
@@ -1070,8 +1132,7 @@ pub fn search(
     let channels = "SELECT e.channel FROM item_epg e JOIN items c ON c.key = e.item_key
                     WHERE c.rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?1)";
     let mut st = conn.prepare_cached(&format!(
-        "SELECT {COLS}, i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days,
-                CASE WHEN p.id IN (SELECT rowid FROM programmes_fts WHERE programmes_fts MATCH ?4) THEN 0
+        "SELECT {COLS}, {}, CASE WHEN p.id IN (SELECT rowid FROM programmes_fts WHERE programmes_fts MATCH ?4) THEN 0
                      WHEN p.channel IN ({channels}) THEN 1 ELSE 2 END AS tier
          FROM programmes p
          JOIN items i ON i.key = (SELECT e.item_key FROM item_epg e JOIN items g ON g.key = e.item_key
@@ -1079,22 +1140,11 @@ pub fn search(
          WHERE (p.id IN (SELECT rowid FROM programmes_fts WHERE programmes_fts MATCH ?1) OR p.channel IN ({channels}))
            AND {window} {}
          ORDER BY tier, p.start {order} LIMIT ?3",
+        crate::db::HIT_COLS,
         crate::db::visible_and(conn, "i")?,
     ))?;
     st.query_map(params![q, now, limit as i64, titled, category], |r| {
-        Ok((
-            row(r)?,
-            crate::db::Hit {
-                key: r.get(9)?,
-                kind: crate::db::Kind::from_i64(r.get(10)?),
-                name: r.get(11)?,
-                category: r.get(12)?,
-                logo: r.get(13)?,
-                number: r.get(14)?,
-                archive_days: r.get(15)?,
-                group: String::new(),
-            },
-        ))
+        Ok((row(r)?, crate::db::hit_at(r, COLS_LEN)?))
     })?
     .collect()
 }
@@ -1283,6 +1333,7 @@ mod tests {
   <programme start="20251121170000 +0100" stop="20251121180000 +0100" channel="ard.de">
     <title lang="de">Tagesschau &amp; Wetter</title><sub-title>Folge 1</sub-title>
     <desc>Nachrichten aus M&#252;nchen</desc><category>News</category><episode-num system="onscreen">S01E02</episode-num>
+    <icon src="http://l.example.invalid/ts.png"/>
   </programme>
   <programme start="20251121180000 +0100" channel="ard.de"><title><![CDATA[Sport <live>]]></title></programme>
   <programme start="bad" stop="20251121180000 +0100" channel="ard.de"><title>Broken</title></programme>
@@ -1392,6 +1443,10 @@ mod tests {
             nn[0].1.as_ref().map(|p| p.title.as_str()),
             Some("Sport <live>")
         );
+        assert_eq!(
+            nn[0].0.as_ref().map(|p| p.icon.as_str()),
+            Some("http://l.example.invalid/ts.png")
+        );
         assert_eq!(nn[2].0.as_ref().map(|p| p.channel.as_str()), Some("ard.de"));
         assert_eq!(
             (nn[1].0.is_none(), nn[3].0.is_none()),
@@ -1418,6 +1473,7 @@ mod tests {
             (1, "Tagesschau & Wetter")
         );
         assert!(hits[0].1.key == "live:1" || hits[0].1.key == "live:3");
+        assert_eq!(hits[0].0.icon, "http://l.example.invalid/ts.png");
         assert!(titles("munchen", now, When::Upcoming, None).is_empty());
         // Three hours later it has ended: only in the Earlier group.
         let later = now + 3 * 3600;
@@ -1479,6 +1535,47 @@ mod tests {
         map_channel(&mut c, "live:4", None, now).unwrap();
         assert_eq!(unmatched(&c, 10, 0, "").unwrap()[0].0, "live:4");
         assert_eq!(mapped(&c).unwrap().len(), 1);
+        // On now: one tile per guide channel (live:1 and live:3 share ard.de), the favourite twin first; a genre
+        // only where the category says it; hidden groups left out.
+        let on = |genre| -> Vec<(String, String)> {
+            on_at(&c, now, genre, 10)
+                .unwrap()
+                .into_iter()
+                .map(|(p, h)| (p.title, h.key))
+                .collect()
+        };
+        crate::db::set_favourite(&c, "live:3", true).unwrap();
+        assert_eq!(
+            on(None),
+            [("Tagesschau & Wetter".to_string(), "live:3".to_string())]
+        );
+        assert!(on(Some(Genre::Sport)).is_empty(), "News is no genre");
+        c.execute(
+            "UPDATE programmes SET category = 'Fußball' WHERE title LIKE 'Tagesschau%'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(on(Some(Genre::Sport)).len(), 1);
+        crate::db::set_group_hidden(&c, crate::db::Kind::Live, "", true).unwrap();
+        assert!(on(None).is_empty());
+    }
+
+    #[test]
+    fn genres_come_from_german_and_english_categories() {
+        for (category, genre) in [
+            ("Spielfilm", Some(Genre::Film)),
+            ("Movie / Drama", Some(Genre::Film)),
+            ("Kinofilm", Some(Genre::Film)),
+            ("Dokumentarfilm", None),
+            ("Filmmagazin", None),
+            ("Sport", Some(Genre::Sport)),
+            ("Fußball", Some(Genre::Sport)),
+            ("Football", Some(Genre::Sport)),
+            ("News", None),
+            ("", None),
+        ] {
+            assert_eq!(genre_of(category), genre, "{category}");
+        }
     }
 
     #[test]

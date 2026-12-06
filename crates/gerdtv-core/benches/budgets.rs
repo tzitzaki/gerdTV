@@ -58,7 +58,8 @@ fn budgets(c: &mut Criterion) {
 }
 
 /// The guide: import of 200 channels × 7 days (the full 2,000-channel budget is a timed test, `epg_budget.rs`),
-/// the grid's window query (50 channels × 3 h; budget < 20 ms) and now/next for 100 channels (budget < 5 ms).
+/// the grid's window query (50 channels × 3 h; budget < 20 ms), now/next for 100 channels (budget < 5 ms) and
+/// Home's "on now" row across all 600 live channels, filtered by genre (budget < 5 ms).
 fn guide(c: &mut Criterion) {
     use gerdtv_core::epg;
     let now = 1_763_683_200 + 86_400; // inside the generated guide's first days
@@ -89,6 +90,9 @@ fn guide(c: &mut Criterion) {
     };
     g.bench_function("now_next_100", |b| {
         b.iter(|| epg::now_next(&conn, &keys, now).unwrap())
+    });
+    g.bench_function("on_now_600", |b| {
+        b.iter(|| epg::on_at(&conn, now, Some(epg::Genre::Sport), 20).unwrap())
     });
     g.bench_function("window_50ch_3h", |b| {
         b.iter(|| epg::window(&conn, &keys[..50], now, now + 3 * 3600).unwrap())

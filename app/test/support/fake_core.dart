@@ -165,6 +165,13 @@ class FakeCore implements RustLibApi {
   QrInfo crateApiPairingPairQr({required String text}) =>
       QrInfo(width: 21, modules: List.filled(21 * 21, true));
 
+  /// The cached file every logo URL resolves to (the real core downloads it once); null: not cached (icon shows).
+  String? logoPath;
+
+  @override
+  Future<String?> crateApiLogosLogoFile({required String url}) async =>
+      logoPath;
+
   @override
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError(
     'FakeCore: no fake for ${invocation.memberName}',

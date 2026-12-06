@@ -405,36 +405,42 @@ pub async fn fetch(xc: &Xtream) -> Result<Fetched> {
     })
 }
 
-/// Writes a fetch into the catalogue in one transaction (db::Sync).
-pub fn write(conn: &mut Connection, f: &Fetched) -> Result<db::ImportStats> {
-    let mut s = db::Sync::begin(conn)?;
-    for (kind, id, name) in &f.categories {
+/// Writes a fetch's categories and lists into the catalogue in db::Sync's steps (the connection taken per step).
+pub fn write(
+    mut conn: impl db::Steps,
+    categories: &[(Kind, String, String)],
+    lists: Vec<(Kind, Vec<NewItem>)>,
+) -> Result<db::ImportStats> {
+    let mut s = conn.with(|c| db::Sync::begin(c))?;
+    for (kind, id, name) in categories {
         s.category(*kind, id, name);
     }
     let mut stats = db::ImportStats {
-        categories: f.categories.len(),
+        categories: categories.len(),
         ..Default::default()
     };
-    for (kind, items) in &f.lists {
+    for (kind, items) in lists {
         if items.is_empty() {
-            let kept = s.keep_kind(*kind)?;
+            let kept = conn.with(|c| s.keep_kind(c, kind))?;
             if kept > 0 {
                 tracing::warn!("{kind:?} list came back empty; keeping the {kept} known entries");
             }
         }
         for it in items {
-            s.item(*kind, it)?;
             stats.entries += 1;
+            if s.item(kind, it) {
+                conn.with(|c| s.step(c))?;
+            }
         }
     }
-    stats.removed = s.finish()?;
+    stats.removed = conn.with(|c| s.finish(c))?;
     Ok(stats)
 }
 
 /// A full sync: fetch, then write.
 pub async fn sync(conn: &mut Connection, xc: &Xtream) -> Result<(Account, db::ImportStats)> {
     let f = fetch(xc).await?;
-    let stats = write(conn, &f)?;
+    let stats = write(conn, &f.categories, f.lists)?;
     Ok((f.account, stats))
 }
 

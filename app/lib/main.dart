@@ -52,15 +52,19 @@ Future<void> main() async {
   // (linux/runner/main.cc), on Android here (engine.dart).
   startEngine((await getApplicationSupportDirectory()).path);
   final session = Session();
-  // A tapped reminder plays its channel (it may have left the catalogue since: then nothing happens).
+  // A tapped reminder, a Mac menu bar channel or a quick action plays its item (it may have left the catalogue
+  // since: then nothing happens). With the player already open it switches there, as zapping does: a second player
+  // route would close the first one's video window when it goes.
   Future<void> openKey(String key) async {
     final item = await session.library?.item(key: key);
     if (item == null) return;
+    if (session.playerOpen.value) return session.play(item);
     await session.navigatorKey.currentState?.push(
       PlayerScreen.route(session, item),
     );
   }
 
+  session.openKey = openKey;
   session.reminders = Reminders(onOpen: openKey);
   unawaited(TvHome(session, onOpen: openKey).init());
   session.onPipRestore = () => reopenPlayer(session);

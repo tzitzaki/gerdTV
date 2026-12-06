@@ -367,6 +367,32 @@ Future<void> dpadReach(
   await settle(tester);
 }
 
+/// Waits for a guide cell that can take a tap and returns a point of it. hitTestable checks only a widget's centre, and
+/// a long programme's centre lies past the window or under the channel column; which cells have theirs on screen
+/// depends on the clock, so a check by centre failed at some times of day. Points along the cell's middle line are
+/// tried instead.
+Future<Offset> tappableCell(WidgetTester tester, Finder cells) async {
+  final end = DateTime.now().add(const Duration(seconds: 30));
+  while (DateTime.now().isBefore(end)) {
+    for (final e in cells.evaluate()) {
+      final box = e.renderObject! as RenderBox;
+      for (var f = 0.025; f < 1; f += 0.05) {
+        final p = box.localToGlobal(
+          Offset(box.size.width * f, box.size.height / 2),
+        );
+        if (tester.hitTestOnBinding(p).path.any((h) => h.target == box)) {
+          return p;
+        }
+      }
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+  }
+  fail('no guide cell can take a tap');
+}
+
 Future<void> screenshot(WidgetTester tester, String name) async {
   if (screensDir.isEmpty) return;
   final boundary =
@@ -448,18 +474,20 @@ void main() {
         await settle(tester);
       }
 
+      // Every form factor starts on Home: on TV with its menu along the left edge and Jump in, elsewhere beside the
+      // rail or above the bottom bar.
       if (form == 'tv') {
-        // The TV layout starts on Home, its menu along the left edge.
         await waitFor(tester, find.byKey(const Key('tv.menu')));
         await waitFor(tester, find.byKey(const Key('home.jump.tv')));
-        await checkScreen(tester, form, 'home', size);
-        await section('TV');
       } else {
         await waitFor(
           tester,
           find.byType(rail ? NavigationRail : NavigationBar),
         );
+        await waitFor(tester, find.byKey(const Key('home.greeting')));
       }
+      await checkScreen(tester, form, 'home', size);
+      await section('TV');
       await waitFor(tester, find.byType(ListTile));
       await checkScreen(tester, form, 'live', size);
       // The logo: at the rail's top, or where there is no rail, left of the section's search field.
@@ -574,6 +602,21 @@ void main() {
         await checkScreen(tester, form, 'movies-rows', size);
       }
       await tester.enterText(find.byKey(const Key('search.movies')), 'sport');
+      // TV: the rows give way to the results only in the next frame, and waitFor looks before it pumps, so the rows'
+      // own tiles passed it and the walk started on them (Right from the menu then found nothing: flaky on main too).
+      for (
+        var i = 0;
+        find.byKey(const Key('rows.movie')).evaluate().isNotEmpty;
+        i++
+      ) {
+        if (i == 300) {
+          fail('the movie rows never gave way to the search results');
+        }
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await tester.pump();
+      }
       await waitFor(tester, find.byType(ItemCard).hitTestable());
       await checkScreen(tester, form, 'search-movies', size);
       // A movie's page: its details from the panel, Play and Trailer (the trailer itself plays in a web view, which
@@ -594,9 +637,9 @@ void main() {
             w.key is ValueKey<String> &&
             (w.key! as ValueKey<String>).value.startsWith('guide.cell.'),
       );
-      await waitFor(tester, cell.hitTestable());
+      await tappableCell(tester, cell);
       await checkScreen(tester, form, 'guide', size);
-      await tapReady(tester, cell);
+      await tester.tapAt(await tappableCell(tester, cell));
       await waitFor(tester, find.byKey(const Key('guide.sheet.watch')));
       await checkScreen(tester, form, 'guide-sheet', size);
       await tester.tapAt(const Offset(10, 10)); // the sheet's barrier closes it

@@ -206,6 +206,11 @@ const MIGRATIONS: &[&str] = &[
     // key column ('' for one-column keys): hidden_groups (kind, category), reminders (item_key, start).
     "CREATE TABLE removed (tbl TEXT NOT NULL, k1 TEXT NOT NULL, k2 TEXT NOT NULL DEFAULT '',
         updated_at INTEGER NOT NULL, PRIMARY KEY (tbl, k1, k2));",
+    // 12 → 13: seconds watched per local day and item, for "Your week" (Settings → Playback). `day` is the local
+    // date as days since 1970-01-01 (the app knows the time zone, the core doesn't). Stays on this device: summed
+    // seconds can't merge by "newer wins", so userdata.rs leaves it out. Rows older than WATCH_DAYS go at an open.
+    "CREATE TABLE watch_time (day INTEGER NOT NULL, key TEXT NOT NULL, secs INTEGER NOT NULL,
+        PRIMARY KEY (day, key));",
 ];
 const SCHEMA_VERSION: i64 = 1 + MIGRATIONS.len() as i64;
 
@@ -269,6 +274,11 @@ pub fn open(path: &Path) -> Result<Connection> {
     conn.execute(
         "DELETE FROM removed WHERE updated_at < ?1",
         [unix_now() - REMOVAL_DAYS * 86_400],
+    )?;
+    // A day of slack for the local date's offset from UTC.
+    conn.execute(
+        "DELETE FROM watch_time WHERE day < ?1",
+        [unix_now() / 86_400 - WATCH_DAYS - 1],
     )?;
     if path != Path::new(":memory:") {
         prune_backups(&conn, path);
@@ -542,26 +552,48 @@ pub struct NewItem {
 /// Where the free TV groups start in the categories' order: after any provider's (no provider has a million groups).
 const FREE_POSITION: i64 = 1_000_000;
 
-/// One sync of a profile's catalogue: everything inside one transaction (diff + upsert by key), so readers see the
-/// old catalogue until `finish` commits and an error anywhere leaves it untouched (the transaction rolls back).
-pub struct Sync<'c> {
-    tx: rusqlite::Transaction<'c>,
+/// Where a stepped write ([Sync], [import_m3u], xtream::write) gets its connection for each step: a plain connection
+/// (tests, the bench) or the app's shared one (Library), locked only for one step at a time so the app's UI-thread
+/// calls (favourites, progress, settings) get in between instead of waiting for a whole sync.
+pub trait Steps {
+    fn with<R>(&mut self, f: impl FnOnce(&mut Connection) -> R) -> R;
+}
+
+impl Steps for &mut Connection {
+    fn with<R>(&mut self, f: impl FnOnce(&mut Connection) -> R) -> R {
+        f(self)
+    }
+}
+
+impl Steps for &std::sync::Mutex<Connection> {
+    fn with<R>(&mut self, f: impl FnOnce(&mut Connection) -> R) -> R {
+        f(&mut self.lock().unwrap())
+    }
+}
+
+/// One sync of a profile's catalogue, written in steps of [crate::epg::IMPORT_CHUNK] rows (owner decision): each
+/// step upserts its rows by key in one short transaction, and only [Sync::finish] removes what the source no longer
+/// has and replaces the categories. Between the steps readers see the catalogue half-updated (new rows already, the
+/// stale ones still); a failure midway keeps the upserted rows and removes nothing, and the next sync's generation
+/// heals the rest. Debugging a slow sync: time the parse/fetch apart from the steps.
+pub struct Sync {
     generation: i64,
     position: i64,
     categories: Vec<(Kind, String, String)>,
+    queue: Vec<(Kind, NewItem)>,
 }
 
-impl<'c> Sync<'c> {
-    pub fn begin(conn: &'c mut Connection) -> Result<Sync<'c>> {
-        let tx = conn.transaction()?;
-        let generation = tx.query_row("SELECT coalesce(max(seen), 0) + 1 FROM items", [], |r| {
-            r.get(0)
-        })?;
+impl Sync {
+    pub fn begin(conn: &Connection) -> Result<Sync> {
+        let generation =
+            conn.query_row("SELECT coalesce(max(seen), 0) + 1 FROM items", [], |r| {
+                r.get(0)
+            })?;
         Ok(Sync {
-            tx,
             generation,
             position: 0,
             categories: Vec::new(),
+            queue: Vec::new(),
         })
     }
 
@@ -577,105 +609,127 @@ impl<'c> Sync<'c> {
         }
     }
 
-    pub fn item(&mut self, kind: Kind, it: &NewItem) -> Result<()> {
-        // An upsert that inserts moves last_insert_rowid to the new row; one that updates leaves it alone.
-        let before = self.tx.last_insert_rowid();
-        let alt = format!("{} {}", clean_name(&it.name), clean_name(&it.alt));
-        let rowid: i64 = self.tx.prepare_cached(
-            "INSERT INTO items (key, kind, name, category, logo, epg_id, number, url, season, episode, year, position, seen, ext,
-               archive_days, folded, added, rating)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
-             ON CONFLICT (key) DO UPDATE SET kind = ?2, name = ?3, category = ?4, logo = ?5, epg_id = ?6,
-               number = ?7, url = ?8, season = ?9, episode = ?10, year = ?11, position = ?12, seen = ?13, ext = ?14,
-               archive_days = ?15, folded = ?16, added = ?17, rating = ?18
-             RETURNING rowid",
-        )?.query_row(
-            params![it.key, kind as i64, it.name, it.category, it.logo, it.epg_id, it.number, it.url, it.season,
-                    it.episode, it.year, self.position, self.generation, it.ext, it.archive_days, fold(&alt),
-                    it.added, it.rating],
-            |r| r.get(0),
-        )?;
-        let fresh = self.tx.last_insert_rowid() != before && self.tx.last_insert_rowid() == rowid;
-        index_item(&self.tx, rowid, fresh, &it.name, &alt)?;
-        self.position += 1;
-        Ok(())
+    /// Queues an item for the next step. True once a step's worth waits: write it with [Sync::step].
+    pub fn item(&mut self, kind: Kind, it: NewItem) -> bool {
+        self.queue.push((kind, it));
+        self.queue.len() >= crate::epg::IMPORT_CHUNK
+    }
+
+    /// Writes the queued items in one transaction.
+    pub fn step(&mut self, conn: &mut Connection) -> Result<()> {
+        let tx = conn.transaction()?;
+        self.write_queue(&tx)?;
+        tx.commit()
+    }
+
+    fn write_queue(&mut self, tx: &Connection) -> Result<()> {
+        for (kind, it) in std::mem::take(&mut self.queue) {
+            // An upsert that inserts moves last_insert_rowid to the new row; one that updates leaves it alone.
+            let before = tx.last_insert_rowid();
+            let alt = format!("{} {}", clean_name(&it.name), clean_name(&it.alt));
+            let rowid: i64 = tx.prepare_cached(
+                "INSERT INTO items (key, kind, name, category, logo, epg_id, number, url, season, episode, year, position, seen, ext,
+                   archive_days, folded, added, rating)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+                 ON CONFLICT (key) DO UPDATE SET kind = ?2, name = ?3, category = ?4, logo = ?5, epg_id = ?6,
+                   number = ?7, url = ?8, season = ?9, episode = ?10, year = ?11, position = ?12, seen = ?13, ext = ?14,
+                   archive_days = ?15, folded = ?16, added = ?17, rating = ?18
+                 RETURNING rowid",
+            )?.query_row(
+                params![it.key, kind as i64, it.name, it.category, it.logo, it.epg_id, it.number, it.url, it.season,
+                        it.episode, it.year, self.position, self.generation, it.ext, it.archive_days, fold(&alt),
+                        it.added, it.rating],
+                |r| r.get(0),
+            )?;
+            let fresh = tx.last_insert_rowid() != before && tx.last_insert_rowid() == rowid;
+            index_item(tx, rowid, fresh, &it.name, &alt)?;
+            self.position += 1;
+        }
+        // The user's own names go back on at once, so a renamed channel doesn't show the provider's name meanwhile.
+        crate::groups::apply(tx)
     }
 
     /// Keeps every existing row of `kind` as if the source had sent it again. For a list that came back empty
     /// while the catalogue has rows of that kind: real panels answer `[]` now and then under load, and treating
     /// that as "everything was removed" would wipe the user's movies until the next sync.
-    pub fn keep_kind(&mut self, kind: Kind) -> Result<usize> {
-        self.tx.execute(
+    pub fn keep_kind(&self, conn: &Connection, kind: Kind) -> Result<usize> {
+        conn.execute(
             "UPDATE items SET seen = ?1 WHERE kind = ?2",
             params![self.generation, kind as i64],
         )
     }
 
-    /// Adds rows outside a full sync (a series' episodes, fetched when the series opens). They carry the current
-    /// generation, so the next full sync removes them again and they are fetched afresh.
+    /// Adds rows outside a full sync (a series' episodes, fetched when the series opens). They carry the last full
+    /// sync's generation (also of one still running: its steps already carry the new one), so the next full sync
+    /// removes them again and they are fetched afresh.
     pub fn add_items(conn: &mut Connection, kind: Kind, items: &[NewItem]) -> Result<()> {
         let mut s = Sync::begin(conn)?;
-        s.generation -= 1; // = the last full sync's generation: these rows count as part of it
+        s.generation -= 1;
         for it in items {
-            s.item(kind, it)?;
+            s.item(kind, it.clone());
         }
-        s.tx.commit()
+        s.step(conn)
     }
 
-    /// Removes rows the provider no longer has, replaces the categories, commits. Returns rows removed. The free TV
-    /// rows and groups (free.rs, keys and ids starting with `free:`) aren't the provider's: they stay.
-    pub fn finish(self) -> Result<usize> {
-        self.replace(false, 0)
+    /// Writes the rest, removes rows the provider no longer has, replaces the categories, in one transaction. Returns
+    /// rows removed. The free TV rows and groups (free.rs, keys and ids starting with `free:`) aren't the provider's:
+    /// they stay.
+    pub fn finish(self, conn: &mut Connection) -> Result<usize> {
+        self.replace(conn, false, 0)
     }
 
-    /// [finish] for free.rs's own write: replaces only the free rows and groups, keeping the provider's. `keep`: a key
-    /// prefix whose rows stay as they are (Pluto unreachable this time). Free groups come after the provider's.
-    pub fn finish_free(self, keep: Option<&str>) -> Result<usize> {
+    /// [Sync::finish] for free.rs's own write: replaces only the free rows and groups, keeping the provider's. `keep`:
+    /// a key prefix whose rows stay as they are (Pluto unreachable this time). Free groups come after the provider's.
+    pub fn finish_free(self, conn: &mut Connection, keep: Option<&str>) -> Result<usize> {
         if let Some(prefix) = keep {
-            self.tx.execute(
+            conn.execute(
                 "UPDATE items SET seen = ?1 WHERE key LIKE ?2 || '%'",
                 params![self.generation, prefix],
             )?;
         }
-        self.replace(true, FREE_POSITION)
+        self.replace(conn, true, FREE_POSITION)
     }
 
-    /// Deletes the stale rows and replaces the categories of one side (the provider's or the free ones), commits.
-    fn replace(self, free: bool, first_position: i64) -> Result<usize> {
+    /// Writes the queue, deletes the stale rows and replaces the categories of one side (the provider's or the free
+    /// ones), commits.
+    fn replace(mut self, conn: &mut Connection, free: bool, first_position: i64) -> Result<usize> {
+        let tx = conn.transaction()?;
+        self.write_queue(&tx)?;
         let g = self.generation;
         // "free" is 1 for the free side: `(key LIKE 'free:%') = ?2` picks that side's rows only.
-        self.tx.execute(
+        tx.execute(
             "DELETE FROM items_fts WHERE rowid IN (SELECT rowid FROM items WHERE seen < ?1 AND (key LIKE 'free:%') = ?2)",
             params![g, free],
         )?;
-        let removed = self.tx.execute(
+        let removed = tx.execute(
             "DELETE FROM items WHERE seen < ?1 AND (key LIKE 'free:%') = ?2",
             params![g, free],
         )?;
-        self.tx.execute(
+        tx.execute(
             "DELETE FROM categories WHERE (id LIKE 'free:%') = ?1",
             [free],
         )?;
         for (i, (kind, id, name)) in self.categories.iter().enumerate() {
-            self.tx.execute(
+            tx.execute(
                 "INSERT OR IGNORE INTO categories (kind, id, name, position) VALUES (?1, ?2, ?3, ?4)",
                 params![*kind as i64, id, name, first_position + i as i64],
             )?;
         }
-        crate::groups::apply(&self.tx)?;
-        self.tx.commit()?;
+        crate::groups::apply(&tx)?;
+        tx.commit()?;
         Ok(removed)
     }
 }
 
-/// Imports an M3U playlist as the profile's whole catalogue.
+/// Imports an M3U playlist as the profile's whole catalogue, in [Sync]'s steps: the playlist is parsed without the
+/// connection, which is taken only for each step's write.
 pub fn import_m3u(
-    conn: &mut Connection,
+    mut conn: impl Steps,
     input: impl BufRead,
     secrets: &[&str],
 ) -> std::io::Result<ImportStats> {
     let io = |e: rusqlite::Error| std::io::Error::other(e);
-    let mut sync = Sync::begin(conn).map_err(io)?;
+    let mut sync = conn.with(|c| Sync::begin(c)).map_err(io)?;
     let mut stats = ImportStats::default();
     let mut failed: Option<rusqlite::Error> = None;
     let parsed = m3u::parse(input, |e| {
@@ -711,9 +765,11 @@ pub fn import_m3u(
                 e.catchup_days.unwrap_or(0)
             },
         };
-        match sync.item(kind, &item) {
-            Ok(()) => stats.entries += 1,
-            Err(err) => failed = Some(err),
+        stats.entries += 1;
+        if sync.item(kind, item)
+            && let Err(err) = conn.with(|c| sync.step(c))
+        {
+            failed = Some(err);
         }
     })?;
     if let Some(e) = failed {
@@ -722,8 +778,30 @@ pub fn import_m3u(
     stats.skipped = parsed.skipped;
     stats.tvg_url = parsed.tvg_url;
     stats.categories = sync.categories.len();
-    stats.removed = sync.finish().map_err(io)?;
+    stats.removed = conn.with(|c| sync.finish(c)).map_err(io)?;
     Ok(stats)
+}
+
+/// The columns [hit] reads, in its order: `SELECT {HIT_COLS} FROM items i …`.
+pub const HIT_COLS: &str = "i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days";
+
+/// A [Hit] from a row that starts with [HIT_COLS] (without the group's name).
+pub fn hit(r: &rusqlite::Row) -> Result<Hit> {
+    hit_at(r, 0)
+}
+
+/// A [Hit] from [HIT_COLS] starting at column `at` (after another table's columns, epg.rs).
+pub fn hit_at(r: &rusqlite::Row, at: usize) -> Result<Hit> {
+    Ok(Hit {
+        key: r.get(at)?,
+        kind: Kind::from_i64(r.get(at + 1)?),
+        name: r.get(at + 2)?,
+        category: r.get(at + 3)?,
+        logo: r.get(at + 4)?,
+        number: r.get(at + 5)?,
+        archive_days: r.get(at + 6)?,
+        group: String::new(),
+    })
 }
 
 /// One search result row.
@@ -761,6 +839,41 @@ pub fn fts_query(input: &str) -> Option<String> {
             .collect::<Vec<_>>()
             .join(" ")
     })
+}
+
+/// The first visible item of `kind` (in provider order: of HD and SD twins the first) whose cleaned name
+/// (tracking::clean_title) is one of `titles`, ignoring case, diacritics and punctuation, and whose year, where
+/// both name one, is `year`. Matches TMDB's recommendations to the catalogue ("More like this").
+pub fn find_title(
+    conn: &Connection,
+    kind: Kind,
+    titles: &[&str],
+    year: Option<u32>,
+) -> Result<Option<Hit>> {
+    let norm = |s: &str| words(&fold(s)).join(" ");
+    let want: Vec<String> = titles
+        .iter()
+        .map(|t| norm(t))
+        .filter(|t| !t.is_empty())
+        .collect();
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {HIT_COLS} FROM items i
+         WHERE i.rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?1) AND i.kind = ?2 {}
+         ORDER BY i.position LIMIT 50",
+        visible_and(conn, "i")?
+    ))?;
+    for t in titles {
+        // The FTS finds the candidates by the title's words; the cleaned name decides.
+        let Some(q) = fts_query(t) else { continue };
+        for h in st.query_map(params![q, kind as i64], hit)? {
+            let h = h?;
+            let (name, y) = crate::tracking::clean_title(&h.name);
+            if want.contains(&norm(&name)) && (y.is_none() || year.is_none() || y == year) {
+                return Ok(Some(h));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// Lower-case and without diacritics, the way the search tokenizers fold text (`unicode61 remove_diacritics 2`), for
@@ -1090,18 +1203,7 @@ pub fn search(
         );
         let rows: Vec<Hit> = conn
             .prepare_cached(&sql)?
-            .query_map(rusqlite::params_from_iter(params.iter()), |r| {
-                Ok(Hit {
-                    key: r.get(0)?,
-                    kind: Kind::from_i64(r.get(1)?),
-                    name: r.get(2)?,
-                    category: r.get(3)?,
-                    logo: r.get(4)?,
-                    number: r.get(5)?,
-                    archive_days: r.get(6)?,
-                    group: String::new(),
-                })
-            })?
+            .query_map(rusqlite::params_from_iter(params.iter()), hit)?
             .collect::<Result<_>>()?;
         // How many rows the tier has, as far as it matters: it lay wholly before the page (skip by its size), it
         // reached into the page, or it is empty (then later tiers needn't exclude it: the mid-word scan twice
@@ -1302,14 +1404,8 @@ pub fn favourites(conn: &Connection, kinds: &[Kind], sort: Sort) -> Result<Vec<H
     ))?;
     let rows = st.query_map([kind_mask(kinds)], |r| {
         Ok(Hit {
-            key: r.get(0)?,
-            kind: Kind::from_i64(r.get(1)?),
-            name: r.get(2)?,
-            category: r.get(3)?,
-            logo: r.get(4)?,
-            number: r.get(5)?,
-            archive_days: r.get(6)?,
             group: r.get(7)?,
+            ..hit(r)?
         })
     })?;
     rows.collect()
@@ -1409,16 +1505,7 @@ pub fn next_episode(conn: &Connection, key: &str) -> Result<Option<Hit>> {
     )?;
     let mut rows = st.query([key])?;
     while let Some(r) = rows.next()? {
-        let hit = Hit {
-            key: r.get(0)?,
-            kind: Kind::from_i64(r.get(1)?),
-            name: r.get(2)?,
-            category: r.get(3)?,
-            logo: r.get(4)?,
-            number: r.get(5)?,
-            archive_days: r.get(6)?,
-            group: String::new(),
-        };
+        let hit = hit(r)?;
         let current: String = r.get(7)?;
         if hit.category.starts_with("series:") || show_of(&hit.name) == show_of(&current) {
             return Ok(Some(hit));
@@ -1457,14 +1544,8 @@ pub fn continue_watching(
     let rows = st.query_map(params![kind_mask(kinds), limit as i64], |r| {
         Ok((
             Hit {
-                key: r.get(0)?,
-                kind: Kind::from_i64(r.get(1)?),
-                name: r.get(2)?,
-                category: r.get(3)?,
-                logo: r.get(4)?,
-                number: r.get(5)?,
-                archive_days: r.get(6)?,
                 group: r.get(7)?,
+                ..hit(r)?
             },
             r.get(8)?,
             r.get(9)?,
@@ -1490,19 +1571,77 @@ pub fn recent_channels(conn: &Connection, limit: usize) -> Result<Vec<Hit>> {
          WHERE i.kind = 0 {} ORDER BY r.updated_at DESC, r.rowid DESC LIMIT ?1",
         visible_and(conn, "i")?
     ))?;
-    let rows = st.query_map([limit as i64], |r| {
-        Ok(Hit {
-            key: r.get(0)?,
-            kind: Kind::from_i64(r.get(1)?),
-            name: r.get(2)?,
-            category: r.get(3)?,
-            logo: r.get(4)?,
-            number: r.get(5)?,
-            archive_days: r.get(6)?,
-            group: String::new(),
-        })
-    })?;
+    let rows = st.query_map([limit as i64], hit)?;
     rows.collect()
+}
+
+/// "Surprise me": one random title of `kind` the user hasn't watched or started (hidden groups left out), leaning
+/// toward the provider's better ratings (a random number times the rating, so a 9 wins about twice as often as a 4;
+/// no rating counts as 5). Series: none of their episodes started (only episodes of series opened before are
+/// known). Live: a random favourite, else any channel. None when nothing is left.
+pub fn surprise(conn: &Connection, kind: Kind) -> Result<Option<Hit>> {
+    let order = if kind == Kind::Live {
+        "(i.key IN (SELECT key FROM favourites)) DESC, random()"
+    } else {
+        "(abs(random()) % 1000) * (5 + coalesce(nullif(i.rating, 0), 5)) DESC"
+    };
+    let unseen = "NOT EXISTS (SELECT 1 FROM watched w WHERE w.key = i.key AND w.watched = 1)
+                  AND NOT EXISTS (SELECT 1 FROM resume r WHERE r.key = i.key)";
+    let filter = match kind {
+        Kind::Live => String::new(),
+        Kind::Series => format!(
+            "AND NOT EXISTS (SELECT 1 FROM items e WHERE e.kind = 2 AND e.category = i.key AND
+               (e.key IN (SELECT key FROM watched WHERE watched = 1) OR e.key IN (SELECT key FROM resume)))
+             AND {unseen}"
+        ),
+        Kind::Movie | Kind::Episode => format!("AND {unseen}"),
+    };
+    conn.prepare(&format!(
+        "SELECT {HIT_COLS} FROM items i WHERE i.kind = ?1 {filter} {} ORDER BY {order} LIMIT 1",
+        visible_and(conn, "i")?
+    ))?
+    .query_row([kind as i64], hit)
+    .optional()
+}
+
+/// How many days of watch time are kept: "Your week" shows 7, the rest is room for a longer view later.
+pub const WATCH_DAYS: i64 = 35;
+
+/// Adds `secs` of watching `key` on the local `day` (days since 1970-01-01 of the local date; the app's 10 s tick).
+pub fn add_watch_time(conn: &Connection, day: i64, key: &str, secs: i64) -> Result<()> {
+    conn.prepare_cached(
+        "INSERT INTO watch_time (day, key, secs) VALUES (?1, ?2, ?3)
+         ON CONFLICT (day, key) DO UPDATE SET secs = secs + ?3",
+    )?
+    .execute(params![day, key, secs])?;
+    Ok(())
+}
+
+/// Seconds per day (7, oldest first) and the top channels with their seconds (watch_week).
+pub type Week = (Vec<i64>, Vec<(Hit, i64)>);
+
+/// "Your week": seconds watched on each of the 7 local days up to `today` (oldest first, a gone item still counts),
+/// and the channels watched most in them (hidden groups left out), with their seconds.
+pub fn watch_week(conn: &Connection, today: i64, top: usize) -> Result<Week> {
+    let mut days = vec![0; 7];
+    let mut st = conn.prepare_cached(
+        "SELECT day, sum(secs) FROM watch_time WHERE day > ?1 - 7 AND day <= ?1 GROUP BY day",
+    )?;
+    let mut rows = st.query([today])?;
+    while let Some(r) = rows.next()? {
+        let day: i64 = r.get(0)?;
+        days[(day - today + 6) as usize] = r.get(1)?;
+    }
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {HIT_COLS}, sum(w.secs) FROM watch_time w JOIN items i ON i.key = w.key
+         WHERE w.day > ?1 - 7 AND w.day <= ?1 AND i.kind = 0 {}
+         GROUP BY i.key ORDER BY sum(w.secs) DESC, i.position LIMIT ?2",
+        visible_and(conn, "i")?
+    ))?;
+    let channels = st
+        .query_map(params![today, top as i64], |r| Ok((hit(r)?, r.get(7)?)))?
+        .collect::<Result<_>>()?;
+    Ok((days, channels))
 }
 
 /// A section's newest titles by the provider's date added, across groups (hidden ones left out), for the Android
@@ -1514,18 +1653,7 @@ pub fn recently_added(conn: &Connection, kind: Kind, limit: usize) -> Result<Vec
          ORDER BY i.added DESC, i.position LIMIT ?2",
         visible_and(conn, "i")?
     ))?;
-    let rows = st.query_map(params![kind as i64, limit as i64], |r| {
-        Ok(Hit {
-            key: r.get(0)?,
-            kind: Kind::from_i64(r.get(1)?),
-            name: r.get(2)?,
-            category: r.get(3)?,
-            logo: r.get(4)?,
-            number: r.get(5)?,
-            archive_days: r.get(6)?,
-            group: String::new(),
-        })
-    })?;
+    let rows = st.query_map(params![kind as i64, limit as i64], hit)?;
     rows.collect()
 }
 
@@ -1631,6 +1759,38 @@ http://other.example.invalid/stream?token=s3cret
             )
             .unwrap();
         assert_eq!(fav, 1);
+        // Written in steps (Library's way): between the steps the stale rows are still listed and a renamed channel
+        // keeps the user's name; only finish removes what the source no longer has.
+        c.execute(
+            "INSERT INTO item_prefs (key, name, updated_at) VALUES ('live:102', 'Mein BR', 1)",
+            [],
+        )
+        .unwrap();
+        let mut s = Sync::begin(&c).unwrap();
+        s.item(
+            Kind::Live,
+            NewItem {
+                key: "live:102".into(),
+                name: "BR Neu".into(),
+                category: "DE | Regional".into(),
+                ..NewItem::default()
+            },
+        );
+        s.step(&mut c).unwrap();
+        let name = |c: &Connection, key: &str| {
+            c.query_row("SELECT name FROM items WHERE key = ?1", [key], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()
+            .unwrap()
+        };
+        assert_eq!(name(&c, "live:102").as_deref(), Some("Mein BR"));
+        assert!(
+            name(&c, "live:101").is_some(),
+            "stale rows stay until finish"
+        );
+        assert_eq!(s.finish(&mut c).unwrap(), 3);
+        assert!(name(&c, "live:101").is_none());
     }
 
     #[test]
@@ -1785,7 +1945,7 @@ http://h.example.invalid/live/alice/s3cret/404.ts
     #[test]
     fn every_sort_orders_with_missing_values_last_and_provider_order_on_ties() {
         let mut c = open(Path::new(":memory:")).unwrap();
-        let mut s = Sync::begin(&mut c).unwrap();
+        let mut s = Sync::begin(&c).unwrap();
         s.category(Kind::Movie, "b", "beta");
         s.category(Kind::Movie, "a", "Alpha");
         // (name, year, added, rating) in provider order.
@@ -1805,7 +1965,7 @@ http://h.example.invalid/live/alice/s3cret/404.ts
                 rating,
                 ..NewItem::default()
             };
-            s.item(Kind::Movie, &it).unwrap();
+            s.item(Kind::Movie, it);
         }
         let b = NewItem {
             key: "movie:9".into(),
@@ -1813,8 +1973,8 @@ http://h.example.invalid/live/alice/s3cret/404.ts
             category: "b".into(),
             ..NewItem::default()
         };
-        s.item(Kind::Movie, &b).unwrap();
-        s.finish().unwrap();
+        s.item(Kind::Movie, b);
+        s.finish(&mut c).unwrap();
         // Recently added: across groups, newest first, undated ones left out.
         let newest: Vec<_> = recently_added(&c, Kind::Movie, 2)
             .unwrap()
@@ -2013,8 +2173,22 @@ http://h.example.invalid/live/alice/s3cret/404.ts
             hits.into_iter().map(|h| h.key).collect()
         };
         assert_eq!(recent(&c), ["live:102", "live:101"], "channels only");
+        // Surprise me: the favourite channel; an unwatched movie or series, none once watched or started.
+        let surprise = |c: &Connection, kind| surprise(c, kind).unwrap().map(|h| h.key);
+        assert_eq!(surprise(&c, Kind::Live).as_deref(), Some("live:102"));
+        assert_eq!(surprise(&c, Kind::Movie).as_deref(), Some("movie:201"));
+        assert_eq!(surprise(&c, Kind::Series).as_deref(), Some("series:9"));
+        set_watched(&c, "movie:201", true).unwrap();
+        set_watched(&c, "episode:91", true).unwrap();
+        assert_eq!(surprise(&c, Kind::Movie), None);
+        assert_eq!(surprise(&c, Kind::Series), None, "its episode was watched");
         set_group_hidden(&c, Kind::Live, "DE | Regional", true).unwrap();
         assert_eq!(recent(&c), ["live:101"]);
+        assert_ne!(
+            surprise(&c, Kind::Live).as_deref(),
+            Some("live:102"),
+            "never from a hidden group"
+        );
         set_group_hidden(&c, Kind::Series, "k", true).unwrap();
         assert!(
             search(&c, "munchen", &[], None, 10, 0).unwrap().is_empty(),
@@ -2104,6 +2278,30 @@ http://h.example.invalid/live/alice/s3cret/404.ts
     }
 
     /// A version-1 database on disk gets the new column, a backup copy, and keeps its rows.
+    /// "Your week": the app's ticks add up per day and item; the week is the 7 days up to today, oldest first; the
+    /// top list has channels only, hidden groups left out, most watched first.
+    #[test]
+    fn watch_time_adds_up_per_day_with_the_top_channels() {
+        let c = db();
+        let today = 20_000;
+        for (day, key, secs) in [
+            (today, "live:101", 10),
+            (today, "live:101", 10),
+            (today, "live:102", 30),
+            (today - 6, "movie:201", 600),
+            (today - 7, "live:101", 999), // a day before the week
+        ] {
+            add_watch_time(&c, day, key, secs).unwrap();
+        }
+        let (days, top) = watch_week(&c, today, 5).unwrap();
+        assert_eq!(days, [600, 0, 0, 0, 0, 0, 50]);
+        let top: Vec<_> = top.iter().map(|(h, s)| (h.key.as_str(), *s)).collect();
+        assert_eq!(top, [("live:102", 30), ("live:101", 20)]);
+        set_group_hidden(&c, Kind::Live, "DE | Regional", true).unwrap();
+        let (_, top) = watch_week(&c, today, 5).unwrap();
+        assert_eq!(top.len(), 1, "the hidden group's channel is left out");
+    }
+
     #[test]
     fn migrates_forward_with_a_backup() {
         let dir = std::env::temp_dir().join(format!("gerdtv-migrate-{}", std::process::id()));
@@ -2187,7 +2385,24 @@ http://h.example.invalid/live/alice/s3cret/404.ts
                 [recent],
             )
             .unwrap();
+        // Watch time older than WATCH_DAYS goes too (version 13's table).
+        let today = unix_now() / 86_400;
+        Connection::open(&path)
+            .unwrap()
+            .execute(
+                "INSERT INTO watch_time (day, key, secs) VALUES (5, 'live:1', 60), (?1, 'live:1', 60)",
+                [today],
+            )
+            .unwrap();
         let c = open(&path).unwrap();
+        let days: Vec<i64> = c
+            .prepare("SELECT day FROM watch_time")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_>>()
+            .unwrap();
+        assert_eq!(days, [today]);
         let kept: Vec<String> = c
             .prepare("SELECT k1 FROM removed")
             .unwrap()

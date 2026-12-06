@@ -182,9 +182,9 @@ class PlatformBridge {
 
   static Future<bool> isTv() async => await _android<bool>('isTv') ?? false;
 
-  /// The home screen entry that started gerdTV, once.
+  /// The home screen entry or app icon quick action that started gerdTV, once.
   static Future<({String profile, String key})?> takeOpenItem() async {
-    final m = await _android<Map<Object?, Object?>>('takeOpenItem');
+    final m = await _phone<Map<Object?, Object?>>('takeOpenItem');
     return m == null
         ? null
         : (profile: m['profile']! as String, key: m['key']! as String);
@@ -199,6 +199,27 @@ class PlatformBridge {
     'resume': resume,
     'channels': channels,
   });
+
+  /// Android and iOS phones and tablets: the app icon's quick actions (a long press on it), each playing one item of
+  /// [profile] ({key, title, subtitle}); they come back as openItem, like the TV's home screen entries.
+  static Future<void> setQuickActions({
+    required String profile,
+    required List<Map<String, String>> items,
+  }) => _phone<void>('setQuickActions', {'profile': profile, 'items': items});
+
+  /// Android and iOS only (nothing elsewhere, and in tests).
+  static Future<T?> _phone<T>(String method, [Object? args]) async {
+    if (kIsWeb ||
+        !(defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
+      return null;
+    }
+    try {
+      return await channel.invokeMethod<T>(method, args);
+    } on MissingPluginException {
+      return null;
+    }
+  }
 
   /// Android TV: the display's modes, the current one first; empty elsewhere.
   static Future<List<DisplayMode>> displayModes() async {

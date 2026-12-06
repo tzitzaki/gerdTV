@@ -8,7 +8,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Search: in TV lists and guide "tnt 4"-style queries list the channel first, then Live now and Upcoming; Show earlier; the guide's group chip limits it.
 - Movie page: plot and Play, after 2 s the trailer muted (Trailer: with sound); several languages: the subtitles button switches.
 - Back: Settings → Streaming → the provider's ⋮ → Edit the provider closes with its back arrow, Esc and the mouse's side button; an open dialog closes first.
-- Keep playing: Esc keeps the channel in the bottom bar; closing the window keeps it in the menu bar (its menu: Open, Stop, Quit).
+- Keep playing: Esc keeps it in the bottom bar; closing keeps it in the menu bar, its menu lists favourite and recent channels with what's on, a click plays.
 - Buffer: Smooth starts channels later, a bar filling along the bottom ("Buffering x / 30 s", no spinner), then no stutters; shown: "Buffer x / 30 s".
 - Window minimum: outside the player the window can't be dragged smaller than about 960 × 540 (the rail stays); the player and P still go smaller.
 - Player window: no black bars, resizing keeps the ratio, 4:3 channels re-fit, back returns to the list size (also after a restart); P floats it at that ratio.
@@ -41,11 +41,11 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Live TV (also Das Erste HD: MP2 + AC-3 sound) and a movie play with sound; Back keeps the channel running in the bottom bar; Stop ends it.
 - Apple's player: Home floats the picture; restore returns to the same moving picture (also paused, also after audio-only background); X ends playback.
 - Lock: sound plays on 5 min, picture at once after; the lock screen card shows title, programme, logo; its and a headset's pause work.
-- Logo: it sits left of the search field; picking another in Settings → Appearance changes it, shows iOS's "icon changed" alert and the home icon.
+- Logo: left of the search field; another in Appearance changes it, iOS's alert and the home icon; a long press there offers three items that play.
 - Your data: Export opens the share sheet and "Save to Files" works; Import picks that file and reports the entries taken.
 - iPad: the floating window works over split view; live rewinds 20 min (timeshift 30 min in Settings → Playback) and Live returns.
 - Trailer: a movie's page plays its trailer muted after 2 s; Trailer plays it with sound (if not, note YouTube's error number).
-- Swipe: left edge closes a page; fast sideways switches section (not on Guide); player: seek, right half volume, left half brightness.
+- Swipe: left edge closes a page; fast sideways switches section (not on Guide); player: double-tap seek ticks, right half volume, left brightness.
 - Cast: the local network prompt comes once, then Cast to a device lists devices (Bonjour); casting a movie works.
 
 ## Android phone
@@ -54,9 +54,9 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - PiP: Home floats a playing channel (not after Stop or paused), a tap returns; lock screen: the card with title, programme, play/pause.
 - Reminders: Remind me on a programme in 10 minutes asks for permission, notifies about 5 minutes before, and a tap plays it.
 - Background: with the screen off the sound keeps playing for at least 10 minutes; the gerdTV notification opens the app.
-- Logo: picking another logo in Settings → Appearance changes the launcher icon within a few seconds, and gerdTV keeps running.
+- Logo: another logo in Settings → Appearance changes the launcher icon within seconds, gerdTV runs on; a long press offers three items that play.
 - Voice search: the mic in TV's search field opens Google's speech prompt; the spoken words become the search.
-- Swipe: left edge closes a page; fast sideways switches section (not on Guide); player: seek, right half volume, left half brightness.
+- Swipe: left edge closes a page; fast sideways switches section (not on Guide); player: double-tap seek ticks, right half volume, left brightness.
 - Cast: the local network prompt comes once, then Cast to a device lists the Shield; casting a channel works.
 - Languages: Settings → Playback → Audio language German picks the German track of a two-language movie.
 - One-hand use (also iPhone): Play, Stop, audio/subtitles, tune on the right; Appearance → Left-handed moves them left; Search at the bottom sits above the bar.

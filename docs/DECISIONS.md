@@ -35,6 +35,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - Programme search: Live now, then Upcoming (each with its own limit); ended programmes only on "Show earlier"; programmes also match by their channel's name.
 - macOS runs without the app sandbox (the updater swaps the bundle in place); the old container's data is copied over once, never moved.
 - macOS menu bar mode, on by default and switchable: closing or quitting from the Dock hides gerdTV into the menu bar; built natively in Swift (no tray_manager).
+- Linux tray under the same switch, through tray_manager; closing hides into it only while a tray host listens (plain GNOME keeps closing).
 - Desktop mini player (Spike B): the main window shrinks into a borderless, always-on-top window (window_manager's native API), so the same engine and player keep playing; no second window.
 - Desktop player window: the content keeps the picture's aspect ratio while the player shows (resizing too); browsing and player sizes are remembered separately, with an animated switch.
 - Desktop window minimum: outside the player 960 × 540 content, so the desktop layout (rail) always stays; the player and the mini player may be smaller.
@@ -62,6 +63,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - Android renders with Skia over OpenGL ES (Impeller off): Impeller's Vulkan path garbles the Shield's picture; retest when Flutter removes the switch.
 - The Rust bridge is integrated with Cargokit (flutter_rust_bridge's default backend), not Dart native-assets hooks.
 - Xtream Codes lists are fetched in full (one call per kind, measured at under 2 s each on a 20k-entry account), not per category.
+- Catalogue and guide are written in steps of 5,000 rows, the database locked only per step: half-updated meanwhile, a failed sync keeps what it wrote; never one long locked write.
 - Sources: Xtream Codes first, M3U/M3U8 as fallback, any number of XMLTV URLs per profile; where guides overlap the provider's wins.
 - Free TV: the German public broadcasters' official HLS streams as a bundled list (checked by `just test-live`, fixed by a release) and Pluto TV through its own session API (no third-party redirector), as groups in every provider profile, outside the connection limit.
 - Missing guide data: community presets (epgshare01, free-epg, Rytec over plain HTTP as the one exception, Pluto TV, Samsung TV Plus, open-epg; third parties), none added by default; names match within a country (DE/AT/CH share), no automatic fuzzy matching, suggestions need a tap; programmes only for channels the profile has.

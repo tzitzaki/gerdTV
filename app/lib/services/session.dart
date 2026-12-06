@@ -7,12 +7,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../platform/menu_bar.dart';
+import '../platform/tray.dart';
 import '../platform/engine.dart';
 import '../platform/platform_bridge.dart';
 import '../platform/video_window.dart';
@@ -21,9 +23,11 @@ import '../player/floating.dart';
 import '../player/frame_rate.dart';
 import '../player/next_up.dart';
 import '../player/picture.dart';
+import '../player/stream_facts.dart';
 import '../player/switch_player.dart';
 import '../player/track_prefs.dart';
 import '../screens/app_logo.dart';
+import '../screens/list_modes.dart' show ListSort;
 import '../player/watchdog_adapter.dart';
 import '../src/rust/api/hls.dart';
 import '../src/rust/api/library.dart';
@@ -43,8 +47,23 @@ import 'tracking.dart';
 /// `choosing`: more than one profile and none set to open by itself: the start picker shows.
 enum SessionState { loading, needsSetup, choosing, ready }
 
+/// [t]'s local calendar day as days since 1970-01-01 (the core's `watch_time.day`): a day starts at local midnight,
+/// whatever the time zone or summer time.
+int localDay(DateTime t) =>
+    DateTime.utc(t.year, t.month, t.day).millisecondsSinceEpoch ~/ 86400000;
+
 class Session extends ChangeNotifier {
   Session({Secrets? secrets, this.appDir}) : secrets = secrets ?? Secrets() {
+    // The Mac menu bar's channels follow favourites, playback and the open profile (at start the library comes
+    // later; a profile switch brings another).
+    favouritesChanged.addListener(() => unawaited(_applyMenuBar()));
+    nowPlaying.addListener(() => unawaited(_applyMenuBar()));
+    Library? menuFor;
+    addListener(() {
+      if (identical(library, menuFor)) return;
+      menuFor = library;
+      unawaited(_applyMenuBar());
+    });
     // Every start and stop reaches the native side in one place: Android keeps its foreground service (playback
     // with the screen off). Floating on leaving is stricter: see [_updateFloating].
     nowPlaying.addListener(() {
@@ -130,6 +149,8 @@ class Session extends ChangeNotifier {
     if (lib == null) return;
     final on = !favourites.contains(item.key);
     lib.setFavourite(key: item.key, favourite: on);
+    // A light tick on phones, from every place that toggles one (rows, tiles, menus, pages); a no-op elsewhere.
+    HapticFeedback.selectionClick();
     _favourites = on
         ? {...favourites, item.key}
         : ({...favourites}..remove(item.key));
@@ -249,6 +270,10 @@ class Session extends ChangeNotifier {
   /// mpv's own player, for tests that set or read mpv properties ([player] may be AVPlayer's front).
   @visibleForTesting
   Player get mpvPlayer => _mpv;
+
+  /// mpv's properties for the player's stream facts (player/stream_facts.dart), of what mpv plays now.
+  Future<Map<String, String>> streamFactProperties() =>
+      readStreamFacts(_mpv.platform as NativePlayer);
 
   // Live channels on iOS and macOS: AVPlayer over the core's local HLS (owner decision; lib/player/av_player.dart).
   AvPlatformPlayer? _av;
@@ -499,7 +524,48 @@ class Session extends ChangeNotifier {
       value: on ? 'on' : 'off',
     );
     menuBar = on;
-    await applyMenuBar(on);
+    await _applyMenuBar();
+    await _applyTray();
+  }
+
+  /// Linux: the tray with the menu bar mode (platform/tray.dart); its Play/Pause and Stop act as the Mac menu's.
+  Future<void> _applyTray() async {
+    if (!Platform.isLinux) return;
+    await applyTray(
+      menuBar,
+      labels: menuBarLabels(systemL10n()),
+      png: await renderLogoPng(logo, 64),
+      onAction: (a) => platform.onMenuBar?.call(a),
+    );
+  }
+
+  /// Plays an item by its key in the player (main.dart's openKey: reminders, the Mac's menu bar channels).
+  Future<void> Function(String key)? openKey;
+
+  /// macOS: the menu bar mode with the menu's channels (favourites, then recently watched, with what's on). Sent again
+  /// when favourites or playback change, so the menu follows them.
+  Future<void> _applyMenuBar() async {
+    // defaultTargetPlatform, not Platform: a test can stand in for the Mac.
+    if (defaultTargetPlatform != TargetPlatform.macOS) return;
+    final lib = library;
+    var channels = const <MenuBarChannel>[];
+    if (menuBar && lib != null) {
+      final picks = menuBarPicks(
+        await lib.favourites(
+          kinds: const [ItemKind.live],
+          sort: ListSort.provider.value,
+        ),
+        await lib.recentChannels(limit: menuBarMax),
+      );
+      final nn = picks.isEmpty
+          ? const <NowNext>[]
+          : await lib.nowNext(keys: [for (final c in picks) c.key]);
+      channels = [
+        for (final (i, c) in picks.indexed)
+          (key: c.key, title: c.name, subtitle: nn[i].now?.title ?? ''),
+      ];
+    }
+    await applyMenuBar(menuBar, channels: channels);
   }
 
   /// Reads the app-wide look from app.json: the logo, the theme, the banner's translucency, the menu bar mode (and this
@@ -528,9 +594,11 @@ class Session extends ChangeNotifier {
     final dir = await _dir();
     runningPlayers; // captured now, before Settings can change them
     _loadLook(dir);
-    unawaited(applyMenuBar(menuBar));
+    unawaited(_applyMenuBar());
+    unawaited(_applyTray());
     platform.onMenuBar = (action) async {
       if (action == 'stop') return stopPlayback();
+      if (action.startsWith('play:')) return openKey?.call(action.substring(5));
       await userPause(player.state.playing);
     };
     // The launcher icons of Android and iOS stay switched; the Dock and window icons are set again on every start.
@@ -946,10 +1014,10 @@ class Session extends ChangeNotifier {
     nextUp.cancel();
     _saveProgress(); // the one playing until now
     _track('stop');
-    _progressTimer ??= Timer.periodic(
-      const Duration(seconds: 10),
-      (_) => _saveProgress(),
-    );
+    _progressTimer ??= Timer.periodic(const Duration(seconds: 10), (_) {
+      _saveProgress();
+      _tickWatch();
+    });
     if (item.kind == ItemKind.live && item.key != _channel?.key) {
       lastChannel = _channel;
       _channel = item;
@@ -1663,6 +1731,19 @@ class Session extends ChangeNotifier {
   }
 
   Timer? _progressTimer;
+
+  /// "Your week" (Settings → Playback): another 10 s on today's count for what plays (the progress timer's tick),
+  /// only while the picture moves: not paused, not buffering, not stopped. Kept on this device only.
+  void _tickWatch() {
+    final it = nowPlaying.value;
+    final lib = library;
+    final st = player.state;
+    if (it == null || lib == null || !st.playing || st.buffering) return;
+    if (userPaused.value) return;
+    unawaited(
+      lib.addWatchTime(day: localDay(DateTime.now()), key: it.key, secs: 10),
+    );
+  }
 
   /// Continue watching: how far the playing movie or episode got (the core keeps it from 2 min, drops it at 95 %).
   /// Catch-up archives play as movies but aren't kept.

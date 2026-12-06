@@ -346,8 +346,14 @@ class ItemRow extends StatefulWidget {
   State<ItemRow> createState() => _ItemRowState();
 }
 
-class _ItemRowState extends State<ItemRow> {
+class _ItemRowState extends State<ItemRow> with StarPop {
   bool _hover = false;
+
+  @override
+  void didUpdateWidget(ItemRow old) {
+    super.didUpdateWidget(old);
+    notePop(old.item.key, old.favourite, widget.item.key, widget.favourite);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -416,7 +422,7 @@ class _ItemRowState extends State<ItemRow> {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (widget.watched) const WatchedMark(),
-          if (widget.favourite) const FavouriteMark(),
+          if (widget.favourite) FavouriteMark(pop: pop),
           if (onMenu != null && isDesktop)
             Visibility.maintain(
               visible: _hover,
@@ -508,7 +514,11 @@ Future<void> showChannelMenu(
 /// A favourite's star on a row or tile: a mark, not a button (owner decision); toggled from the item's menu, a
 /// long press, or held OK. On a dark disc like [WatchedMark], so it reads on any poster.
 class FavouriteMark extends StatelessWidget {
-  const FavouriteMark({super.key});
+  const FavouriteMark({super.key, this.pop = false});
+
+  /// Scales in once with a little bounce: the item just became a favourite where it is shown ([StarPop]); none with
+  /// reduced motion.
+  final bool pop;
 
   /// The accent's light tone, whatever the theme: the disc is always dark, and the light theme's own accent is a dark
   /// tone (1.1:1 on the disc). At least 3:1 in every theme (theme_test.dart).
@@ -516,21 +526,44 @@ class FavouriteMark extends StatelessWidget {
       s.brightness == Brightness.light ? s.inversePrimary : s.primary;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(
-      color: Color(0x99000000),
-      shape: BoxShape.circle,
-    ),
-    child: Padding(
-      padding: const EdgeInsets.all(2),
-      child: Icon(
-        Icons.star,
-        size: 16,
-        color: starColour(Theme.of(context).colorScheme),
-        semanticLabel: AppLocalizations.of(context).favourites,
+  Widget build(BuildContext context) {
+    final star = DecoratedBox(
+      decoration: const BoxDecoration(
+        color: Color(0x99000000),
+        shape: BoxShape.circle,
       ),
-    ),
-  );
+      child: Padding(
+        padding: const EdgeInsets.all(2),
+        child: Icon(
+          Icons.star,
+          size: 16,
+          color: starColour(Theme.of(context).colorScheme),
+          semanticLabel: AppLocalizations.of(context).favourites,
+        ),
+      ),
+    );
+    if (!pop || MediaQuery.disableAnimationsOf(context)) return star;
+    return TweenAnimationBuilder<double>(
+      key: const Key('favourite.pop'),
+      tween: Tween(begin: 0.3, end: 1),
+      duration: Tokens.motion * 2,
+      curve: Curves.elasticOut,
+      builder: (context, scale, child) =>
+          Transform.scale(scale: scale, child: child),
+      child: star,
+    );
+  }
+}
+
+/// A row's or tile's star pops in only when its item becomes a favourite while shown: a row scrolled into view is a
+/// new State with [pop] false, so a list never replays it. Debugging a star that pops on scroll: the list reuses rows
+/// for other items (check the item key comparison).
+mixin StarPop<W extends StatefulWidget> on State<W> {
+  bool pop = false;
+
+  /// From didUpdateWidget: the same item, not a favourite before, one now (a removal ends the pop).
+  void notePop(String oldKey, bool wasFavourite, String key, bool favourite) =>
+      pop = favourite && (pop || (!wasFavourite && oldKey == key));
 }
 
 /// OK on a remote (Enter, Select): a short press opens, holding it half a second toggles the favourite. Ahead of the
@@ -647,8 +680,14 @@ class ItemCard extends StatefulWidget {
 /// A tile (owner decision: the cinematic look): movies and series as edge-to-edge posters with the name on a dark
 /// gradient at the bottom; channels as their logo on a plate with the name below. A focused (D-pad, Tab) or hovered
 /// tile lifts: 5 % larger with a shadow (with reduced motion instead a ring in the accent around it).
-class _ItemCardState extends State<ItemCard> {
+class _ItemCardState extends State<ItemCard> with StarPop {
   bool _lifted = false;
+
+  @override
+  void didUpdateWidget(ItemCard old) {
+    super.didUpdateWidget(old);
+    notePop(old.item.key, old.favourite, widget.item.key, widget.favourite);
+  }
 
   void _lift(bool on) {
     if (on != _lifted) setState(() => _lifted = on);
@@ -663,10 +702,10 @@ class _ItemCardState extends State<ItemCard> {
     final poster = item.kind != ItemKind.live;
     final still = MediaQuery.disableAnimationsOf(context);
     final star = widget.favourite
-        ? const Positioned(
+        ? Positioned(
             top: Tokens.space,
             right: Tokens.space,
-            child: FavouriteMark(),
+            child: FavouriteMark(pop: pop),
           )
         : null;
     // On a poster the texts are white on the gradient (any picture, either theme); elsewhere the theme's.

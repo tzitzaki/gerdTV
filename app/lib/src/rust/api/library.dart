@@ -76,6 +76,13 @@ void setPlutoBootUrl({required String url}) =>
 abstract class Library implements RustOpaqueInterface {
   Future<void> addGuideUrl({required String url});
 
+  /// Adds watched seconds to the local `day` (days since 1970-01-01 of the local date): the app's tick.
+  Future<void> addWatchTime({
+    required PlatformInt64 day,
+    required String key,
+    required PlatformInt64 secs,
+  });
+
   /// Every non-empty group of a kind with whether the user hid it (Settings → Hidden groups).
   Future<List<GroupVisibility>> allGroups({required ItemKind kind});
 
@@ -195,6 +202,14 @@ abstract class Library implements RustOpaqueInterface {
 
   /// Now and next for each item key, in the same order.
   Future<List<NowNext>> nowNext({required List<String> keys});
+
+  /// What runs at `at` (UTC seconds) on the live channels, favourites first, one per guide channel, at most
+  /// `limit`; with `genre` only films or sport.
+  Future<List<OnNow>> onNow({
+    required PlatformInt64 at,
+    ProgrammeGenre? genre,
+    required int limit,
+  });
 
   /// Opens a profile's cached catalogue at once; `secrets` from secure storage (see gerdtv_core::library).
   static Future<Library> open({
@@ -355,6 +370,10 @@ abstract class Library implements RustOpaqueInterface {
   /// A profile setting (None = never set). Keys: "buffer_preset", "adaptive_buffer", "timeshift_secs".
   String? setting({required String key});
 
+  /// "More like this": TMDB's recommendations for a movie or series that the catalogue has (at most 12), from the
+  /// answer `details` cached; empty before that or without a TMDB key.
+  Future<List<ItemInfo>> similar({required String key});
+
   /// Simkl's watched marks and paused positions since the last import (at most every 30 min unless `force`).
   /// `token`: the stored JSON. None: not due or nothing changed.
   Future<SimklImport?> simklImport({
@@ -401,6 +420,9 @@ abstract class Library implements RustOpaqueInterface {
     required int limit,
   });
 
+  /// A random unwatched, not started pick of `kind`, leaning to the better rated (a favourite first for live).
+  Future<ItemInfo?> surprise({required ItemKind kind});
+
   Future<SyncSummary> sync_();
 
   /// Fetches Pluto TV's channels into the catalogue; the app calls it after each sync (keeps the old ones on failure).
@@ -419,6 +441,9 @@ abstract class Library implements RustOpaqueInterface {
     required int offset,
     required String query,
   });
+
+  /// "Your week" up to the local `today`, with the five channels watched most.
+  Future<WatchWeek> watchWeek({required PlatformInt64 today});
 
   /// Every watched movie's and episode's key, for the lists' check marks.
   List<String> watchedKeys();
@@ -831,6 +856,25 @@ class NowNext {
           next == other.next;
 }
 
+/// A programme running on one of the profile's channels (Home's "on now" rows).
+class OnNow {
+  final ProgrammeInfo programme;
+  final ItemInfo channel;
+
+  const OnNow({required this.programme, required this.channel});
+
+  @override
+  int get hashCode => programme.hashCode ^ channel.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OnNow &&
+          runtimeType == other.runtimeType &&
+          programme == other.programme &&
+          channel == other.channel;
+}
+
 /// A profile's non-secret settings (secrets stay in the app's secure storage).
 class ProfileInfo {
   final String id;
@@ -871,6 +915,9 @@ class ProfileInfo {
           maxConnections == other.maxConnections;
 }
 
+/// The kinds of programme Home's "on now" rows pick (from the guide's category).
+enum ProgrammeGenre { film, sport }
+
 /// A programme search hit with the live channel that shows it (ready to play).
 class ProgrammeHit {
   final ProgrammeInfo programme;
@@ -902,6 +949,9 @@ class ProgrammeInfo {
   final String category;
   final String episode;
 
+  /// The guide's picture URL (`<icon src>`), empty when it has none.
+  final String icon;
+
   const ProgrammeInfo({
     required this.id,
     required this.channel,
@@ -912,6 +962,7 @@ class ProgrammeInfo {
     required this.desc,
     required this.category,
     required this.episode,
+    required this.icon,
   });
 
   @override
@@ -924,7 +975,8 @@ class ProgrammeInfo {
       subTitle.hashCode ^
       desc.hashCode ^
       category.hashCode ^
-      episode.hashCode;
+      episode.hashCode ^
+      icon.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -939,7 +991,8 @@ class ProgrammeInfo {
           subTitle == other.subTitle &&
           desc == other.desc &&
           category == other.category &&
-          episode == other.episode;
+          episode == other.episode &&
+          icon == other.icon;
 }
 
 /// Which programmes a search lists (core `epg::When`): running, still to come, or ended.
@@ -1160,4 +1213,42 @@ class SyncSummary {
           categories == other.categories &&
           maxConnections == other.maxConnections &&
           activeConnections == other.activeConnections;
+}
+
+/// "Your week" (Settings → Playback): seconds watched on each of the last 7 local days, oldest first, and the
+/// channels watched most in them.
+class WatchWeek {
+  final Int64List days;
+  final List<WatchedChannel> channels;
+
+  const WatchWeek({required this.days, required this.channels});
+
+  @override
+  int get hashCode => days.hashCode ^ channels.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WatchWeek &&
+          runtimeType == other.runtimeType &&
+          days == other.days &&
+          channels == other.channels;
+}
+
+class WatchedChannel {
+  final ItemInfo item;
+  final PlatformInt64 secs;
+
+  const WatchedChannel({required this.item, required this.secs});
+
+  @override
+  int get hashCode => item.hashCode ^ secs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WatchedChannel &&
+          runtimeType == other.runtimeType &&
+          item == other.item &&
+          secs == other.secs;
 }

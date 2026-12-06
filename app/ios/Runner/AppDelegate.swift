@@ -46,7 +46,8 @@ import media_kit_video
 
 /// The "gerdtv/platform" channel on iOS: setPlaying (audio session), nowPlaying(…), clearNowPlaying (→ mediaCommand), preparePip(on), setFloating(on), pipState(playing, position,
 /// duration, live), startPip → Bool, stopPip, setLogo(name), openUrl(url) → Bool, brightness → Double,
-/// setBrightness(value), resetBrightness, takePairLink → String?; → pipCommand(action "play"/"pause"/"skip", secs),
+/// setBrightness(value), resetBrightness, takePairLink → String?, setQuickActions(profile, items), takeOpenItem →
+/// {profile, key}?; → openItem({profile, key}: a quick action on the app icon), pipCommand(action "play"/"pause"/"skip", secs),
 /// pip(Bool: the window shows), pipRestore (its restore button, or back in the app while it floats), pipClosed (the
 /// user closed it: playback ends), pairLink(String).
 final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
@@ -78,6 +79,22 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
   /// Dart asked once (takePairLink), so its handler is set: later links go to it at once. Until then a link is kept,
   /// even if the channel already exists (at a cold start it does, long before Dart listens).
   private static var dartAsked = false
+
+  /// A quick action that came before Dart asked (cold start), and whether it asked (takeOpenItem), as for links.
+  private static var pendingItem: [String: String]?
+  private static var dartAskedItem = false
+
+  /// The app icon's quick action (SceneDelegate): its item to Dart now if it listens, else kept for takeOpenItem.
+  static func openItem(_ shortcut: UIApplicationShortcutItem) {
+    guard let profile = shortcut.userInfo?["profile"] as? String, let key = shortcut.userInfo?["key"] as? String
+    else { return }
+    let item = ["profile": profile, "key": key]
+    if dartAskedItem, let p = shared {
+      p.channel.invokeMethod("openItem", arguments: item)
+    } else {
+      pendingItem = item
+    }
+  }
 
   /// A gerdtv://pair link from SceneDelegate: to Dart now if it listens, else kept for takePairLink.
   static func pairLink(_ url: URL) {
@@ -122,6 +139,22 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
         GerdtvPlatform.dartAsked = true
         result(GerdtvPlatform.pendingLink)
         GerdtvPlatform.pendingLink = nil
+      case "takeOpenItem":
+        GerdtvPlatform.dartAskedItem = true
+        result(GerdtvPlatform.pendingItem)
+        GerdtvPlatform.pendingItem = nil
+      case "setQuickActions":
+        // A long press on the app icon: each plays one item of the profile (Dart picks them, services/tv_home.dart).
+        let profile = args["profile"] as? String ?? ""
+        let items = args["items"] as? [[String: String]] ?? []
+        UIApplication.shared.shortcutItems = items.compactMap { item in
+          guard let key = item["key"] else { return nil }
+          return UIApplicationShortcutItem(
+            type: "world.zakis.gerdtv.item", localizedTitle: item["title"] ?? key,
+            localizedSubtitle: item["subtitle"], icon: UIApplicationShortcutIcon(systemImageName: "play.fill"),
+            userInfo: ["profile": profile as NSString, "key": key as NSString])
+        }
+        result(nil)
       case "setPlaying":
         let playing = args["playing"] as? Bool ?? false
         try? AVAudioSession.sharedInstance().setActive(playing)

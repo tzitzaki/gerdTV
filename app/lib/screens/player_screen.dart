@@ -34,11 +34,14 @@ import '../theme.dart';
 import '../player/live_edge.dart';
 import '../player/next_up.dart';
 import '../player/picture.dart';
+import '../player/stream_facts.dart';
 import '../player/track_prefs.dart';
 import 'buffer_picker.dart';
 import 'cast_ui.dart';
 import 'guide_screen.dart';
 import 'list_modes.dart';
+import 'logo.dart';
+import 'programme_text.dart' show ProgrammePicture, hasProgrammePicture;
 import 'track_sheet.dart';
 
 /// The profile setting for the player gestures: on unless "off" (Settings → Playback).
@@ -193,6 +196,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _banner = false;
   Timer? _bannerTimer;
   bool _panel = false;
+
+  /// The stream facts line over the picture (I on desktop, or the tune sheet): until the player closes.
+  bool _facts = false;
   final Map<String, NowNext> _nowNext = {};
 
   /// Timeshift: where live is, for the running channel ([_edgeKey]); a new channel starts a new edge.
@@ -750,7 +756,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           '${l10n.bufferUseDefault} (${presetLabel(l10n, lib.bufferFor(key: key))})',
                         ),
                       ),
-                    // Below the channel's buffer, which the sheet is named after (the Mac's small window shows it first).
+                    // Below the channel's buffer, which the sheet is named after (the Mac's small window shows it first;
+                    // the facts switch above it pushed Smooth out of reach there).
+                    SwitchListTile(
+                      key: const Key('player.factsSwitch'),
+                      secondary: const Icon(Icons.info_outline),
+                      title: Text(l10n.streamFacts),
+                      value: _facts,
+                      onChanged: (on) {
+                        setState(() => _facts = on);
+                        setSheet(() {});
+                      },
+                    ),
                     if (castable(_current))
                       ListTile(
                         key: const Key('player.cast'),
@@ -840,8 +857,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
         const SingleActivator(LogicalKeyboardKey.space): _togglePause,
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () => seek(-2),
         const SingleActivator(LogicalKeyboardKey.arrowRight): () => seek(2),
+        // J/L as on most players; I shows the stream facts (_facts).
         const SingleActivator(LogicalKeyboardKey.keyJ): () => seek(-10),
-        const SingleActivator(LogicalKeyboardKey.keyI): () => seek(10),
+        const SingleActivator(LogicalKeyboardKey.keyL): () => seek(10),
       },
     );
   }
@@ -1020,6 +1038,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
           const SingleActivator(LogicalKeyboardKey.keyS): _stop,
           if (isDesktop)
             const SingleActivator(LogicalKeyboardKey.keyM): _toggleMute,
+          if (isDesktop)
+            const SingleActivator(LogicalKeyboardKey.keyI): () =>
+                setState(() => _facts = !_facts),
           // Only while the channel list is closed: inside it these keys move the focus and pick a channel.
           if (!_panel &&
               !_remote &&
@@ -1317,6 +1338,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                   },
                                 ),
                               ),
+                            // Below the top bar's height, at the left (the number card is at the right).
+                            if (_facts)
+                              Positioned(
+                                left:
+                                    Tokens.space * 2 +
+                                    MediaQuery.paddingOf(context).left,
+                                top:
+                                    Tokens.space * 9 +
+                                    MediaQuery.paddingOf(context).top,
+                                child: StreamFactsLine(
+                                  read: (l10n) =>
+                                      streamFactsLine(widget.session, l10n),
+                                ),
+                              ),
                             if (_digits.isNotEmpty)
                               Positioned(
                                 top:
@@ -1333,12 +1368,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                       horizontal: Tokens.space * 3,
                                       vertical: Tokens.space,
                                     ),
-                                    child: Text(
-                                      _digits,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .displayMedium
-                                          ?.copyWith(color: Colors.white),
+                                    child: DigitsPreview(
+                                      digits: _digits,
+                                      channel: channelByNumber(
+                                        _channels,
+                                        int.parse(_digits),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1858,6 +1893,113 @@ const _digitKeys = [
   [LogicalKeyboardKey.digit9, LogicalKeyboardKey.numpad9],
 ];
 
+/// The stream facts line's text (stream_facts.dart): mpv's facts, or on Apple's player only the picture's size.
+Future<String> streamFactsLine(Session session, AppLocalizations l10n) async {
+  if (session.onAvPlayer.value) {
+    final st = session.player.state;
+    final (w, h) = (st.width ?? 0, st.height ?? 0);
+    return [if (w > 0 && h > 0) '$w×$h', l10n.streamFactsApple].join(' · ');
+  }
+  return streamFacts(
+    await session.streamFactProperties(),
+    dropped: l10n.streamFactsDropped,
+  );
+}
+
+/// The stream facts line over the picture, [read] once a second while shown (the first read after the first frame:
+/// the localisations aren't reachable from initState).
+class StreamFactsLine extends StatefulWidget {
+  const StreamFactsLine({super.key, required this.read});
+  final Future<String> Function(AppLocalizations l10n) read;
+
+  @override
+  State<StreamFactsLine> createState() => _StreamFactsLineState();
+}
+
+class _StreamFactsLineState extends State<StreamFactsLine> {
+  String _line = '';
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _read());
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _read());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _read() async {
+    if (!mounted) return;
+    final line = await widget.read(AppLocalizations.of(context));
+    if (mounted && line != _line) setState(() => _line = line);
+  }
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    key: const Key('player.facts'),
+    decoration: BoxDecoration(
+      color: Colors.black54,
+      borderRadius: BorderRadius.circular(Tokens.radius / 2),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: Tokens.space,
+        vertical: Tokens.space / 2,
+      ),
+      child: Text(
+        _line,
+        style: Theme.of(context).textTheme.labelMedium
+            ?.copyWith(color: Colors.white),
+      ),
+    ),
+  );
+}
+
+/// The digits typed so far, big, and the channel they'd switch to (its logo and name), so a wrong number shows
+/// before it is taken; digits alone while none matches.
+class DigitsPreview extends StatelessWidget {
+  const DigitsPreview({super.key, required this.digits, required this.channel});
+  final String digits;
+  final ItemInfo? channel;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final c = channel;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(digits, style: text.displayMedium?.copyWith(color: Colors.white)),
+        if (c != null)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 240),
+            child: Row(
+              key: const Key('player.number.channel'),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Logo(url: c.logo, size: 32, icon: Icons.tv),
+                const SizedBox(width: Tokens.space),
+                Flexible(
+                  child: Text(
+                    c.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.titleMedium?.copyWith(color: Colors.white),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 /// The channel a typed number means: the provider's channel number first (unique in a good list, the first one
 /// wins otherwise), else the place in [channels] counted from 1; null when neither fits.
 ItemInfo? channelByNumber(List<ItemInfo> channels, int n) {
@@ -2101,56 +2243,67 @@ class NowNextBanner extends StatelessWidget {
         .apply(bodyColor: Colors.white, displayColor: Colors.white);
     final now = nowNext?.now;
     final next = nowNext?.next;
+    final lines = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          channel.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: text.titleMedium,
+        ),
+        if (now != null) ...[
+          const SizedBox(height: Tokens.space / 2),
+          Text(
+            now.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: text.bodyMedium,
+          ),
+          const SizedBox(height: Tokens.space / 2),
+          LinearProgressIndicator(
+            value: progressOf(now, DateTime.now()),
+            minHeight: 3,
+          ),
+        ],
+        if (next != null)
+          Padding(
+            padding: const EdgeInsets.only(top: Tokens.space / 2),
+            child: Text(
+              l10n.playerNext(next.title),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: text.bodySmall,
+            ),
+          ),
+        if (showHint)
+          Padding(
+            padding: const EdgeInsets.only(top: Tokens.space / 2),
+            child: Text(
+              tv ? l10n.playerZapHintTv : l10n.playerZapHint,
+              style: text.labelSmall,
+            ),
+          ),
+      ],
+    );
     return Card(
       key: const Key('player.banner'),
       elevation: 0, // a shadow would darken what shows through
       color: Colors.black.withValues(alpha: 1 - translucency / 100),
       child: Padding(
         padding: const EdgeInsets.all(Tokens.space * 2),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              channel.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: text.titleMedium,
-            ),
-            if (now != null) ...[
-              const SizedBox(height: Tokens.space / 2),
-              Text(
-                now.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: text.bodyMedium,
+        // The running programme's picture from the guide to the left, where it has one.
+        child: now == null || !hasProgrammePicture(now)
+            ? lines
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ProgrammePicture(programme: now, width: 112),
+                  const SizedBox(width: Tokens.space * 1.5),
+                  Flexible(child: lines),
+                ],
               ),
-              const SizedBox(height: Tokens.space / 2),
-              LinearProgressIndicator(
-                value: progressOf(now, DateTime.now()),
-                minHeight: 3,
-              ),
-            ],
-            if (next != null)
-              Padding(
-                padding: const EdgeInsets.only(top: Tokens.space / 2),
-                child: Text(
-                  l10n.playerNext(next.title),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodySmall,
-                ),
-              ),
-            if (showHint)
-              Padding(
-                padding: const EdgeInsets.only(top: Tokens.space / 2),
-                child: Text(
-                  tv ? l10n.playerZapHintTv : l10n.playerZapHint,
-                  style: text.labelSmall,
-                ),
-              ),
-          ],
-        ),
       ),
     );
   }

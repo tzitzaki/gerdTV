@@ -15,6 +15,7 @@ ProgrammeInfo at(DateTime start, Duration length) => ProgrammeInfo(
   desc: '',
   category: '',
   episode: '',
+  icon: '',
 );
 
 void main() {

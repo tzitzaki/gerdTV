@@ -305,10 +305,22 @@
   "homeEvening": "Good evening",
   "homeFavouriteChannels": "Favourite channels",
   "homeFavouriteTitles": "Favourite movies and series",
+  "homeFilmsOnNow": "Films on now",
+  "@homeFilmsOnNow": {
+    "description": "Home row: films running now on the channels (from the guide)."
+  },
   "homeJumpIn": "Jump in",
   "homeMorning": "Good morning",
   "homeNight": "Good night",
   "homeRecent": "Recently watched",
+  "homeSportOnNow": "Sport on now",
+  "@homeSportOnNow": {
+    "description": "Home row: sport running now on the channels (from the guide)."
+  },
+  "homeTonight": "Tonight at 20:15",
+  "@homeTonight": {
+    "description": "Home row before 20:15: what starts on the channels at 20:15 (German prime time)."
+  },
   "lastChannel": "Last channel",
   "linkCodeHint": "Open this address on another device and enter the code:",
   "listModeCompact": "Compact list",
@@ -332,6 +344,10 @@
   "menuBarPlayPause": "Play/Pause",
   "menuBarQuit": "Quit gerdTV",
   "miniPlayer": "Mini player",
+  "moreLikeThis": "More like this",
+  "@moreLikeThis": {
+    "description": "Row title on a movie or series page: recommendations from TMDB that the catalogue has."
+  },
   "moveDown": "Move down",
   "moveTop": "Move to the top",
   "moveUp": "Move up",
@@ -445,6 +461,10 @@
   "programmeNow": "Now",
   "programmeRemind": "Remind me",
   "programmeReminded": "Reminder set",
+  "quickLastChannel": "Last channel",
+  "@quickLastChannel": {
+    "description": "Subtitle of the app icon quick action that plays the channel watched last."
+  },
   "recommended": "{name} (recommended)",
   "@recommended": {
     "placeholders": {
@@ -594,6 +614,10 @@
   "settingsKeywordsUpdates": "version release download new",
   "settingsKeywordsUserAgent": "user agent player header",
   "settingsKeywordsWeb": "web browser player link login session",
+  "settingsKeywordsWeek": "statistics watch time hours channels most watched",
+  "@settingsKeywordsWeek": {
+    "description": "Search keywords for the Your week card (space separated)."
+  },
   "settingsLastSync": "{entries} entries in {categories} groups",
   "@settingsLastSync": {
     "placeholders": {
@@ -675,6 +699,16 @@
   "startLastChannel": "Start with the last channel",
   "startLastChannelHint": "Opening gerdTV plays the channel that played last.",
   "stop": "Stop",
+  "streamFacts": "Stream facts",
+  "streamFactsApple": "Apple's player shows no more",
+  "streamFactsDropped": "{count} dropped",
+  "@streamFactsDropped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "subtitleBackground": "Dark background behind subtitles",
   "subtitleDelay": "Subtitle delay",
   "subtitleLanguage": "Subtitle language",
@@ -688,6 +722,14 @@
   "subtitlesLoginHint": "Optional: your OpenSubtitles account's daily downloads instead of the key's 5.",
   "subtitlesNone": "Nothing found.",
   "subtitlesTranslated": "machine-translated",
+  "surpriseMe": "Surprise me",
+  "@surpriseMe": {
+    "description": "Button beside a section's sort: opens a random pick (unwatched titles, or a channel)."
+  },
+  "surpriseNone": "Nothing left to pick here",
+  "@surpriseNone": {
+    "description": "Note when Surprise me finds nothing (all watched or hidden)."
+  },
   "syncFailed": "Update failed: {message}",
   "@syncFailed": {
     "placeholders": {
@@ -739,6 +781,14 @@
   "trackOwnAppHint": "Trakt needs your own Trakt app (no secret ships with gerdTV): on trakt.tv under Settings → Your API Apps → New Application, with the redirect URI urn:ietf:wg:oauth:2.0:oob; enter its client ID and secret here.",
   "trailer": "Trailer",
   "trailerOnYouTube": "Watch on YouTube",
+  "trayKeep": "Keep in the tray when closed",
+  "@trayKeep": {
+    "description": "Linux setting: closing the window keeps gerdTV running in the system tray."
+  },
+  "trayKeepHint": "Closing the window keeps gerdTV playing in the tray, where the panel shows one; its Quit ends it.",
+  "@trayKeepHint": {
+    "description": "Hint under the Linux tray setting."
+  },
   "tvKeysHint": "OK open · hold OK for options · Back menu",
   "tvList": "Channel list",
   "unmute": "Unmute",
@@ -834,6 +884,24 @@
       }
     }
   },
+  "weekEmpty": "Nothing watched in the last 7 days",
+  "@weekEmpty": {
+    "description": "Your week with no watch time."
+  },
+  "weekLocal": "Counted on this device only",
+  "@weekLocal": {
+    "description": "Note under Your week: the counts stay on the device and are not synced."
+  },
+  "weekTotal": "{time} this week",
+  "@weekTotal": {
+    "description": "Your week headline: the total watch time.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "3 h 20 min"
+      }
+    }
+  },
   "welcomeAndroid": "Android",
   "welcomeFromHere": "Devices nearby",
   "welcomeGetApp": "Get gerdTV for your phone",
@@ -856,5 +924,9 @@
     }
   },
   "welcomeSkip": "Skip to the app",
-  "welcomeTitle": "Welcome to gerdTV"
+  "welcomeTitle": "Welcome to gerdTV",
+  "yourWeek": "Your week",
+  "@yourWeek": {
+    "description": "Settings → Playback card: watch time per day of the last 7 days and the top channels."
+  }
 }
