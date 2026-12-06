@@ -59,6 +59,7 @@ Live TV, movies and series from Xtream Codes or M3U with provider groups; TMDB e
 - iOS/iPadOS: no recording (the platform suspends background apps).
 - iOS/iPadOS: updates are notified only; the IPA is re-signed and installed by hand.
 - Linux: updates are downloaded and verified, then replaced by hand.
+- Linux tray (the same switch, Settings → Devices): a tray icon with Open, Play/Pause, Stop and Quit; closing the window hides gerdTV there and playback goes on, but only where the panel shows tray icons (KDE, most panels, GNOME with the AppIndicator extension), else closing quits as before.
 - macOS menu bar mode (Settings → Devices, on by default): closing the window, the Dock's Quit or Cmd-Q hide gerdTV into the menu bar (no Dock icon) and playback goes on; the menu bar item opens it, plays or pauses, stops, or quits, and lists up to ten channels (favourites, then recently watched) with what's on, a click opening the window on that channel; logout and shutdown quit at once.
 - macOS: no app sandbox (the updater replaces the bundle in place); the first start without it copies the old container's data over and leaves the container as a backup.
 - Player engine: Settings → Playback offers gerdTV's own libmpv build (newer mpv and FFmpeg) besides the standard one on Linux, Android, macOS, iPhone and iPad; the choice applies after a restart.

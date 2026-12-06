@@ -436,17 +436,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 host: host,
               ),
             ),
-          if (defaultTargetPlatform == TargetPlatform.macOS)
+          // The Mac's menu bar mode; on Linux the same setting is the tray.
+          if (defaultTargetPlatform
+              case TargetPlatform.macOS || TargetPlatform.linux)
             SettingsEntry(
               id: 'menuBar',
-              title: l10n.menuBar,
-              keywords: l10n.menuBarHint,
-              section: l10n.menuBar,
+              title: _menuBarTitle(l10n),
+              keywords: _menuBarHint(l10n),
+              section: _menuBarTitle(l10n),
               build: (_) => StatefulBuilder(
                 builder: (context, setState) => SwitchListTile(
                   key: const Key('settings.menuBar'),
-                  title: Text(l10n.menuBar),
-                  subtitle: Text(l10n.menuBarHint),
+                  title: Text(_menuBarTitle(l10n)),
+                  subtitle: Text(_menuBarHint(l10n)),
                   value: widget.session.menuBar,
                   onChanged: (on) async {
                     await widget.session.setMenuBar(on);
@@ -1741,3 +1743,13 @@ class _HiddenGroupsScreenState extends State<HiddenGroupsScreen> {
     );
   }
 }
+
+String _menuBarTitle(AppLocalizations l10n) =>
+    defaultTargetPlatform == TargetPlatform.linux
+    ? l10n.trayKeep
+    : l10n.menuBar;
+
+String _menuBarHint(AppLocalizations l10n) =>
+    defaultTargetPlatform == TargetPlatform.linux
+    ? l10n.trayKeepHint
+    : l10n.menuBarHint;

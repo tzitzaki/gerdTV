@@ -27,8 +27,8 @@ Task start 12:40. Branch `feat/fun-and-speed`.
 14. Right-sized pictures check (13:18) done
 15. Mac menu bar channels (13:48) done; DEVICE_CHECKS is full (90): new checks fold into existing lines
 16. Quick actions (13:50) done; Android APK builds (4 min); iOS Swift by CI
-17. Linux tray (13:54)
-18. Wrap-up
+17. Linux tray (13:54) done; build-linux 1.5 min, licences ok; start without tray host checked by the integration run
+18. Wrap-up (14:01)
 
 ## Open questions
 - none

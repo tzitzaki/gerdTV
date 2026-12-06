@@ -422,6 +422,8 @@
   "trackOwnAppHint": "Trakt braucht eine eigene Trakt-App (gerdTV liefert kein Geheimnis mit): auf trakt.tv unter Settings → Your API Apps → New Application, mit der Redirect-URI urn:ietf:wg:oauth:2.0:oob; hier ihre Client-ID und ihr Secret eintragen.",
   "trailer": "Trailer",
   "trailerOnYouTube": "Auf YouTube ansehen",
+  "trayKeep": "Beim Schließen im Infobereich behalten",
+  "trayKeepHint": "Das Schließen des Fensters lässt gerdTV im Infobereich weiterspielen, wenn die Leiste einen hat; dessen Beenden schließt es.",
   "tvKeysHint": "OK öffnen · OK halten für Optionen · Zurück Menü",
   "tvList": "Senderliste",
   "unmute": "Ton an",

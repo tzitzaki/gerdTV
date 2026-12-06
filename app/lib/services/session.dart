@@ -14,6 +14,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../platform/menu_bar.dart';
+import '../platform/tray.dart';
 import '../platform/engine.dart';
 import '../platform/platform_bridge.dart';
 import '../platform/video_window.dart';
@@ -514,6 +515,18 @@ class Session extends ChangeNotifier {
     );
     menuBar = on;
     await _applyMenuBar();
+    await _applyTray();
+  }
+
+  /// Linux: the tray with the menu bar mode (platform/tray.dart); its Play/Pause and Stop act as the Mac menu's.
+  Future<void> _applyTray() async {
+    if (!Platform.isLinux) return;
+    await applyTray(
+      menuBar,
+      labels: menuBarLabels(systemL10n()),
+      png: await renderLogoPng(logo, 64),
+      onAction: (a) => platform.onMenuBar?.call(a),
+    );
   }
 
   /// Plays an item by its key in the player (main.dart's openKey: reminders, the Mac's menu bar channels).
@@ -571,6 +584,7 @@ class Session extends ChangeNotifier {
     runningPlayers; // captured now, before Settings can change them
     _loadLook(dir);
     unawaited(_applyMenuBar());
+    unawaited(_applyTray());
     favouritesChanged.addListener(() => unawaited(_applyMenuBar()));
     nowPlaying.addListener(() => unawaited(_applyMenuBar()));
     platform.onMenuBar = (action) async {

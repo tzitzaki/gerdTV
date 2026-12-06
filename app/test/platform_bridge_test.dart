@@ -1,12 +1,13 @@
 // Owns: the platform channel: the multicast lock is counted across its users, picture mode follows the system's Picture-in-Picture, every start and stop of
 // playback reaches the native side (Android's foreground service and auto-PiP depend on it), setLogo hands it the
 // logo's name plus, on desktop, its PNG, openUrl reaches the phone side, the macOS menu bar
-// gets its setting and channels and calls back (a channel too), iOS PiP's window buttons (and its X) come back as commands, and voice search exists only on Android and returns what was heard.
+// gets its setting and channels and calls back (a channel too), the Linux tray's switch reaches the native side, iOS PiP's window buttons (and its X) come back as commands, and voice search exists only on Android and returns what was heard.
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/platform/menu_bar.dart';
 import 'package:gerdtv/platform/platform_bridge.dart';
+import 'package:gerdtv/platform/tray.dart';
 import 'package:gerdtv/screens/app_logo.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
@@ -211,6 +212,26 @@ void main() {
         (_) {},
       );
       expect(actions, ['stop', 'play:live:1']);
+      // Linux: the same setting is the tray; turning it off tells the native side (no hiding on close), and macOS
+      // never gets setTray. (On needs nativeapi's library: the integration run starts it.)
+      final tray = <Object?>[];
+      messenger.setMockMethodCallHandler(PlatformBridge.channel, (call) async {
+        if (call.method == 'setTray') tray.add(call.arguments);
+        return null;
+      });
+      Future<void> off() => applyTray(
+        false,
+        labels: const {},
+        png: Uint8List(0),
+        onAction: actions.add,
+      );
+      await off();
+      expect(tray, isEmpty, reason: 'not on macOS');
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      await off();
+      expect(tray, [
+        {'enabled': false},
+      ]);
     },
   );
 

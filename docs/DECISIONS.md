@@ -35,6 +35,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - Programme search: Live now, then Upcoming (each with its own limit); ended programmes only on "Show earlier"; programmes also match by their channel's name.
 - macOS runs without the app sandbox (the updater swaps the bundle in place); the old container's data is copied over once, never moved.
 - macOS menu bar mode, on by default and switchable: closing or quitting from the Dock hides gerdTV into the menu bar; built natively in Swift (no tray_manager).
+- Linux tray under the same switch, through tray_manager; closing hides into it only while a tray host listens (plain GNOME keeps closing).
 - Desktop mini player (Spike B): the main window shrinks into a borderless, always-on-top window (window_manager's native API), so the same engine and player keep playing; no second window.
 - Desktop player window: the content keeps the picture's aspect ratio while the player shows (resizing too); browsing and player sizes are remembered separately, with an animated switch.
 - Desktop window minimum: outside the player 960 × 540 content, so the desktop layout (rail) always stays; the player and the mini player may be smaller.
