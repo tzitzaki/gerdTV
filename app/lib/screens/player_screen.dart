@@ -39,6 +39,7 @@ import 'buffer_picker.dart';
 import 'cast_ui.dart';
 import 'guide_screen.dart';
 import 'list_modes.dart';
+import 'logo.dart';
 import 'track_sheet.dart';
 
 /// The profile setting for the player gestures: on unless "off" (Settings → Playback).
@@ -1333,12 +1334,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                       horizontal: Tokens.space * 3,
                                       vertical: Tokens.space,
                                     ),
-                                    child: Text(
-                                      _digits,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .displayMedium
-                                          ?.copyWith(color: Colors.white),
+                                    child: DigitsPreview(
+                                      digits: _digits,
+                                      channel: channelByNumber(
+                                        _channels,
+                                        int.parse(_digits),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1860,6 +1861,46 @@ const _digitKeys = [
 
 /// The channel a typed number means: the provider's channel number first (unique in a good list, the first one
 /// wins otherwise), else the place in [channels] counted from 1; null when neither fits.
+/// The digits typed so far, big, and the channel they'd switch to (its logo and name), so a wrong number shows
+/// before it is taken; digits alone while none matches.
+class DigitsPreview extends StatelessWidget {
+  const DigitsPreview({super.key, required this.digits, required this.channel});
+  final String digits;
+  final ItemInfo? channel;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final c = channel;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(digits, style: text.displayMedium?.copyWith(color: Colors.white)),
+        if (c != null)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 240),
+            child: Row(
+              key: const Key('player.number.channel'),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Logo(url: c.logo, size: 32, icon: Icons.tv),
+                const SizedBox(width: Tokens.space),
+                Flexible(
+                  child: Text(
+                    c.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.titleMedium?.copyWith(color: Colors.white),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 ItemInfo? channelByNumber(List<ItemInfo> channels, int n) {
   for (final c in channels) {
     if (c.number == n) return c;

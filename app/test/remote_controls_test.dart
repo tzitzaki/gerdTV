@@ -3,7 +3,7 @@
 // to the channel list), and they hide by themselves after a while without a key unless paused. Before, the top
 // bar's buttons were out of the D-pad's reach on Android TV. And a typed number picks the channel with that number,
 // else the one at that place in the list. Extended: on TV Back twice quickly switches to the channel before, a single
-// Back leaves once the beat passed (owner decision).
+// Back leaves once the beat passed (owner decision); the typed digits show the channel they'd pick.
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
@@ -84,7 +84,9 @@ void main() {
     expect(log, isEmpty);
   });
 
-  test('a typed number: the channel number first, else the place', () {
+  testWidgets('a typed number: the channel number first, else the place', (
+    tester,
+  ) async {
     ItemInfo ch(String key, int? number) => ItemInfo(
       key: key,
       kind: ItemKind.live,
@@ -101,6 +103,23 @@ void main() {
     expect(channelByNumber(numbered, 3)?.key, 'c'); // no channel 3: the third
     expect(channelByNumber(numbered, 4), isNull);
     expect(channelByNumber(numbered, 0), isNull);
+    // While typing, the card shows the channel the digits would pick (none: digits only).
+    for (final (digits, name) in [('7', 'b'), ('4', null)]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DigitsPreview(
+            digits: digits,
+            channel: channelByNumber(numbered, int.parse(digits)),
+          ),
+        ),
+      );
+      expect(find.text(digits), findsOneWidget);
+      expect(
+        find.byKey(const Key('player.number.channel')),
+        name == null ? findsNothing : findsOneWidget,
+      );
+      if (name != null) expect(find.text(name), findsOneWidget);
+    }
   });
 
   testWidgets(
