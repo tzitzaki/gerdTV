@@ -75,6 +75,7 @@ async fn applied(rx: &mut tokio::sync::mpsc::UnboundedReceiver<Event>) -> Box<pa
             Event::Applied(a) => return a,
             Event::NewCode(_) => continue,
             Event::Failed(e) => panic!("{e}"),
+            Event::Remote { .. } => panic!("no remote here"),
         }
     }
 }
