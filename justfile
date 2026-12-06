@@ -111,7 +111,8 @@ test-affected base="origin/main":
 
 # The core's performance budgets, A/B: origin/main's core and this tree's are measured back to back under the heavy
 # lock, and more than 20 % slower than main fails (owner decision: a stored baseline drifted with the machine's load,
-# e.g. +110 % on unchanged code). Main's side runs in a temporary detached worktree with its own criterion folder.
+# e.g. +110 % on unchanged code); a bench that reads as regressed is measured once more against a main-vs-main
+# control, and fails only when it stays more than 20 points beyond that control. Main's side runs in a temporary detached worktree with its own criterion folder.
 # With the core and Cargo.lock unchanged against main there is nothing to compare: the benchmarks run once (they
 # still have to work; the nightly on main takes this path).
 # Lenient: a benchmark that main doesn't have yet is measured, not compared.
@@ -140,7 +141,33 @@ bench:
       && cd '$PWD' && cargo bench -q -p gerdtv-core --bench budgets -- --baseline-lenient main --noise-threshold 0.20" 2>&1)" ||
         { echo "$out"; exit 1; }
     grep -E 'time:|change:|regressed|improved' <<<"$out" || true
-    ! grep -q "Performance has regressed" <<<"$out"
+    # Each bench's name (criterion prints it before "time:", or alone on the line above a long one) with its change's
+    # middle estimate in % ("−" is criterion's minus sign); `regressed` lists the names criterion flagged.
+    changes() { sed 's/−/-/g' | awk '{ if ($0 ~ /time:/) name = ($1 == "time:") ? prev : $1 }
+      /change:/ { gsub(/[+%]/, "", $3); print name, $3 } { if ($0 ~ /^[^ ]/) prev = $1 }'; }
+    regressed="$(awk '{ if ($0 ~ /time:/) name = ($1 == "time:") ? prev : $1 } /Performance has regressed/ { print name }
+      { if ($0 ~ /^[^ ]/) prev = $1 }' <<<"$out")"
+    [ -z "$regressed" ] && exit 0
+    # Under other sessions' load unchanged code read as regressed (+48 %, +134 %). The flagged benches are measured
+    # once more, back to back: main, this tree against it, then main against itself, the control that shows how far
+    # the machine's noise moves an unchanged core right now. Only more than 20 points beyond the control fails.
+    echo "bench: regressed: $(paste -sd' ' <<<"$regressed"); measuring them again with a main-vs-main control"
+    export BENCH_FILTER="^($(paste -sd'|' <<<"$regressed"))\$" BENCH_MAIN="$main/tree" BENCH_HERE="$PWD" BENCH_TARGET="$main_target"
+    again="$({{heavy}} bash -c 'set -e; run() { cargo bench -q -p gerdtv-core --bench budgets -- "$BENCH_FILTER" "$@"; }
+      (cd "$BENCH_MAIN" && CARGO_TARGET_DIR="$BENCH_TARGET" run --save-baseline main >/dev/null)
+      (cd "$BENCH_HERE" && run --baseline-lenient main --noise-threshold 0.20)
+      echo "=== control"
+      (cd "$BENCH_MAIN" && CARGO_TARGET_DIR="$BENCH_TARGET" run --baseline main)' 2>&1)" ||
+        { echo "$again"; exit 1; }
+    declare -A control
+    while read -r name c; do control[$name]=$c; done < <(sed -n '/^=== control/,$p' <<<"$again" | changes)
+    fail=0
+    while read -r name b; do
+      c="${control[$name]:-0}"
+      echo "bench: $name again: $b % against main; main against itself: $c %"
+      if awk -v b="$b" -v c="$c" 'BEGIN { exit !(b - c > 20) }'; then fail=1; fi
+    done < <(sed '/^=== control/,$d' <<<"$again" | changes)
+    exit $fail
 
 # The full-scale guide import budget (2,000 channels × 7 days in < 60 s); slow, also in the nightly.
 test-epg-budget:
