@@ -2067,6 +2067,63 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The app's sync calls (favourites, progress, settings) run on its UI thread and share the one connection, so a
+    /// catalogue sync must not hold the lock for the whole write (a TV box froze for seconds after every start):
+    /// a reader running beside the sync gets in between its steps and sees a part of the catalogue. Fails when the
+    /// write is one long locked transaction again (the reader then sees only "nothing" or "everything").
+    #[test]
+    fn a_catalogue_sync_lets_readers_in_between_its_steps() {
+        let dir = tempdir("steps");
+        std::fs::create_dir_all(&dir).unwrap();
+        let list = dir.join("list.m3u");
+        gerdtv_testkit::generate::write_m3u(
+            &mut std::io::BufWriter::new(std::fs::File::create(&list).unwrap()),
+            4 * epg::IMPORT_CHUNK + 1,
+            7,
+        )
+        .unwrap();
+        let p = save_profile(&dir, profile(SourceKind::M3uFile, list.to_str().unwrap())).unwrap();
+        let lib = Library::open(&dir, &p.id, vec![]).unwrap();
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let (started, ready) = std::sync::mpsc::channel();
+        let (n, seen) = std::thread::scope(|s| {
+            let reader = s.spawn(|| {
+                let mut seen = Vec::new();
+                started.send(()).unwrap();
+                // A cheap read (the newest rowid: rows come in key order, so it counts the rows written so far; the
+                // free rows come after the sync, above n), then a yield: std's Mutex isn't fair, and a reader that
+                // locks again at once can keep a waiting writer out for good (the UI doesn't call in a tight loop).
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    let count: i64 = lib
+                        .conn
+                        .lock()
+                        .unwrap()
+                        .query_row("SELECT coalesce(max(rowid), 0) FROM items", [], |r| {
+                            r.get(0)
+                        })
+                        .unwrap();
+                    seen.push(count);
+                    std::thread::yield_now();
+                }
+                seen
+            });
+            ready.recv().unwrap();
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let synced = rt.block_on(lib.sync());
+            done.store(true, std::sync::atomic::Ordering::Relaxed); // before any unwrap: the reader must end
+            (synced.unwrap().stats.entries as i64, reader.join().unwrap())
+        });
+        assert!(
+            seen.iter().any(|&c| c > 0 && c < n),
+            "no intermediate count seen: {:?}",
+            seen.iter().collect::<std::collections::BTreeSet<_>>()
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// One provider is one account (owner decision), however its address was typed; another user or list isn't.
     #[test]
     fn account_keys_name_one_provider() {
