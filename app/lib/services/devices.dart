@@ -465,7 +465,12 @@ class Devices {
         } else if (e.failed != null) {
           fail(e.failed!);
         } else if (e.remoteCommand != null) {
-          await _session.remote.handle(e.remoteCommand!);
+          // Not awaited: Play on… waits for the stream's length (up to 20 s), and the next press must not wait for it.
+          unawaited(
+            _session.remote
+                .handle(e.remoteCommand!)
+                .catchError((Object err) => debugPrint('remote: $err')),
+          );
         } else if (e.applied != null) {
           // A profile that came but can't open throws here (Session.afterDeviceSync), so it's reported as failed and
           // never as applied ("Synced with …").

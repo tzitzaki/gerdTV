@@ -907,7 +907,10 @@ impl Listener {
 enum Answered {
     /// Boxed: a sync's result is large, a remote command small.
     Synced(Box<Applied>, Option<u16>),
-    Remote { from: String, command: String },
+    Remote {
+        from: String,
+        command: String,
+    },
 }
 
 async fn answer(

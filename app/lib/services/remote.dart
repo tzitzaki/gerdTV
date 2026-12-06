@@ -97,17 +97,16 @@ class RemoteTarget {
   }
 
   /// A new item (or none): its programme for live, and the position's watch while something plays. The player exists
-  /// only once something played (Session creates it on demand), so it's watched only then.
+  /// only once something played (Session creates it on demand), so it's watched only then; again per item, as the
+  /// session may play it in another player (Apple's for live).
   void _onItem() {
     final it = _session.nowPlaying.value;
     _sub = '';
-    if (it == null) {
-      unawaited(_positionSub?.cancel());
-      _positionSub = null;
-    } else {
-      _positionSub ??= _session.player.stream.position.listen(_onPosition);
-      if (it.kind == ItemKind.live) unawaited(_loadSub(it));
-    }
+    unawaited(_positionSub?.cancel());
+    _positionSub = it == null
+        ? null
+        : _session.player.stream.position.listen(_onPosition);
+    if (it != null && it.kind == ItemKind.live) unawaited(_loadSub(it));
     publish();
   }
 
