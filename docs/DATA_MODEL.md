@@ -51,7 +51,7 @@ Settings → Streaming → Your data writes the open profile's user data as one 
 M3U stream URLs are stored with the profile's secrets replaced by `{secret0}`, `{secret1}` …; the player gets the real URL at play time. Xtream Codes URLs are not stored at all; they are built from the profile's credentials when playing.
 
 ## Sync
-- One transaction per sync (diff + upsert by key; WAL readers see the old catalogue until it commits; any error rolls back).
+- A sync writes in steps of 5,000 rows (upsert by key, one transaction each, the database locked only for a step, so the app's calls get in between); the last step removes what the source no longer has and replaces the categories. Meanwhile the catalogue is half-updated (owner decision); an error midway keeps the rows written so far and removes nothing, and the next sync heals the rest.
 - Rows not seen in a sync are removed, except: when a source list comes back empty while the catalogue has rows of that kind, those rows are kept (panels answer `[]` now and then under load).
 
 ## Migrations

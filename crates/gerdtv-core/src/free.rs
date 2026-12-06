@@ -382,19 +382,19 @@ pub fn write(conn: &mut Connection, pluto: Option<&[NewItem]>) -> db::Result<()>
     s.category(Kind::Live, PUBLIC_CATEGORY, "Public TV (DE)");
     s.category(Kind::Live, PLUTO_CATEGORY, "Pluto TV");
     for it in public_items() {
-        s.item(Kind::Live, &it)?;
+        s.item(Kind::Live, it); // a few hundred rows: one step, in finish_free's transaction
     }
     let keep = match pluto {
         Some(items) if !items.is_empty() => {
             for it in items {
-                s.item(Kind::Live, it)?;
+                s.item(Kind::Live, it.clone());
             }
             None
         }
         // Nothing new: keep what there is (an empty list is a hiccup, as with providers' lists in xtream.rs).
         _ => Some(PLUTO_KEY),
     };
-    s.finish_free(keep)?;
+    s.finish_free(conn, keep)?;
     if !had_pluto && pluto.is_some_and(|p| !p.is_empty()) {
         conn.execute(
             "INSERT OR IGNORE INTO epg_sources (url, builtin, updated_at) VALUES (?1, 0, ?2)",

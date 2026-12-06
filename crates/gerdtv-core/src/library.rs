@@ -718,8 +718,8 @@ impl Library {
         }))
     }
 
-    /// Downloads and writes the catalogue (the database is only locked for the final write), then re-matches the
-    /// channels to the guide, since items may have changed.
+    /// Downloads and writes the catalogue (the database locked only for each of db::Sync's write steps), then
+    /// re-matches the channels to the guide, since items may have changed.
     pub async fn sync(&self) -> Result<SyncResult> {
         let r = self.sync_catalogue().await?;
         // Free TV joins every provider's catalogue (a profile without provider shows no TV section, so not there):
@@ -735,7 +735,7 @@ impl Library {
         match self.profile.source {
             SourceKind::Xtream => {
                 let f = xtream::fetch(self.xc.as_ref().unwrap()).await?;
-                let stats = xtream::write(&mut self.conn.lock().unwrap(), &f)?;
+                let stats = xtream::write(&self.conn, &f.categories, f.lists)?;
                 // Catch-up URLs name the start in the server's local time.
                 self.set_setting(SETTING_XC_OFFSET, &f.account.time_offset.to_string())?;
                 let expires = f.account.expires.map(|e| e.to_string());
@@ -755,7 +755,7 @@ impl Library {
                     .download(&self.secrets[0].clone(), "playlist.m3u")
                     .await?;
                 let r = std::io::BufReader::new(std::fs::File::open(&tmp)?);
-                let stats = db::import_m3u(&mut self.conn.lock().unwrap(), r, &self.secret_refs());
+                let stats = db::import_m3u(&self.conn, r, &self.secret_refs());
                 let _ = std::fs::remove_file(&tmp);
                 let stats = stats?;
                 // Remember the playlist's own guide URL (credentials templated out) for the guide refresh.
@@ -773,7 +773,7 @@ impl Library {
             SourceKind::M3uFile => {
                 let r = std::io::BufReader::new(std::fs::File::open(&self.profile.server)?);
                 Ok(SyncResult {
-                    stats: db::import_m3u(&mut self.conn.lock().unwrap(), r, &[])?,
+                    stats: db::import_m3u(&self.conn, r, &[])?,
                     account: None,
                 })
             }
