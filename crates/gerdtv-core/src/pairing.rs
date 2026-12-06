@@ -750,7 +750,7 @@ async fn answer_and_report(
         Ok(Answered::Synced(mut applied, port)) => {
             applied.peer_addr = from.zip(port).map(|(ip, p)| format!("{ip}:{p}"));
             applied.peer.name.truncate(64);
-            let _ = events.send(Event::Applied(Box::new(applied)));
+            let _ = events.send(Event::Applied(applied));
             false
         }
         Err(e) => {
@@ -905,7 +905,8 @@ impl Listener {
 
 /// How a connection ended on the listener's side.
 enum Answered {
-    Synced(Applied, Option<u16>),
+    /// Boxed: a sync's result is large, a remote command small.
+    Synced(Box<Applied>, Option<u16>),
     Remote { from: String, command: String },
 }
 
@@ -992,7 +993,7 @@ async fn answer(
     let now_local = local.lock().unwrap().clone();
     channel.send(&snapshot(&now_local)?).await?;
     Ok(Answered::Synced(
-        apply(&now_local, &hello.device, hello.new_key, theirs)?,
+        Box::new(apply(&now_local, &hello.device, hello.new_key, theirs)?),
         hello.port,
     ))
 }
