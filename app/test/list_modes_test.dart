@@ -2,15 +2,22 @@
 // overflow (stars included), shows the name (without the channel number), and shows what's on now where the mode has room for it (list and tiles,
 // not compact). Favourites: a star marks one; a right click, the hover ⋮, a long press or long OK opens the menu; a
 // short OK opens. Extended: a star pops in once when its item becomes a favourite where it is shown, never when a
-// favourite scrolls or opens into view, and not with reduced motion.
+// favourite scrolls or opens into view, and not with reduced motion; a picture is decoded at the size it shows at
+// (device pixels), not the file's (providers ship 1000 px logos).
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/screens/list_modes.dart';
+import 'package:gerdtv/screens/logo.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
 import 'package:gerdtv/theme.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'support/fake_core.dart';
 
 ItemInfo channel(int i) => ItemInfo(
   key: 'live:$i',
@@ -224,6 +231,49 @@ void main() {
     await show(const {'live:2'});
     await show(const {'live:1', 'live:2'}, still: true);
     expect(pop, findsNothing, reason: 'reduced motion');
+  });
+
+  testWidgets('a picture is decoded at the size it shows at', (tester) async {
+    final file =
+        File('${Directory.systemTemp.createTempSync('logo').path}/p.png')
+          ..writeAsBytesSync(
+            base64Decode(
+              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+            ),
+          );
+    addTearDown(() => file.parent.deleteSync(recursive: true));
+    useFakeCore().logoPath = file.path;
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ItemsView(
+            mode: ListMode.list,
+            items: [
+              ItemInfo(
+                key: 'live:9',
+                kind: ItemKind.live,
+                name: 'With a logo',
+                category: 'g',
+                logo: 'http://example.invalid/logo.png',
+                archiveDays: 0,
+                group: '',
+              ),
+            ],
+            nowNext: const {},
+            now: now,
+            onTap: (_) {},
+            favourites: const {},
+            onFavourite: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final logo = tester.widget<Logo>(find.byType(Logo));
+    final image = tester.widget<Image>(find.byType(Image)).image;
+    expect((image as ResizeImage).width, (logo.size * 2).round());
   });
 
   test('sort options per list', () {

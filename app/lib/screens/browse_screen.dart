@@ -743,7 +743,7 @@ class _Backdrop extends StatelessWidget {
           imageFilter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
           child: Logo(
             url: item.logo,
-            size: 160, // decoded small: it is blurred anyway
+            size: Logo.blurred,
             icon: kindIcon(item.kind),
             fill: true,
           ),

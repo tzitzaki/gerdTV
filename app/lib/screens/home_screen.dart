@@ -485,7 +485,7 @@ class SpotBackdrop extends StatelessWidget {
                         ),
                         child: Logo(
                           url: item.logo,
-                          size: 480,
+                          size: Logo.blurred,
                           icon: Icons.tv,
                           fill: true,
                         ),

@@ -25,6 +25,9 @@ class Logo extends StatelessWidget {
   final IconData icon;
   final bool fill;
 
+  /// The decode width for a picture shown blurred (Home's and a series' backdrop): no detail survives the blur.
+  static const blurred = 160.0;
+
   /// One lookup per URL per run: rebuilding a row never asks the core again.
   static final Map<String, Future<String?>> _files = {};
 
