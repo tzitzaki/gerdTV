@@ -45,7 +45,9 @@ List<ItemInfo> menuBarPicks(List<ItemInfo> favourites, List<ItemInfo> recent) {
   ].take(menuBarMax).toList();
 }
 
-AppLocalizations _systemL10n() {
+/// The app's strings in the system's language (English when gerdTV doesn't have it): for native menus and the app
+/// icon's quick actions, which show outside the app's own locale.
+AppLocalizations systemL10n() {
   for (final locale in PlatformDispatcher.instance.locales) {
     if (AppLocalizations.supportedLocales.any(
       (s) => s.languageCode == locale.languageCode,
@@ -65,7 +67,7 @@ Future<void> applyMenuBar(
   try {
     await PlatformBridge.channel.invokeMethod('setMenuBar', {
       'enabled': on,
-      'labels': menuBarLabels(_systemL10n()),
+      'labels': menuBarLabels(systemL10n()),
       'channels': [
         for (final c in channels)
           {'key': c.key, 'title': c.title, 'subtitle': c.subtitle},

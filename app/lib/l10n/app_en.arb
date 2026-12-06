@@ -461,6 +461,10 @@
   "programmeNow": "Now",
   "programmeRemind": "Remind me",
   "programmeReminded": "Reminder set",
+  "quickLastChannel": "Last channel",
+  "@quickLastChannel": {
+    "description": "Subtitle of the app icon quick action that plays the channel watched last."
+  },
   "recommended": "{name} (recommended)",
   "@recommended": {
     "placeholders": {
