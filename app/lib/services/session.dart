@@ -45,6 +45,11 @@ import 'tracking.dart';
 /// `choosing`: more than one profile and none set to open by itself: the start picker shows.
 enum SessionState { loading, needsSetup, choosing, ready }
 
+/// [t]'s local calendar day as days since 1970-01-01 (the core's `watch_time.day`): a day starts at local midnight,
+/// whatever the time zone or summer time.
+int localDay(DateTime t) =>
+    DateTime.utc(t.year, t.month, t.day).millisecondsSinceEpoch ~/ 86400000;
+
 class Session extends ChangeNotifier {
   Session({Secrets? secrets, this.appDir}) : secrets = secrets ?? Secrets() {
     // Every start and stop reaches the native side in one place: Android keeps its foreground service (playback
@@ -954,10 +959,10 @@ class Session extends ChangeNotifier {
     nextUp.cancel();
     _saveProgress(); // the one playing until now
     _track('stop');
-    _progressTimer ??= Timer.periodic(
-      const Duration(seconds: 10),
-      (_) => _saveProgress(),
-    );
+    _progressTimer ??= Timer.periodic(const Duration(seconds: 10), (_) {
+      _saveProgress();
+      _tickWatch();
+    });
     if (item.kind == ItemKind.live && item.key != _channel?.key) {
       lastChannel = _channel;
       _channel = item;
@@ -1671,6 +1676,19 @@ class Session extends ChangeNotifier {
   }
 
   Timer? _progressTimer;
+
+  /// "Your week" (Settings → Playback): another 10 s on today's count for what plays (the progress timer's tick),
+  /// only while the picture moves: not paused, not buffering, not stopped. Kept on this device only.
+  void _tickWatch() {
+    final it = nowPlaying.value;
+    final lib = library;
+    final st = player.state;
+    if (it == null || lib == null || !st.playing || st.buffering) return;
+    if (userPaused.value) return;
+    unawaited(
+      lib.addWatchTime(day: localDay(DateTime.now()), key: it.key, secs: 10),
+    );
+  }
 
   /// Continue watching: how far the playing movie or episode got (the core keeps it from 2 min, drops it at 95 %).
   /// Catch-up archives play as movies but aren't kept.

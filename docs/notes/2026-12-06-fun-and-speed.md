@@ -22,10 +22,10 @@ Task start 12:40. Branch `feat/fun-and-speed`.
 9. Programme pictures UI (13:43) done
 10. Digit zap preview (13:12) done
 11. Haptics and star pop (13:13) done; no zap haptic (zapping is keys only)
-12. Your week UI (13:45)
+12. Your week UI (13:45) done
 13. Stream facts (13:15) done
 14. Right-sized pictures check (13:18) done
-15. Mac menu bar channels
+15. Mac menu bar channels (13:48)
 16. Quick actions
 17. Linux tray
 18. Wrap-up

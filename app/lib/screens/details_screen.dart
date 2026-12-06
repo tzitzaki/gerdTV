@@ -19,15 +19,16 @@ import 'trailer.dart';
 /// How long the backdrop shows before the muted trailer takes its place.
 const trailerPreviewDelay = Duration(seconds: 2);
 
+/// "1 h 52 min", or "25 min" under an hour: a length everywhere it is shown (pages, Your week).
+String hoursMinutes(int secs) => secs >= 3600
+    ? '${secs ~/ 3600} h ${secs % 3600 ~/ 60} min'
+    : '${secs ~/ 60} min';
+
 /// "2019 · 1 h 52 min · ★ 7.4 · Drama, Crime": what the panel knows, in that order.
 String detailsFacts(ItemDetails d) {
   final year = RegExp(r'\d{4}').firstMatch(d.release)?.group(0);
   final secs = d.durationSecs ?? 0;
-  final length = secs < 60
-      ? null
-      : secs >= 3600
-      ? '${secs ~/ 3600} h ${secs % 3600 ~/ 60} min'
-      : '${secs ~/ 60} min';
+  final length = secs < 60 ? null : hoursMinutes(secs);
   final rating = d.rating == null ? null : '★ ${d.rating!.toStringAsFixed(1)}';
   return [
     ?year,

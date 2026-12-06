@@ -325,6 +325,7 @@
   "settingsKeywordsUpdates": "Version Release herunterladen neu",
   "settingsKeywordsUserAgent": "user agent player kennung header",
   "settingsKeywordsWeb": "web browser player link login sitzung",
+  "settingsKeywordsWeek": "Statistik Sehzeit Stunden Sender meistgesehen",
   "settingsLastSync": "{entries} Einträge in {categories} Gruppen",
   "settingsLicences": "Lizenzen",
   "settingsLists": "Listen",
@@ -459,6 +460,9 @@
   "webSessions": "Offene Web-Sitzungen",
   "webTitle": "Web-Player",
   "webUntil": "bis {time}",
+  "weekEmpty": "In den letzten 7 Tagen nichts geschaut",
+  "weekLocal": "Nur auf diesem Gerät gezählt",
+  "weekTotal": "{time} diese Woche",
   "welcomeAndroid": "Android",
   "welcomeFromHere": "Geräte in der Nähe",
   "welcomeGetApp": "gerdTV fürs Handy holen",
@@ -467,5 +471,6 @@
   "welcomeNoProvider": "Mit {name} abgeglichen, dort ist aber noch kein Anbieter eingerichtet.",
   "welcomeScan": "Auf dem Handy: gerdTV → {path}, dann diesen Code scannen.",
   "welcomeSkip": "Weiter zur App",
-  "welcomeTitle": "Willkommen bei gerdTV"
+  "welcomeTitle": "Willkommen bei gerdTV",
+  "yourWeek": "Deine Woche"
 }

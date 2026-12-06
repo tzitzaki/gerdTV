@@ -610,6 +610,10 @@
   "settingsKeywordsUpdates": "version release download new",
   "settingsKeywordsUserAgent": "user agent player header",
   "settingsKeywordsWeb": "web browser player link login session",
+  "settingsKeywordsWeek": "statistics watch time hours channels most watched",
+  "@settingsKeywordsWeek": {
+    "description": "Search keywords for the Your week card (space separated)."
+  },
   "settingsLastSync": "{entries} entries in {categories} groups",
   "@settingsLastSync": {
     "placeholders": {
@@ -868,6 +872,24 @@
       }
     }
   },
+  "weekEmpty": "Nothing watched in the last 7 days",
+  "@weekEmpty": {
+    "description": "Your week with no watch time."
+  },
+  "weekLocal": "Counted on this device only",
+  "@weekLocal": {
+    "description": "Note under Your week: the counts stay on the device and are not synced."
+  },
+  "weekTotal": "{time} this week",
+  "@weekTotal": {
+    "description": "Your week headline: the total watch time.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "3 h 20 min"
+      }
+    }
+  },
   "welcomeAndroid": "Android",
   "welcomeFromHere": "Devices nearby",
   "welcomeGetApp": "Get gerdTV for your phone",
@@ -890,5 +912,9 @@
     }
   },
   "welcomeSkip": "Skip to the app",
-  "welcomeTitle": "Welcome to gerdTV"
+  "welcomeTitle": "Welcome to gerdTV",
+  "yourWeek": "Your week",
+  "@yourWeek": {
+    "description": "Settings → Playback card: watch time per day of the last 7 days and the top channels."
+  }
 }

@@ -24,8 +24,10 @@ import '../src/rust/api/simple.dart';
 import '../theme.dart';
 import 'app_logo.dart';
 import 'buffer_picker.dart';
+import 'details_screen.dart' show hoursMinutes;
 import 'guide_settings.dart';
 import 'list_modes.dart';
+import 'logo.dart';
 import 'player_settings.dart';
 import 'player_screen.dart' show bufferReadoutSetting, playerGesturesSetting;
 import 'premiumize_screen.dart';
@@ -623,6 +625,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ),
+          if (lib != null)
+            SettingsEntry(
+              id: 'week',
+              section: l10n.yourWeek,
+              title: l10n.yourWeek,
+              keywords: l10n.settingsKeywordsWeek,
+              build: (_) => YourWeek(library: lib),
+            ),
           SettingsEntry(
             id: 'health',
             section: l10n.settingsHealth,
@@ -1205,6 +1215,112 @@ class _CategoryContentState extends State<_CategoryContent> {
           onToggle: (s) => setState(() => _open = s == open ? '' : s),
         ),
       ],
+    );
+  }
+}
+
+/// Settings → Playback → Your week: how long something played on each of the last 7 days (bars, today last) and the
+/// channels watched most, counted on this device while the picture moves (Session._tickWatch), not synced.
+class YourWeek extends StatelessWidget {
+  const YourWeek({super.key, required this.library});
+  final Library library;
+
+  /// The tallest bar (the week's longest day).
+  static const barHeight = 64.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final today = DateTime.now();
+    return FutureBuilder<WatchWeek>(
+      future: library.watchWeek(today: localDay(today)),
+      builder: (context, snap) {
+        final week = snap.data;
+        // The bridge's 64-bit list holds BigInts on the web build: plain ints here.
+        final days = week == null
+            ? const <int>[]
+            : [for (final d in week.days) d.toInt()];
+        final total = days.fold<int>(0, (a, d) => a + d);
+        if (week == null || total < 60) {
+          return ListTile(title: Text(l10n.weekEmpty));
+        }
+        final longest = days.reduce((a, b) => a > b ? a : b);
+        return Padding(
+          key: const Key('settings.week'),
+          padding: const EdgeInsets.all(Tokens.space * 2),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                l10n.weekTotal(hoursMinutes(total)),
+                style: text.titleMedium,
+              ),
+              const SizedBox(height: Tokens.space * 2),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  for (final (i, secs) in days.indexed)
+                    Expanded(
+                      child: Tooltip(
+                        message: hoursMinutes(secs),
+                        child: Column(
+                          children: [
+                            // At least a sliver, so an empty day still reads as a day.
+                            Container(
+                              key: Key('settings.week.bar$i'),
+                              height: (barHeight * secs / longest).clamp(
+                                2.0,
+                                barHeight,
+                              ),
+                              margin: const EdgeInsets.symmetric(
+                                horizontal: Tokens.space / 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: i == 6
+                                    ? scheme.primary
+                                    : scheme.primaryContainer,
+                                borderRadius: BorderRadius.circular(
+                                  Tokens.space / 2,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: Tokens.space / 2),
+                            Text(
+                              DateFormat.E(
+                                locale,
+                              ).format(today.subtract(Duration(days: 6 - i))),
+                              style: text.labelSmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              for (final c in week.channels)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Logo(
+                    url: c.item.logo,
+                    size: 32,
+                    icon: kindIcon(c.item.kind),
+                  ),
+                  title: Text(
+                    c.item.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: Text(hoursMinutes(c.secs)),
+                ),
+              Text(l10n.weekLocal, style: text.bodySmall),
+            ],
+          ),
+        );
+      },
     );
   }
 }
