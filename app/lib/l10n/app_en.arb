@@ -675,6 +675,16 @@
   "startLastChannel": "Start with the last channel",
   "startLastChannelHint": "Opening gerdTV plays the channel that played last.",
   "stop": "Stop",
+  "streamFacts": "Stream facts",
+  "streamFactsApple": "Apple's player shows no more",
+  "streamFactsDropped": "{count} dropped",
+  "@streamFactsDropped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "subtitleBackground": "Dark background behind subtitles",
   "subtitleDelay": "Subtitle delay",
   "subtitleLanguage": "Subtitle language",

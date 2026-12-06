@@ -22,6 +22,7 @@ import '../player/floating.dart';
 import '../player/frame_rate.dart';
 import '../player/next_up.dart';
 import '../player/picture.dart';
+import '../player/stream_facts.dart';
 import '../player/switch_player.dart';
 import '../player/track_prefs.dart';
 import '../screens/app_logo.dart';
@@ -252,6 +253,10 @@ class Session extends ChangeNotifier {
   /// mpv's own player, for tests that set or read mpv properties ([player] may be AVPlayer's front).
   @visibleForTesting
   Player get mpvPlayer => _mpv;
+
+  /// mpv's properties for the player's stream facts (player/stream_facts.dart), of what mpv plays now.
+  Future<Map<String, String>> streamFactProperties() =>
+      readStreamFacts(_mpv.platform as NativePlayer);
 
   // Live channels on iOS and macOS: AVPlayer over the core's local HLS (owner decision; lib/player/av_player.dart).
   AvPlatformPlayer? _av;

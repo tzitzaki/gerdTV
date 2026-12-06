@@ -34,6 +34,7 @@ import '../theme.dart';
 import '../player/live_edge.dart';
 import '../player/next_up.dart';
 import '../player/picture.dart';
+import '../player/stream_facts.dart';
 import '../player/track_prefs.dart';
 import 'buffer_picker.dart';
 import 'cast_ui.dart';
@@ -194,6 +195,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _banner = false;
   Timer? _bannerTimer;
   bool _panel = false;
+
+  /// The stream facts line over the picture (I on desktop, or the tune sheet): until the player closes.
+  bool _facts = false;
   final Map<String, NowNext> _nowNext = {};
 
   /// Timeshift: where live is, for the running channel ([_edgeKey]); a new channel starts a new edge.
@@ -716,6 +720,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           _startPip();
                         },
                       ),
+                    SwitchListTile(
+                      key: const Key('player.factsSwitch'),
+                      secondary: const Icon(Icons.info_outline),
+                      title: Text(l10n.streamFacts),
+                      value: _facts,
+                      onChanged: (on) {
+                        setState(() => _facts = on);
+                        setSheet(() {});
+                      },
+                    ),
                     ListTile(
                       title: Text(
                         l10n.bufferThisChannel,
@@ -841,8 +855,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
         const SingleActivator(LogicalKeyboardKey.space): _togglePause,
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () => seek(-2),
         const SingleActivator(LogicalKeyboardKey.arrowRight): () => seek(2),
+        // J/L as on most players; I shows the stream facts (_facts).
         const SingleActivator(LogicalKeyboardKey.keyJ): () => seek(-10),
-        const SingleActivator(LogicalKeyboardKey.keyI): () => seek(10),
+        const SingleActivator(LogicalKeyboardKey.keyL): () => seek(10),
       },
     );
   }
@@ -1021,6 +1036,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
           const SingleActivator(LogicalKeyboardKey.keyS): _stop,
           if (isDesktop)
             const SingleActivator(LogicalKeyboardKey.keyM): _toggleMute,
+          if (isDesktop)
+            const SingleActivator(LogicalKeyboardKey.keyI): () =>
+                setState(() => _facts = !_facts),
           // Only while the channel list is closed: inside it these keys move the focus and pick a channel.
           if (!_panel &&
               !_remote &&
@@ -1317,6 +1335,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                     _switchTo(c);
                                   },
                                 ),
+                              ),
+                            // Below the top bar's height, at the left (the number card is at the right).
+                            if (_facts)
+                              Positioned(
+                                left:
+                                    Tokens.space * 2 +
+                                    MediaQuery.paddingOf(context).left,
+                                top:
+                                    Tokens.space * 9 +
+                                    MediaQuery.paddingOf(context).top,
+                                child: _StreamFacts(session: widget.session),
                               ),
                             if (_digits.isNotEmpty)
                               Positioned(
@@ -1861,6 +1890,72 @@ const _digitKeys = [
 
 /// The channel a typed number means: the provider's channel number first (unique in a good list, the first one
 /// wins otherwise), else the place in [channels] counted from 1; null when neither fits.
+/// The stream facts line (stream_facts.dart), read once a second while shown; Apple's player only has the size.
+class _StreamFacts extends StatefulWidget {
+  const _StreamFacts({required this.session});
+  final Session session;
+
+  @override
+  State<_StreamFacts> createState() => _StreamFactsState();
+}
+
+class _StreamFactsState extends State<_StreamFacts> {
+  String _line = '';
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _read();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _read());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _read() async {
+    final l10n = AppLocalizations.of(context);
+    final session = widget.session;
+    final String line;
+    if (session.onAvPlayer.value) {
+      final st = session.player.state;
+      line = [
+        if ((st.width ?? 0) > 0) '${st.width}×${st.height}',
+        l10n.streamFactsApple,
+      ].join(' · ');
+    } else {
+      line = streamFacts(
+        await session.streamFactProperties(),
+        dropped: l10n.streamFactsDropped,
+      );
+    }
+    if (mounted && line != _line) setState(() => _line = line);
+  }
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    key: const Key('player.facts'),
+    decoration: BoxDecoration(
+      color: Colors.black54,
+      borderRadius: BorderRadius.circular(Tokens.radius / 2),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: Tokens.space,
+        vertical: Tokens.space / 2,
+      ),
+      child: Text(
+        _line,
+        style: Theme.of(context).textTheme.labelMedium
+            ?.copyWith(color: Colors.white),
+      ),
+    ),
+  );
+}
+
 /// The digits typed so far, big, and the channel they'd switch to (its logo and name), so a wrong number shows
 /// before it is taken; digits alone while none matches.
 class DigitsPreview extends StatelessWidget {

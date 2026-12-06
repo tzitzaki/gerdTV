@@ -1,0 +1,34 @@
+# Fun and speed (one session, 13 features)
+
+Task start 12:40. Branch `feat/fun-and-speed`.
+
+## Owner decisions
+- Sync writes the catalogue in steps like the guide import (briefly half-updated; a failed sync keeps its upserts).
+- Phone and desktop get Home and open on it.
+- Linux tray: closing hides into the tray only when a tray host exists, under the menu bar mode switch.
+- Double-tap seek haptic: patched into the vendored media_kit_video (a direct tick, no callback needed).
+- Desktop keys: I shows stream facts, +10 s moves from I to L.
+- Phone as remote / play on another paired device: HANDOVER idea only.
+
+## Steps
+1. Sync stall test (12:41) done
+2. Sync in steps (12:53) done; bench m3u_import_150k +3 %
+3. Your week, core
+4. Guide core: pictures, on now, surprise
+5. More like this
+6. Home everywhere (13:08) done
+7. On now rows
+8. Surprise me
+9. Programme pictures UI
+10. Digit zap preview (13:12) done
+11. Haptics and star pop (13:13) done; no zap haptic (zapping is keys only)
+12. Your week UI
+13. Stream facts (13:15)
+14. Right-sized pictures check
+15. Mac menu bar channels
+16. Quick actions
+17. Linux tray
+18. Wrap-up
+
+## Open questions
+- none
