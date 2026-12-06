@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261204.94: Android TV second pass (menu pushes, Guide in TV, guide overlay on OK, title rows); phones work one-handed (thumb side, Left-handed).
+- Version 1.261206.95: Home everywhere (On now rows), Surprise me, More like this, Your week, stream facts; Mac menu channels, quick actions, Linux tray.
 - Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
@@ -19,14 +19,15 @@
 - Enter your TMDB key and, if you want subtitles online, an OpenSubtitles key (opensubtitles.com → API consumers) in Settings → Services.
 - Move the signing files from the private config folder into the password manager, then delete them there.
 - Update the host to this release (by hand or nightly): one account, sync away from home and the 6-digit code need it; then pair each device once.
-- Install this release on the Shield, the Mac and iPhone; then docs/DEVICE_CHECKS.md (the TV second pass has its own lines there).
+- Install this release on the Shield, the Mac and iPhone; then docs/DEVICE_CHECKS.md (full at 90 lines: strike what you saw).
 
 ## Open work
 - [MAC] AirPlay: on AVPlayer's external playback, restart live with the local HLS on the network address (back to 127.0.0.1 after); needs a video receiver.
 - [DEVICE] Android recordings while gerdTV is closed: try a start by the exact alarm alone (a headless engine) once the notification path is checked.
 - Streaming hub, one session each: TMDB where to watch with Open in Prime and co.; the Mediathek after checking its API terms; unified search and watchlist.
 - Trakt: import its watch progress like Simkl's (only scrobbling, now with TMDB ids, is built for Trakt).
-- M3U catch-up (catchup-source templates) when a profile needs it; FocusRing for the remaining lists (settings rows); the Linux tray.
+- M3U catch-up (catchup-source templates) when a profile needs it; FocusRing for the remaining lists (settings rows).
+- Phone as remote: steer playback or play on another paired device (owner: later).
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
 
@@ -34,15 +35,14 @@
 - Flaky under other sessions' load: the macOS journey after the player (#79, #81), swap_macos_test's 60 s timeout and the bench's A/B (#88).
 - Host memory: web sessions and relay mailboxes (256 boxes, 96 MiB, 10 min; full = 503) end with a restart; a new link or pairing starts over.
 - The host hands browsers the provider's tokenised redirect; if the provider binds it to the host's IP, the page retries the plain address.
-- oxicast is pre-1.0 and pinned exactly: an update may change its API; Cast is checked by hand only (no fake receiver, owner decision).
-- Cast's live fallback serves gerdTV's local HLS on this device's network address (random token, CORS) while it casts.
+- oxicast is pre-1.0, pinned exactly; Cast is checked by hand (no fake receiver); its live fallback serves local HLS on the network address (token, CORS).
 - Recordings and casting each take a provider connection; the account's limit decides what still plays (recordings win after a notice).
 - Deinterlacing switches mpv to copy-back decoding while on: more power use; 1080i smoothness is a device check.
-- TMDB: 18 of 20 real movies matched by the panel's TMDB id in the live check; the cache keeps answers 30 days.
-- Trailers play in YouTube's embed in a web view; YouTube refuses embeds without a referrer (error 153), so gerdTV sends its own origin.
+- TMDB: 18 of 20 movies matched by the panel's id, cached 30 days; trailers play in YouTube's embed with gerdTV's origin (no referrer: error 153).
 - Tracking matches by cleaned title and year unless TMDB's id is known; a name clean_title misses is sent as it is (tracking.rs).
 - Player gestures use media_kit's own: no seek swipe on live channels (timeshift keeps its bar); the volume swipe sets mpv's volume, not the system's.
-- Guide import: parsed without the lock, then ~5,000-row steps swapping whole channels, WAL checkpoints paused meanwhile; disk-bound, budget as main.
+- Guide import and catalogue sync: ~5,000-row steps outside the lock; lists may show a half-updated catalogue for seconds, a failed sync keeps its rows.
+- Mac menu bar: channel subtitles need macOS 14.4 (older: a tooltip); desktop poster rows scroll by wheel or keys, not by a mouse drag.
 - Guide names are judged by country code; a provider without codes in its names falls back to the sources' order.
 - Apple's player: a channel starts after three local HLS segments (~6 s, slower zapping); German public channels' segments start on recovery points (open GOP).
 - Background PiP switches mpv to software rendering and decoding: a short freeze on leaving and returning; 4K HEVC may stutter there.
