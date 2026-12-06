@@ -1,6 +1,7 @@
 // Home, the first section with a provider (docs/DESIGN.md, form factors; SPEC "Home"): a greeting with the time, then
-// rows: Continue watching, Favourite channels (with what's on), Recently watched channels, Favourite movies and
-// series. In the TV layout also the focused item big over a blurred picture of it and Jump in (TV, Movies, Series)
+// rows: Continue watching, Favourite channels (with what's on), Recently watched channels, Films on now, Sport on
+// now, Tonight at 20:15 (before then; a tile opens the programme), Favourite movies and series. The on-now rows
+// come from the guide (epg::on_at in the core): without a guide, or one without categories, they stay away. In the TV layout also the focused item big over a blurred picture of it and Jump in (TV, Movies, Series)
 // first, the remote's way to the sections; phones and desktop have their bottom bar or rail for that, and no focus
 // to follow, so neither shows there.
 // Rows that would be empty don't show; with none at all, a hint says how favourites get here. Down moves from row
@@ -22,6 +23,7 @@ import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'browse_screen.dart' show openItem;
+import 'programme_sheet.dart' show showProgrammeSheet;
 import 'list_modes.dart';
 import 'logo.dart';
 import 'now_playing_bar.dart';
@@ -54,7 +56,14 @@ typedef _Rows = ({
   List<ItemInfo> recent,
   List<ItemInfo> titles,
   Map<String, NowNext> nowNext,
+  List<OnNow> films,
+  List<OnNow> sport,
+  List<OnNow> tonight,
 });
+
+/// The evening's start in German TV (the main programmes begin at 20:15), today in local time.
+DateTime tonight(DateTime now) =>
+    DateTime(now.year, now.month, now.day, 20, 15);
 
 class _HomeScreenState extends State<HomeScreen> {
   Session get session => widget.session;
@@ -92,6 +101,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final sort =
         lib.setting(key: sortSetting(ItemKind.live, groups: false)) ??
         ListSort.provider.value;
+    final now = DateTime.now();
+    final evening = tonight(now);
+    int secs(DateTime t) => t.millisecondsSinceEpoch ~/ 1000;
     final results = await Future.wait([
       lib.continueWatching(
         kinds: const [ItemKind.movie, ItemKind.episode],
@@ -103,6 +115,13 @@ class _HomeScreenState extends State<HomeScreen> {
         kinds: const [ItemKind.movie, ItemKind.series],
         sort: ListSort.provider.value,
       ),
+      lib.onNow(at: secs(now), genre: ProgrammeGenre.film, limit: 20),
+      lib.onNow(at: secs(now), genre: ProgrammeGenre.sport, limit: 20),
+      // After 20:15 the row would show what started hours ago: gone until tomorrow.
+      if (now.isBefore(evening))
+        lib.onNow(at: secs(evening), limit: 20)
+      else
+        Future.value(const <OnNow>[]),
     ]);
     final channels = results[1] as List<ItemInfo>;
     final recent = results[2] as List<ItemInfo>;
@@ -118,6 +137,9 @@ class _HomeScreenState extends State<HomeScreen> {
       recent: recent,
       titles: results[3] as List<ItemInfo>,
       nowNext: {for (var i = 0; i < keys.length; i++) keys[i]: rows[i]},
+      films: results[4] as List<OnNow>,
+      sport: results[5] as List<OnNow>,
+      tonight: results[6] as List<OnNow>,
     );
   }
 
@@ -195,6 +217,38 @@ class _HomeScreenState extends State<HomeScreen> {
               ]),
             ]);
           }
+          // Films and sport play at a tap; tonight's tiles open the programme (a reminder or a recording from there).
+          for (final (label, list, key, later) in [
+            (l10n.homeFilmsOnNow, rows.films, 'home.films', false),
+            (l10n.homeSportOnNow, rows.sport, 'home.sport', false),
+            (l10n.homeTonight, rows.tonight, 'home.tonight', true),
+          ]) {
+            if (list.isEmpty) continue;
+            final channels = [for (final o in list) o.channel];
+            children.addAll([
+              RowLabel(label, key: Key(key)),
+              spotRow(poster: false, [
+                for (final o in list)
+                  spotCard(
+                    context,
+                    session,
+                    _spot,
+                    o.channel,
+                    channels: channels,
+                    nowNext: NowNext(now: o.programme),
+                    onTap: later
+                        ? () => showProgrammeSheet(
+                            context,
+                            session,
+                            o.programme,
+                            o.channel,
+                            channels: channels,
+                          )
+                        : null,
+                  ),
+              ]),
+            ]);
+          }
           if (rows.titles.isNotEmpty) {
             children.addAll([
               RowLabel(l10n.homeFavouriteTitles),
@@ -207,6 +261,9 @@ class _HomeScreenState extends State<HomeScreen> {
           if (rows.resume.isEmpty &&
               rows.channels.isEmpty &&
               rows.recent.isEmpty &&
+              rows.films.isEmpty &&
+              rows.sport.isEmpty &&
+              rows.tonight.isEmpty &&
               rows.titles.isEmpty) {
             children.add(
               Padding(
@@ -258,7 +315,7 @@ Widget spotRow(List<Widget> cards, {required bool poster}) => SizedBox(
 );
 
 /// A tile whose focus fills [spot] (the header and backdrop): OK opens (a movie its page unless [page] is false: Continue watching plays on), a channel plays with
-/// [channels] to zap through; held OK or ≡ the menu or the favourite. [progress]: how far it got.
+/// [channels] to zap through, or [onTap] instead; held OK or ≡ the menu or the favourite. [progress]: how far it got.
 Widget spotCard(
   BuildContext context,
   Session session,
@@ -269,9 +326,11 @@ Widget spotCard(
   List<ItemInfo>? channels,
   NowNext? nowNext,
   double? progress,
+  VoidCallback? onTap,
 }) {
-  void open() =>
-      openItem(context, session, item, channels: channels, page: page);
+  final open =
+      onTap ??
+      () => openItem(context, session, item, channels: channels, page: page);
   final favourite = session.favourites.contains(item.key);
   void hold() => item.kind == ItemKind.live
       ? showChannelMenu(

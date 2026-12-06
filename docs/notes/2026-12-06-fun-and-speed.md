@@ -17,8 +17,8 @@ Task start 12:40. Branch `feat/fun-and-speed`.
 4. Guide core: pictures, on now, surprise (13:25) done; on_now_600 0.6 ms
 5. More like this (13:31) done
 6. Home everywhere (13:08) done
-7. On now rows (13:39)
-8. Surprise me
+7. On now rows (13:39) done
+8. Surprise me (13:41)
 9. Programme pictures UI
 10. Digit zap preview (13:12) done
 11. Haptics and star pop (13:13) done; no zap haptic (zapping is keys only)

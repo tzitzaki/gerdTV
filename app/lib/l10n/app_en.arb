@@ -305,10 +305,22 @@
   "homeEvening": "Good evening",
   "homeFavouriteChannels": "Favourite channels",
   "homeFavouriteTitles": "Favourite movies and series",
+  "homeFilmsOnNow": "Films on now",
+  "@homeFilmsOnNow": {
+    "description": "Home row: films running now on the channels (from the guide)."
+  },
   "homeJumpIn": "Jump in",
   "homeMorning": "Good morning",
   "homeNight": "Good night",
   "homeRecent": "Recently watched",
+  "homeSportOnNow": "Sport on now",
+  "@homeSportOnNow": {
+    "description": "Home row: sport running now on the channels (from the guide)."
+  },
+  "homeTonight": "Tonight at 20:15",
+  "@homeTonight": {
+    "description": "Home row before 20:15: what starts on the channels at 20:15 (German prime time)."
+  },
   "lastChannel": "Last channel",
   "linkCodeHint": "Open this address on another device and enter the code:",
   "listModeCompact": "Compact list",

@@ -6,7 +6,8 @@
 // a row per group) and its rows show favourites; a running stream heads
 // the menu and Home's Jump in as Now playing (the bar under the app is out of the remote's reach); every sheet slides
 // in from the right on a TV and stays a bottom sheet elsewhere; the spot's cross-fade takes a quick back and forth. Before, the TV had the desktop's layout.
-// Extended: phones and desktop start on Home too, with its rows but without the TV's Jump in and focused name.
+// Extended: phones and desktop start on Home too, with its rows but without the TV's Jump in and focused name;
+// the guide's on-now rows show where they have something (tonight's only before 20:15).
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
@@ -93,6 +94,36 @@ class _Library extends Fake implements Library {
   @override
   List<String> recentSearches({required String section, required int limit}) =>
       const [];
+
+  /// The guide's films now (one), no sport, and tonight's 20:15 (asked only before then).
+  var askedTonight = false;
+
+  @override
+  Future<List<OnNow>> onNow({
+    required int at,
+    ProgrammeGenre? genre,
+    required int limit,
+  }) async {
+    if (genre == null) askedTonight = true;
+    if (genre == ProgrammeGenre.sport) return const [];
+    return [
+      OnNow(
+        programme: ProgrammeInfo(
+          id: 1,
+          channel: 'ch',
+          start: at,
+          stop: at + 3600,
+          title: genre == null ? 'Evening film' : 'A film now',
+          subTitle: '',
+          desc: '',
+          category: 'Spielfilm',
+          episode: '',
+          icon: '',
+        ),
+        channel: _item('live:5', ItemKind.live),
+      ),
+    ];
+  }
 
   @override
   Future<List<ItemInfo>> recentlyAdded({
@@ -318,8 +349,24 @@ void main() {
     testWidgets('$form: starts on Home with its rows, without Jump in', (
       tester,
     ) async {
-      await pump(tester, tv: false, size: size);
+      final session = await pump(tester, tv: false, size: size);
       expect(find.byType(HomeScreen), findsOneWidget);
+      final lib = session.library! as _Library;
+      final evening = DateTime.now().isBefore(tonight(DateTime.now()));
+      expect(lib.askedTonight, evening);
+      expect(
+        find.byKey(const Key('home.films'), skipOffstage: false),
+        findsOneWidget,
+      );
+      expect(find.text('A film now', skipOffstage: false), findsOneWidget);
+      expect(
+        find.byKey(const Key('home.sport'), skipOffstage: false),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const Key('home.tonight'), skipOffstage: false),
+        evening ? findsOneWidget : findsNothing,
+      );
       expect(find.byKey(const Key('home.greeting')), findsOneWidget);
       expect(find.text('Favourite channels'), findsOneWidget);
       expect(find.text('Item live:1'), findsOneWidget);
