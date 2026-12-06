@@ -78,6 +78,15 @@ class _HomeScreenState extends State<HomeScreen> {
   ]);
   late Future<_Rows> _rows = _load();
 
+  /// The catalogue or guide changed (a sync, a guide refresh, another profile): the rows, the on-now ones above all,
+  /// load again.
+  late int _generation = session.generation;
+  void _onSession() {
+    if (session.generation == _generation || session.library == null) return;
+    _generation = session.generation;
+    _reload();
+  }
+
   // A block, not an arrow: setState must not get the Future back (an assertion when favourites or playback changed).
   void _reload() => setState(() {
     _rows = _load();
@@ -87,11 +96,13 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _changes.addListener(_reload);
+    session.addListener(_onSession);
   }
 
   @override
   void dispose() {
     _changes.removeListener(_reload);
+    session.removeListener(_onSession);
     _spot.dispose();
     super.dispose();
   }

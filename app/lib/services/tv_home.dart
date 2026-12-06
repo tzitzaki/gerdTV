@@ -14,6 +14,8 @@ import 'session.dart';
 class TvHome {
   TvHome(this._session, {required this.onOpen}) {
     _session.nowPlaying.addListener(_update);
+    // The quick actions offer a favourite channel.
+    _session.favouritesChanged.addListener(_update);
     _session.addListener(_onSession);
     PlatformBridge.onOpenItem = _open;
   }

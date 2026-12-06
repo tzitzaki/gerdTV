@@ -1346,7 +1346,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 top:
                                     Tokens.space * 9 +
                                     MediaQuery.paddingOf(context).top,
-                                child: _StreamFacts(session: widget.session),
+                                child: StreamFactsLine(
+                                  read: (l10n) =>
+                                      streamFactsLine(widget.session, l10n),
+                                ),
                               ),
                             if (_digits.isNotEmpty)
                               Positioned(
@@ -1889,25 +1892,37 @@ const _digitKeys = [
   [LogicalKeyboardKey.digit9, LogicalKeyboardKey.numpad9],
 ];
 
-/// The channel a typed number means: the provider's channel number first (unique in a good list, the first one
-/// wins otherwise), else the place in [channels] counted from 1; null when neither fits.
-/// The stream facts line (stream_facts.dart), read once a second while shown; Apple's player only has the size.
-class _StreamFacts extends StatefulWidget {
-  const _StreamFacts({required this.session});
-  final Session session;
-
-  @override
-  State<_StreamFacts> createState() => _StreamFactsState();
+/// The stream facts line's text (stream_facts.dart): mpv's facts, or on Apple's player only the picture's size.
+Future<String> streamFactsLine(Session session, AppLocalizations l10n) async {
+  if (session.onAvPlayer.value) {
+    final st = session.player.state;
+    final (w, h) = (st.width ?? 0, st.height ?? 0);
+    return [if (w > 0 && h > 0) '$w×$h', l10n.streamFactsApple].join(' · ');
+  }
+  return streamFacts(
+    await session.streamFactProperties(),
+    dropped: l10n.streamFactsDropped,
+  );
 }
 
-class _StreamFactsState extends State<_StreamFacts> {
+/// The stream facts line over the picture, [read] once a second while shown (the first read after the first frame:
+/// the localisations aren't reachable from initState).
+class StreamFactsLine extends StatefulWidget {
+  const StreamFactsLine({super.key, required this.read});
+  final Future<String> Function(AppLocalizations l10n) read;
+
+  @override
+  State<StreamFactsLine> createState() => _StreamFactsLineState();
+}
+
+class _StreamFactsLineState extends State<StreamFactsLine> {
   String _line = '';
   Timer? _timer;
 
   @override
   void initState() {
     super.initState();
-    _read();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _read());
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _read());
   }
 
@@ -1918,21 +1933,8 @@ class _StreamFactsState extends State<_StreamFacts> {
   }
 
   Future<void> _read() async {
-    final l10n = AppLocalizations.of(context);
-    final session = widget.session;
-    final String line;
-    if (session.onAvPlayer.value) {
-      final st = session.player.state;
-      line = [
-        if ((st.width ?? 0) > 0) '${st.width}×${st.height}',
-        l10n.streamFactsApple,
-      ].join(' · ');
-    } else {
-      line = streamFacts(
-        await session.streamFactProperties(),
-        dropped: l10n.streamFactsDropped,
-      );
-    }
+    if (!mounted) return;
+    final line = await widget.read(AppLocalizations.of(context));
     if (mounted && line != _line) setState(() => _line = line);
   }
 
@@ -1997,6 +1999,8 @@ class DigitsPreview extends StatelessWidget {
   }
 }
 
+/// The channel a typed number means: the provider's channel number first (unique in a good list, the first one
+/// wins otherwise), else the place in [channels] counted from 1; null when neither fits.
 ItemInfo? channelByNumber(List<ItemInfo> channels, int n) {
   for (final c in channels) {
     if (c.number == n) return c;

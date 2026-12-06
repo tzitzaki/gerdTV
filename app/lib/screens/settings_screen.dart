@@ -1291,9 +1291,14 @@ class YourWeek extends StatelessWidget {
                             ),
                             const SizedBox(height: Tokens.space / 2),
                             Text(
-                              DateFormat.E(
-                                locale,
-                              ).format(today.subtract(Duration(days: 6 - i))),
+                              DateFormat.E(locale).format(
+                                // Calendar days, not 24 h steps (a summer time change would skip one).
+                                DateTime(
+                                  today.year,
+                                  today.month,
+                                  today.day - 6 + i,
+                                ),
+                              ),
                               style: text.labelSmall,
                             ),
                           ],

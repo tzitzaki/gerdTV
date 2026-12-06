@@ -71,7 +71,8 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call,
     FlValue* args = fl_method_call_get_args(call);
     FlValue* on = fl_value_get_type(args) == FL_VALUE_TYPE_MAP ? fl_value_lookup_string(args, "enabled") : nullptr;
     hide_on_close = on != nullptr && fl_value_get_type(on) == FL_VALUE_TYPE_BOOL && fl_value_get_bool(on);
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(fl_value_new_bool(tray_host())));
+    g_autoptr(FlValue) host = fl_value_new_bool(tray_host());  // the response takes its own reference
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(host));
   } else if (strcmp(fl_method_call_get_name(call), "showWindow") == 0) {
     gtk_widget_show(GTK_WIDGET(window));
     gtk_window_present(window);

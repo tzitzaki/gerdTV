@@ -587,6 +587,13 @@ class Session extends ChangeNotifier {
     unawaited(_applyTray());
     favouritesChanged.addListener(() => unawaited(_applyMenuBar()));
     nowPlaying.addListener(() => unawaited(_applyMenuBar()));
+    // A profile opened (at start the library comes after this) or switched: its channels.
+    Library? menuFor;
+    addListener(() {
+      if (identical(library, menuFor)) return;
+      menuFor = library;
+      unawaited(_applyMenuBar());
+    });
     platform.onMenuBar = (action) async {
       if (action == 'stop') return stopPlayback();
       if (action.startsWith('play:')) return openKey?.call(action.substring(5));

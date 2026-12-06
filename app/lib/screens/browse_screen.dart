@@ -809,10 +809,14 @@ class _SimilarRowState extends State<SimilarRow> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           RowLabel(AppLocalizations.of(context).moreLikeThis),
-          spotRow(poster: true, [
-            for (final it in items)
-              spotCard(context, widget.session, _spot, it, poster: true),
-          ]),
+          // Stars follow a favourite toggled on a tile (held OK, the menu).
+          ValueListenableBuilder<int>(
+            valueListenable: widget.session.favouritesChanged,
+            builder: (context, _, _) => spotRow(poster: true, [
+              for (final it in items)
+                spotCard(context, widget.session, _spot, it, poster: true),
+            ]),
+          ),
         ],
       );
     },
