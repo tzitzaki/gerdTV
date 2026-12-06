@@ -15,6 +15,7 @@ import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'details_screen.dart';
 import 'group_menus.dart';
+import 'home_screen.dart' show RowLabel, spotCard, spotRow;
 import 'guide_screen.dart' show GuideDetails;
 import 'recordings_screen.dart';
 import '../services/recordings.dart' show canRecord;
@@ -55,6 +56,8 @@ void openItem(
           isWatched: () => session.watched.contains(item.key),
           onWatched: () => session.toggleWatched(item),
           tmdbKey: session.tmdbKey,
+          below: (details) =>
+              SimilarRow(session: session, item: item, after: details),
         ),
       ),
     );
@@ -686,6 +689,14 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
               SliverToBoxAdapter(
                 child: DetailsInfo(item: series, details: details.data),
               ),
+            // Above the episodes: a long series would push it out of reach below them.
+            SliverToBoxAdapter(
+              child: SimilarRow(
+                session: session,
+                item: series,
+                after: _details,
+              ),
+            ),
             FutureBuilder<List<ItemInfo>>(
               future: _episodes,
               builder: (context, snap) {
@@ -725,6 +736,58 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
       ),
     );
   }
+}
+
+/// "More like this" on a movie's or series' page: TMDB's recommendations that the catalogue has, as poster tiles
+/// (Home's row look), asked once [after] (the page's details load, which caches TMDB's answer) is done. Nothing
+/// shows without a TMDB key, before TMDB answered, or when none of them is in the catalogue.
+class SimilarRow extends StatefulWidget {
+  const SimilarRow({
+    super.key,
+    required this.session,
+    required this.item,
+    required this.after,
+  });
+  final Session session;
+  final ItemInfo item;
+  final Future<Object?> after;
+
+  @override
+  State<SimilarRow> createState() => _SimilarRowState();
+}
+
+class _SimilarRowState extends State<SimilarRow> {
+  late final Future<List<ItemInfo>> _similar = widget.after
+      .then((_) => widget.session.library!.similar(key: widget.item.key))
+      .catchError((Object _) => const <ItemInfo>[]);
+  // The tiles' focus feeds Home's header there; this page has none.
+  final _spot = ValueNotifier<ItemInfo?>(null);
+
+  @override
+  void dispose() {
+    _spot.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<ItemInfo>>(
+    future: _similar,
+    builder: (context, snap) {
+      final items = snap.data ?? const [];
+      if (items.isEmpty) return const SizedBox.shrink();
+      return Column(
+        key: const Key('details.similar'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          RowLabel(AppLocalizations.of(context).moreLikeThis),
+          spotRow(poster: true, [
+            for (final it in items)
+              spotCard(context, widget.session, _spot, it, poster: true),
+          ]),
+        ],
+      );
+    },
+  );
 }
 
 /// A series' header (the cinematic look): its poster blurred and darkened across the whole bar, fading into the

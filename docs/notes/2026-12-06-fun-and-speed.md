@@ -13,18 +13,18 @@ Task start 12:40. Branch `feat/fun-and-speed`.
 ## Steps
 1. Sync stall test (12:41) done
 2. Sync in steps (12:53) done; bench m3u_import_150k +3 %
-3. Your week, core
-4. Guide core: pictures, on now, surprise
-5. More like this
+3. Your week, core (13:20) done
+4. Guide core: pictures, on now, surprise (13:25) done; on_now_600 0.6 ms
+5. More like this (13:31) done
 6. Home everywhere (13:08) done
-7. On now rows
+7. On now rows (13:39)
 8. Surprise me
 9. Programme pictures UI
 10. Digit zap preview (13:12) done
 11. Haptics and star pop (13:13) done; no zap haptic (zapping is keys only)
 12. Your week UI
-13. Stream facts (13:15)
-14. Right-sized pictures check
+13. Stream facts (13:15) done
+14. Right-sized pictures check (13:18) done
 15. Mac menu bar channels
 16. Quick actions
 17. Linux tray

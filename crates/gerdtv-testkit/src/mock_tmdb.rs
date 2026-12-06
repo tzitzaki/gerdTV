@@ -1,6 +1,7 @@
 //! A mock of the TMDB v3 API, enough for matching and enrichment tests:
 //!   /3/search/movie?query=&year=&language=   /3/search/tv?query=&first_air_date_year=
-//!   /3/movie/<id>?append_to_response=credits,videos   /3/tv/<id>   /3/tv/<id>/season/<n>
+//!   /3/movie/<id>?append_to_response=credits,videos,recommendations   /3/tv/<id>   /3/tv/<id>/season/<n>
+//! Recommendations (when asked for) are the catalogue's other entries of the same kind.
 //! The key is `testkey` (as `api_key=` or `Authorization: Bearer testkey`); others get TMDB's 401 body.
 //! `rate_limit(n)` makes the next n requests answer 429 with `Retry-After: 1`, as TMDB does when hammered.
 //! The catalogue is a small fixed table, written to exercise matching: umlauts, the same title in two years,
@@ -178,6 +179,17 @@ fn answer(req: &Request) -> (u16, Value) {
             v["videos"] = json!({"results": [{"site": "YouTube", "type": "Trailer", "key": format!("yt{}", c.0)}]});
             if series {
                 v["number_of_seasons"] = json!(2);
+            }
+            if req
+                .param("append_to_response")
+                .is_some_and(|a| a.contains("recommendations"))
+            {
+                let others: Vec<Value> = CATALOGUE
+                    .iter()
+                    .filter(|o| o.4 == series && o.0 != c.0)
+                    .map(item)
+                    .collect();
+                v["recommendations"] = json!({"page": 1, "results": others});
             }
             (200, v)
         }

@@ -1183,6 +1183,18 @@ impl Library {
             .collect())
     }
 
+    /// "More like this": TMDB's recommendations for a movie or series that the catalogue has (at most 12), from the
+    /// answer `details` cached; empty before that or without a TMDB key.
+    pub fn similar(&self, key: String) -> Result<Vec<ItemInfo>, String> {
+        Ok(self
+            .0
+            .similar(&key, 12)
+            .map_err(err)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
     /// A random unwatched, not started pick of `kind`, leaning to the better rated (a favourite first for live).
     pub fn surprise(&self, kind: ItemKind) -> Result<Option<ItemInfo>, String> {
         Ok(self.0.surprise(to_core(kind)).map_err(err)?.map(Into::into))

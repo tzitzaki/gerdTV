@@ -370,6 +370,10 @@ abstract class Library implements RustOpaqueInterface {
   /// A profile setting (None = never set). Keys: "buffer_preset", "adaptive_buffer", "timeshift_secs".
   String? setting({required String key});
 
+  /// "More like this": TMDB's recommendations for a movie or series that the catalogue has (at most 12), from the
+  /// answer `details` cached; empty before that or without a TMDB key.
+  Future<List<ItemInfo>> similar({required String key});
+
   /// Simkl's watched marks and paused positions since the last import (at most every 30 min unless `force`).
   /// `token`: the stored JSON. None: not due or nothing changed.
   Future<SimklImport?> simklImport({

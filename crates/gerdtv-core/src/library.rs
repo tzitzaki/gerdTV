@@ -1340,6 +1340,34 @@ impl Library {
         }
     }
 
+    /// "More like this": TMDB's recommendations for a movie or series that the catalogue has, at most `limit`, from
+    /// the answer `details` cached (none before the page asked TMDB, or without a key).
+    pub fn similar(&self, key: &str, limit: usize) -> Result<Vec<Hit>> {
+        let Some(item) = self.item(key)? else {
+            return Ok(Vec::new());
+        };
+        let conn = self.conn.lock().unwrap();
+        let data: Option<String> = conn
+            .query_row("SELECT data FROM tmdb WHERE key = ?1", [key], |r| r.get(0))
+            .optional()?;
+        let Some(v) = data.and_then(|d| serde_json::from_str(&d).ok()) else {
+            return Ok(Vec::new());
+        };
+        let mut out: Vec<Hit> = Vec::new();
+        for (title, original, year) in tmdb::recommendations(&v) {
+            if out.len() >= limit {
+                break;
+            }
+            if let Some(h) = db::find_title(&conn, item.kind, &[&title, &original], year)?
+                && h.key != key
+                && !out.iter().any(|o| o.key == h.key)
+            {
+                out.push(h);
+            }
+        }
+        Ok(out)
+    }
+
     /// The URL to play an item (live: `.ts` by default, `m3u8` when the watchdog asks; VOD: its container).
     /// The catch-up URL for a programme of a live channel (from `start` to `stop`, UTC seconds), or None: no
     /// archive on this channel, the programme lies beyond its reach or hasn't started, or the provider isn't Xtream
@@ -2129,6 +2157,82 @@ mod tests {
             "no intermediate count seen: {:?}",
             seen.iter().collect::<std::collections::BTreeSet<_>>()
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// New, because nothing owns "More like this": TMDB's recommendations become the catalogue's items by cleaned
+    /// title and year (the first twin, not the item itself, hidden groups left out); nothing without a cached answer.
+    #[test]
+    fn similar_finds_recommendations_in_the_catalogue() {
+        let dir = tempdir("similar");
+        std::fs::create_dir_all(&dir).unwrap();
+        let list = dir.join("list.m3u");
+        let films = [
+            ("Filme", "DE - Die Reise nach München (2019) 4K"),
+            ("Filme", "Die Reise nach München (2019) HD"), // its twin, later in the list
+            ("Filme", "Die Reise nach München (1972)"),    // another year
+            ("Filme", "Größe und Straße"),                 // no year: the title decides
+            ("Filme", "Planet Wissen (2011)"),             // the item itself
+            ("Versteckt", "Küche der Welt (2015)"),        // a hidden group
+        ];
+        let mut m3u = String::from("#EXTM3U\n");
+        for (i, (group, name)) in films.iter().enumerate() {
+            m3u += &format!(
+                "#EXTINF:-1 group-title=\"{group}\",{name}\nhttp://example.invalid/movie/u/p/{i}.mkv\n"
+            );
+        }
+        std::fs::write(&list, m3u).unwrap();
+        let p = save_profile(&dir, profile(SourceKind::M3uFile, list.to_str().unwrap())).unwrap();
+        let lib = Library::open(&dir, &p.id, vec![]).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(lib.sync())
+            .unwrap();
+        let key = |name: &str| {
+            lib.conn
+                .lock()
+                .unwrap()
+                .query_row("SELECT key FROM items WHERE name = ?1", [name], |r| {
+                    r.get::<_, String>(0)
+                })
+                .unwrap()
+        };
+        let me = key("Planet Wissen (2011)");
+        assert!(
+            lib.similar(&me, 12).unwrap().is_empty(),
+            "no TMDB answer cached"
+        );
+        let rec = |title: &str, original: &str, date: &str| serde_json::json!({"title": title, "original_title": original, "release_date": date});
+        let data = serde_json::json!({"id": 1004, "recommendations": {"results": [
+            rec("Planet Wissen", "Planet Knowledge", "2011-05-01"),
+            rec("Die Reise nach München", "The Journey to Munich", "2019-05-01"),
+            rec("Size and Street", "Größe und Straße", "2005-05-01"),
+            rec("World Kitchen", "Küche der Welt", "2015-05-01"),
+            rec("Unknown here", "", ""),
+        ]}});
+        lib.conn
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO tmdb (key, data, fetched_at) VALUES (?1, ?2, 0)",
+                params![me, data.to_string()],
+            )
+            .unwrap();
+        lib.set_group_hidden(Kind::Movie, "Versteckt", true)
+            .unwrap();
+        let names: Vec<String> = lib
+            .similar(&me, 12)
+            .unwrap()
+            .into_iter()
+            .map(|h| h.name)
+            .collect();
+        assert_eq!(
+            names,
+            ["DE - Die Reise nach München (2019) 4K", "Größe und Straße"]
+        );
+        assert_eq!(lib.similar(&me, 1).unwrap().len(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

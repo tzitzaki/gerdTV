@@ -237,8 +237,13 @@ class MovieScreen extends StatefulWidget {
     this.isWatched,
     this.onWatched,
     this.tmdbKey,
+    this.below,
   });
   final Library library;
+
+  /// What follows the details (the "More like this" row, browse_screen.dart), given the details' load: TMDB's
+  /// answer is cached by then.
+  final Widget Function(Future<ItemDetails?> details)? below;
 
   /// The user's TMDB key: TMDB fills what the panel leaves empty.
   final String? tmdbKey;
@@ -297,6 +302,8 @@ class _MovieScreenState extends State<MovieScreen> {
                     : () => setState(widget.onWatched!),
               ),
             ),
+            if (widget.below case final below?)
+              SliverToBoxAdapter(child: below(_details)),
           ],
         ),
       ),

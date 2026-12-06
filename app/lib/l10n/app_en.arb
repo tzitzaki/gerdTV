@@ -332,6 +332,10 @@
   "menuBarPlayPause": "Play/Pause",
   "menuBarQuit": "Quit gerdTV",
   "miniPlayer": "Mini player",
+  "moreLikeThis": "More like this",
+  "@moreLikeThis": {
+    "description": "Row title on a movie or series page: recommendations from TMDB that the catalogue has."
+  },
   "moveDown": "Move down",
   "moveTop": "Move to the top",
   "moveUp": "Move up",

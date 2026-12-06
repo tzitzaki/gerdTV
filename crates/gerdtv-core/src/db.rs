@@ -841,6 +841,41 @@ pub fn fts_query(input: &str) -> Option<String> {
     })
 }
 
+/// The first visible item of `kind` (in provider order: of HD and SD twins the first) whose cleaned name
+/// (tracking::clean_title) is one of `titles`, ignoring case, diacritics and punctuation, and whose year, where
+/// both name one, is `year`. Matches TMDB's recommendations to the catalogue ("More like this").
+pub fn find_title(
+    conn: &Connection,
+    kind: Kind,
+    titles: &[&str],
+    year: Option<u32>,
+) -> Result<Option<Hit>> {
+    let norm = |s: &str| words(&fold(s)).join(" ");
+    let want: Vec<String> = titles
+        .iter()
+        .map(|t| norm(t))
+        .filter(|t| !t.is_empty())
+        .collect();
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {HIT_COLS} FROM items i
+         WHERE i.rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?1) AND i.kind = ?2 {}
+         ORDER BY i.position LIMIT 50",
+        visible_and(conn, "i")?
+    ))?;
+    for t in titles {
+        // The FTS finds the candidates by the title's words; the cleaned name decides.
+        let Some(q) = fts_query(t) else { continue };
+        for h in st.query_map(params![q, kind as i64], hit)? {
+            let h = h?;
+            let (name, y) = crate::tracking::clean_title(&h.name);
+            if want.contains(&norm(&name)) && (y.is_none() || year.is_none() || y == year) {
+                return Ok(Some(h));
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// Lower-case and without diacritics, the way the search tokenizers fold text (`unicode61 remove_diacritics 2`), for
 /// comparing a query word with index terms (typos) and with group names. Covers Latin letters; others stay as they are.
 pub fn fold(s: &str) -> String {

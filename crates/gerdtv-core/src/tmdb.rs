@@ -9,7 +9,8 @@
 //! Terms (themoviedb.org/api-terms-of-use): non-commercial use, attribution with TMDB's logo and notice in About,
 //! respect 429. No key ships with gerdTV (owner decision: no secret in the repository or the app).
 //! Debug hints: a 401 is a wrong key (nothing cached then); a page without TMDB facts after a match: look at the
-//! `tmdb` row's `data`, `{}` means no match.
+//! `tmdb` row's `data`, `{}` means no match. The answer carries TMDB's recommendations too: the page's "More like
+//! this" row is those of them the catalogue has (Library::similar).
 
 use crate::xtream::Details;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -161,15 +162,25 @@ impl Tmdb {
                 |r| r.get(0),
             )
             .optional()?;
+        // A hit cached before the answer carried recommendations is asked again, once (a miss, `{}`, stays).
+        let cached = cached
+            .and_then(|d| serde_json::from_str::<Value>(&d).ok())
+            .filter(|v| {
+                v.as_object()
+                    .is_some_and(|o| o.is_empty() || o.contains_key("recommendations"))
+            });
         let data = match cached {
-            Some(d) => serde_json::from_str(&d).unwrap_or(Value::Null),
+            Some(d) => d,
             None => {
                 let data = match self.find(w).await? {
                     Some(id) => {
                         let kind = if w.series { "tv" } else { "movie" };
                         self.get(
                             &format!("{kind}/{id}"),
-                            &[("append_to_response", "credits,videos".into())],
+                            &[(
+                                "append_to_response",
+                                "credits,videos,recommendations".into(),
+                            )],
                         )
                         .await?
                     }
@@ -232,6 +243,25 @@ fn details(v: &Value) -> Details {
         trailer,
         tmdb_id: v["id"].as_u64(),
     }
+}
+
+/// The recommendations in a cached answer, best first: (title, original title, year). Films name them `title`
+/// and `release_date`, series `name` and `first_air_date`.
+pub fn recommendations(v: &Value) -> Vec<(String, String, Option<u32>)> {
+    v["recommendations"]["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| {
+            let text = |a: &str, b: &str| r[a].as_str().or(r[b].as_str()).unwrap_or_default();
+            let date = text("release_date", "first_air_date");
+            (
+                text("title", "name").to_string(),
+                text("original_title", "original_name").to_string(),
+                date.get(..4).and_then(|y| y.parse().ok()),
+            )
+        })
+        .collect()
 }
 
 /// The panel's facts first; TMDB fills what the panel left empty.
@@ -316,7 +346,8 @@ mod tests {
         }
     }
 
-    /// A lookup is kept (also a miss); a refused key keeps nothing; one 429 is waited out.
+    /// A lookup is kept (also a miss); a refused key keeps nothing; one 429 is waited out; an answer from before
+    /// recommendations is renewed once.
     #[tokio::test]
     async fn caches_and_respects_the_limits() {
         let mock = MockTmdb::start().await;
@@ -341,6 +372,37 @@ mod tests {
         }
         // 1 refused + 1 throttled + search and details for the hit + one search for the miss; the second round: none.
         assert_eq!(mock.requests(), 5);
+        // A hit cached before answers carried recommendations is asked again once (search and details), then kept.
+        db.lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO tmdb (key, data, fetched_at) VALUES ('movie:3', '{\"id\":1004}', ?1)",
+                [now()],
+            )
+            .unwrap();
+        for _ in 0..2 {
+            t.details(&db, &wanted("movie:3", "Planet Wissen", false))
+                .await
+                .unwrap();
+        }
+        assert_eq!(mock.requests(), 7);
+        let data: String = db
+            .lock()
+            .unwrap()
+            .query_row("SELECT data FROM tmdb WHERE key = 'movie:3'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let recs = recommendations(&serde_json::from_str(&data).unwrap());
+        assert_eq!(
+            recs[0],
+            (
+                "Die Reise nach München".into(),
+                "The Journey to Munich".into(),
+                Some(2019)
+            )
+        );
+        assert_eq!(recs.len(), 3);
     }
 
     #[test]
