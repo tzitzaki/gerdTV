@@ -568,11 +568,6 @@ class Devices {
     }
   }
 
-  /// Whether [peer] is reached through the relay right now: each command there costs the host two mailboxes for
-  /// 10 minutes (core relay.rs, 256 at most), so the remote asks less often.
-  bool viaRelay(PeerInfo peer) =>
-      _relayUntil[peer.device.id]?.isAfter(clock()) ?? false;
-
   /// The pairing screen opens: listen (and announce), with a fresh code; returns the QR's text.
   Future<String> startPairing() async {
     final l = await _listen();

@@ -180,12 +180,8 @@ class RemoteSheet extends StatefulWidget {
   final String? device;
 
   /// How often the sheet asks for the status while open, and how long after a press (the answer to a press is the
-  /// state before it).
+  /// state before it). The same through the relay: the host drops a session's mailboxes once they're read (relay.rs).
   static const pollEvery = Duration(seconds: 3);
-
-  /// Through the relay every question costs the host two mailboxes for 10 minutes (256 at most): it asks seldom
-  /// then, and not after a press.
-  static const pollEveryRelayed = Duration(seconds: 30);
   static const afterPress = Duration(milliseconds: 700);
 
   @override
@@ -211,11 +207,7 @@ class _RemoteSheetState extends State<RemoteSheet> {
     unawaited(_send(const {'c': 'status'}));
     // Once a second the bar moves on; every third one the target is asked again.
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      final peer = _peer;
-      final every = peer != null && widget.session.devices.viaRelay(peer)
-          ? RemoteSheet.pollEveryRelayed
-          : RemoteSheet.pollEvery;
-      if (++_ticks % every.inSeconds == 0) {
+      if (++_ticks % RemoteSheet.pollEvery.inSeconds == 0) {
         unawaited(_send(const {'c': 'status'}));
       } else if (_status?.playing ?? false) {
         setState(() {});
@@ -244,12 +236,10 @@ class _RemoteSheetState extends State<RemoteSheet> {
       // A light tick per press on phones; a no-op elsewhere.
       unawaited(HapticFeedback.selectionClick());
       _after?.cancel();
-      if (!widget.session.devices.viaRelay(peer)) {
-        _after = Timer(
-          RemoteSheet.afterPress,
-          () => unawaited(_send(const {'c': 'status'})),
-        );
-      }
+      _after = Timer(
+        RemoteSheet.afterPress,
+        () => unawaited(_send(const {'c': 'status'})),
+      );
     }
     try {
       final st = await widget.session.devices.remote(peer, command);
