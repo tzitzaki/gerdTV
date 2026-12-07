@@ -16,7 +16,8 @@
 //!
 //! Abuse limits (the front is public and pairing is unauthenticated until SPAKE2 is done): at most [MAX_BOXES]
 //! boxes, [MAX_QUEUE] messages per box, [MAX_BYTES] in all, a message at most pairing's largest frame, and a box
-//! untouched for [BOX_TTL] is dropped. A full host answers 503 and the devices report it.
+//! untouched for [BOX_TTL] is dropped. A box read empty is dropped at once, so only unread messages hold a slot
+//! (a phone as remote opens a session per press). A full host answers 503 and the devices report it.
 //! Debugging: "the relay answered HTTP 503" = the host's limits are reached (or someone floods it); a pairing that
 //! waits and then times out usually means the other device isn't polling: it has no relay address, or another one.
 
@@ -27,7 +28,7 @@ use tokio::sync::Notify;
 
 /// How long the host holds a `GET` open waiting for a message (below the tunnel's own limit of 100 s).
 pub const POLL_WAIT: Duration = Duration::from_secs(25);
-/// A box nobody touched for this long is dropped (a code works 10 minutes; a session's steps are much faster).
+/// A box nobody read empty for this long is dropped (a code works 10 minutes; a session's steps are much faster).
 pub const BOX_TTL: Duration = Duration::from_secs(10 * 60);
 pub const MAX_BOXES: usize = 256;
 pub const MAX_QUEUE: usize = 16;
@@ -118,6 +119,12 @@ impl Mailboxes {
                 if let Some(b) = boxes.get_mut(key) {
                     b.touched = Instant::now();
                     if let Some(m) = b.queue.pop_front() {
+                        // Read empty: the box goes now, not after BOX_TTL. A session's frames are all read
+                        // when it ends well (only a failure's close frame waits for the TTL), so a finished
+                        // session holds no slot; the next post simply makes the box again.
+                        if b.queue.is_empty() {
+                            boxes.remove(key);
+                        }
                         return Ok(Some(m));
                     }
                 }
@@ -308,5 +315,21 @@ mod tests {
             m.post("bell/fedcba9876543210", vec![0; MAX_MESSAGE + 1]),
             Err(Refused::Full)
         );
+
+        // A box read empty is gone at once, not after BOX_TTL: finished sessions (a remote's every press is one)
+        // don't hold the host's slots. Here twice as many sessions as boxes, one after the other.
+        for i in 0..2 * MAX_BOXES {
+            let key = format!("s/{i:016x}/c");
+            m.post(&key, b"frame".to_vec()).unwrap();
+            assert_eq!(
+                m.poll(&key, Duration::ZERO).await,
+                Ok(Some(b"frame".to_vec()))
+            );
+        }
+        // Unread boxes still count against the limit (with the doorbell above, which still holds its queue).
+        for i in 0..MAX_BOXES - 1 {
+            m.post(&format!("s/{i:016x}/l"), vec![0]).unwrap();
+        }
+        assert_eq!(m.post("s/ffffffffffffffff/l", vec![0]), Err(Refused::Full));
     }
 }
