@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261206.96: a phone steers another paired app (buttons, D-pad, system volume, Play on…); Mac menu what's-on stays current; rows drag by mouse.
+- Version 1.261207.97: the host drops relay mailboxes once read, so a phone as remote asks every 3 s through the relay too (needs the host's nightly update).
 - Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
@@ -31,8 +31,8 @@
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
 
 ## Things to watch
-- Flaky under other sessions' load: the macOS journey after the player (#79, #81) and swap_macos_test's 60 s timeout; the bench now re-checks with a control.
-- Host memory: web sessions and relay mailboxes (256 boxes, 96 MiB, 10 min; full = 503) end with a restart; a new link or pairing starts over.
+- Flaky: the macOS journey crashes after the player (#79, #81, #96); the next red log shows the crashed thread: fix from it; swap_macos_test's 60 s timeout.
+- Host memory: web sessions and relay mailboxes (256 unread boxes, 96 MiB, 10 min; full = 503) end with a restart; a new link or pairing starts over.
 - The host hands browsers the provider's tokenised redirect; if the provider binds it to the host's IP, the page retries the plain address.
 - oxicast is pre-1.0, pinned exactly; Cast is checked by hand (no fake receiver); its live fallback serves local HLS on the network address (token, CORS).
 - Recordings and casting each take a provider connection; the account's limit decides what still plays (recordings win after a notice).
@@ -42,7 +42,7 @@
 - Player gestures use media_kit's own: no seek swipe on live channels (timeshift keeps its bar); the volume swipe sets mpv's volume, not the system's.
 - Guide import and catalogue sync: ~5,000-row steps outside the lock; lists may show a half-updated catalogue for seconds, a failed sync keeps its rows.
 - Mac menu bar: channel subtitles need macOS 14.4 (older: a tooltip).
-- Remote: Play on… needs the same account open on both; iPads/iPhones as target move gerdTV's volume; each relayed command holds 2 host mailboxes 10 min.
+- Remote: Play on… needs the same account open on both; iPads/iPhones as target move gerdTV's volume; a host before 1.261207 fills up in ~6 min of relayed use.
 - Guide names are judged by country code; a provider without codes in its names falls back to the sources' order.
 - Apple's player: a channel starts after three local HLS segments (~6 s, slower zapping); German public channels' segments start on recovery points (open GOP).
 - Background PiP switches mpv to software rendering and decoding: a short freeze on leaving and returning; 4K HEVC may stutter there.
