@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261207.97: the host drops relay mailboxes once read, so a phone as remote asks every 3 s through the relay too (needs the host's nightly update).
+- Version 1.261207.98: TV's Right from the menu enters a section showing search results again; watch for NaN tile rects in a TV screen check miss.
 - Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
 - media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
