@@ -298,7 +298,8 @@ class _ShellState extends State<Shell> {
             ),
           )
         : null,
-    child: Focus(focusNode: _contentFocus, child: child),
+    bodyFocus: _contentFocus,
+    child: child,
   );
 
   /// Beside the search field: on TV the list/guide switch, with the lists Surprise me and the groups' sort, and

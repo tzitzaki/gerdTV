@@ -127,6 +127,22 @@ class _Library extends Fake implements Library {
     ];
   }
 
+  /// A search finds one movie (the TV search's results replace the rows).
+  @override
+  Future<SearchPage> search({
+    required BigInt seq,
+    required String query,
+    required List<ItemKind> kinds,
+    String? category,
+    required int limit,
+    required int offset,
+  }) async => SearchPage(
+    seq: seq,
+    hits: offset > 0 ? const [] : [_item('movie:9', ItemKind.movie)],
+    counts: const [],
+    groups: const [],
+  );
+
   @override
   Future<List<ItemInfo>> recentlyAdded({
     required ItemKind kind,
@@ -250,6 +266,17 @@ void main() {
     await reach(find.byKey(const Key('item.movie:7')));
     await reach(find.text('Group'));
     await reach(find.byKey(const Key('item.live:1')));
+    // With a query the results stand in for the rows, and Right from the menu goes into them (it did nothing: the
+    // shell looked for the section's first control under the rows' focus node, which the results had replaced).
+    await tester.enterText(find.byKey(const Key('search.movies')), 'film');
+    await tester.pumpAndSettle();
+    expect(rows, findsNothing);
+    await tester.binding.handlePopRoute(); // the remote's Back: to the menu
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('tv.menu'))), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('item.movie:9'))), isTrue);
   });
 
   testWidgets('Down on the last row stays in the list, Left goes to the menu', (

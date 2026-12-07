@@ -63,6 +63,7 @@ class SectionSearch extends StatefulWidget {
     required this.controller,
     required this.child,
     this.focus,
+    this.bodyFocus,
     this.group,
     this.startInGroup = true,
     this.onJump,
@@ -75,6 +76,10 @@ class SectionSearch extends StatefulWidget {
   /// Owned by the caller, so a section keeps its query while another one is shown (until cleared).
   final TextEditingController controller;
   final FocusNode? focus;
+
+  /// Around what shows under the field: [child], the recent searches or the results. The shell enters the section
+  /// there from TV's menu (Shell._firstControl); around [child] alone it was gone, with it, once results showed.
+  final FocusNode? bodyFocus;
 
   /// The group the chips can limit the search to (inside a group, or the guide's shown group).
   final CategoryInfo? group;
@@ -394,6 +399,12 @@ class _SectionSearchState extends State<SectionSearch> {
         ),
       ),
     );
+    final body = q.isEmpty
+        ? (_recent.isEmpty ? widget.child : _recentList(l10n))
+        : ListenableBuilder(
+            listenable: _model,
+            builder: (context, _) => _itemResults(l10n),
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       // The field on top, or at the bottom for one-hand use (searchAndBody).
@@ -424,12 +435,11 @@ class _SectionSearchState extends State<SectionSearch> {
               ),
           ],
         ),
-        body: q.isEmpty
-            ? (_recent.isEmpty ? widget.child : _recentList(l10n))
-            : ListenableBuilder(
-                listenable: _model,
-                builder: (context, _) => _itemResults(l10n),
-              ),
+        body: switch (widget.bodyFocus) {
+          final f? => Focus(focusNode: f, child: body),
+          // No node of its own: a Focus without one would be a Tab stop.
+          null => body,
+        },
       ),
     );
   }
