@@ -236,10 +236,6 @@ class _RemoteSheetState extends State<RemoteSheet> {
       // A light tick per press on phones; a no-op elsewhere.
       unawaited(HapticFeedback.selectionClick());
       _after?.cancel();
-      _after = Timer(
-        RemoteSheet.afterPress,
-        () => unawaited(_send(const {'c': 'status'})),
-      );
     }
     try {
       final st = await widget.session.devices.remote(peer, command);
@@ -248,6 +244,16 @@ class _RemoteSheetState extends State<RemoteSheet> {
           _status = st;
           _failed = false;
         });
+      }
+      // A press answers with the state before it: ask again shortly after it arrived (not after it was sent: through
+      // the relay a press takes longer than afterPress, and the question would overtake it).
+      if (!asks && mounted) {
+        _after
+            ?.cancel(); // presses in a row: one question after the last answer
+        _after = Timer(
+          RemoteSheet.afterPress,
+          () => unawaited(_send(const {'c': 'status'})),
+        );
       }
     } catch (_) {
       if (mounted && peer.device.id == _id) setState(() => _failed = true);

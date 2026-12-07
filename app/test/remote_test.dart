@@ -26,6 +26,9 @@ class _RemoteCore extends FakeCore {
   bool lan = true;
   String? fails;
 
+  /// How long a press (anything but a status question) takes to answer, e.g. through the relay.
+  Duration slow = Duration.zero;
+
   @override
   Future<RemoteAnswer> crateApiPairingPairRemote({
     required String addr,
@@ -39,6 +42,7 @@ class _RemoteCore extends FakeCore {
     commands.add(command);
     final f = fails;
     if (f != null) throw f;
+    if (command != '{"c":"status"}') await Future<void>.delayed(slow);
     return RemoteAnswer(
       status: jsonEncode({
         'title': 'News',
@@ -252,6 +256,24 @@ void main() {
         '{"c":"key","key":"down"}',
         '{"c":"status"}',
       ]);
+
+      // A slow press (through the relay): the question comes after its answer, not overtaking it. Starts right
+      // after a periodic question, so the next one is pollEvery away.
+      core.slow = const Duration(seconds: 1);
+      core.commands.clear();
+      while (core.commands.isEmpty) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      core.commands.clear();
+      await tester.tap(find.byKey(const Key('remote.toggle')));
+      await tester.pump(RemoteSheet.afterPress);
+      expect(core.commands, [
+        '{"c":"toggle"}',
+      ], reason: 'not before the press answered');
+      await tester.pump(core.slow - RemoteSheet.afterPress);
+      await tester.pump(RemoteSheet.afterPress);
+      expect(core.commands, ['{"c":"toggle"}', '{"c":"status"}']);
+      core.slow = Duration.zero;
       Navigator.of(tester.element(find.text('News'))).pop();
       await tester.pumpAndSettle();
 
