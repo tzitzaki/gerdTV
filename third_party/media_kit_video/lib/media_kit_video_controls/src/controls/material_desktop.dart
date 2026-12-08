@@ -76,6 +76,10 @@ class MaterialDesktopVideoControlsThemeData {
   /// Whether the controls are initially visible.
   final bool visibleOnMount;
 
+  /// gerdTV: the controls show and stay while true (the user paused: where it stands and how to go on stay in view,
+  /// as in streaming apps); once false they hide after [controlsHoverDuration] as after a tap or hover.
+  final bool holdVisible;
+
   // GENERIC
 
   /// Padding around the controls.
@@ -189,6 +193,7 @@ class MaterialDesktopVideoControlsThemeData {
     this.modifyVolumeOnScroll = true,
     this.keyboardShortcuts,
     this.visibleOnMount = false,
+    this.holdVisible = false,
     this.hideMouseOnControlsRemoval = false,
     this.padding,
     this.controlsHoverDuration = const Duration(seconds: 3),
@@ -240,6 +245,7 @@ class MaterialDesktopVideoControlsThemeData {
     bool? modifyVolumeOnScroll,
     Map<ShortcutActivator, VoidCallback>? keyboardShortcuts,
     bool? visibleOnMount,
+    bool? holdVisible,
     bool? hideMouseOnControlsRemoval,
     Duration? controlsHoverDuration,
     Duration? controlsTransitionDuration,
@@ -283,6 +289,7 @@ class MaterialDesktopVideoControlsThemeData {
       modifyVolumeOnScroll: modifyVolumeOnScroll ?? this.modifyVolumeOnScroll,
       keyboardShortcuts: keyboardShortcuts ?? this.keyboardShortcuts,
       visibleOnMount: visibleOnMount ?? this.visibleOnMount,
+      holdVisible: holdVisible ?? this.holdVisible,
       hideMouseOnControlsRemoval:
           hideMouseOnControlsRemoval ?? this.hideMouseOnControlsRemoval,
       controlsHoverDuration:
@@ -377,6 +384,32 @@ class _MaterialDesktopVideoControlsState
   late bool mount;
   late bool visible;
 
+  /// gerdTV: [MaterialDesktopVideoControlsThemeData.holdVisible] as last seen by build (see [_followHold]).
+  bool _held = false;
+
+  /// gerdTV: follows the theme's holdVisible at every build (the controls are rebuilt with the screen; the theme
+  /// itself may not notify): shows them when it turns on, hides them a while after it turns off. The hide timers
+  /// below keep them up while it is on.
+  void _followHold() {
+    final hold = _theme(context).holdVisible;
+    if (hold == _held) return;
+    _held = hold;
+    _timer?.cancel();
+    if (hold) {
+      mount = true;
+      visible = true;
+      return;
+    }
+    _timer = Timer(_theme(context).controlsHoverDuration, () {
+      if (mounted && !_held) {
+        setState(() {
+          visible = false;
+        });
+        unshiftSubtitle();
+      }
+    });
+  }
+
   Timer? _timer;
 
   late /* private */ var playlist = controller(context).player.state.playlist;
@@ -432,7 +465,7 @@ class _MaterialDesktopVideoControlsState
           () {
             if (mounted) {
               setState(() {
-                visible = false;
+                visible = _held;
               });
               unshiftSubtitle();
             }
@@ -482,7 +515,7 @@ class _MaterialDesktopVideoControlsState
     _timer = Timer(_theme(context).controlsHoverDuration, () {
       if (mounted) {
         setState(() {
-          visible = false;
+          visible = _held;
         });
         unshiftSubtitle();
       }
@@ -499,7 +532,7 @@ class _MaterialDesktopVideoControlsState
     _timer = Timer(_theme(context).controlsHoverDuration, () {
       if (mounted) {
         setState(() {
-          visible = false;
+          visible = _held;
         });
         unshiftSubtitle();
       }
@@ -508,7 +541,7 @@ class _MaterialDesktopVideoControlsState
 
   void onExit() {
     setState(() {
-      visible = false;
+      visible = _held;
     });
     unshiftSubtitle();
     _timer?.cancel();
@@ -516,6 +549,7 @@ class _MaterialDesktopVideoControlsState
 
   @override
   Widget build(BuildContext context) {
+    _followHold(); // gerdTV
     return Theme(
       data: Theme.of(context).copyWith(
         focusColor: const Color(0x00000000),
@@ -781,7 +815,7 @@ class _MaterialDesktopVideoControlsState
                                                 () {
                                                   if (mounted) {
                                                     setState(() {
-                                                      visible = false;
+                                                      visible = _held;
                                                     });
                                                     unshiftSubtitle();
                                                   }

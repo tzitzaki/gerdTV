@@ -116,9 +116,8 @@ Future<void> showProgrammeSheet(
                 if (p.category.isNotEmpty)
                   Text(p.category, style: text.bodySmall),
                 const SizedBox(height: Tokens.space * 2),
-                Wrap(
-                  spacing: Tokens.space,
-                  runSpacing: Tokens.space,
+                // On the thumb's side, Watch nearest it (ButtonRow, one-hand use).
+                ButtonRow(
                   children: [
                     if (past && archive)
                       FilledButton.icon(

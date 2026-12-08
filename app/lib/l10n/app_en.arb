@@ -387,7 +387,9 @@
       }
     }
   },
+  "playbackSpeed": "Playback speed",
   "playerAudio": "Audio",
+  "playerBack10": "Back 10 s",
   "playerBackAgain": "Back again: the channel before",
   "playerChannels": "Channels",
   "playerEngine": "gerdTV player version",
@@ -395,8 +397,10 @@
   "playerEngineGerdtvHint": "gerdTV's own build with newer mpv and FFmpeg.",
   "playerEngineStandard": "Standard",
   "playerEngineStandardHint": "The proven version.",
+  "playerForward10": "Forward 10 s",
   "playerGestures": "Player gestures",
-  "playerGesturesHint": "Swipe sideways or double-tap to seek in movies and episodes; swipe up or down on the right to change the volume.",
+  "playerGesturesHint": "Swipe sideways or double-tap to seek in movies and episodes (double-tap in paused live TV too); swipe up or down on the right to change the volume.",
+  "playerLiveBadge": "LIVE",
   "playerMore": "More",
   "playerNext": "Next: {title}",
   "@playerNext": {
@@ -717,6 +721,24 @@
     }
   },
   "simklOwnAppHint": "Simkl needs your own Simkl app (no client ID ships with gerdTV): on simkl.com/settings/developer create one of the type TV and devices; enter its client ID here.",
+  "sleepTimer": "Sleep timer",
+  "sleepTimerLeft": "Stops in {minutes} min",
+  "@sleepTimerLeft": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "sleepTimerMinutes": "{minutes} min",
+  "@sleepTimerMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "sleepTimerOff": "Off",
   "sortAdded": "Recently added",
   "sortNameAsc": "Name A–Z",
   "sortNameDesc": "Name Z–A",

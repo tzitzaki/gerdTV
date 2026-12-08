@@ -656,7 +656,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             keywords: l10n.settingsKeywordsTheme,
             build: (_) => _ThemeSettings(session: session),
           ),
-          if (isPhone(context))
+          // Shown wherever the hand matters ([Reach.handheld]), a phone held sideways too.
+          if (Reach.handheld(context))
             SettingsEntry(
               id: 'oneHand',
               section: l10n.oneHand,
