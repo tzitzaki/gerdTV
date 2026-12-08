@@ -20,18 +20,6 @@ import 'package:gerdtv/src/rust/api/playback.dart';
 
 import 'support.dart';
 
-const faultServer = String.fromEnvironment('GERDTV_FAULT_SERVER');
-
-/// How many times the live TS stream was requested (from the fault server's /_stats).
-Future<int> liveRequests() async {
-  final client = HttpClient();
-  final res = await (await client.getUrl(Uri.parse('$faultServer/_stats')))
-      .close();
-  final body = await res.transform(const SystemEncoding().decoder).join();
-  client.close();
-  return int.parse(RegExp(r'live_ts=(\d+)').firstMatch(body)!.group(1)!);
-}
-
 /// Playback advances for 3 s. Adds up only forward steps: the test clip loops every 10 s and restarts its
 /// timestamps, which older mpv builds (macOS/iOS) report as the position jumping back.
 Future<void> playsOn(Player player, String phase) async {
@@ -120,7 +108,7 @@ void main() {
         if (DateTime.now().isAfter(end)) fail('no playback');
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
-      final requests = await liveRequests();
+      final requests = await faultStat('live_ts');
       final normal = mini.size;
       final normalContent = await settledContent();
 
@@ -168,7 +156,7 @@ void main() {
       await playsOn(player, 'after leaving mini mode');
 
       expect(
-        await liveRequests(),
+        await faultStat('live_ts'),
         requests,
         reason: 'the stream must not be reopened',
       );

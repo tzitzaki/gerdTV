@@ -112,10 +112,14 @@ class _ShellState extends State<Shell> {
   void _enterSection([FocusNode? from, int tries = 30]) {
     from ??= FocusManager.instance.primaryFocus;
     if (!mounted || FocusManager.instance.primaryFocus != from) return;
-    final target = _page == ShellPage.tv
-        ? (_entry.context != null ? _entry : null)
-        : _firstControl();
-    if (target != null) return target.requestFocus();
+    if (_page == ShellPage.tv) {
+      // Only focused: its node can keep the context of a picker built away, and revealing it looks up that context's
+      // ancestors, which threw (a detached node keeps its context).
+      if (_entry.context != null) return _entry.requestFocus();
+    } else if (_firstControl() case final target?) {
+      // Scrolled fully into view too (a tile in view can still lie half under the search field).
+      return revealFocus(target);
+    }
     if (tries == 0) return;
     Future<void>.delayed(
       const Duration(milliseconds: 100),
@@ -125,16 +129,25 @@ class _ShellState extends State<Shell> {
 
   /// The section's first control in reading order (the descendants' own order is when each was built: a tile added
   /// later, like Now playing, would come last): below the search bar where there is one ([_contentFocus]), text
-  /// fields left out (Settings' search).
+  /// fields left out (Settings' search). Only one in view counts while there is one: a scrolled list keeps rows built
+  /// above its view (its cache), and those came first, so Right from the menu went out of sight.
   FocusNode? _firstControl() {
     final root = _contentFocus.context != null ? _contentFocus : _sectionFocus;
-    final nodes = root.traversalDescendants.where(
-      (n) =>
-          n.canRequestFocus &&
-          n.context?.findAncestorWidgetOfExactType<EditableText>() == null,
-    );
+    final nodes = root.traversalDescendants
+        .where(
+          (n) =>
+              n.canRequestFocus &&
+              n.context?.findAncestorWidgetOfExactType<EditableText>() == null,
+        )
+        .toList();
     if (nodes.isEmpty) return null;
-    return ReadingOrderTraversalPolicy().sortDescendants(nodes, root).first;
+    final inView = [
+      for (final n in nodes)
+        if (n.rect.overlaps(root.rect)) n,
+    ];
+    return ReadingOrderTraversalPolicy()
+        .sortDescendants(inView.isEmpty ? nodes : inView, root)
+        .first;
   }
 
   /// When Back on the menu last asked "press again" (Android); a second Back within [exitBackWindow] closes the app.
