@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261208.99: the player has the streaming apps' controls, speed and a sleep timer; buttons sit on the thumb's side on phones, sideways too.
+- Version 1.261208.101: phones show the now-playing bar on top; the player's top row has Cast, Play on and picture-in-picture, with scrims and round buttons.
 - Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
 - media_kit_video is vendored in third_party/ (Apple's libmpv lookup, the player controls' patches: third_party/README.md); Apple libs from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
