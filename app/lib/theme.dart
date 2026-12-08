@@ -327,6 +327,10 @@ class Reach extends InheritedWidget {
   static bool rightThumb(BuildContext context) =>
       handheld(context) && !(_of(context)?.leftHand ?? false);
 
+  /// A phone held in the left hand: the player's bottom row is mirrored (player_screen.dart `_bottomArea`).
+  static bool leftThumb(BuildContext context) =>
+      handheld(context) && (_of(context)?.leftHand ?? false);
+
   /// A phone with the search field at the bottom ([searchAndBody]).
   static bool searchAtBottom(BuildContext context) =>
       isPhone(context) && (_of(context)?.searchBottom ?? false);

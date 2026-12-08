@@ -52,8 +52,8 @@ const playerGesturesSetting = 'player_gestures';
 const bufferReadoutSetting = 'player_buffer_readout';
 
 /// The player gestures on touch screens (owner decision; media_kit's own, so they work in fullscreen too):
-/// - movies and episodes: a horizontal swipe seeks (the further, the more), a double tap on the left or right third
-///   skips 10 s;
+/// - movies and episodes: a horizontal swipe seeks (the further, the more); with timeshift too ([shiftable]): a
+///   double tap on the left or right third skips 10 s, through [onSeek] (the back buffer has its own edges);
 /// - everything: a vertical swipe on the right half sets the player's volume (mpv's 0–100 %, not the system's: iOS has
 ///   no public API for that), one on the left half the screen's brightness (owner decision; PlatformBridge, put back
 ///   when the player closes).
@@ -63,6 +63,8 @@ MaterialVideoControlsThemeData withGestures(
   MaterialVideoControlsThemeData base, {
   required bool enabled,
   required bool vod,
+  required bool shiftable,
+  required ValueChanged<Duration> onSeek,
   required double volume,
   required ValueChanged<double> onVolume,
   required double brightness,
@@ -70,7 +72,8 @@ MaterialVideoControlsThemeData withGestures(
   required VoidCallback onBrightnessReset,
 }) => base.copyWith(
   seekGesture: enabled && vod,
-  seekOnDoubleTap: enabled && vod,
+  seekOnDoubleTap: enabled && (vod || shiftable),
+  onDoubleTapSeek: onSeek,
   volumeGesture: enabled,
   brightnessGesture: enabled,
   initialVolume: volume.clamp(0.0, 1.0),
@@ -763,20 +766,30 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       },
                     ),
                     if (lib.hasChannelBuffer(key: key))
-                      TextButton(
-                        key: const Key('buffer.default'),
-                        onPressed: () {
-                          lib.setChannelBuffer(
-                            key: key,
-                            preset: null,
-                            customSeconds: 0,
-                          );
-                          final d = lib.bufferFor(key: key);
-                          widget.session.applyBuffer(d.preset, d.seconds);
-                          setSheet(() {});
-                        },
-                        child: Text(
-                          '${l10n.bufferUseDefault} (${presetLabel(l10n, lib.bufferFor(key: key))})',
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Tokens.space * 2,
+                        ),
+                        // On the thumb's side (one-hand use).
+                        child: ButtonRow(
+                          children: [
+                            TextButton(
+                              key: const Key('buffer.default'),
+                              onPressed: () {
+                                lib.setChannelBuffer(
+                                  key: key,
+                                  preset: null,
+                                  customSeconds: 0,
+                                );
+                                final d = lib.bufferFor(key: key);
+                                widget.session.applyBuffer(d.preset, d.seconds);
+                                setSheet(() {});
+                              },
+                              child: Text(
+                                '${l10n.bufferUseDefault} (${presetLabel(l10n, lib.bufferFor(key: key))})',
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     // Below the channel's buffer, which the sheet is named after (the Mac's small window shows it first;
@@ -870,34 +883,34 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   /// media_kit's desktop controls without their Up/Down (volume) and Esc, which switch channels and leave here.
-  /// With timeshift, our seek bar over the back buffer replaces theirs (a live stream has no duration to show).
+  /// The bottom area is ours ([_bottomArea]): the seek bar over the whole width, then transport at the left and the
+  /// utilities at the right, as desktop players have it (no centre buttons: a click on the picture pauses).
   MaterialDesktopVideoControlsThemeData get _desktopControls {
     final p = widget.session.player;
     void seek(int secs) => _shiftable
         ? _shift(secs.toDouble())
         : p.seek(p.state.position + Duration(seconds: secs));
+    final accent = Theme.of(context).colorScheme.primary;
     return MaterialDesktopVideoControlsThemeData(
       bufferingIndicatorBuilder: _noSpinner,
-      displaySeekBar: !_shiftable,
-      bottomButtonBar: _shiftable
-          ? [
-              _pauseButton(desktop: true),
-              _stopButton(desktop: true),
-              Expanded(child: _timeshiftBar()),
-              const MaterialDesktopVolumeButton(),
-              const MaterialDesktopFullscreenButton(),
-            ]
-          // media_kit's default bar plus Stop.
-          : [
-              const MaterialDesktopSkipPreviousButton(),
-              const MaterialDesktopPlayOrPauseButton(),
-              _stopButton(desktop: true),
-              const MaterialDesktopSkipNextButton(),
-              const MaterialDesktopVolumeButton(),
-              const MaterialDesktopPositionIndicator(),
-              const Spacer(),
-              const MaterialDesktopFullscreenButton(),
+      displaySeekBar: false,
+      buttonBarHeight: _barHeight + (_seekable ? _seekRowHeight : 0),
+      seekBarPositionColor: accent,
+      seekBarThumbColor: accent,
+      seekBarMargin: EdgeInsets.zero,
+      bottomButtonBar: [
+        _bottomArea(
+          desktop: true,
+          transport: [
+            _pauseButton(desktop: true),
+            if (_seekable) ...[
+              _skipButton(desktop: true, secs: -10),
+              _skipButton(desktop: true, secs: 10),
             ],
+            const MaterialDesktopVolumeButton(),
+          ],
+        ),
+      ],
       keyboardShortcuts: {
         // Ours, not media_kit's playOrPause: only a pause by the user moves timeshift off live (media_kit reports
         // "not playing" at every stream start too), and the watchdog must know a pause isn't a stall.
@@ -912,45 +925,128 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
-  /// Phone and TV controls, the same change, plus the player gestures (Settings → Playback).
+  /// Phone and tablet controls (owner decision: the streaming apps' layout): play/pause big in the centre between
+  /// −10 s and +10 s, the bottom area as on desktop ([_bottomArea]), plus the player gestures (Settings → Playback).
   MaterialVideoControlsThemeData get _mobileControls {
     final p = widget.session.player;
+    final accent = Theme.of(context).colorScheme.primary;
     return withGestures(
-      _shiftable
-          ? MaterialVideoControlsThemeData(
-              bufferingIndicatorBuilder: _noSpinner,
-              displaySeekBar: false,
-              // Play/pause and Stop sit at the bottom left, as on desktop (phones: at the right, thumbRow); media_kit
-              // hides the centre while buffering.
-              primaryButtonBar: const [],
-              bottomButtonBar: thumbRow(context, [
-                _pauseButton(desktop: false),
-                _stopButton(desktop: false),
-                ..._phoneButtons(),
-                Expanded(child: _timeshiftBar()),
-                const MaterialFullscreenButton(),
-              ]),
-            )
-          : MaterialVideoControlsThemeData(
-              bufferingIndicatorBuilder: _noSpinner,
-              primaryButtonBar: const [],
-              bottomButtonBar: thumbRow(context, [
-                const MaterialPlayOrPauseButton(),
-                _stopButton(desktop: false),
-                ..._phoneButtons(),
-                const MaterialPositionIndicator(),
-                const Spacer(),
-                const MaterialFullscreenButton(),
-              ]),
-            ),
+      MaterialVideoControlsThemeData(
+        bufferingIndicatorBuilder: _noSpinner,
+        displaySeekBar: false,
+        buttonBarHeight: _barHeight + (_seekable ? _seekRowHeight : 0),
+        seekBarPositionColor: accent,
+        seekBarThumbColor: accent,
+        seekBarMargin: EdgeInsets.zero,
+        // The vendored media_kit keeps this bar while buffering (third_party/README.md).
+        primaryButtonBar: [
+          if (_seekable) _skipButton(desktop: false, secs: -10),
+          const SizedBox(width: Tokens.space * 5),
+          _pauseButton(desktop: false, size: 56),
+          const SizedBox(width: Tokens.space * 5),
+          if (_seekable) _skipButton(desktop: false, secs: 10),
+        ],
+        bottomButtonBar: [_bottomArea(desktop: false, transport: const [])],
+      ),
       enabled:
           widget.session.library?.setting(key: playerGesturesSetting) != 'off',
       vod: _current.kind != ItemKind.live,
+      shiftable: _shiftable,
+      onSeek: (delta) => _seekBy(delta.inSeconds),
       volume: p.state.volume / 100,
       onVolume: (v) => p.setVolume(v * 100),
       brightness: _brightness,
       onBrightness: PlatformBridge.setBrightness,
       onBrightnessReset: PlatformBridge.resetBrightness,
+    );
+  }
+
+  /// The button row's height, and the seek row's above it (media_kit's seek bar is that tall).
+  static const _barHeight = 56.0, _seekRowHeight = 36.0;
+
+  /// A movie, an episode or a channel with timeshift: something to seek in.
+  bool get _seekable => _shiftable || _current.kind != ItemKind.live;
+
+  /// The bottom of the player, the same on every touch and mouse player: the seek bar over the whole width (a movie's
+  /// or the back buffer's), below it [transport] (desktop: play/pause, ±10 s, volume), where it stands (a movie's time,
+  /// LIVE, or how far behind with Go live) and at the other side audio and subtitles, the tune sheet, Stop and
+  /// fullscreen. A phone held in the left hand ([Reach.leftThumb]) gets the row mirrored, the utilities at its thumb.
+  /// Debugging: a button missing here is usually one whose condition (_seekable, _hasTracks) was false at build.
+  Widget _bottomArea({required bool desktop, required List<Widget> transport}) {
+    final row = [
+      ...transport,
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Tokens.space),
+        child: _whereLabel(desktop: desktop),
+      ),
+      const Spacer(),
+      ..._utilityButtons(desktop: desktop),
+    ];
+    final mirrored = Reach.leftThumb(context);
+    return Expanded(
+      child: Column(
+        children: [
+          if (_seekable)
+            SizedBox(
+              height: _seekRowHeight,
+              child: _shiftable
+                  ? _timeshiftBar()
+                  : desktop
+                  ? const MaterialDesktopSeekBar()
+                  : const MaterialSeekBar(),
+            ),
+          SizedBox(
+            height: _barHeight,
+            child: Row(children: mirrored ? row.reversed.toList() : row),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// A movie's or episode's time; on a live channel LIVE, or with timeshift behind live how far and Go live.
+  Widget _whereLabel({required bool desktop}) {
+    if (_current.kind != ItemKind.live) {
+      return desktop
+          ? const MaterialDesktopPositionIndicator()
+          : const MaterialPositionIndicator();
+    }
+    final l10n = AppLocalizations.of(context);
+    final behind = _shiftable
+        ? _liveEdge.behind(_position, DateTime.now(), slack: _slack)
+        : 0;
+    if (behind == 0) {
+      return Row(
+        key: const Key('player.liveBadge'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.circle, size: 10, color: Colors.red),
+          const SizedBox(width: Tokens.space),
+          Text(
+            l10n.playerLiveBadge,
+            style: Theme.of(context).textTheme.labelLarge
+                ?.copyWith(color: Colors.white),
+          ),
+        ],
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          behindLabel(behind),
+          key: const Key('player.behind'),
+          style: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(color: Colors.white),
+        ),
+        const SizedBox(width: Tokens.space),
+        FilledButton.tonalIcon(
+          key: const Key('player.live'),
+          onPressed: _goLive,
+          icon: const Icon(Icons.skip_next),
+          label: Text(l10n.goLive),
+        ),
+      ],
     );
   }
 
@@ -985,85 +1081,114 @@ class _PlayerScreenState extends State<PlayerScreen> {
     setState(() => _remote = _remote || (_paused && _remoteKeys && !_panel));
   }
 
-  /// Play/pause in the controls while timeshift is on: ours (see the keyboard shortcuts above).
-  Widget _pauseButton({required bool desktop}) {
-    final icon = Icon(_paused ? Icons.play_arrow : Icons.pause);
-    return desktop
-        ? MaterialDesktopCustomButton(
-            key: const Key('player.pause'),
-            icon: icon,
-            onPressed: _togglePause,
-          )
-        : MaterialCustomButton(
-            key: const Key('player.pause'),
-            icon: icon,
-            onPressed: _togglePause,
-          );
+  /// One button of the player's bars, with its name as tooltip and for screen readers. In media_kit's fullscreen (a
+  /// route above this one) that route goes first when [leaveFullscreen]: a sheet would open under it, and the pop in
+  /// [_stop] would only leave fullscreen and keep the player open without a stream.
+  Widget _barButton({
+    required bool desktop,
+    required Key key,
+    required IconData icon,
+    required String label,
+    required VoidCallback onPressed,
+    double? size,
+    bool leaveFullscreen = false,
+  }) => Builder(
+    builder: (context) {
+      final i = Icon(icon, semanticLabel: label);
+      Future<void> press() async {
+        if (leaveFullscreen && isFullscreen(context)) {
+          await exitFullscreen(context);
+        }
+        onPressed();
+      }
+
+      return Tooltip(
+        message: label,
+        child: desktop
+            ? MaterialDesktopCustomButton(
+                key: key,
+                icon: i,
+                iconSize: size,
+                onPressed: press,
+              )
+            : MaterialCustomButton(
+                key: key,
+                icon: i,
+                iconSize: size,
+                onPressed: press,
+              ),
+      );
+    },
+  );
+
+  /// Play/pause: ours, not media_kit's (see the keyboard shortcuts above).
+  Widget _pauseButton({required bool desktop, double? size}) {
+    final l10n = AppLocalizations.of(context);
+    return _barButton(
+      desktop: desktop,
+      key: const Key('player.pause'),
+      icon: _paused ? Icons.play_arrow : Icons.pause,
+      label: _paused ? l10n.playerPlay : l10n.playerPause,
+      size: size,
+      onPressed: _togglePause,
+    );
   }
 
-  /// Phones (one-hand use): audio and subtitles (when the stream has any) and the tune sheet sit in the bottom bar
-  /// beside Stop, within thumb reach, instead of the top bar. Like Stop, they leave media_kit's fullscreen first, or
-  /// the sheet would open under its route.
-  List<Widget> _phoneButtons() {
-    if (!isPhone(context)) return const [];
+  /// −10 s or +10 s: in a movie, or inside timeshift's back buffer ([_seekBy], as the remote's keys).
+  Widget _skipButton({required bool desktop, required int secs}) {
     final l10n = AppLocalizations.of(context);
-    Widget button(Key key, IconData icon, String label, VoidCallback open) =>
-        Builder(
-          builder: (context) => MaterialCustomButton(
-            key: key,
-            icon: Icon(icon, semanticLabel: label),
-            onPressed: () async {
-              if (isFullscreen(context)) await exitFullscreen(context);
-              open();
-            },
-          ),
-        );
+    final back = secs < 0;
+    return _barButton(
+      desktop: desktop,
+      key: Key(back ? 'player.back10' : 'player.forward10'),
+      icon: back ? Icons.replay_10 : Icons.forward_10,
+      label: back ? l10n.playerBack10 : l10n.playerForward10,
+      size: desktop ? null : 36,
+      onPressed: () => _seekBy(secs),
+    );
+  }
+
+  /// The bottom row's utilities, in this order on every form factor: audio and subtitles (when the stream has any),
+  /// the tune sheet, Stop, fullscreen.
+  List<Widget> _utilityButtons({required bool desktop}) {
+    final l10n = AppLocalizations.of(context);
     final p = widget.session.player;
     return [
       StreamBuilder<Tracks>(
         stream: p.stream.tracks,
         initialData: p.state.tracks,
         builder: (context, snap) => _hasTracks(snap.data!)
-            ? button(
-                const Key('player.tracks'),
-                Icons.subtitles_outlined,
-                l10n.playerTracks,
-                _tracksSheet,
+            ? _barButton(
+                desktop: desktop,
+                key: const Key('player.tracks'),
+                icon: Icons.subtitles_outlined,
+                label: l10n.playerTracks,
+                onPressed: _tracksSheet,
+                leaveFullscreen: true,
               )
             : const SizedBox.shrink(),
       ),
-      button(
-        const Key('player.buffer'),
-        Icons.tune,
-        l10n.bufferThisChannel,
-        _bufferSheet,
+      _barButton(
+        desktop: desktop,
+        key: const Key('player.buffer'),
+        icon: Icons.tune,
+        label: l10n.playerMore,
+        onPressed: _bufferSheet,
+        leaveFullscreen: true,
       ),
+      _barButton(
+        desktop: desktop,
+        key: const Key('player.stop'),
+        icon: Icons.stop,
+        label: l10n.stop,
+        onPressed: _stop,
+        leaveFullscreen: true,
+      ),
+      desktop
+          ? const MaterialDesktopFullscreenButton()
+          : const MaterialFullscreenButton(),
     ];
   }
-
-  /// Stop beside play/pause in media_kit's bar. In its fullscreen (a route above this one) that route goes first, else
-  /// the pop in [_stop] would only leave fullscreen and keep the player open without a stream.
-  Widget _stopButton({required bool desktop}) => Builder(
-    builder: (context) {
-      const key = Key('player.stop');
-      final icon = Icon(
-        Icons.stop,
-        semanticLabel: AppLocalizations.of(context).stop,
-      );
-      Future<void> onPressed() async {
-        if (isFullscreen(context)) await exitFullscreen(context);
-        await _stop();
-      }
-
-      return desktop
-          ? MaterialDesktopCustomButton(
-              key: key,
-              icon: icon,
-              onPressed: onPressed,
-            )
-          : MaterialCustomButton(key: key, icon: icon, onPressed: onPressed);
-    },
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -1217,95 +1342,27 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 child: SafeArea(
                                   child: Padding(
                                     padding: const EdgeInsets.all(Tokens.space),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.end,
+                                    // Back and the title only: every control is in the bottom bar (_bottomArea).
+                                    child: Row(
                                       children: [
-                                        Row(
-                                          children: [
-                                            IconButton.filledTonal(
-                                              key: const Key('player.back'),
-                                              tooltip: l10n.back,
-                                              icon: const Icon(
-                                                Icons.arrow_back,
-                                              ),
-                                              onPressed: _back,
-                                            ),
-                                            const SizedBox(width: Tokens.space),
-                                            Expanded(
-                                              child: Text(
-                                                _current.name,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: Theme.of(context)
-                                                    .textTheme
-                                                    .titleMedium
-                                                    ?.copyWith(
-                                                      color: Colors.white,
-                                                    ),
-                                              ),
-                                            ),
-                                            if (!_narrow) ..._behindLive(l10n),
-                                            // Audio and subtitles (track_sheet.dart) and the tune sheet; phones have
-                                            // them in the bottom bar (_phoneButtons).
-                                            if (!isPhone(context)) ...[
-                                              StreamBuilder<Tracks>(
-                                                stream: widget
-                                                    .session
-                                                    .player
-                                                    .stream
-                                                    .tracks,
-                                                initialData: widget
-                                                    .session
-                                                    .player
-                                                    .state
-                                                    .tracks,
-                                                builder: (context, snap) {
-                                                  // mpv always has the delays to set.
-                                                  if (!_hasTracks(snap.data!)) {
-                                                    return const SizedBox.shrink();
-                                                  }
-                                                  return Padding(
-                                                    padding:
-                                                        const EdgeInsets.only(
-                                                          right: Tokens.space,
-                                                        ),
-                                                    child: IconButton.filledTonal(
-                                                      key: const Key(
-                                                        'player.tracks',
-                                                      ),
-                                                      tooltip:
-                                                          l10n.playerTracks,
-                                                      icon: const Icon(
-                                                        Icons
-                                                            .subtitles_outlined,
-                                                      ),
-                                                      onPressed: _tracksSheet,
-                                                    ),
-                                                  );
-                                                },
-                                              ),
-                                              IconButton.filledTonal(
-                                                key: const Key('player.buffer'),
-                                                tooltip: l10n.bufferThisChannel,
-                                                icon: const Icon(Icons.tune),
-                                                onPressed: _bufferSheet,
-                                              ),
-                                              const SizedBox(
-                                                width: Tokens.space,
-                                              ),
-                                            ],
-                                          ],
+                                        IconButton.filledTonal(
+                                          key: const Key('player.back'),
+                                          tooltip: l10n.back,
+                                          icon: const Icon(Icons.arrow_back),
+                                          onPressed: _back,
                                         ),
-                                        // Phones: no room beside the buttons.
-                                        if (_narrow)
-                                          const SizedBox(height: Tokens.space),
-                                        if (_narrow)
-                                          Row(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.end,
-                                            children: _behindLive(l10n),
+                                        const SizedBox(width: Tokens.space),
+                                        Expanded(
+                                          child: Text(
+                                            _current.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .titleMedium
+                                                ?.copyWith(color: Colors.white),
                                           ),
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -1641,32 +1698,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
         ),
       ],
     );
-  }
-
-  /// While behind live: how far ("−5:12") and Go live (reachable with the D-pad).
-  bool get _narrow => MediaQuery.sizeOf(context).width < 600;
-
-  List<Widget> _behindLive(AppLocalizations l10n) {
-    final behind = _shiftable
-        ? _liveEdge.behind(_position, DateTime.now(), slack: _slack)
-        : 0;
-    if (behind == 0) return const [];
-    return [
-      Text(
-        behindLabel(behind),
-        key: const Key('player.behind'),
-        style: Theme.of(context).textTheme.titleMedium
-            ?.copyWith(color: Colors.white),
-      ),
-      const SizedBox(width: Tokens.space),
-      FilledButton.tonalIcon(
-        key: const Key('player.live'),
-        onPressed: _goLive,
-        icon: const Icon(Icons.skip_next),
-        label: Text(l10n.goLive),
-      ),
-      const SizedBox(width: Tokens.space),
-    ];
   }
 
   /// Picture mode: only the video; on desktop with [MiniControls].
