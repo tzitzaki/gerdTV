@@ -334,11 +334,20 @@ Future<void> dpadReach(
   }
 
   var presses = 0;
+  // Once out of controls to try with some still missing, the walk starts over from the first one, the lists back at
+  // their top, as a remote user who lost their place does. The trap presses above scroll a long grid on, the walk
+  // then entered it far down, and the tiles it met there were recycled before their turn: nothing led back up to the
+  // first rows and the field above them (the nightly's miss, about 1 run in 4).
+  var startedOver = false;
   // Capped: a long list walks on beyond what Tab saw. A search's poster grid holds about 70 built tiles at 4 arrows
   // each, so 300 ran out before the field above it; a press costs one frame, so 600 stays well inside the time.
-  while ((seen.isNotEmpty || rest.isNotEmpty) &&
-      presses < 600 &&
-      !reached.containsAll(want)) {
+  while (presses < 600 && !reached.containsAll(want)) {
+    if (seen.isEmpty && rest.isEmpty) {
+      if (startedOver) break;
+      startedOver = true;
+      await toTop();
+      seen.add((start, 0));
+    }
     final inSeen = seen.isNotEmpty;
     final (was, next) = inSeen ? seen.removeLast() : rest.removeAt(0);
     // A control scrolled away and recycled since: the lists back at their top build it again if it sat there (else
