@@ -2,12 +2,14 @@
 // items (paged, 100 at a time, more on scroll, in the section's item order) in the section's list mode, live channels
 // with what's on now and next. Series open their episodes under their page's header, movies their page
 // (details_screen.dart); everything else plays. Loading shows skeleton rows. A group's own search field searches the whole group in the
-// core (section_search.dart), not just the rows loaded so far. On TV, movies and series show as rows (title_rows.dart).
+// core (section_search.dart), not just the rows loaded so far. On TV, movies and series show as rows (title_rows.dart),
+// Live TV as three panes: groups | channels | details (_BrowseScreenState._panes).
 
 import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:media_kit_video/media_kit_video.dart' show NoVideoControls;
 
 import '../l10n/gen/app_localizations.dart';
 import '../services/session.dart';
@@ -23,6 +25,7 @@ import '../services/recordings.dart' show canRecord;
 import 'item_tile.dart';
 import 'list_modes.dart';
 import 'logo.dart';
+import 'now_playing_bar.dart' show NowPlayingBar;
 import 'player_screen.dart';
 import 'programme_text.dart';
 import 'section_search.dart';
@@ -146,6 +149,60 @@ class _BrowseScreenState extends State<BrowseScreen> {
   Session get session => widget.session;
   ItemKind get kind => widget.kind;
 
+  /// TV, Live TV: three panes (owner decision), groups | the shown group's channels | the focused channel's details
+  /// with the running stream above them. Focus on a group shows it after a short pause (scrolling past groups
+  /// loads none); OK or Right goes into its channels, onto the playing one when it is there; Left comes back.
+  bool get _panes => kind == ItemKind.live && TvScope.of(context);
+  CategoryInfo? _shown;
+
+  /// The group row with the focus (Right enters it at once, before its preview shows).
+  CategoryInfo? _focusedGroup;
+  Timer? _preview;
+  final _channels = FocusNode(skipTraversal: true, canRequestFocus: false);
+
+  /// Each group row's focus (the first is [BrowseScreen.entry] when given): where Left from the channels returns.
+  final Map<String, FocusNode> _groupFocus = {};
+  FocusNode _groupNode(int i, String id) => i == 0 && widget.entry != null
+      ? widget.entry!
+      : _groupFocus.putIfAbsent(id, FocusNode.new);
+
+  @override
+  void dispose() {
+    _preview?.cancel();
+    _channels.dispose();
+    for (final n in _groupFocus.values) {
+      n.dispose();
+    }
+    super.dispose();
+  }
+
+  /// Shows [group]'s channels and moves the focus into them, onto the playing channel when it is among them.
+  void _enterChannels(CategoryInfo group) {
+    _preview?.cancel();
+    if (_shown?.id != group.id) setState(() => _shown = group);
+    final playing = 'item.${session.nowPlaying.value?.key}';
+    enterPane(
+      _channels,
+      prefer: (n) => _rowOf(n) == playing,
+      only: (n) => _rowOf(n) != null,
+    );
+  }
+
+  /// The channel row [n] sits in (`item.<key>`, the row's own focus is inside its tile), null for the header's
+  /// buttons and a row's ⋮.
+  static String? _rowOf(FocusNode n) {
+    String? row;
+    n.context?.visitAncestorElements((e) {
+      if (e.widget.key case ValueKey<String>(:final value)
+          when value.startsWith('item.')) {
+        row = value.startsWith('item.menu.') ? null : value;
+        return false;
+      }
+      return true;
+    });
+    return row;
+  }
+
   @override
   Widget build(BuildContext context) {
     // TV: movies and series as rows of posters (title_rows.dart).
@@ -224,7 +281,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
                       : resume;
                   // Rows: Favourites (all[0] when n > 0), the header, then the rest of all.
                   final at = n > 0 ? 1 : 0;
-                  return ListView.builder(
+                  final groups = ListView.builder(
                     itemCount: all.length + (header == null ? 0 : 1),
                     itemBuilder: (context, row) {
                       if (header != null && row == at) return header;
@@ -249,8 +306,31 @@ class _BrowseScreenState extends State<BrowseScreen> {
                               all[i],
                               list,
                             );
+                      final panes = _panes;
+                      final shown = _shown ?? all.first;
                       final tile = ListTile(
-                        focusNode: i == 0 ? widget.entry : null,
+                        focusNode: panes
+                            ? _groupNode(i, all[i].id)
+                            : i == 0
+                            ? widget.entry
+                            : null,
+                        selected: panes && shown.id == all[i].id,
+                        onFocusChange: panes
+                            ? (on) {
+                                _preview?.cancel();
+                                if (on) _focusedGroup = all[i];
+                                if (on && shown.id != all[i].id) {
+                                  _preview = Timer(
+                                    const Duration(milliseconds: 300),
+                                    () {
+                                      if (mounted) {
+                                        setState(() => _shown = all[i]);
+                                      }
+                                    },
+                                  );
+                                }
+                              }
+                            : null,
                         key: n > 0 && i == 0
                             ? const Key('browse.favourites')
                             : null,
@@ -261,13 +341,55 @@ class _BrowseScreenState extends State<BrowseScreen> {
                             : null,
                         title: Text(all[i].name),
                         trailing: Text('${all[i].count}'),
-                        onTap: open,
+                        onTap: panes ? () => _enterChannels(all[i]) : open,
                         onLongPress: menu,
                       );
                       return menu == null
                           ? tile
-                          : LongOk(onTap: open, onLong: menu, child: tile);
+                          : LongOk(
+                              onTap: panes
+                                  ? () => _enterChannels(all[i])
+                                  : open,
+                              onLong: menu,
+                              child: tile,
+                            );
                     },
+                  );
+                  if (!_panes) return groups;
+                  // A group that left (hidden, emptied) falls back to the first.
+                  final shown =
+                      all.where((g) => g.id == _shown?.id).firstOrNull ??
+                      all.first;
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 200,
+                        child: TvPaneList(
+                          onRight: () => _enterChannels(
+                            all
+                                    .where((g) => g.id == _focusedGroup?.id)
+                                    .firstOrNull ??
+                                shown,
+                          ),
+                          child: groups,
+                        ),
+                      ),
+                      Expanded(
+                        child: TvPane(
+                          focusNode: _channels,
+                          back: () => _groupFocus[shown.id] ?? widget.entry,
+                          child: ItemsScreen(
+                            key: ValueKey(shown.id),
+                            session: session,
+                            kind: kind,
+                            group: shown,
+                            favourites: n > 0 && identical(shown, all.first),
+                            embedded: true,
+                          ),
+                        ),
+                      ),
+                    ],
                   );
                 },
               ),
@@ -369,10 +491,15 @@ class ItemsScreen extends StatefulWidget {
     required this.kind,
     required this.group,
     this.favourites = false,
+    this.embedded = false,
   });
   final Session session;
   final ItemKind kind;
   final CategoryInfo group;
+
+  /// TV Live TV's middle pane (BrowseScreen): no page of its own, a header row instead of the app bar, and no
+  /// group search (the section's search sits above the panes).
+  final bool embedded;
 
   /// The section's Favourites group (its items come from the favourites, all at once).
   final bool favourites;
@@ -528,27 +655,90 @@ class _ItemsScreenState extends State<ItemsScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final next = ListMode.values[(_mode.index + 1) % ListMode.values.length];
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.group.name),
-        actions: [
-          SortButton(
-            value: _sort,
-            options: sortOptions(
-              widget.kind,
-              groups: false,
-              xtream: widget.session.profile?.source == SourceKind.xtream,
-            ),
-            onSelected: _setSort,
-          ),
-          IconButton(
-            key: const Key('list.mode'),
-            tooltip: listModeLabel(l10n, next),
-            icon: Icon(listModeIcon(next)),
-            onPressed: _nextMode,
-          ),
-        ],
+    final actions = [
+      SortButton(
+        value: _sort,
+        options: sortOptions(
+          widget.kind,
+          groups: false,
+          xtream: widget.session.profile?.source == SourceKind.xtream,
+        ),
+        onSelected: _setSort,
       ),
+      IconButton(
+        key: const Key('list.mode'),
+        tooltip: listModeLabel(l10n, next),
+        icon: Icon(listModeIcon(next)),
+        onPressed: _nextMode,
+      ),
+    ];
+    final list = ListenableBuilder(
+      listenable: Listenable.merge([
+        widget.session.favouritesChanged,
+        widget.session.watchedChanged,
+      ]),
+      builder: (context, _) => _withDetails(
+        context,
+        ItemsView(
+          // Embedded, the focus stays on the groups until OK or Right.
+          autofocusFirst: TvScope.of(context) && !widget.embedded,
+          onFocusItem: _details ? (it) => setState(() => _focused = it) : null,
+          watched: widget.session.watched,
+          mode: _mode,
+          // In Favourites, an unstarred item leaves the list at once.
+          items: widget.favourites
+              ? [
+                  for (final i in _items)
+                    if (widget.session.favourites.contains(i.key)) i,
+                ]
+              : _items,
+          nowNext: _nowNext,
+          now: DateTime.now(),
+          loading: _loading,
+          onNearEnd: _more,
+          favourites: widget.session.favourites,
+          onFavourite: widget.session.toggleFavourite,
+          menu: (it) => itemMenu(
+            context,
+            widget.session,
+            it,
+            // Moving shows only in the group's own order.
+            group: _own && _sort == ListSort.provider
+                ? (id: widget.group.id, keys: [for (final i in _items) i.key])
+                : null,
+          ),
+          onTap: (it) => openItem(
+            context,
+            widget.session,
+            it,
+            channels: widget.kind == ItemKind.live ? List.of(_items) : null,
+          ),
+        ),
+      ),
+    );
+    if (widget.embedded) {
+      return Column(
+        children: [
+          Row(
+            children: [
+              const SizedBox(width: Tokens.space * 2),
+              Expanded(
+                child: Text(
+                  widget.group.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              ...actions,
+            ],
+          ),
+          Expanded(child: list),
+        ],
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.group.name), actions: actions),
       body: TypeToSearch(
         focus: _searchFocus,
         field: _search,
@@ -559,56 +749,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
           focus: _searchFocus,
           // The Favourites group and own groups span several groups: their search covers the section.
           group: widget.favourites || _own ? null : widget.group,
-          child: ListenableBuilder(
-            listenable: Listenable.merge([
-              widget.session.favouritesChanged,
-              widget.session.watchedChanged,
-            ]),
-            builder: (context, _) => _withDetails(
-              context,
-              ItemsView(
-                autofocusFirst: TvScope.of(context),
-                onFocusItem: _details
-                    ? (it) => setState(() => _focused = it)
-                    : null,
-                watched: widget.session.watched,
-                mode: _mode,
-                // In Favourites, an unstarred item leaves the list at once.
-                items: widget.favourites
-                    ? [
-                        for (final i in _items)
-                          if (widget.session.favourites.contains(i.key)) i,
-                      ]
-                    : _items,
-                nowNext: _nowNext,
-                now: DateTime.now(),
-                loading: _loading,
-                onNearEnd: _more,
-                favourites: widget.session.favourites,
-                onFavourite: widget.session.toggleFavourite,
-                menu: (it) => itemMenu(
-                  context,
-                  widget.session,
-                  it,
-                  // Moving shows only in the group's own order.
-                  group: _own && _sort == ListSort.provider
-                      ? (
-                          id: widget.group.id,
-                          keys: [for (final i in _items) i.key],
-                        )
-                      : null,
-                ),
-                onTap: (it) => openItem(
-                  context,
-                  widget.session,
-                  it,
-                  channels: widget.kind == ItemKind.live
-                      ? List.of(_items)
-                      : null,
-                ),
-              ),
-            ),
-          ),
+          child: list,
         ),
       ),
     );
@@ -630,37 +771,65 @@ class _ItemsScreenState extends State<ItemsScreen> {
       children: [
         Expanded(child: list),
         SizedBox(
-          width: 320,
+          width: 260,
           child: Padding(
             padding: const EdgeInsets.all(Tokens.space * 2),
-            child: channel == null
-                ? null
-                : Column(
-                    key: const Key('channels.details'),
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Flexible(
-                        child: GuideDetails(
-                          focused: (nn?.now, channel),
-                          locale: locale,
-                          now: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-                        ),
-                      ),
-                      if (next != null) ...[
-                        const SizedBox(height: Tokens.space * 2),
-                        Text(
-                          '${l10n.programmeNext} · ${programmeWhen(l10n, locale, next)}',
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        Text(
-                          next.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                      ],
-                    ],
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // The three panes: the running stream above the details, the same controller as the player and
+                // the now-playing bar (one stream, several views; no second player), shown when the bar is.
+                if (widget.embedded)
+                  ListenableBuilder(
+                    listenable: NowPlayingBar.watch(widget.session),
+                    builder: (context, _) =>
+                        !NowPlayingBar.shows(widget.session)
+                        ? const SizedBox.shrink()
+                        : Padding(
+                            key: const Key('channels.picture'),
+                            padding: const EdgeInsets.only(
+                              bottom: Tokens.space * 2,
+                            ),
+                            child: AspectRatio(
+                              aspectRatio: 16 / 9,
+                              child: playerVideo(
+                                widget.session.video,
+                                controls: NoVideoControls,
+                              ),
+                            ),
+                          ),
                   ),
+                if (channel != null)
+                  Expanded(
+                    child: Column(
+                      key: const Key('channels.details'),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Flexible(
+                          child: GuideDetails(
+                            focused: (nn?.now, channel),
+                            locale: locale,
+                            now: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+                          ),
+                        ),
+                        if (next != null) ...[
+                          const SizedBox(height: Tokens.space * 2),
+                          Text(
+                            '${l10n.programmeNext} · ${programmeWhen(l10n, locale, next)}',
+                            style: Theme.of(context).textTheme.labelLarge,
+                          ),
+                          Text(
+                            next.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ],

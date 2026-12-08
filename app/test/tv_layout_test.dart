@@ -1,7 +1,7 @@
 // New, because nothing owned the TV layout (TvScope): it starts on Home with the remote in the menu, which widens
 // while focused, pushing the section right (it covered it before), and narrows once Right goes into the section, Back
 // comes back to it; Search in the menu lands in TV's search field; TV (with the guide inside, as elsewhere) is entered
-// on its group picker, Favourites; a group opens with its first item focused and that channel's details beside the list; Up/Down never leave a section for the
+// on its group picker, Favourites; a group opens with its first item focused and that channel's details beside the list, the groups staying beside them (three panes: Left back, a focused group previewed, the playing channel focused on the way in); Up/Down never leave a section for the
 // menu (only Left does); Home's Jump in tiles go into their section (movies and series as rows of posters: Recently added,
 // a row per group) and its rows show favourites; a running stream heads
 // the menu and Home's Jump in as Now playing (the bar under the app is out of the remote's reach); every sheet slides
@@ -357,6 +357,41 @@ void main() {
       find.descendant(of: details, matching: find.text('Item live:2')),
       findsOneWidget,
     );
+    // Three panes (owner decision): the groups stay beside the channels, Left goes back to the group shown, and
+    // focusing another group shows its channels after a short pause, without leaving the groups.
+    final group = find.widgetWithText(ListTile, 'Group');
+    final channels = find.byType(ItemsScreen);
+    expect(find.byKey(const Key('browse.favourites')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(focusIn(group), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      find.descendant(of: channels, matching: find.text('Group')),
+      findsOneWidget,
+    );
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(
+      find.descendant(of: channels, matching: find.text('Favourites')),
+      findsOneWidget,
+    );
+    expect(focusIn(find.byKey(const Key('browse.favourites'))), isTrue);
+    // While a channel plays, going into a group lands on it. (Its picture above the details needs the real player:
+    // with the player open, as here, it waits for the player to close; the integration screen check shows it.)
+    final session = tester
+        .widget<BrowseScreen>(find.byType(BrowseScreen))
+        .session;
+    session.playerOpen.value = true;
+    session.nowPlaying.value = _item('live:3', ItemKind.live);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('item.live:3'))), isTrue);
+    expect(find.byKey(const Key('channels.picture')), findsNothing);
+    session.nowPlaying.value = null;
+    session.playerOpen.value = false;
+    await tester.pump();
   });
 
   testWidgets('a running stream heads the menu and Home as Now playing', (

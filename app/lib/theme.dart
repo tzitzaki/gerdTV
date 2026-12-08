@@ -282,15 +282,17 @@ class OpeningFocus extends NavigatorObserver {
 }
 
 /// The first control under [root] in reading order (the descendants' own order is when each was built: a tile added
-/// later, like Now playing, would come last), text fields left out (a search field is one Up away). Only one in
-/// view counts while there is one: a scrolled list keeps rows built above its view (its cache), and those came first,
-/// so the focus went out of sight. Where the remote enters a section (the TV menu's Right) or a Settings category.
-FocusNode? firstControlIn(FocusNode root) {
+/// later, like Now playing, would come last), text fields left out (a search field is one Up away), and only those
+/// [only] accepts when given (Live TV's channel rows, not the header's buttons). Only one in view counts while there
+/// is one: a scrolled list keeps rows built above its view (its cache), and those came first, so the focus went out
+/// of sight. Where the remote enters a section (the TV menu's Right) or a Settings category.
+FocusNode? firstControlIn(FocusNode root, {bool Function(FocusNode)? only}) {
   final nodes = root.traversalDescendants
       .where(
         (n) =>
             n.canRequestFocus &&
-            n.context?.findAncestorWidgetOfExactType<EditableText>() == null,
+            n.context?.findAncestorWidgetOfExactType<EditableText>() == null &&
+            (only?.call(n) ?? true),
       )
       .toList();
   if (nodes.isEmpty) return null;
@@ -304,15 +306,28 @@ FocusNode? firstControlIn(FocusNode root) {
 }
 
 /// TV: moves the focus into a pane beside a list (Settings' category, Live TV's channels): to the first node [prefer]
-/// accepts (the playing channel), else its first control in view, after the frame that builds it. The frame is asked
-/// for: a Right on what is already shown changes nothing, so none would come.
-void enterPane(FocusNode root, {bool Function(FocusNode)? prefer}) {
+/// accepts (the playing channel), else its first control in view ([only]: see [firstControlIn]), after the frame that
+/// builds it. The frame is asked for: a Right on what is already shown changes nothing, so none would come. A pane
+/// still loading (a group's channels come a moment later) is tried again every 100 ms for a second.
+void enterPane(
+  FocusNode root, {
+  bool Function(FocusNode)? prefer,
+  bool Function(FocusNode)? only,
+  int tries = 10,
+}) {
   WidgetsBinding.instance.addPostFrameCallback((_) {
     final preferred = prefer == null
         ? null
-        : root.traversalDescendants.where(prefer).firstOrNull;
-    if (preferred ?? firstControlIn(root) case final target?) {
+        : root.traversalDescendants
+              .where((n) => n.canRequestFocus && prefer(n))
+              .firstOrNull;
+    if (preferred ?? firstControlIn(root, only: only) case final target?) {
       revealFocus(target);
+    } else if (tries > 0) {
+      Timer(
+        const Duration(milliseconds: 100),
+        () => enterPane(root, prefer: prefer, only: only, tries: tries - 1),
+      );
     }
   });
   WidgetsBinding.instance.ensureVisualUpdate();
