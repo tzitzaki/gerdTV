@@ -320,11 +320,11 @@ void enterPane(
   int tries = 10,
   FocusNode? from,
 }) {
-  // A retry gives up once the remote went elsewhere meanwhile (or the pane closed): it must not pull the focus back.
-  final start = from ?? FocusManager.instance.primaryFocus;
   WidgetsBinding.instance.addPostFrameCallback((_) {
+    // A retry gives up once the remote went elsewhere since the first try (or the pane closed): it must not pull
+    // the focus back later. The first try always goes: the tap or key that asked for it may have moved the focus.
     if (root.context?.mounted != true ||
-        FocusManager.instance.primaryFocus != start) {
+        (from != null && FocusManager.instance.primaryFocus != from)) {
       return;
     }
     final preferred = prefer == null
@@ -335,6 +335,7 @@ void enterPane(
     if (preferred ?? firstControlIn(root, only: only) case final target?) {
       revealFocus(target);
     } else if (tries > 0) {
+      final now = FocusManager.instance.primaryFocus;
       Timer(
         const Duration(milliseconds: 100),
         () => enterPane(
@@ -342,7 +343,7 @@ void enterPane(
           prefer: prefer,
           only: only,
           tries: tries - 1,
-          from: start,
+          from: now,
         ),
       );
     }
