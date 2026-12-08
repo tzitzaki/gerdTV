@@ -62,6 +62,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - State management with `ChangeNotifier`/`ValueListenable`, navigation with `Navigator`/`Router`; images fetched and disk-cached by the core, shown with `Image.file`.
 - Native code only as small, commented Swift/Kotlin platform channels; no third-party native libraries.
 - Android renders with Skia over OpenGL ES (Impeller off): Impeller's Vulkan path garbles the Shield's picture; retest when Flutter removes the switch.
+- macOS renders with Skia (Impeller off, no wide gamut): Impeller crashes after quick window resizes (flutter#185394); back on once the pinned Flutter has #192522.
 - The Rust bridge is integrated with Cargokit (flutter_rust_bridge's default backend), not Dart native-assets hooks.
 - Xtream Codes lists are fetched in full (one call per kind, measured at under 2 s each on a 20k-entry account), not per category.
 - Catalogue and guide are written in steps of 5,000 rows, the database locked only per step: half-updated meanwhile, a failed sync keeps what it wrote; never one long locked write.

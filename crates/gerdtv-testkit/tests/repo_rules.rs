@@ -335,11 +335,18 @@ fn arb_files_match_and_are_sorted() {
     }
 }
 
-/// Android TV: Impeller stays off (its Vulkan path garbled the Shield's picture; release builds ignore a backend choice),
-/// and every banner the manifest names is a wide 320 × 180 PNG rendered by `just logos` (the square icon looked lost on
-/// the Google TV home).
+/// Impeller stays off where it broke: Android TV (its Vulkan path garbled the Shield's picture; release builds ignore a
+/// backend choice) and macOS (Flutter 3.50's back-buffer cache hands out a wrong-sized surface after quick window size
+/// changes, A → B → A as opening and leaving the player does, and Impeller crashes on it in Canvas::SetupRenderPass:
+/// flutter/flutter#185394, fixed by #192522 but in no stable release yet). Every banner the manifest names is a wide
+/// 320 × 180 PNG rendered by `just logos` (the square icon looked lost on the Google TV home).
 #[test]
-fn android_renders_with_skia_and_has_wide_banners() {
+fn skia_where_impeller_broke_and_wide_banners() {
+    let plist = read("app/macos/Runner/Info.plist");
+    assert!(
+        plist.contains("<key>FLTEnableImpeller</key>\n\t<false/>"),
+        "macos/Runner/Info.plist: FLTEnableImpeller false"
+    );
     let manifest = read("app/android/app/src/main/AndroidManifest.xml");
     assert!(
         manifest.contains(
