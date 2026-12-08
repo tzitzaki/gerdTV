@@ -1038,16 +1038,27 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// fullscreen. A phone held in the left hand ([Reach.leftThumb]) gets the row mirrored, the utilities at its thumb.
   /// Debugging: a button missing here is usually one whose condition (_seekable, _hasTracks) was false at build.
   Widget _bottomArea({required bool desktop, required List<Widget> transport}) {
+    final mirrored = Reach.leftThumb(context);
     final row = [
       ...transport,
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Tokens.space / 2),
-        child: _whereLabel(desktop: desktop),
+      // The free space between the sides; the label shrinks a little only where it doesn't fit (a phone-sized
+      // window behind live: fonts differ by a few pixels between machines, so no fixed width holds everywhere).
+      Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Tokens.space / 2),
+          child: Align(
+            alignment: mirrored
+                ? AlignmentDirectional.centerEnd
+                : AlignmentDirectional.centerStart,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: _whereLabel(desktop: desktop),
+            ),
+          ),
+        ),
       ),
-      const Spacer(),
       ..._utilityButtons(desktop: desktop),
     ];
-    final mirrored = Reach.leftThumb(context);
     return Expanded(
       child: Column(
         children: [
