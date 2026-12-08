@@ -18,16 +18,24 @@ class UpdateBar extends StatelessWidget {
   const UpdateBar({super.key, required this.session});
   final Session session;
 
+  /// Changes whenever [shows] may change; the frame (AppFrame) watches it to place the screen's insets.
+  static Listenable watch(Session session) =>
+      Listenable.merge([session.updater.available, session.updater.dismissed]);
+
+  /// Whether the bar shows: an update is out and wasn't dismissed. One rule for the bar and the frame.
+  static bool shows(Session session) {
+    final update = session.updater.available.value;
+    return update != null && session.updater.dismissed.value != update.version;
+  }
+
   @override
   Widget build(BuildContext context) {
     final u = session.updater;
     return ListenableBuilder(
-      listenable: Listenable.merge([u.available, u.file, u.busy, u.dismissed]),
+      listenable: Listenable.merge([watch(session), u.file, u.busy]),
       builder: (context, _) {
-        final update = u.available.value;
-        if (update == null || u.dismissed.value == update.version) {
-          return const SizedBox.shrink();
-        }
+        if (!shows(session)) return const SizedBox.shrink();
+        final update = u.available.value!;
         final l10n = AppLocalizations.of(context);
         final scheme = Theme.of(context).colorScheme;
         final file = u.file.value;

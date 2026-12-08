@@ -91,7 +91,7 @@ Future<void> main() async {
 /// What wraps the app's navigator (MaterialApp.builder; the widget tests build the same): the TV layout's switch
 /// (TvScope; on a TV the screen's padding is the overscan margin, so SafeAreas keep clear of the edge, and the TV's
 /// theme additions), one focus policy for every route, sheet and menu (see revealFocus), the arrows leaving text
-/// fields (FieldDpadKeys), Esc or the mouse's back button closing the top page (BackKeys), and [bars] below.
+/// fields (FieldDpadKeys), Esc or the mouse's back button closing the top page (BackKeys), and the [bars] around it.
 class AppFrame extends StatelessWidget {
   const AppFrame({
     super.key,
@@ -99,11 +99,18 @@ class AppFrame extends StatelessWidget {
     required this.navigator,
     required this.child,
     this.bars = const [],
+    this.watch,
   });
   final bool tv;
   final GlobalKey<NavigatorState> navigator;
   final Widget child;
-  final List<Widget> bars;
+
+  /// The bars around the app, in order. A handheld phone ([Reach.handheld]) shows those with `phoneTop` under the
+  /// status bar (owner decision: the bottom with the menu, search and view switch got crowded), the rest at the bottom.
+  final List<FrameBar> bars;
+
+  /// Changes whenever a bar's `shows` may have changed (the bars' own `watch`).
+  final Listenable? watch;
 
   @override
   Widget build(BuildContext context) => TvScope(
@@ -121,22 +128,78 @@ class AppFrame extends StatelessWidget {
           // The bars sit outside the navigator, so they get an overlay of their own: their buttons' tooltips need
           // one, and without it a bar's build threw and its error box filled the whole window (grey on macOS).
           child: Overlay.wrap(
-            child: Column(
-              children: [
-                Expanded(
-                  child: FieldDpadKeys(
-                    tv: tv,
-                    child: BackKeys(navigator: navigator, child: child),
-                  ),
-                ),
-                ...bars,
-              ],
+            child: ListenableBuilder(
+              listenable: watch ?? const _Never(),
+              builder: _layout,
             ),
           ),
         ),
       ),
     ),
   );
+}
+
+/// A bar around the app ([AppFrame.bars]): the widget, whether a handheld phone shows it at the top, and whether it
+/// shows now (the bar's own rule, `NowPlayingBar.shows` and co., so frame and bar never disagree).
+typedef FrameBar = ({Widget bar, bool phoneTop, bool Function() shows});
+
+/// A [Listenable] that never fires: an [AppFrame] without bars.
+class _Never implements Listenable {
+  const _Never();
+  @override
+  void addListener(VoidCallback listener) {}
+  @override
+  void removeListener(VoidCallback listener) {}
+}
+
+extension on AppFrame {
+  /// The bars where they belong and the screen's insets where the bars are: a shown top region takes the status bar's
+  /// inset itself (one strip in the bars' colour) and the pages below lose theirs; with a shown bottom bar the pages
+  /// lose the home indicator's inset, which that bar takes (SafeArea(top: false) in each bar). Before, the pages kept
+  /// it, so the bottom menu had an empty gap above the now-playing bar on iPhones.
+  Widget _layout(BuildContext context, Widget? _) {
+    final handheld = Reach.handheld(context);
+    final top = [
+      for (final b in bars)
+        if (handheld && b.phoneTop) b,
+    ];
+    final bottom = [
+      for (final b in bars)
+        if (!(handheld && b.phoneTop)) b,
+    ];
+    final topShown = top.any((b) => b.shows());
+    final bottomShown = bottom.any((b) => b.shows());
+    final inset = MediaQuery.paddingOf(context).top;
+    return Column(
+      children: [
+        if (top.isNotEmpty)
+          Material(
+            color: Theme.of(context).colorScheme.surfaceContainerHigh,
+            child: Padding(
+              padding: EdgeInsets.only(top: topShown ? inset : 0),
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: true,
+                removeBottom: true,
+                child: Column(children: [for (final b in top) b.bar]),
+              ),
+            ),
+          ),
+        Expanded(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeTop: topShown,
+            removeBottom: bottomShown,
+            child: FieldDpadKeys(
+              tv: tv,
+              child: BackKeys(navigator: navigator, child: child),
+            ),
+          ),
+        ),
+        for (final b in bottom) b.bar,
+      ],
+    );
+  }
 }
 
 /// What replaces a widget whose build threw. Flutter's release default is a blank grey box with no text, so a broken
@@ -182,7 +245,7 @@ class GerdTvApp extends StatelessWidget {
   Widget _app(ThemePrefs prefs) {
     return MaterialApp(
       navigatorKey: session.navigatorKey,
-      // The now-playing bar below every screen (playback continues until Stop or another stream): AppFrame.
+      // The now-playing bar around every screen (playback continues until Stop or another stream): AppFrame.
       // One-hand use (Settings → Appearance) applies at once on every page: Reach.
       builder: (context, child) => ValueListenableBuilder(
         valueListenable: session.reach,
@@ -193,11 +256,29 @@ class GerdTvApp extends StatelessWidget {
             tv: tv,
             navigator: session.navigatorKey,
             bars: [
-              UpdateBar(session: session),
+              (
+                bar: UpdateBar(session: session),
+                phoneTop: false,
+                shows: () => UpdateBar.shows(session),
+              ),
               // On a TV the menu's Now playing instead: the remote can't reach a bar under the app.
-              if (!tv) NowPlayingBar(session: session),
-              CastBar(session: session),
+              if (!tv)
+                (
+                  bar: NowPlayingBar(session: session),
+                  phoneTop: true,
+                  shows: () => NowPlayingBar.shows(session),
+                ),
+              (
+                bar: CastBar(session: session),
+                phoneTop: true,
+                shows: () => CastBar.shows(session),
+              ),
             ],
+            watch: Listenable.merge([
+              UpdateBar.watch(session),
+              NowPlayingBar.watch(session),
+              CastBar.watch(session),
+            ]),
             child: child!,
           ),
         ),
