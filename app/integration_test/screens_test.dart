@@ -764,11 +764,14 @@ void main() {
       await settle(tester);
       await tapReady(tester, find.byKey(const Key('settings.cat.guide')));
       await settle(tester);
-      await tapReady(
-        tester,
-        find.byKey(const Key('settings.section.Channels without guide')),
-      );
-      await settle(tester);
+      // On TV every card is open (owner decision): no header to open it by.
+      if (form != 'tv') {
+        await tapReady(
+          tester,
+          find.byKey(const Key('settings.section.Channels without guide')),
+        );
+        await settle(tester);
+      }
       final list = find
           .descendant(
             of: find.byKey(const Key('settings.content')),
