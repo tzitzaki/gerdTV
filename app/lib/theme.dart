@@ -303,6 +303,87 @@ FocusNode? firstControlIn(FocusNode root) {
       .first;
 }
 
+/// TV: moves the focus into a pane beside a list (Settings' category, Live TV's channels): to the first node [prefer]
+/// accepts (the playing channel), else its first control in view, after the frame that builds it. The frame is asked
+/// for: a Right on what is already shown changes nothing, so none would come.
+void enterPane(FocusNode root, {bool Function(FocusNode)? prefer}) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    final preferred = prefer == null
+        ? null
+        : root.traversalDescendants.where(prefer).firstOrNull;
+    if (preferred ?? firstControlIn(root) case final target?) {
+      revealFocus(target);
+    }
+  });
+  WidgetsBinding.instance.ensureVisualUpdate();
+}
+
+/// TV: a pane beside a list ([enterPane] goes in). Left inside it still moves inside (a card's ⋮ back to its
+/// header); a Left that would leave it lands on [back] (the list's shown row: the category or group it belongs to),
+/// not on whichever row happens to be level with the focus. Sliders and text fields take their own Left first.
+class TvPane extends StatelessWidget {
+  const TvPane({
+    super.key,
+    required this.focusNode,
+    required this.back,
+    required this.child,
+  });
+
+  /// The pane's root: not focusable itself (FocusNode(skipTraversal: true, canRequestFocus: false)).
+  final FocusNode focusNode;
+  final FocusNode? Function() back;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    focusNode: focusNode,
+    onKeyEvent: (_, e) {
+      if (!TvScope.of(context) ||
+          e is! KeyDownEvent ||
+          e.logicalKey != LogicalKeyboardKey.arrowLeft) {
+        return KeyEventResult.ignored;
+      }
+      final moved =
+          FocusManager.instance.primaryFocus?.focusInDirection(
+            TraversalDirection.left,
+          ) ??
+          false;
+      // The move applies in a microtask; where it went is checked in the next one.
+      scheduleMicrotask(() {
+        final now = FocusManager.instance.primaryFocus;
+        if (!moved || !(now?.ancestors.contains(focusNode) ?? false)) {
+          back()?.requestFocus();
+        }
+      });
+      return KeyEventResult.handled;
+    },
+    child: child,
+  );
+}
+
+/// TV: the list beside a pane; Right enters the pane ([enterPane]) wherever the focus is level with.
+class TvPaneList extends StatelessWidget {
+  const TvPaneList({super.key, required this.onRight, required this.child});
+  final VoidCallback onRight;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onKeyEvent: (_, e) {
+      if (!TvScope.of(context) ||
+          e is! KeyDownEvent ||
+          e.logicalKey != LogicalKeyboardKey.arrowRight) {
+        return KeyEventResult.ignored;
+      }
+      onRight();
+      return KeyEventResult.handled;
+    },
+    child: child,
+  );
+}
+
 /// A choice's value, its label, and one line about it ('' for none).
 typedef TvOption<T> = (T value, String label, String hint);
 

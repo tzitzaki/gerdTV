@@ -8,7 +8,6 @@
 // Debugging: entries are rebuilt from scratch on every session notification (_categories), so a setting that shows a
 // stale value usually means its widget read the value once in initState instead of in build.
 
-import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
@@ -16,7 +15,6 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
-import '../main.dart' show revealFocus;
 import '../platform/engine.dart';
 import '../player/frame_rate.dart';
 import '../player/picture.dart';
@@ -104,15 +102,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     _content.dispose();
     super.dispose();
-  }
-
-  /// TV: into the shown category, at its first control, after the frame that builds it (asked for: a Right on the
-  /// shown category changes nothing, so no frame would come).
-  void _enterContent() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (firstControlIn(_content) case final first?) revealFocus(first);
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   Future<void> _confirmRemove(BuildContext context) async {
@@ -950,19 +939,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       children: [
                         search,
                         Expanded(
-                          child: Focus(
-                            canRequestFocus: false,
-                            skipTraversal: true,
-                            onKeyEvent: (_, e) {
-                              if (!tv ||
-                                  searching ||
-                                  e is! KeyDownEvent ||
-                                  e.logicalKey !=
-                                      LogicalKeyboardKey.arrowRight) {
-                                return KeyEventResult.ignored;
-                              }
-                              _enterContent();
-                              return KeyEventResult.handled;
+                          child: TvPaneList(
+                            onRight: () {
+                              if (!searching) enterPane(_content);
                             },
                             child: ListView(
                               children: [
@@ -986,7 +965,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                         _query.clear();
                                         _selected = cat.id;
                                       });
-                                      if (tv) _enterContent();
+                                      if (tv) enterPane(_content);
                                     },
                                   ),
                               ],
@@ -998,31 +977,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const VerticalDivider(width: 1),
                   Expanded(
-                    child: Focus(
+                    child: TvPane(
                       focusNode: _content,
-                      onKeyEvent: (_, e) {
-                        if (!tv ||
-                            searching ||
-                            e is! KeyDownEvent ||
-                            e.logicalKey != LogicalKeyboardKey.arrowLeft) {
-                          return KeyEventResult.ignored;
-                        }
-                        // Left inside the content (a card's ⋮ back to its header) still moves there; one that
-                        // leaves it lands on the shown category's tile, not on whichever tile is level with it.
-                        // The move applies in a microtask, so where it went is checked in the next one.
-                        final moved =
-                            FocusManager.instance.primaryFocus
-                                ?.focusInDirection(TraversalDirection.left) ??
-                            false;
-                        scheduleMicrotask(() {
-                          final now = FocusManager.instance.primaryFocus;
-                          if (!moved ||
-                              !(now?.ancestors.contains(_content) ?? false)) {
-                            _tiles[selected.id]?.requestFocus();
-                          }
-                        });
-                        return KeyEventResult.handled;
-                      },
+                      back: () => searching ? null : _tiles[selected.id],
                       child: searching
                           ? _results(context, l10n, matches)
                           : _CategoryContent(
