@@ -100,37 +100,44 @@ class _PlayerSettingsState extends State<PlayerSettings> {
     );
   }
 
-  /// A titled group of radio rows: (value, key, label, one line about it).
+  /// A titled group of radio rows: (value, key, label, one line about it); on TV one row with the choices in the
+  /// side panel (TvChoice).
   Widget _group<T>({
     required String title,
     required T value,
     required void Function(T) onChanged,
     required List<(T, String, String, String)> choices,
-  }) => RadioGroup<T>(
-    groupValue: value,
-    onChanged: (v) {
-      if (v != null && v != value) onChanged(v);
-    },
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            Tokens.space * 2,
-            Tokens.space,
-            Tokens.space * 2,
-            0,
+  }) => TvChoice<T>(
+    title: title,
+    value: value,
+    options: [for (final (v, _, label, hint) in choices) (v, label, hint)],
+    onChanged: onChanged,
+    child: RadioGroup<T>(
+      groupValue: value,
+      onChanged: (v) {
+        if (v != null && v != value) onChanged(v);
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              Tokens.space * 2,
+              Tokens.space,
+              Tokens.space * 2,
+              0,
+            ),
+            child: Text(title, style: Theme.of(context).textTheme.titleSmall),
           ),
-          child: Text(title, style: Theme.of(context).textTheme.titleSmall),
-        ),
-        for (final (v, key, label, hint) in choices)
-          RadioListTile<T>(
-            key: Key(key),
-            value: v,
-            title: Text(label),
-            subtitle: Text(hint),
-          ),
-      ],
+          for (final (v, key, label, hint) in choices)
+            RadioListTile<T>(
+              key: Key(key),
+              value: v,
+              title: Text(label),
+              subtitle: Text(hint),
+            ),
+        ],
+      ),
     ),
   );
 }

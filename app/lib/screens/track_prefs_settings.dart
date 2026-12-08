@@ -23,17 +23,24 @@ class _TrackPrefsSettingsState extends State<TrackPrefsSettings> {
   }
 
   Widget _choice(String key, String title, Map<String, String> options) {
-    final value = widget.library.setting(key: key) ?? '';
-    return ListTile(
-      title: Text(title),
-      trailing: DropdownButton<String>(
-        key: Key('settings.$key'),
-        value: options.containsKey(value) ? value : options.keys.first,
-        onChanged: (v) => _set(key, v!),
-        items: [
-          for (final o in options.entries)
-            DropdownMenuItem(value: o.key, child: Text(o.value)),
-        ],
+    final stored = widget.library.setting(key: key) ?? '';
+    final value = options.containsKey(stored) ? stored : options.keys.first;
+    return TvChoice<String>(
+      title: title,
+      value: value,
+      options: [for (final o in options.entries) (o.key, o.value, '')],
+      onChanged: (v) => _set(key, v),
+      child: ListTile(
+        title: Text(title),
+        trailing: DropdownButton<String>(
+          key: Key('settings.$key'),
+          value: value,
+          onChanged: (v) => _set(key, v!),
+          items: [
+            for (final o in options.entries)
+              DropdownMenuItem(value: o.key, child: Text(o.value)),
+          ],
+        ),
       ),
     );
   }

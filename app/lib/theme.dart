@@ -231,12 +231,31 @@ class OpeningFocus extends NavigatorObserver {
       return;
     }
     final ordered = ReadingOrderTraversalPolicy().sortDescendants(nodes, scope);
-    final current = ordered.where(
-      (n) =>
-          n.context!.findAncestorWidgetOfExactType<ListTile>()?.selected ??
-          false,
-    );
+    final current = ordered.where((n) => _isCurrent(n.context!));
     revealFocus(current.isEmpty ? ordered.first : current.first);
+  }
+
+  /// The current choice: a selected `ListTile` (TvChoice's rows, the track sheet), or a radio row whose value is its
+  /// group's (the player's buffer sheet). `is` with the raw types matches any `RadioListTile<T>`.
+  static bool _isCurrent(BuildContext context) {
+    if (context.findAncestorWidgetOfExactType<ListTile>()?.selected ?? false) {
+      return true;
+    }
+    Object? value;
+    var radio = false;
+    var current = false;
+    context.visitAncestorElements((e) {
+      final w = e.widget;
+      if (!radio && w is RadioListTile) {
+        radio = true;
+        value = w.value;
+      } else if (radio && w is RadioGroup) {
+        current = w.groupValue == value;
+        return false;
+      }
+      return true;
+    });
+    return current;
   }
 
   /// Swallows the repeats and the release of OK keys held while the route opened. An early focus handler: it runs
@@ -259,6 +278,93 @@ class OpeningFocus extends NavigatorObserver {
           : KeyEventResult.handled;
     };
     FocusManager.instance.addEarlyKeyEventHandler(handler);
+  }
+}
+
+/// The first control under [root] in reading order (the descendants' own order is when each was built: a tile added
+/// later, like Now playing, would come last), text fields left out (a search field is one Up away). Only one in
+/// view counts while there is one: a scrolled list keeps rows built above its view (its cache), and those came first,
+/// so the focus went out of sight. Where the remote enters a section (the TV menu's Right) or a Settings category.
+FocusNode? firstControlIn(FocusNode root) {
+  final nodes = root.traversalDescendants
+      .where(
+        (n) =>
+            n.canRequestFocus &&
+            n.context?.findAncestorWidgetOfExactType<EditableText>() == null,
+      )
+      .toList();
+  if (nodes.isEmpty) return null;
+  final inView = [
+    for (final n in nodes)
+      if (n.rect.overlaps(root.rect)) n,
+  ];
+  return ReadingOrderTraversalPolicy()
+      .sortDescendants(inView.isEmpty ? nodes : inView, root)
+      .first;
+}
+
+/// A choice's value, its label, and one line about it ('' for none).
+typedef TvOption<T> = (T value, String label, String hint);
+
+/// TV: one setting as one row, "Buffer · Balanced ›" (owner decision), instead of a radio group, dropdown or segmented
+/// button the remote has to walk through. OK opens the choices in the side panel (showSheet) with the current one
+/// focused (OpeningFocus); picking one closes it. Off TV it is [child] unchanged, so phones and desktop keep their
+/// own controls; each setting keeps its logic in one place (the same [onChanged]).
+class TvChoice<T> extends StatelessWidget {
+  const TvChoice({
+    super.key,
+    required this.title,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+    required this.child,
+  });
+  final String title;
+  final T value;
+  final List<TvOption<T>> options;
+  final ValueChanged<T> onChanged;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!TvScope.of(context)) return child;
+    final label = options.where((o) => o.$1 == value).firstOrNull?.$2 ?? '';
+    return ListTile(
+      title: Text(title),
+      subtitle: Text(label),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => showSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (sheet) => SafeArea(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  title: Text(
+                    title,
+                    style: Theme.of(sheet).textTheme.titleMedium,
+                  ),
+                ),
+                for (final (v, l, hint) in options)
+                  ListTile(
+                    key: Key('choice.$l'),
+                    leading: Icon(v == value ? Icons.check : null),
+                    title: Text(l),
+                    subtitle: hint.isEmpty ? null : Text(hint),
+                    selected: v == value,
+                    onTap: () {
+                      Navigator.of(sheet).pop();
+                      if (v != value) onChanged(v);
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

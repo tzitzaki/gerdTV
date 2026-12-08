@@ -18,9 +18,18 @@ String presetLabel(AppLocalizations l10n, BufferChoice c) => switch (c.preset) {
 };
 
 class BufferPicker extends StatefulWidget {
-  const BufferPicker({super.key, required this.value, required this.onChanged});
+  const BufferPicker({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.title,
+  });
   final BufferChoice value;
   final ValueChanged<BufferChoice> onChanged;
+
+  /// Given (Settings), the TV shows one row with the presets in the side panel (TvChoice) and the custom slider
+  /// below it; without one (the player's own sheet, already a panel) the radio rows.
+  final String? title;
 
   @override
   State<BufferPicker> createState() => _BufferPickerState();
@@ -40,16 +49,18 @@ class _BufferPickerState extends State<BufferPicker> {
       BufferPreset.smooth: (l10n.bufferSmooth, 30),
       BufferPreset.maxSmooth: (l10n.bufferMaxSmooth, 90),
     };
-    return RadioGroup<BufferPreset>(
+    void pick(BufferPreset p) => widget.onChanged(
+      BufferChoice(
+        preset: p,
+        seconds: p == BufferPreset.custom ? _custom.round() : named[p]!.$2,
+      ),
+    );
+    final customLabel =
+        '${l10n.bufferCustom}: ${l10n.secondsShort(_custom.round())}';
+    final radios = RadioGroup<BufferPreset>(
       groupValue: widget.value.preset,
       onChanged: (p) {
-        if (p == null) return;
-        widget.onChanged(
-          BufferChoice(
-            preset: p,
-            seconds: p == BufferPreset.custom ? _custom.round() : named[p]!.$2,
-          ),
-        );
+        if (p != null) pick(p);
       },
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -63,32 +74,46 @@ class _BufferPickerState extends State<BufferPicker> {
           RadioListTile<BufferPreset>(
             key: const Key('buffer.custom'),
             value: BufferPreset.custom,
-            title: Text(
-              '${l10n.bufferCustom}: ${l10n.secondsShort(_custom.round())}',
-            ),
+            title: Text(customLabel),
           ),
-          if (widget.value.preset == BufferPreset.custom)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
-              child: DpadSlider(
-                slider: Slider(
-                  min: 1,
-                  max: 300,
-                  divisions: 299,
-                  value: _custom,
-                  label: l10n.secondsShort(_custom.round()),
-                  onChanged: (v) => setState(() => _custom = v),
-                  onChangeEnd: (v) => widget.onChanged(
-                    BufferChoice(
-                      preset: BufferPreset.custom,
-                      seconds: v.round(),
-                    ),
-                  ),
+        ],
+      ),
+    );
+    final title = widget.title;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (title == null)
+          radios
+        else
+          TvChoice<BufferPreset>(
+            title: title,
+            value: widget.value.preset,
+            options: [
+              for (final e in named.entries) (e.key, e.value.$1, ''),
+              (BufferPreset.custom, customLabel, ''),
+            ],
+            onChanged: pick,
+            child: radios,
+          ),
+        if (widget.value.preset == BufferPreset.custom)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
+            child: DpadSlider(
+              slider: Slider(
+                min: 1,
+                max: 300,
+                divisions: 299,
+                value: _custom,
+                label: l10n.secondsShort(_custom.round()),
+                onChanged: (v) => setState(() => _custom = v),
+                onChangeEnd: (v) => widget.onChanged(
+                  BufferChoice(preset: BufferPreset.custom, seconds: v.round()),
                 ),
               ),
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 }

@@ -8,12 +8,15 @@
 // Debugging: entries are rebuilt from scratch on every session notification (_categories), so a setting that shows a
 // stale value usually means its widget read the value once in initState instead of in build.
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../main.dart' show revealFocus;
 import '../platform/engine.dart';
 import '../player/frame_rate.dart';
 import '../player/picture.dart';
@@ -88,10 +91,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Session get session => widget.session;
 
+  /// TV: each category tile's node (Left from the content returns to the shown one) and the content's root (OK or
+  /// Right on a tile enters it at its first control).
+  final _tiles = <String, FocusNode>{};
+  final _content = FocusNode(skipTraversal: true, canRequestFocus: false);
+
   @override
   void dispose() {
     _query.dispose();
+    for (final n in _tiles.values) {
+      n.dispose();
+    }
+    _content.dispose();
     super.dispose();
+  }
+
+  /// TV: into the shown category, at its first control, after the frame that builds it (asked for: a Right on the
+  /// shown category changes nothing, so no frame would come).
+  void _enterContent() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (firstControlIn(_content) case final first?) revealFocus(first);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   Future<void> _confirmRemove(BuildContext context) async {
@@ -801,6 +822,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               // The card's title says "Buffer": only the hint here.
               ListTile(subtitle: Text(l10n.bufferHint)),
               BufferPicker(
+                title: l10n.settingsBuffer,
                 value: preset,
                 onChanged: (c) => setState(() {
                   lib.setSetting(
@@ -844,21 +866,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
           final shift =
               int.tryParse(lib.setting(key: settingTimeshift) ?? '') ??
               defaultTimeshiftSeconds(desktop: isDesktop);
-          return ListTile(
-            title: Text(l10n.timeshift),
-            trailing: DropdownButton<int>(
-              key: const Key('settings.timeshift'),
-              value: [0, 1800, 3600, 7200].contains(shift) ? shift : 3600,
-              items: [
-                DropdownMenuItem(value: 0, child: Text(l10n.timeshiftOff)),
-                for (final m in [30, 60, 120])
-                  DropdownMenuItem(
-                    value: m * 60,
-                    child: Text(l10n.timeshiftMinutes(m)),
-                  ),
-              ],
-              onChanged: (v) => setState(
-                () => lib.setSetting(key: settingTimeshift, value: '${v ?? 0}'),
+          final value = [0, 1800, 3600, 7200].contains(shift) ? shift : 3600;
+          final options = [
+            (0, l10n.timeshiftOff, ''),
+            for (final m in [30, 60, 120])
+              (m * 60, l10n.timeshiftMinutes(m), ''),
+          ];
+          void pick(int? v) => setState(
+            () => lib.setSetting(key: settingTimeshift, value: '${v ?? 0}'),
+          );
+          return TvChoice<int>(
+            title: l10n.timeshift,
+            value: value,
+            options: options,
+            onChanged: pick,
+            child: ListTile(
+              title: Text(l10n.timeshift),
+              trailing: DropdownButton<int>(
+                key: const Key('settings.timeshift'),
+                value: value,
+                items: [
+                  for (final (v, label, _) in options)
+                    DropdownMenuItem(value: v, child: Text(label)),
+                ],
+                onChanged: pick,
               ),
             ),
           );
@@ -906,6 +937,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 (x) => x.id == _selected,
                 orElse: () => categories.first,
               );
+              // TV (owner decision): moving over the tiles shows each category, OK or Right enters it at its
+              // first control, Left from its content comes back to its tile. Sliders and text fields take their
+              // own Left first, so only a Left nothing used gets here.
+              final tv = TvScope.of(context);
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -915,18 +950,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       children: [
                         search,
                         Expanded(
-                          child: ListView(
-                            children: [
-                              for (final cat in shown)
-                                _categoryTile(
-                                  cat,
-                                  selected: !searching && cat.id == selected.id,
-                                  onTap: () => setState(() {
-                                    _query.clear();
-                                    _selected = cat.id;
-                                  }),
-                                ),
-                            ],
+                          child: Focus(
+                            canRequestFocus: false,
+                            skipTraversal: true,
+                            onKeyEvent: (_, e) {
+                              if (!tv ||
+                                  searching ||
+                                  e is! KeyDownEvent ||
+                                  e.logicalKey !=
+                                      LogicalKeyboardKey.arrowRight) {
+                                return KeyEventResult.ignored;
+                              }
+                              _enterContent();
+                              return KeyEventResult.handled;
+                            },
+                            child: ListView(
+                              children: [
+                                for (final cat in shown)
+                                  _categoryTile(
+                                    cat,
+                                    selected:
+                                        !searching && cat.id == selected.id,
+                                    focusNode: tv
+                                        ? _tiles.putIfAbsent(
+                                            cat.id,
+                                            FocusNode.new,
+                                          )
+                                        : null,
+                                    onFocus: tv && !searching
+                                        ? () =>
+                                              setState(() => _selected = cat.id)
+                                        : null,
+                                    onTap: () {
+                                      setState(() {
+                                        _query.clear();
+                                        _selected = cat.id;
+                                      });
+                                      if (tv) _enterContent();
+                                    },
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ],
@@ -934,12 +998,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const VerticalDivider(width: 1),
                   Expanded(
-                    child: searching
-                        ? _results(context, l10n, matches)
-                        : _CategoryContent(
-                            key: ValueKey(selected.id),
-                            category: selected,
-                          ),
+                    child: Focus(
+                      focusNode: _content,
+                      onKeyEvent: (_, e) {
+                        if (!tv ||
+                            searching ||
+                            e is! KeyDownEvent ||
+                            e.logicalKey != LogicalKeyboardKey.arrowLeft) {
+                          return KeyEventResult.ignored;
+                        }
+                        // Left inside the content (a card's ⋮ back to its header) still moves there; one that
+                        // leaves it lands on the shown category's tile, not on whichever tile is level with it.
+                        // The move applies in a microtask, so where it went is checked in the next one.
+                        final moved =
+                            FocusManager.instance.primaryFocus
+                                ?.focusInDirection(TraversalDirection.left) ??
+                            false;
+                        scheduleMicrotask(() {
+                          final now = FocusManager.instance.primaryFocus;
+                          if (!moved ||
+                              !(now?.ancestors.contains(_content) ?? false)) {
+                            _tiles[selected.id]?.requestFocus();
+                          }
+                        });
+                        return KeyEventResult.handled;
+                      },
+                      child: searching
+                          ? _results(context, l10n, matches)
+                          : _CategoryContent(
+                              key: ValueKey(selected.id),
+                              category: selected,
+                            ),
+                    ),
                   ),
                 ],
               );
@@ -974,6 +1064,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     SettingsCategory cat, {
     required bool selected,
     Widget? trailing,
+    FocusNode? focusNode,
+    VoidCallback? onFocus,
     required VoidCallback onTap,
   }) => ListTile(
     key: Key('settings.cat.${cat.id}'),
@@ -981,6 +1073,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     title: Text(cat.title),
     trailing: trailing,
     selected: selected,
+    focusNode: focusNode,
+    onFocusChange: onFocus == null
+        ? null
+        : (on) {
+            if (on) onFocus();
+          },
     onTap: onTap,
   );
 
@@ -1228,6 +1326,9 @@ class _CategoryContentState extends State<_CategoryContent> {
           context,
           entries,
           open: open,
+          // TV: every card open, its header no stop on the way (one row per setting, TvChoice); folding is for
+          // pointers and touch.
+          allOpen: TvScope.of(context),
           onToggle: (s) => setState(() => _open = s == open ? '' : s),
         ),
       ],
@@ -1412,33 +1513,50 @@ class _ThemeSettings extends StatelessWidget {
       builder: (context, t, _) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ListTile(
-            title: Text(
-              l10n.settingsTheme,
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
-            child: SegmentedButton<ThemeMode>(
-              key: const Key('settings.themeMode'),
-              segments: [
-                ButtonSegment(
-                  value: ThemeMode.system,
-                  label: Text(l10n.themeSystem),
+          TvChoice<ThemeMode>(
+            title: l10n.settingsTheme,
+            value: t.mode,
+            options: [
+              (ThemeMode.system, l10n.themeSystem, ''),
+              (ThemeMode.dark, l10n.themeDark, ''),
+              (ThemeMode.light, l10n.themeLight, ''),
+            ],
+            onChanged: (m) => session.setTheme(t.copyWith(mode: m)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ListTile(
+                  title: Text(
+                    l10n.settingsTheme,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
                 ),
-                ButtonSegment(
-                  value: ThemeMode.dark,
-                  label: Text(l10n.themeDark),
-                ),
-                ButtonSegment(
-                  value: ThemeMode.light,
-                  label: Text(l10n.themeLight),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Tokens.space * 2,
+                  ),
+                  child: SegmentedButton<ThemeMode>(
+                    key: const Key('settings.themeMode'),
+                    segments: [
+                      ButtonSegment(
+                        value: ThemeMode.system,
+                        label: Text(l10n.themeSystem),
+                      ),
+                      ButtonSegment(
+                        value: ThemeMode.dark,
+                        label: Text(l10n.themeDark),
+                      ),
+                      ButtonSegment(
+                        value: ThemeMode.light,
+                        label: Text(l10n.themeLight),
+                      ),
+                    ],
+                    selected: {t.mode},
+                    onSelectionChanged: (m) =>
+                        session.setTheme(t.copyWith(mode: m.first)),
+                  ),
                 ),
               ],
-              selected: {t.mode},
-              onSelectionChanged: (m) =>
-                  session.setTheme(t.copyWith(mode: m.first)),
             ),
           ),
           Padding(
@@ -1612,29 +1730,35 @@ class _LogoPicker extends StatelessWidget {
       AppLogo.monogram: l10n.logoMonogram,
       AppLogo.signal: l10n.logoSignal,
     };
-    return RadioGroup<AppLogo>(
-      groupValue: session.logo,
-      onChanged: (l) {
-        if (l != null) session.setLogo(l);
-      },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ListTile(
-            title: Text(
-              l10n.settingsLogo,
-              style: Theme.of(context).textTheme.titleSmall,
+    return TvChoice<AppLogo>(
+      title: l10n.settingsLogo,
+      value: session.logo,
+      options: [for (final l in AppLogo.values) (l, names[l]!, '')],
+      onChanged: session.setLogo,
+      child: RadioGroup<AppLogo>(
+        groupValue: session.logo,
+        onChanged: (l) {
+          if (l != null) session.setLogo(l);
+        },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ListTile(
+              title: Text(
+                l10n.settingsLogo,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              subtitle: Text(l10n.settingsLogoHint),
             ),
-            subtitle: Text(l10n.settingsLogoHint),
-          ),
-          for (final logo in AppLogo.values)
-            RadioListTile<AppLogo>(
-              key: Key('settings.logo.${logo.name}'),
-              value: logo,
-              title: Text(names[logo]!),
-              secondary: AppLogoMark(logo: logo, size: 40),
-            ),
-        ],
+            for (final logo in AppLogo.values)
+              RadioListTile<AppLogo>(
+                key: Key('settings.logo.${logo.name}'),
+                value: logo,
+                title: Text(names[logo]!),
+                secondary: AppLogoMark(logo: logo, size: 40),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1668,25 +1792,35 @@ class _ListSettingsState extends State<_ListSettings> {
           (ItemKind.movie, l10n.navMovies),
           (ItemKind.series, l10n.navSeries),
         ])
-          ListTile(
-            title: Text(name),
-            trailing: DropdownButton<ListMode>(
-              key: Key('settings.listMode.${kind.name}'),
-              value: parseListMode(
-                lib.setting(key: listModeSetting(kind)),
-                kind,
-              ),
-              items: [
-                for (final m in ListMode.values)
-                  DropdownMenuItem(
-                    value: m,
-                    child: Text(listModeLabel(l10n, m)),
+          TvChoice<ListMode>(
+            title: name,
+            value: parseListMode(lib.setting(key: listModeSetting(kind)), kind),
+            options: [
+              for (final m in ListMode.values) (m, listModeLabel(l10n, m), ''),
+            ],
+            onChanged: (m) => setState(
+              () => lib.setSetting(key: listModeSetting(kind), value: m.name),
+            ),
+            child: ListTile(
+              title: Text(name),
+              trailing: DropdownButton<ListMode>(
+                key: Key('settings.listMode.${kind.name}'),
+                value: parseListMode(
+                  lib.setting(key: listModeSetting(kind)),
+                  kind,
+                ),
+                items: [
+                  for (final m in ListMode.values)
+                    DropdownMenuItem(
+                      value: m,
+                      child: Text(listModeLabel(l10n, m)),
+                    ),
+                ],
+                onChanged: (m) => setState(
+                  () => lib.setSetting(
+                    key: listModeSetting(kind),
+                    value: (m ?? defaultListMode(kind)).name,
                   ),
-              ],
-              onChanged: (m) => setState(
-                () => lib.setSetting(
-                  key: listModeSetting(kind),
-                  value: (m ?? defaultListMode(kind)).name,
                 ),
               ),
             ),
