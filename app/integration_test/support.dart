@@ -31,6 +31,19 @@ Future<void> control(String path) async {
   client.close();
 }
 
+/// One of the fault server's counters (`live_ts`, `faulted`, …: its /_stats lines). `faulted` > 0 shows a fault
+/// set with [control] reached a stream (0: the stream came from another server, and the fault did nothing).
+Future<int> faultStat(String key) async {
+  final client = HttpClient();
+  final res = await (await client.getUrl(Uri.parse('$faultServer/_stats')))
+      .close();
+  final body = await res.transform(const SystemEncoding().decoder).join();
+  client.close();
+  return int.parse(
+    RegExp('^$key=(\\d+)\$', multiLine: true).firstMatch(body)!.group(1)!,
+  );
+}
+
 /// Pumps frames in real time until [found] appears.
 Future<void> waitFor(
   WidgetTester tester,

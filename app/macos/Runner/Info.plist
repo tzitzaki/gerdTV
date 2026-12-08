@@ -20,6 +20,13 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<!-- Flutter's Skia renderer instead of Impeller: Flutter 3.50's back-buffer cache can hand out a surface of the wrong
+	     size after quick window size changes (browse size, player size, browse size: opening and leaving the player),
+	     and Impeller then crashes in Canvas::SetupRenderPass (flutter/flutter#185394, fixed by #192522, in no stable
+	     release yet). Turn Impeller back on once the pinned Flutter contains that fix (docs/DECISIONS.md).
+	     Debugging: a crash report whose io.flutter.raster thread names impeller:: frames means this is not in effect. -->
+	<key>FLTEnableImpeller</key>
+	<false/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleExecutable</key>

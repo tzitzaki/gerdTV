@@ -857,6 +857,9 @@ void main() {
     await tapReady(tester, find.byKey(const Key('guide.sheet.watch')));
     await waitFor(tester, find.byKey(const Key('player.back')));
     await waitFor(tester, find.byKey(const Key('player.bufferingBar')));
+    // The throttle reached the stream: the bar is from the slow line, not just the normal start (the bar shows
+    // there too). The panel's streams once came from a second fault server, and this step passed only by timing.
+    expect(await tester.runAsync(() => faultStat('faulted')), greaterThan(0));
     expect(find.byKey(const Key('player.bufferingLabel')), findsOneWidget);
     expect(find.byKey(const Key('player.bufferReadout')), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsNothing);

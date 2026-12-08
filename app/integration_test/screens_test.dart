@@ -200,9 +200,25 @@ Future<void> dpadReach(
     LogicalKeyboardKey.arrowLeft,
   ];
   // A row scrolled away is recycled: its node keeps a context that is deactivated, out of the tree (the test runs in
-  // debug mode, where Element.debugIsActive tells).
-  bool gone(FocusNode n) =>
+  // debug mode, where Element.debugIsActive tells). Or it is kept alive off screen: an InkWell keeps its row while a
+  // highlight shows (the focus highlight fading out after the arrow left it), and the list paints it nowhere, through a
+  // zero transform. Its place is NaN then, and focusing it again left the walk on a control the arrows can't leave
+  // (CI, where the fade outlasts the next press).
+  bool detached(FocusNode n) =>
       n.context == null || !(n.context! as Element).debugIsActive;
+  bool gone(FocusNode n) {
+    if (detached(n)) return true;
+    RenderObject? child = n.context!.findRenderObject();
+    for (var p = child?.parent; p != null; child = p, p = p.parent) {
+      if (p is RenderSliverMultiBoxAdaptor &&
+          child is RenderBox &&
+          !p.paintsChild(child)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // A control by its widget's key (a row built again gets a new node): the nearest key up to 24 levels up (an
   // ItemCard's is 18), else the node; noted while it is built.
   Object keyOf(FocusNode n) {
@@ -216,7 +232,7 @@ Future<void> dpadReach(
   }
 
   final ids = <FocusNode, Object>{};
-  Object id(FocusNode n) => ids[n] ??= gone(n) ? n : keyOf(n);
+  Object id(FocusNode n) => ids[n] ??= detached(n) ? n : keyOf(n);
 
   // A row scrolled away and back is built again with a new node: the one with its key (null: not built now).
   FocusNode? again(FocusNode n) => !gone(n)
@@ -262,9 +278,10 @@ Future<void> dpadReach(
     return to == node ? null : to;
   }
 
+  // Every control Tab saw that is still built (one kept alive off screen too: the walk finds it again by its key).
   final live = [
     for (final n in tabbed)
-      if (!gone(n)) n,
+      if (!detached(n)) n,
   ];
   // Known by key before the presses below scroll rows away.
   final want = {for (final n in live) id(n)};
@@ -317,11 +334,20 @@ Future<void> dpadReach(
   }
 
   var presses = 0;
+  // Once out of controls to try with some still missing, the walk starts over from the first one, the lists back at
+  // their top, as a remote user who lost their place does. The trap presses above scroll a long grid on, the walk
+  // then entered it far down, and the tiles it met there were recycled before their turn: nothing led back up to the
+  // first rows and the field above them (the nightly's miss, about 1 run in 4).
+  var startedOver = false;
   // Capped: a long list walks on beyond what Tab saw. A search's poster grid holds about 70 built tiles at 4 arrows
   // each, so 300 ran out before the field above it; a press costs one frame, so 600 stays well inside the time.
-  while ((seen.isNotEmpty || rest.isNotEmpty) &&
-      presses < 600 &&
-      !reached.containsAll(want)) {
+  while (presses < 600 && !reached.containsAll(want)) {
+    if (seen.isEmpty && rest.isEmpty) {
+      if (startedOver) break;
+      startedOver = true;
+      await toTop();
+      seen.add((start, 0));
+    }
     final inSeen = seen.isNotEmpty;
     final (was, next) = inSeen ? seen.removeLast() : rest.removeAt(0);
     // A control scrolled away and recycled since: the lists back at their top build it again if it sat there (else
