@@ -460,20 +460,78 @@ void main() {
       tester.view.physicalSize = const Size(960, 540);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
+      var pressed = <String>[];
+      // A menu (title, two actions) or a choice (the current one marked), or a confirmation dialog.
+      Widget menu({bool current = false}) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const ListTile(title: Text('Title')),
+          for (final name in ['First', 'Choice'])
+            ListTile(
+              key: Key('sheet.$name'),
+              title: Text(name),
+              selected: current && name == 'Choice',
+              onTap: () => pressed.add(name),
+            ),
+        ],
+      );
       await tester.pumpWidget(
         MaterialApp(
+          navigatorObservers: [OpeningFocus()],
           builder: (context, child) => TvScope(tv: tv, child: child!),
           home: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showSheet<void>(
-                context: context,
-                builder: (_) => const ListTile(title: Text('Choice')),
-              ),
-              child: const Text('open'),
+            builder: (context) => Column(
+              children: [
+                TextButton(
+                  autofocus: true,
+                  onPressed: () => showSheet<void>(
+                    context: context,
+                    builder: (_) => menu(current: true),
+                  ),
+                  child: const Text('open'),
+                ),
+                TextButton(
+                  onPressed: () =>
+                      showSheet<void>(context: context, builder: (_) => menu()),
+                  child: const Text('menu'),
+                ),
+                TextButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => AlertDialog(
+                      title: const Text('Remove?'),
+                      actions: [
+                        TextButton(
+                          onPressed: () {},
+                          child: const Text('Cancel'),
+                        ),
+                        TextButton(
+                          onPressed: () {},
+                          child: const Text('Remove'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  child: const Text('confirm'),
+                ),
+              ],
             ),
           ),
         ),
       );
+      bool focused(Finder f) =>
+          FocusManager.instance.primaryFocus?.context?.widget ==
+              tester.widget(f) ||
+          find
+              .ancestor(
+                of: find.byWidgetPredicate(
+                  (w) =>
+                      w == FocusManager.instance.primaryFocus?.context?.widget,
+                ),
+                matching: f,
+              )
+              .evaluate()
+              .isNotEmpty;
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
       expect(find.text('Choice'), findsOneWidget);
@@ -481,12 +539,40 @@ void main() {
         final panel = tester.getRect(find.byKey(const Key('sheet.panel')));
         expect(panel.right, 960, reason: 'along the right edge');
         expect(panel.height, 540, reason: 'full height');
+        // The current choice has the focus, so OK picks it at once.
+        expect(focused(find.byKey(const Key('sheet.Choice'))), isTrue);
       } else {
         expect(find.byType(BottomSheet), findsOneWidget);
+        expect(focused(find.byKey(const Key('sheet.Choice'))), isFalse);
       }
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.text('Choice'), findsNothing, reason: 'Esc closes it');
+      if (!tv) return;
+
+      // A menu without a current choice: its first action. Opened by an OK that is still held (as held OK opens an
+      // item's menu): its repeats and release press nothing; the next OK does.
+      FocusManager.instance.primaryFocus?.unfocus();
+      Focus.of(tester.element(find.text('menu'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(focused(find.byKey(const Key('sheet.First'))), isTrue);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(pressed, isEmpty);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(pressed, ['First']);
+      pressed = [];
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      // A confirmation: Cancel, its first action, never the destructive one.
+      await tester.tap(find.text('confirm'));
+      await tester.pumpAndSettle();
+      expect(focused(find.widgetWithText(TextButton, 'Cancel')), isTrue);
     });
   }
 }

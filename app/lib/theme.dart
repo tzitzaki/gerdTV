@@ -9,8 +9,16 @@ import 'package:cupertino_ui/cupertino_ui.dart'
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show kBackMouseButton;
 import 'package:flutter/services.dart'
-    show KeyDownEvent, KeyEvent, LogicalKeyboardKey, SystemChannels;
+    show
+        HardwareKeyboard,
+        KeyDownEvent,
+        KeyEvent,
+        KeyRepeatEvent,
+        LogicalKeyboardKey,
+        SystemChannels;
 import 'package:material_ui/material_ui.dart';
+
+import 'main.dart' show revealFocus;
 
 class Tokens {
   static const accent = Color(
@@ -164,6 +172,94 @@ Future<T?> showSheet<T>({
       child: child,
     ),
   );
+}
+
+/// OK on a remote or keyboard: Enter, Select and the game pad's A. One set for every place that tells OK apart
+/// (LongOk's hold, the sheets' held-OK guard below).
+final okKeys = {
+  LogicalKeyboardKey.enter,
+  LogicalKeyboardKey.numpadEnter,
+  LogicalKeyboardKey.select,
+  LogicalKeyboardKey.gameButtonA,
+};
+
+/// TV: every sheet and dialog opens with the obvious choice focused, so OK acts at once instead of needing an arrow
+/// first (docs/DESIGN.md, keyboard and remote). One observer on the app's navigator, so no sheet or dialog can forget
+/// it: after a pop-up route's first frame, if nothing inside it took the focus (a builder's own `autofocus` wins), it
+/// focuses the current choice (the first `ListTile` with `selected: true`: a track, a buffer, a setting's value),
+/// else the first control in reading order (a menu's first action; a confirmation's first action, Cancel). An OK
+/// still held from opening it (held OK opens an item's menu) would press what is now focused: its repeats and its
+/// release are swallowed until it is let go. Phones and desktop: nothing changes.
+/// Debugging a sheet that opens unfocused: it was pushed on another navigator, or nothing in it was focusable yet
+/// after ~1 s (content still loading).
+class OpeningFocus extends NavigatorObserver {
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    final context = route.navigator?.context;
+    if (route is! PopupRoute || context == null || !TvScope.of(context)) {
+      return;
+    }
+    _swallowHeldOk();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _focusFirst(route as ModalRoute<dynamic>, 10),
+    );
+  }
+
+  static void _focusFirst(ModalRoute<dynamic> route, int tries) {
+    final content = route.subtreeContext;
+    if (!route.isActive || content == null) return;
+    final scope = FocusScope.of(
+      content,
+    ); // the route's own scope (its content sits right inside it)
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary != null &&
+        primary != scope &&
+        primary.ancestors.contains(scope)) {
+      return; // the sheet focused something itself
+    }
+    final nodes = scope.traversalDescendants
+        .where((n) => n.canRequestFocus && n.context != null)
+        .toList();
+    if (nodes.isEmpty) {
+      // Still loading (a list filled from the core): look again shortly.
+      if (tries > 0) {
+        Future<void>.delayed(
+          const Duration(milliseconds: 100),
+          () => _focusFirst(route, tries - 1),
+        );
+      }
+      return;
+    }
+    final ordered = ReadingOrderTraversalPolicy().sortDescendants(nodes, scope);
+    final current = ordered.where(
+      (n) =>
+          n.context!.findAncestorWidgetOfExactType<ListTile>()?.selected ??
+          false,
+    );
+    revealFocus(current.isEmpty ? ordered.first : current.first);
+  }
+
+  /// Swallows the repeats and the release of OK keys held while the route opened. An early focus handler: it runs
+  /// before the focused control (a HardwareKeyboard handler can't stop the focus system).
+  static void _swallowHeldOk() {
+    final held = HardwareKeyboard.instance.logicalKeysPressed.intersection(
+      okKeys,
+    );
+    if (held.isEmpty) return;
+    late final OnKeyEventCallback handler;
+    handler = (event) {
+      if (!held.contains(event.logicalKey)) return KeyEventResult.ignored;
+      // A release ends it; a new press means the release was missed, and that press counts.
+      if (event is! KeyRepeatEvent) held.remove(event.logicalKey);
+      if (held.isEmpty) {
+        FocusManager.instance.removeEarlyKeyEventHandler(handler);
+      }
+      return event is KeyDownEvent
+          ? KeyEventResult.ignored
+          : KeyEventResult.handled;
+    };
+    FocusManager.instance.addEarlyKeyEventHandler(handler);
+  }
 }
 
 /// The look the user picked (app-wide, Settings → Appearance → Theme; stored by the session in app.json).

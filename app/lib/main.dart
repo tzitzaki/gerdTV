@@ -248,6 +248,8 @@ class GerdTvApp extends StatelessWidget {
   Widget _app(ThemePrefs prefs) {
     return MaterialApp(
       navigatorKey: session.navigatorKey,
+      // TV: sheets and dialogs open on their obvious choice (it checks TvScope itself).
+      navigatorObservers: [OpeningFocus()],
       // The now-playing bar around every screen (playback continues until Stop or another stream): AppFrame.
       // One-hand use (Settings → Appearance) applies at once on every page: Reach.
       builder: (context, child) => ValueListenableBuilder(

@@ -458,7 +458,8 @@ class _ItemRowState extends State<ItemRow> with StarPop {
 }
 
 /// An item's menu (a channel's long press or long OK, a right click, the row's ⋮; in the guide also a tap on the
-/// channel): watch it (channels), or add it to or remove it from the favourites, then the caller's extras. Nothing has the focus at first: an OK still held would press it.
+/// channel): watch it (channels), or add it to or remove it from the favourites, then the caller's extras. On a TV the
+/// first action has the focus at once, and the OK still held from opening it presses nothing (OpeningFocus).
 Future<void> showChannelMenu(
   BuildContext context,
   ItemInfo channel, {
@@ -590,12 +591,6 @@ class LongOk extends StatefulWidget {
 
 class _LongOkState extends State<LongOk> {
   static const _holdFor = Duration(milliseconds: 500);
-  static final _ok = {
-    LogicalKeyboardKey.enter,
-    LogicalKeyboardKey.numpadEnter,
-    LogicalKeyboardKey.select,
-    LogicalKeyboardKey.gameButtonA,
-  };
   Timer? _hold;
   bool _down = false;
   bool _long = false;
@@ -606,7 +601,7 @@ class _LongOkState extends State<LongOk> {
       if (e is KeyDownEvent) widget.onLong();
       return KeyEventResult.handled;
     }
-    if (!_ok.contains(e.logicalKey)) return KeyEventResult.ignored;
+    if (!okKeys.contains(e.logicalKey)) return KeyEventResult.ignored;
     if (e is KeyDownEvent) {
       _down = true;
       _long = false;
