@@ -208,6 +208,56 @@ fn ci_scope_maps_changes_to_areas() {
     fs::remove_dir_all(&repo).unwrap();
 }
 
+/// The dependency caches' key (scripts/ci-deps-key.sh): a wrap-up's version bump keeps it, so a release doesn't
+/// make a new multi-GB cache set (that filled the repo's 10 GB and evicted the libmpv caches); any dependency's
+/// version change, Flutter's included, makes a new one.
+#[test]
+fn deps_key_ignores_own_version() {
+    let dir = std::env::temp_dir().join(format!("gerdtv-deps-key-{}", std::process::id()));
+    fs::create_dir_all(dir.join("app")).unwrap();
+    let lock = |own: &str, serde: &str| {
+        format!(
+            "version = 4\n\n[[package]]\nname = \"gerdtv-core\"\nversion = \"{own}\"\ndependencies = [\n \"serde\",\n]\n\n\
+             [[package]]\nname = \"serde\"\nversion = \"{serde}\"\n\
+             source = \"registry+https://github.com/rust-lang/crates.io-index\"\n"
+        )
+    };
+    let key = |cargo_lock: &str, flutter: &str| {
+        fs::write(dir.join("Cargo.lock"), cargo_lock).unwrap();
+        fs::write(dir.join("app/FLUTTER_VERSION"), flutter).unwrap();
+        fs::write(dir.join("app/pubspec.lock"), "packages: {}\n").unwrap();
+        fs::write(dir.join("rust-toolchain.toml"), "[toolchain]\n").unwrap();
+        let out = std::process::Command::new(repo_root().join("scripts/ci-deps-key.sh"))
+            .current_dir(&dir)
+            .env_remove("GITHUB_OUTPUT")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let base = key(&lock("1.261208.101", "1.0.1"), "3.41.0");
+    assert_eq!(
+        key(&lock("1.261209.150", "1.0.1"), "3.41.0"),
+        base,
+        "own version bump"
+    );
+    assert_ne!(
+        key(&lock("1.261208.101", "1.0.2"), "3.41.0"),
+        base,
+        "dependency update"
+    );
+    assert_ne!(
+        key(&lock("1.261208.101", "1.0.1"), "3.42.0"),
+        base,
+        "Flutter update"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Every repo path and `just` recipe a doc names exists (docs stay current; CLAUDE.md "Docs").
 /// A backticked token counts as a path when its first segment exists at the repo root (so `origin/main` or
 /// `~/…` aren't checked); tokens with placeholders (`<`, `*`, `{`, spaces) are skipped.

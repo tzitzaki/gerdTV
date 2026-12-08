@@ -91,6 +91,9 @@ jobs:
           java-version: "21"
       # CI's android cache from main (same paths and key, or it won't restore): Gradle then needs almost nothing from
       # Maven Central, which rate-limited a cold release build (HTTP 429). Restore only: tags don't save their own.
+      # The dependency caches' key, without gerdTV's own version (scripts/ci-deps-key.sh).
+      - id: deps
+        run: scripts/ci-deps-key.sh
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -99,7 +102,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             ~/.gradle/caches
-          key: android-${{ hashFiles('app/FLUTTER_VERSION', 'Cargo.lock', 'app/pubspec.lock', 'rust-toolchain.toml') }}
+          key: android-${{ steps.deps.outputs.deps }}
           restore-keys: android-
       # gerdTV's own libmpv for Android: main's cache (warm-caches job), built here when it misses.
       - id: libmpv
