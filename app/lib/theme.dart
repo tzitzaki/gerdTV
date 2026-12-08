@@ -287,14 +287,18 @@ class OpeningFocus extends NavigatorObserver {
 /// is one: a scrolled list keeps rows built above its view (its cache), and those came first, so the focus went out
 /// of sight. Where the remote enters a section (the TV menu's Right) or a Settings category.
 FocusNode? firstControlIn(FocusNode root, {bool Function(FocusNode)? only}) {
-  final nodes = root.traversalDescendants
-      .where(
-        (n) =>
-            n.canRequestFocus &&
-            n.context?.findAncestorWidgetOfExactType<EditableText>() == null &&
-            (only?.call(n) ?? true),
-      )
+  final all = root.traversalDescendants
+      .where((n) => n.canRequestFocus && (only?.call(n) ?? true))
       .toList();
+  bool field(FocusNode n) =>
+      n.context?.findAncestorWidgetOfExactType<EditableText>() != null;
+  // A pane of only text fields (a service's key before anything is set up) still lets the remote in.
+  final nodes = all.any((n) => !field(n))
+      ? [
+          for (final n in all)
+            if (!field(n)) n,
+        ]
+      : all;
   if (nodes.isEmpty) return null;
   final inView = [
     for (final n in nodes)
@@ -314,8 +318,15 @@ void enterPane(
   bool Function(FocusNode)? prefer,
   bool Function(FocusNode)? only,
   int tries = 10,
+  FocusNode? from,
 }) {
+  // A retry gives up once the remote went elsewhere meanwhile (or the pane closed): it must not pull the focus back.
+  final start = from ?? FocusManager.instance.primaryFocus;
   WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (root.context?.mounted != true ||
+        FocusManager.instance.primaryFocus != start) {
+      return;
+    }
     final preferred = prefer == null
         ? null
         : root.traversalDescendants
@@ -326,7 +337,13 @@ void enterPane(
     } else if (tries > 0) {
       Timer(
         const Duration(milliseconds: 100),
-        () => enterPane(root, prefer: prefer, only: only, tries: tries - 1),
+        () => enterPane(
+          root,
+          prefer: prefer,
+          only: only,
+          tries: tries - 1,
+          from: start,
+        ),
       );
     }
   });
@@ -373,6 +390,13 @@ class TvPane extends StatelessWidget {
           e.logicalKey != LogicalKeyboardKey.arrowLeft) {
         return KeyEventResult.ignored;
       }
+      // A text field's Left moves its caret (its shortcuts sit above the navigator, after this handler); at its
+      // start FieldDpadKeys leaves it.
+      if (FocusManager.instance.primaryFocus?.context
+              ?.findAncestorWidgetOfExactType<EditableText>() !=
+          null) {
+        return KeyEventResult.ignored;
+      }
       final moved =
           FocusManager.instance.primaryFocus?.focusInDirection(
             TraversalDirection.left,
@@ -387,14 +411,21 @@ class TvPane extends StatelessWidget {
       });
       return KeyEventResult.handled;
     },
-    child: child,
+    // Tab sorts the pane's controls among themselves, as on a page of their own: in the section's reading order a
+    // scrolled grid's tile built but not painted (no place on screen) scrambled the whole section's order, and Tab
+    // skipped the search field and the groups. The arrows still cross the pane's edges.
+    child: FocusTraversalGroup(
+      policy: ReadingOrderTraversalPolicy(requestFocusCallback: revealFocus),
+      child: child,
+    ),
   );
 }
 
-/// TV: the list beside a pane; Right enters the pane ([enterPane]) wherever the focus is level with.
+/// TV: the list beside a pane; Right enters the pane ([enterPane]) wherever the focus is level with ([onRight] null:
+/// Right moves as anywhere else).
 class TvPaneList extends StatelessWidget {
   const TvPaneList({super.key, required this.onRight, required this.child});
-  final VoidCallback onRight;
+  final VoidCallback? onRight;
   final Widget child;
 
   @override
@@ -402,12 +433,14 @@ class TvPaneList extends StatelessWidget {
     canRequestFocus: false,
     skipTraversal: true,
     onKeyEvent: (_, e) {
+      final right = onRight;
       if (!TvScope.of(context) ||
+          right == null ||
           e is! KeyDownEvent ||
           e.logicalKey != LogicalKeyboardKey.arrowRight) {
         return KeyEventResult.ignored;
       }
-      onRight();
+      right();
       return KeyEventResult.handled;
     },
     child: child,

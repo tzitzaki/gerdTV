@@ -1851,7 +1851,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       info: info,
       paused: _paused,
       onHide: _hideRemote,
-      onDown: _channels.length > 1 ? _openPanel : null,
+      onDown: _channels.length > 1 || _tvLive ? _openPanel : null,
       actions: [
         (
           key: const Key('player.remote.pause'),
@@ -2668,17 +2668,30 @@ class _ChannelPanelState extends State<_ChannelPanel> {
           )
           .firstOrNull;
     });
+    // Nothing to focus in the list (opened without a zap list: from search, Surprise me, the launcher): the groups.
+    if (!widget.channels.any((c) => c.key == widget.current.key)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        (_groupFocus[_group] ?? _groupFocus.values.firstOrNull)?.requestFocus();
+      });
+    }
   }
 
-  Future<void> _show(CategoryInfo g) async {
+  /// The group asked for last: a slower load of an earlier one (the preview's, then OK on another) is dropped.
+  CategoryInfo? _asked;
+
+  /// Shows [g]'s channels; false when a later group was asked for meanwhile. The group shown already stays as it is
+  /// (Left back onto it keeps the list and its scroll position, the zap list included).
+  Future<bool> _show(CategoryInfo g) async {
     _preview?.cancel();
-    if (identical(g, _group) && _list != null) return;
+    if (identical(g, _group)) return true;
+    _asked = g;
     final items = await liveChannels(
       widget.session,
       g,
       favourites: identical(g, _favourites),
     );
-    if (!mounted) return;
+    if (!mounted || !identical(g, _asked)) return false;
     setState(() {
       _group = g;
       _list = items;
@@ -2687,18 +2700,18 @@ class _ChannelPanelState extends State<_ChannelPanel> {
     final rows = await widget.session.library!.nowNext(
       keys: [for (final c in items) c.key],
     );
-    if (!mounted) return;
+    if (!mounted || !identical(g, _asked)) return true;
     setState(() {
       for (final (i, c) in items.indexed) {
         _nowNext[c.key] = rows[i];
       }
     });
+    return true;
   }
 
   /// Into the channels, onto the playing one when it is there.
   Future<void> _enter(CategoryInfo g) async {
-    await _show(g);
-    if (!mounted) return;
+    if (!await _show(g) || !mounted) return;
     enterPane(
       _channelsFocus,
       prefer: (n) =>

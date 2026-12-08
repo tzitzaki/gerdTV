@@ -44,15 +44,30 @@ static STATE: Mutex<State> = Mutex::new(State {
 /// current stall was already logged.
 static BEAT: Mutex<(Option<Instant>, bool)> = Mutex::new((None, false));
 
-/// Who holds a database lock right now (the call site) and since when; shown with a stall.
-pub(crate) static DB_HOLDER: Mutex<Option<(&'static std::panic::Location<'static>, Instant)>> =
+/// Who holds a database lock right now (read through [holder] and [set_holder]) (the call site) and since when; shown with a stall.
+static DB_HOLDER: Mutex<Option<(&'static std::panic::Location<'static>, Instant)>> =
     Mutex::new(None);
+
+/// Locks one of the log's mutexes even after a panic elsewhere poisoned it: the log must never turn one panic into
+/// many (every database lock's drop writes here).
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The database lock's holder now (see [crate::db::Db]).
+pub(crate) fn holder() -> Option<(&'static std::panic::Location<'static>, Instant)> {
+    *lock(&DB_HOLDER)
+}
+
+pub(crate) fn set_holder(h: Option<(&'static std::panic::Location<'static>, Instant)>) {
+    *lock(&DB_HOLDER) = h;
+}
 
 /// Starts the log in `dir` (once per process; later calls only move it), installs the `tracing` subscriber and the
 /// heartbeat watcher.
 pub fn init(dir: &Path) {
     let first = {
-        let mut s = STATE.lock().unwrap();
+        let mut s = lock(&STATE);
         let first = s.dir.is_none();
         s.dir = Some(dir.to_path_buf());
         first
@@ -71,13 +86,13 @@ pub fn init(dir: &Path) {
 
 /// The open profile's secrets, redacted from every line from now on.
 pub fn set_secrets(secrets: &[String]) {
-    STATE.lock().unwrap().secrets = secrets.to_vec();
+    lock(&STATE).secrets = secrets.to_vec();
 }
 
 /// Appends one line (timestamped, redacted; a repeat of the previous line is only counted). Never fails: a log that
 /// can't be written is skipped.
 pub fn append(line: &str) {
-    let mut s = STATE.lock().unwrap();
+    let mut s = lock(&STATE);
     let Some(dir) = s.dir.clone() else { return };
     let refs: Vec<&str> = s.secrets.iter().map(String::as_str).collect();
     let line = redact(line, &refs);
@@ -112,7 +127,7 @@ pub fn append(line: &str) {
 
 /// Both files, oldest first: what Settings → About saves or shares.
 pub fn read_all() -> String {
-    let Some(dir) = STATE.lock().unwrap().dir.clone() else {
+    let Some(dir) = lock(&STATE).dir.clone() else {
         return String::new();
     };
     ["diagnostics.log.1", "diagnostics.log"]
@@ -128,10 +143,11 @@ pub fn redact(text: &str, secrets: &[&str]) -> String {
     let mut out = String::with_capacity(templated.len());
     let mut rest = templated.as_str();
     while let Some(i) = rest.find("://") {
-        // The scheme: the letters right before "://".
+        // The scheme: the letters right before "://" (after the last other character, which may be several bytes).
         let start = rest[..i]
-            .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '+' || c == '-' || c == '.'))
-            .map_or(0, |p| p + 1);
+            .char_indices()
+            .rfind(|&(_, c)| !(c.is_ascii_alphanumeric() || c == '+' || c == '-' || c == '.'))
+            .map_or(0, |(p, c)| p + c.len_utf8());
         out.push_str(&rest[..start]);
         out.push_str("<url>");
         let end = rest[i..]
@@ -146,13 +162,13 @@ pub fn redact(text: &str, secrets: &[&str]) -> String {
 /// The UI heartbeat: `active` true each second while the app is in front, false when it goes to the background
 /// (timers may pause there; no stall is reported then).
 pub fn beat(active: bool) {
-    let mut b = BEAT.lock().unwrap();
+    let mut b = lock(&BEAT);
     if let (Some(last), true) = (b.0, b.1) {
         // The stall was logged: say when the UI came back, which tells a hang from a deadlock.
         let gone = last.elapsed();
         drop(b);
         append(&format!("UI back after {} s", gone.as_secs()));
-        b = BEAT.lock().unwrap();
+        b = lock(&BEAT);
     }
     *b = (active.then(Instant::now), false);
 }
@@ -186,11 +202,11 @@ fn watch_heartbeat() {
     loop {
         std::thread::sleep(Duration::from_secs(1));
         let line = {
-            let mut b = BEAT.lock().unwrap();
+            let mut b = lock(&BEAT);
             let (Some(last), false) = (b.0, b.1) else {
                 continue;
             };
-            let holder = *DB_HOLDER.lock().unwrap();
+            let holder = *lock(&DB_HOLDER);
             let line = stall_line(last, Instant::now(), holder);
             if line.is_some() {
                 b.1 = true;
@@ -287,6 +303,9 @@ mod tests {
             // Several URLs, and text without one stays as it is.
             ("a rtmp://h/x b udp://1.2.3.4:5 c", "a <url> b <url> c"),
             ("decoder: no frames", "decoder: no frames"),
+            // A character of several bytes right before the scheme (German quotes): it panicked, slicing inside it.
+            ("„http://h.example.invalid/x“ fehlt", "„<url> fehlt"),
+            ("→https://h.example.invalid/x", "→<url>"),
         ] {
             assert_eq!(redact(input, &secrets), want, "{input}");
         }

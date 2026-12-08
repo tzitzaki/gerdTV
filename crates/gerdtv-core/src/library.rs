@@ -598,18 +598,21 @@ impl Library {
         let path = db_path(dir, profile_id);
         std::fs::create_dir_all(path.parent().unwrap())?;
         let conn = db::open(&path)?;
-        // From now on the diagnostics log hides this profile's login.
-        crate::diag::set_secrets(&secrets);
         let ua = Some(profile.user_agent.as_str());
         let xc = (profile.source == SourceKind::Xtream)
             .then(|| Xtream::new(&profile.server, &secrets[0], &secrets[1], ua));
-        Ok(Library {
+        let lib = Library {
             profile,
             conn: db::Db::new(conn),
             recording: Mutex::default(),
             secrets,
             xc,
-        })
+        };
+        // From now on the diagnostics log hides this profile's login: the same values stored URLs template (an M3U
+        // URL's own username and password too, not only the URL as a whole).
+        let refs: Vec<String> = lib.secret_refs().into_iter().map(str::to_owned).collect();
+        crate::diag::set_secrets(&refs);
+        Ok(lib)
     }
 
     pub fn profile(&self) -> &Profile {

@@ -490,6 +490,59 @@ void main() {
     });
   }
 
+  // A pane beside a list (Settings' category, Live TV's channels): a text field in it keeps its Left (it lost the
+  // focus to the list instead of moving the caret), and a pane of only text fields can still be entered (a service's
+  // key before anything is set up: the remote could not get in).
+  testWidgets('a pane keeps a field\'s Left and can be entered on its field', (
+    tester,
+  ) async {
+    final pane = FocusNode(skipTraversal: true, canRequestFocus: false);
+    final tile = FocusNode();
+    final field = TextEditingController(text: 'abc');
+    addTearDown(pane.dispose);
+    addTearDown(tile.dispose);
+    addTearDown(field.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => TvScope(tv: true, child: child!),
+        home: Scaffold(
+          body: Row(
+            children: [
+              SizedBox(
+                width: 200,
+                child: TvPaneList(
+                  onRight: () => enterPane(pane),
+                  child: ListTile(
+                    focusNode: tile,
+                    title: const Text('Category'),
+                    onTap: () {},
+                  ),
+                ),
+              ),
+              Expanded(
+                child: TvPane(
+                  focusNode: pane,
+                  back: () => tile,
+                  child: TextField(key: const Key('key'), controller: field),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    tile.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('key'))), isTrue);
+    field.selection = const TextSelection.collapsed(offset: 2);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('key'))), isTrue);
+    expect(field.selection.baseOffset, 1);
+  });
+
   for (final tv in [true, false]) {
     testWidgets('a sheet on ${tv ? 'a TV' : 'a phone'}', (tester) async {
       tester.view.physicalSize = const Size(960, 540);

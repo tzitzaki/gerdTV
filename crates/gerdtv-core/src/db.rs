@@ -596,10 +596,10 @@ impl Db {
         let asked = std::time::Instant::now();
         // Who holds it as we start waiting (one global slot: with two profiles' databases open it may name the
         // other one; good enough for a log line).
-        let holder = *crate::diag::DB_HOLDER.lock().unwrap();
+        let holder = crate::diag::holder();
         let conn = self.0.lock().unwrap();
         let since = std::time::Instant::now();
-        *crate::diag::DB_HOLDER.lock().unwrap() = Some((at, since));
+        crate::diag::set_holder(Some((at, since)));
         let waited = since - asked;
         if waited >= crate::diag::SLOW_LOCK {
             let by = holder.map_or("?".to_string(), |(p, _)| p.to_string());
@@ -628,7 +628,7 @@ impl std::ops::DerefMut for DbGuard<'_> {
 impl Drop for DbGuard<'_> {
     fn drop(&mut self) {
         let held = self.since.elapsed();
-        *crate::diag::DB_HOLDER.lock().unwrap() = None;
+        crate::diag::set_holder(None);
         if held >= crate::diag::SLOW_LOCK {
             crate::diag::append(&format!(
                 "database: {} held the lock {} ms",

@@ -8,7 +8,6 @@
 // Debugging: entries are rebuilt from scratch on every session notification (_categories), so a setting that shows a
 // stale value usually means its widget read the value once in initState instead of in build.
 
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:intl/intl.dart' show DateFormat;
@@ -940,9 +939,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         search,
                         Expanded(
                           child: TvPaneList(
-                            onRight: () {
-                              if (!searching) enterPane(_content);
-                            },
+                            onRight: searching
+                                ? null
+                                : () => enterPane(_content),
                             child: ListView(
                               children: [
                                 for (final cat in shown)

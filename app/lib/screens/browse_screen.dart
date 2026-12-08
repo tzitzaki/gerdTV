@@ -272,6 +272,10 @@ class _BrowseScreenState extends State<BrowseScreen> {
                       : resume;
                   // Rows: Favourites (all[0] when n > 0), the header, then the rest of all.
                   final at = n > 0 ? 1 : 0;
+                  // The group whose channels show: a group that left (hidden, emptied) falls back to the first.
+                  final shownGroup =
+                      all.where((g) => g.id == _shown?.id).firstOrNull ??
+                      all.first;
                   final groups = ListView.builder(
                     itemCount: all.length + (header == null ? 0 : 1),
                     itemBuilder: (context, row) {
@@ -298,7 +302,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
                               list,
                             );
                       final panes = _panes;
-                      final shown = _shown ?? all.first;
+                      final shown = shownGroup;
                       final tile = ListTile(
                         focusNode: panes
                             ? _groupNode(i, all[i].id)
@@ -347,10 +351,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
                     },
                   );
                   if (!_panes) return groups;
-                  // A group that left (hidden, emptied) falls back to the first.
-                  final shown =
-                      all.where((g) => g.id == _shown?.id).firstOrNull ??
-                      all.first;
+                  final shown = shownGroup;
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -369,7 +370,11 @@ class _BrowseScreenState extends State<BrowseScreen> {
                       Expanded(
                         child: TvPane(
                           focusNode: _channels,
-                          back: () => _groupFocus[shown.id] ?? widget.entry,
+                          // A group that moved to the top has the entry's node now; its own is detached.
+                          back: () =>
+                              _groupFocus[shown.id]?.context?.mounted == true
+                              ? _groupFocus[shown.id]
+                              : widget.entry,
                           child: ItemsScreen(
                             key: ValueKey(shown.id),
                             session: session,

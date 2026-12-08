@@ -12,6 +12,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/main.dart';
+import 'package:gerdtv/screens/browse_screen.dart' show ItemsScreen;
 import 'package:gerdtv/screens/guide_screen.dart' show GroupColumn;
 import 'package:gerdtv/screens/guide_settings.dart';
 import 'package:gerdtv/screens/list_modes.dart';
@@ -166,7 +167,18 @@ Future<void> checkScreen(
   expect(seen, isNotEmpty, reason: '$where: Tab reaches no control');
   // TV: the arrows alone reach the same controls (the player's arrows zap and seek: its keys have their own tests).
   if (form == 'tv' && !screen.startsWith('player')) {
-    await dpadReach(tester, where, seen);
+    await dpadReach(
+      tester,
+      where,
+      seen,
+      // TV's group screens are Live TV's three panes: a group that keeps the focus shows its own channels (by
+      // design), so a walk over the groups replaced the channels Tab saw. The walk stays in the channels; the
+      // groups are walked on the live screen, and leaving the channels counts as a move that stayed.
+      only: screen.startsWith('group-')
+          ? (n) =>
+                n.context?.findAncestorWidgetOfExactType<ItemsScreen>() != null
+          : null,
+    );
   }
   // Where the sweep ended on TV's menu, the menu stayed open over the section's left part (the next taps missed).
   final menu = find.byKey(const Key('tv.menu'));
@@ -186,13 +198,15 @@ Future<void> checkScreen(
 /// none keeps the focus against all four (Appearance's slider took Up/Down, the remote was stuck in it). Depth first:
 /// each control reached is tried at once, while it is still built (a long list recycles the rows it scrolled away),
 /// and it stops once all are reached (every screen's sweep shares the test's 5 minutes).
+/// [only]: the controls the walk keeps to (Tab's and the arrows'; an arrow out of them counts as staying).
 /// Debugging: a miss names the control; a trap names the one that swallowed every arrow (a widget handling the keys
 /// itself: give it DpadSlider or FieldDpadKeys' treatment).
 Future<void> dpadReach(
   WidgetTester tester,
   String where,
-  Set<FocusNode> tabbed,
-) async {
+  Set<FocusNode> tabbed, {
+  bool Function(FocusNode)? only,
+}) async {
   // Down and Right first: Tab went that way, so the depth-first walk meets its controls soonest.
   const arrows = [
     LogicalKeyboardKey.arrowDown,
@@ -276,13 +290,13 @@ Future<void> dpadReach(
     // the TV test pass its 5 minutes on Linux once the walk got through every screen.
     await tester.pump();
     final to = FocusManager.instance.primaryFocus;
-    return to == node ? null : to;
+    return to == node || (to != null && only != null && !only(to)) ? null : to;
   }
 
   // Every control Tab saw that is still built (one kept alive off screen too: the walk finds it again by its key).
   final live = [
     for (final n in tabbed)
-      if (!detached(n)) n,
+      if (!detached(n) && (only?.call(n) ?? true)) n,
   ];
   // Known by key before the presses below scroll rows away.
   final want = {for (final n in live) id(n)};
