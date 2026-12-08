@@ -716,6 +716,11 @@ void main() {
         await tapReady(tester, find.byKey(Key('settings.cat.$cat')));
         await settle(tester);
         await checkScreen(tester, form, 'settings-$cat', size);
+        // TV: the check's walk over the categories showed each one it focused (by design); back to this one.
+        if (form == 'tv') {
+          await tapReady(tester, find.byKey(Key('settings.cat.$cat')));
+          await settle(tester);
+        }
         if (cat == 'streaming') {
           // The provider's edit page (in the provider card's ⋮) closes by its back arrow and by Esc (it was a dead
           // end on desktop).
@@ -784,6 +789,16 @@ void main() {
         scrollable: list,
       );
       await checkScreen(tester, form, 'settings-guide-end', size);
+      // TV: the check's walk over the categories showed each one it focused (by design); back to the guide's.
+      if (form == 'tv') {
+        await tapReady(tester, find.byKey(const Key('settings.cat.guide')));
+        await settle(tester);
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('guide.unmatched')),
+          300,
+          scrollable: list,
+        );
+      }
       await tapReady(tester, find.byKey(const Key('guide.unmatched')));
       await waitFor(tester, find.byType(UnmatchedChannelsScreen));
       await checkScreen(tester, form, 'guide-unmatched', size);
