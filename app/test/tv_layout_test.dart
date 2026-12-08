@@ -138,7 +138,13 @@ class _Library extends Fake implements Library {
     required int offset,
   }) async => SearchPage(
     seq: seq,
-    hits: offset > 0 ? const [] : [_item('movie:9', ItemKind.movie)],
+    // Enough to scroll: the grid then keeps tiles built above its view.
+    hits: offset > 0
+        ? const []
+        : [
+            _item('movie:9', ItemKind.movie),
+            for (var i = 100; i < 160; i++) _item('movie:$i', ItemKind.movie),
+          ],
     counts: const [],
     groups: const [],
   );
@@ -277,6 +283,22 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pumpAndSettle();
     expect(focusIn(find.byKey(const Key('item.movie:9'))), isTrue);
+    // Scrolled down and back to the menu: Right enters on a tile in view. The grid keeps tiles built above its view,
+    // first in reading order, and Right went to one of those, out of sight above the field.
+    for (var i = 0; i < 6; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+    }
+    expect(find.byKey(const Key('item.movie:9')), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    final field = tester.getRect(find.byKey(const Key('search.movies')));
+    expect(
+      FocusManager.instance.primaryFocus!.rect.top,
+      greaterThanOrEqualTo(field.bottom),
+    );
   });
 
   testWidgets('Down on the last row stays in the list, Left goes to the menu', (
