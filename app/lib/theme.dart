@@ -333,6 +333,21 @@ void enterPane(
   WidgetsBinding.instance.ensureVisualUpdate();
 }
 
+/// The key (a `Key('<prefix>…')`) of the nearest widget above [n] whose key starts with [prefix], or null: which
+/// list row a focus node sits in (a row's own focus is inside its tile), for [enterPane]'s filters.
+String? keyedAncestor(FocusNode n, String prefix) {
+  String? found;
+  n.context?.visitAncestorElements((e) {
+    if (e.widget.key case ValueKey<String>(:final value)
+        when value.startsWith(prefix)) {
+      found = value;
+      return false;
+    }
+    return true;
+  });
+  return found;
+}
+
 /// TV: a pane beside a list ([enterPane] goes in). Left inside it still moves inside (a card's ⋮ back to its
 /// header); a Left that would leave it lands on [back] (the list's shown row: the category or group it belongs to),
 /// not on whichever row happens to be level with the focus. Sliders and text fields take their own Left first.

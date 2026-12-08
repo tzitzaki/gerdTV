@@ -188,19 +188,10 @@ class _BrowseScreenState extends State<BrowseScreen> {
     );
   }
 
-  /// The channel row [n] sits in (`item.<key>`, the row's own focus is inside its tile), null for the header's
-  /// buttons and a row's ⋮.
+  /// The channel row [n] sits in (`item.<key>`), null for the header's buttons and a row's ⋮ (`item.menu.<key>`).
   static String? _rowOf(FocusNode n) {
-    String? row;
-    n.context?.visitAncestorElements((e) {
-      if (e.widget.key case ValueKey<String>(:final value)
-          when value.startsWith('item.')) {
-        row = value.startsWith('item.menu.') ? null : value;
-        return false;
-      }
-      return true;
-    });
-    return row;
+    final row = keyedAncestor(n, 'item.');
+    return row == null || row.startsWith('item.menu.') ? null : row;
   }
 
   @override

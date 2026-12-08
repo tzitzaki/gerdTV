@@ -500,7 +500,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _rootFocus.requestFocus();
   }
 
-  /// TV, a live channel: OK's guide overlay (TiviMate): the grid of what's on and next, the picture small at the top
+  /// TV, a live channel: the controls' Guide overlay (TiviMate): the grid of what's on and next, the picture small at the top
   /// right. Meanwhile the arrows and OK belong to it; Back closes it.
   bool _guide = false;
 
@@ -525,20 +525,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
-  /// OK on the picture: on TV a live channel's guide overlay; otherwise the remote's controls, or on the desktop the
-  /// channel list (just the banner without one).
-  void _ok() {
-    if (TvScope.of(context) &&
-        _current.kind == ItemKind.live &&
-        widget.session.library != null) {
-      setState(() {
-        _guide = true;
-        _banner = false;
-      });
-      return;
-    }
-    _controls();
-  }
+  /// TV, a live channel (owner decision): OK and Up open the channel list with the groups beside it, zapping goes
+  /// through it, and Down shows the controls (with the guide overlay among them).
+  bool get _tvLive =>
+      TvScope.of(context) &&
+      _current.kind == ItemKind.live &&
+      widget.session.library != null;
+
+  /// OK on the picture: on TV a live channel's list; otherwise the remote's controls, or on the desktop the channel
+  /// list (just the banner without one).
+  void _ok() => _tvLive ? _openPanel() : _controls();
+
+  /// The guide overlay (the controls' Guide on TV).
+  void _openGuide() => setState(() {
+    _guide = true;
+    _banner = false;
+    _remote = false;
+  });
 
   /// The remote's controls (play/pause, Channels, Audio and subtitles, More, Stop): held OK, the menu or Info key,
   /// and OK where there is no guide overlay.
@@ -556,7 +559,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   void _openPanel() {
-    if (_channels.length < 2) return;
+    // TV shows the groups beside it, so even a single channel's list leads somewhere.
+    if (_channels.length < 2 && !_tvLive) return;
     setState(() {
       _panel = true;
       _remote = false;
@@ -1399,10 +1403,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
               !_remote &&
               !_guide &&
               widget.session.nextUp.value == null) ...{
-            const SingleActivator(LogicalKeyboardKey.arrowUp): () => _zap(-1),
-            // A movie or episode has nothing to zap: with a remote, Down brings up its controls.
+            const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+                _tvLive ? _openPanel() : _zap(-1),
+            // A movie or episode has nothing to zap: with a remote, Down brings up its controls; so does a live
+            // channel on TV, which zaps through its list.
             const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-                _remoteKeys && _current.kind != ItemKind.live
+                _tvLive || (_remoteKeys && _current.kind != ItemKind.live)
                 ? _controls()
                 : _zap(1),
             // A remote's channel keys: CH+ is the next one, as on a TV (Up is the one above in the list).
@@ -1433,7 +1439,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             },
           },
         },
-        // A remote: OK is the guide overlay (live, TV) or the controls; held OK or the menu key (≡, the game pad's A
+        // A remote: OK is the channel list (live, TV) or the controls; held OK or the menu key (≡, the game pad's A
         // too) the controls. Only while the picture itself has the focus: the controls and lists take OK themselves.
         child: LongOk(
           enabled:
@@ -1617,12 +1623,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 right:
                                     Tokens.space * 2 +
                                     MediaQuery.paddingOf(context).right,
-                                width: 360,
+                                // TV: the groups beside the channels.
+                                width: tv ? 540 : 360,
                                 child: _ChannelPanel(
+                                  session: widget.session,
+                                  groups: tv,
                                   channels: _channels,
                                   current: _current,
                                   nowNext: _nowNext,
-                                  onPick: (c) {
+                                  onPick: (c, list) {
+                                    widget.session.zapList = list;
                                     setState(() => _panel = false);
                                     _rootFocus.requestFocus();
                                     _switchTo(c);
@@ -1856,7 +1866,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
             label: l10n.goLive,
             onPressed: _goLive,
           ),
-        if (_channels.length > 1)
+        // TV live: the list is OK or Up away, the guide takes its place here.
+        if (_channels.length > 1 && !_tvLive)
           (
             key: const Key('player.remote.channels'),
             icon: Icons.list,
@@ -1869,6 +1880,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
             icon: Icons.subtitles_outlined,
             label: l10n.playerTracks,
             onPressed: _tracksSheet,
+          ),
+        if (_tvLive)
+          (
+            key: const Key('player.remote.guide'),
+            icon: Icons.grid_view,
+            label: l10n.navGuide,
+            onPressed: _openGuide,
           ),
         (
           key: const Key('player.buffer'),
@@ -2575,17 +2593,25 @@ class NowNextBanner extends StatelessWidget {
 }
 
 /// The channel list beside the picture: each channel with what's on now; the playing one is selected and focused.
+/// TV ([groups]): the groups beside it (GroupColumn, as in the guide overlay); a focused group shows its channels
+/// after a short pause, Right or OK goes into them, Left comes back, and a channel picked there zaps within its group.
 class _ChannelPanel extends StatefulWidget {
   const _ChannelPanel({
+    required this.session,
     required this.channels,
     required this.current,
     required this.nowNext,
     required this.onPick,
+    this.groups = false,
   });
+  final Session session;
   final List<ItemInfo> channels;
   final ItemInfo current;
   final Map<String, NowNext> nowNext;
-  final void Function(ItemInfo) onPick;
+
+  /// A channel picked, with the list it was picked from (the zap list from then on).
+  final void Function(ItemInfo channel, List<ItemInfo> list) onPick;
+  final bool groups;
 
   @override
   State<_ChannelPanel> createState() => _ChannelPanelState();
@@ -2601,63 +2627,182 @@ class _ChannelPanelState extends State<_ChannelPanel> {
         64.0,
   );
 
+  List<CategoryInfo> _groups = const [];
+  CategoryInfo? _favourites, _group;
+
+  /// Another group's channels and what's on them; null: [_ChannelPanel.channels], the zap list.
+  List<ItemInfo>? _list;
+  final Map<String, NowNext> _nowNext = {};
+  Timer? _preview;
+  final _channelsFocus = FocusNode(skipTraversal: true, canRequestFocus: false);
+  final Map<CategoryInfo, FocusNode> _groupFocus = {};
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.groups) _loadGroups();
+  }
+
   @override
   void dispose() {
+    _preview?.cancel();
     _scroll.dispose();
+    _channelsFocus.dispose();
+    for (final n in _groupFocus.values) {
+      n.dispose();
+    }
     super.dispose();
+  }
+
+  /// The groups, the playing channel's own one marked (its list is the zap list shown).
+  Future<void> _loadGroups() async {
+    final groups = await liveGroups(context, widget.session);
+    if (groups == null) return;
+    final (:all, :favourites) = groups;
+    setState(() {
+      _groups = all;
+      _favourites = favourites;
+      _group = all
+          .where(
+            (g) => g.id == widget.current.category && !identical(g, favourites),
+          )
+          .firstOrNull;
+    });
+  }
+
+  Future<void> _show(CategoryInfo g) async {
+    _preview?.cancel();
+    if (identical(g, _group) && _list != null) return;
+    final items = await liveChannels(
+      widget.session,
+      g,
+      favourites: identical(g, _favourites),
+    );
+    if (!mounted) return;
+    setState(() {
+      _group = g;
+      _list = items;
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    final rows = await widget.session.library!.nowNext(
+      keys: [for (final c in items) c.key],
+    );
+    if (!mounted) return;
+    setState(() {
+      for (final (i, c) in items.indexed) {
+        _nowNext[c.key] = rows[i];
+      }
+    });
+  }
+
+  /// Into the channels, onto the playing one when it is there.
+  Future<void> _enter(CategoryInfo g) async {
+    await _show(g);
+    if (!mounted) return;
+    enterPane(
+      _channelsFocus,
+      prefer: (n) =>
+          keyedAncestor(n, 'player.panel.') ==
+          'player.panel.${widget.current.key}',
+      only: (n) => keyedAncestor(n, 'player.panel.') != null,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final channels = widget.channels;
+    final channels = _list ?? widget.channels;
     final current = widget.current;
-    final nowNext = widget.nowNext;
+    final list = Column(
+      children: [
+        ListTile(
+          title: Text(
+            _list == null ? l10n.playerChannels : _group!.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+        Expanded(
+          child: ListView.builder(
+            controller: _scroll,
+            itemExtent: 64,
+            itemCount: channels.length,
+            itemBuilder: (context, i) {
+              final c = channels[i];
+              // Focus and hover: a ring, no tint (the accent tint under the selected accent title was 3.1:1).
+              return FocusRing(
+                colour: Theme.of(context).colorScheme.onSurface,
+                child: ListTile(
+                  key: Key('player.panel.${c.key}'),
+                  autofocus: _list == null && c.key == current.key,
+                  selected: c.key == current.key,
+                  focusColor: Colors.transparent,
+                  hoverColor: Colors.transparent,
+                  title: Text(
+                    c.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    (_nowNext[c.key] ?? widget.nowNext[c.key])?.now?.title ??
+                        '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onTap: () => widget.onPick(c, channels),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
     return Card(
       key: const Key('player.panel'),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          ListTile(
-            title: Text(
-              l10n.playerChannels,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ),
-          Expanded(
-            child: ListView.builder(
-              controller: _scroll,
-              itemExtent: 64,
-              itemCount: channels.length,
-              itemBuilder: (context, i) {
-                final c = channels[i];
-                // Focus and hover: a ring, no tint (the accent tint under the selected accent title was 3.1:1).
-                return FocusRing(
-                  colour: Theme.of(context).colorScheme.onSurface,
-                  child: ListTile(
-                    key: Key('player.panel.${c.key}'),
-                    autofocus: c.key == current.key,
-                    selected: c.key == current.key,
-                    focusColor: Colors.transparent,
-                    hoverColor: Colors.transparent,
-                    title: Text(
-                      c.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      nowNext[c.key]?.now?.title ?? '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    onTap: () => widget.onPick(c),
+      child: !widget.groups
+          ? list
+          : Row(
+              children: [
+                TvPaneList(
+                  onRight: () {
+                    final focused = _groupFocus.entries
+                        .where((e) => e.value.hasFocus)
+                        .firstOrNull
+                        ?.key;
+                    if (focused != null) {
+                      _enter(focused);
+                    } else {
+                      enterPane(_channelsFocus);
+                    }
+                  },
+                  child: GroupColumn(
+                    keyPrefix: 'player.groups.',
+                    groups: _groups,
+                    favourites: _favourites,
+                    selected: _group,
+                    focusNode: (g) => _groupFocus.putIfAbsent(g, FocusNode.new),
+                    onFocus: (g) {
+                      _preview?.cancel();
+                      _preview = Timer(
+                        const Duration(milliseconds: 300),
+                        () => _show(g),
+                      );
+                    },
+                    onTap: _enter,
                   ),
-                );
-              },
+                ),
+                const VerticalDivider(width: 1),
+                Expanded(
+                  child: TvPane(
+                    focusNode: _channelsFocus,
+                    back: () => _groupFocus[_group],
+                    child: list,
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
-      ),
     );
   }
 }

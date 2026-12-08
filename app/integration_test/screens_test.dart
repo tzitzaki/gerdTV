@@ -12,6 +12,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/main.dart';
+import 'package:gerdtv/screens/guide_screen.dart' show GroupColumn;
 import 'package:gerdtv/screens/guide_settings.dart';
 import 'package:gerdtv/screens/list_modes.dart';
 import 'package:gerdtv/screens/player_screen.dart';
@@ -584,9 +585,16 @@ void main() {
       expect(find.byKey(const Key('player.panel')), findsNothing);
       expect(find.byType(PlayerScreen), findsOneWidget);
       if (form == 'tv') {
-        // OK on a channel: the guide over the picture (Back closes it); the info key: the remote's controls, with
-        // Stop among them.
+        // OK on a channel: the list with the groups beside it; Down: the controls, whose Guide opens the guide over
+        // the picture (Back closes it); the info key: the controls again, with Stop among them.
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await waitFor(tester, find.byKey(const Key('player.panel')));
+        await waitFor(tester, find.byType(GroupColumn));
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await waitFor(tester, find.byKey(const Key('player.remote.guide')));
+        await tapReady(tester, find.byKey(const Key('player.remote.guide')));
         await waitFor(tester, find.byKey(const Key('player.guide')));
         await checkScreen(tester, form, 'player-guide', size);
         await tester.binding.handlePopRoute();
@@ -602,7 +610,8 @@ void main() {
       await settle(
         tester,
       ); // the player is still closing (two Back buttons until then)
-      await tester.pageBack();
+      // TV shows the channels beside the groups, no page of their own to leave.
+      if (form != 'tv') await tester.pageBack();
       await settle(tester);
 
       for (final (label, name) in [
