@@ -153,6 +153,9 @@ class WatchdogAdapter {
         ); // demuxer-max-bytes can change while playing
       }
     });
+    for (final p in _diagProperties) {
+      await native.observeProperty(p, (v) async => _diag[p] = v);
+    }
     _subs.addAll([
       // Position moving forward is the only reliable sign that playback really advances.
       player.stream.position.listen((p) {
@@ -228,13 +231,14 @@ class WatchdogAdapter {
 
   Future<void> stop() async {
     _ticker?.cancel();
-    try {
-      await (player.platform as NativePlayer).unobserveProperty(
-        'video-bitrate',
-      );
-    } catch (_) {
-      // Not observed yet.
+    for (final p in ['video-bitrate', ..._diagProperties]) {
+      try {
+        await (player.platform as NativePlayer).unobserveProperty(p);
+      } catch (_) {
+        // Not observed yet.
+      }
     }
+    _diag.clear();
     _lifecycle?.dispose();
     _lifecycle = null;
     for (final s in _subs) {
@@ -246,35 +250,32 @@ class WatchdogAdapter {
     failure.value = null;
   }
 
+  /// mpv properties the once-a-minute diagnostics line shows, kept up to date by mpv's observers. Never read with
+  /// getProperty: media_kit answers that synchronously on the UI isolate, so a stuck mpv would freeze the app inside
+  /// the very line meant to show the freeze.
+  static const _diagProperties = [
+    'hwdec-current',
+    'cache-on-disk',
+    'demuxer-max-back-bytes',
+    'paused-for-cache',
+    'frame-drop-count',
+    'decoder-frame-drop-count',
+  ];
+  final _diag = <String, String>{};
+
   /// Once a minute while playing, one line in the diagnostics log: memory (this process and the device), what mpv
-  /// holds (cache on disk or in RAM, its size), where video and audio stand (a picture stuck while the sound plays
-  /// shows as time-pos standing while audio-pts moves), the decoder, and the frames Flutter drew.
+  /// holds (cache on disk or in RAM), where playback stands and how much is buffered, the decoder and dropped
+  /// frames, and the frames Flutter drew (none while the heartbeat runs: the raster thread or the video surface is
+  /// stuck, not the UI isolate).
   Future<void> _diagnosticsLine() async {
-    final native = player.platform as NativePlayer;
-    final props = <String>[];
-    for (final p in const [
-      'time-pos',
-      'audio-pts',
-      'hwdec-current',
-      'estimated-vf-fps',
-      'frame-drop-count',
-      'decoder-frame-drop-count',
-      'cache-on-disk',
-      'demuxer-cache-duration',
-      'demuxer-max-back-bytes',
-      'paused-for-cache',
-    ]) {
-      try {
-        props.add('$p=${await native.getProperty(p)}');
-      } catch (_) {
-        props.add('$p=?');
-      }
-    }
     final free = await diagMemAvailableKib().catchError((Object _) => null);
+    final s = player.state;
     Diagnostics.log(
       'playing: rss ${Diagnostics.rssMb()} MB, device free '
       '${free == null ? '?' : '${free ~/ BigInt.from(1024)} MB'}, '
-      '${Diagnostics.takeFrames()}, ${props.join(' ')}',
+      '${Diagnostics.takeFrames()}, position ${s.position.inSeconds} s, '
+      'buffered ${(s.buffer - s.position).inSeconds} s, '
+      '${[for (final e in _diag.entries) '${e.key}=${e.value}'].join(' ')}',
     );
   }
 
