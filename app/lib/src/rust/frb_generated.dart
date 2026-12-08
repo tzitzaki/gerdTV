@@ -80,7 +80,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1940253231;
+  int get rustContentHash => -38957341;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -671,6 +671,8 @@ abstract class RustLibApi extends BaseApi {
     required int customSeconds,
     BigInt? bitrateBps,
     required String cacheDir,
+    required int timeshiftSeconds,
+    required BigInt freeDiskBytes,
   });
 
   Future<List<CastDeviceInfo>> crateApiCastCastDiscover({required int secs});
@@ -853,13 +855,6 @@ abstract class RustLibApi extends BaseApi {
     SubsLogin? login,
     required String itemKey,
     required String languages,
-  });
-
-  List<MpvOption> crateApiPlaybackTimeshiftOptions({
-    required int windowSeconds,
-    BigInt? bitrateBps,
-    required BigInt freeDiskBytes,
-    required String cacheDir,
   });
 
   Future<TrackPoll> crateApiTrackingTrackDevicePoll({
@@ -5038,6 +5033,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required int customSeconds,
     BigInt? bitrateBps,
     required String cacheDir,
+    required int timeshiftSeconds,
+    required BigInt freeDiskBytes,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -5047,6 +5044,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_32(customSeconds, serializer);
           sse_encode_opt_box_autoadd_u_64(bitrateBps, serializer);
           sse_encode_String(cacheDir, serializer);
+          sse_encode_u_32(timeshiftSeconds, serializer);
+          sse_encode_u_64(freeDiskBytes, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -5058,7 +5057,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiPlaybackBufferOptionsConstMeta,
-        argValues: [preset, customSeconds, bitrateBps, cacheDir],
+        argValues: [
+          preset,
+          customSeconds,
+          bitrateBps,
+          cacheDir,
+          timeshiftSeconds,
+          freeDiskBytes,
+        ],
         apiImpl: this,
       ),
     );
@@ -5067,7 +5073,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPlaybackBufferOptionsConstMeta =>
       const TaskConstMeta(
         debugName: "buffer_options",
-        argNames: ["preset", "customSeconds", "bitrateBps", "cacheDir"],
+        argNames: [
+          "preset",
+          "customSeconds",
+          "bitrateBps",
+          "cacheDir",
+          "timeshiftSeconds",
+          "freeDiskBytes",
+        ],
       );
 
   @override
@@ -6529,44 +6542,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  List<MpvOption> crateApiPlaybackTimeshiftOptions({
-    required int windowSeconds,
-    BigInt? bitrateBps,
-    required BigInt freeDiskBytes,
-    required String cacheDir,
-  }) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_u_32(windowSeconds, serializer);
-          sse_encode_opt_box_autoadd_u_64(bitrateBps, serializer);
-          sse_encode_u_64(freeDiskBytes, serializer);
-          sse_encode_String(cacheDir, serializer);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 160,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_list_mpv_option,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiPlaybackTimeshiftOptionsConstMeta,
-        argValues: [windowSeconds, bitrateBps, freeDiskBytes, cacheDir],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiPlaybackTimeshiftOptionsConstMeta =>
-      const TaskConstMeta(
-        debugName: "timeshift_options",
-        argNames: ["windowSeconds", "bitrateBps", "freeDiskBytes", "cacheDir"],
-      );
-
-  @override
   Future<TrackPoll> crateApiTrackingTrackDevicePoll({
     required String service,
     required String clientId,
@@ -6584,7 +6559,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 161,
+            funcId: 160,
             port: port_,
           );
         },
@@ -6621,7 +6596,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 162,
+            funcId: 161,
             port: port_,
           );
         },
@@ -6666,7 +6641,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 163,
+            funcId: 162,
             port: port_,
           );
         },

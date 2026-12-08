@@ -70,6 +70,8 @@ class WatchdogAdapter {
   Watchdog? _watchdog;
   BufferPreset _preset = BufferPreset.balanced;
   int _customSeconds = 0;
+  int _timeshiftSeconds = 0;
+  int _freeDiskBytes = 0;
   bool _bitrateReported = false;
 
   /// Sets a preset's mpv options (sized for [bitrate] when known) and the target the overlay compares with.
@@ -79,11 +81,15 @@ class WatchdogAdapter {
     int customSeconds,
     int? bitrate,
   ) async {
+    // Always the whole set, timeshift included (core mpv_options): set apart, a re-applied preset once turned the
+    // back buffer's disk off and it grew in RAM.
     final options = bufferOptions(
       preset: preset,
       customSeconds: customSeconds,
       bitrateBps: bitrate == null || bitrate <= 0 ? null : BigInt.from(bitrate),
       cacheDir: await cacheDir?.call() ?? '',
+      timeshiftSeconds: _timeshiftSeconds,
+      freeDiskBytes: BigInt.from(_freeDiskBytes),
     );
     for (final o in options) {
       await native.setProperty(o.name, o.value);
@@ -113,6 +119,8 @@ class WatchdogAdapter {
     int? bitrate,
     bool adaptive = false,
     bool preferHls = false,
+    int timeshiftSeconds = 0,
+    int freeDiskBytes = 0,
     List<MpvOption> extraOptions = const [],
     String userAgent = '',
     Duration? start,
@@ -121,6 +129,8 @@ class WatchdogAdapter {
     _urlFor = urlFor;
     _preset = preset;
     _customSeconds = customSeconds;
+    _timeshiftSeconds = timeshiftSeconds;
+    _freeDiskBytes = freeDiskBytes;
     final native = player.platform as NativePlayer;
     await _applyBuffer(native, preset, customSeconds, bitrate);
     for (final o in extraOptions) {

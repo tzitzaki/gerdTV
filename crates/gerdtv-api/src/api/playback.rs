@@ -64,38 +64,27 @@ pub struct MpvOption {
     pub value: String,
 }
 
-/// The mpv options to set before opening a stream (bitrate unknown → the core's default estimate; `cache_dir`: the
-/// app's cache folder for a buffer on disk, empty = in RAM).
+/// Every buffer option of a stream (core::mpv_options: the preset's and timeshift's, one consistent set), set before
+/// opening and again whenever one changes. Bitrate unknown → the core's default estimate; `cache_dir`: the app's
+/// cache folder for a buffer on disk (empty = in RAM); `timeshift_seconds` 0 = no back buffer (films, timeshift off);
+/// `free_disk_bytes`: the back buffer takes at most a quarter of it.
 #[flutter_rust_bridge::frb(sync)]
 pub fn buffer_options(
     preset: BufferPreset,
     custom_seconds: u32,
     bitrate_bps: Option<u64>,
     cache_dir: String,
+    timeshift_seconds: u32,
+    free_disk_bytes: u64,
 ) -> Vec<MpvOption> {
     core::mpv_options(
         self::preset(preset, custom_seconds),
         bitrate_bps.unwrap_or(core::DEFAULT_BITRATE_BPS),
         &cache_dir,
-    )
-    .into_iter()
-    .map(|(name, value)| MpvOption { name, value })
-    .collect()
-}
-
-/// Options for pausing/rewinding live TV (window 0 = off; the window comes from settings, default below).
-#[flutter_rust_bridge::frb(sync)]
-pub fn timeshift_options(
-    window_seconds: u32,
-    bitrate_bps: Option<u64>,
-    free_disk_bytes: u64,
-    cache_dir: String,
-) -> Vec<MpvOption> {
-    core::timeshift_options(
-        window_seconds,
-        bitrate_bps.unwrap_or(core::DEFAULT_BITRATE_BPS),
-        free_disk_bytes,
-        &cache_dir,
+        (timeshift_seconds > 0).then_some(core::Timeshift {
+            window_secs: timeshift_seconds,
+            free_disk_bytes,
+        }),
     )
     .into_iter()
     .map(|(name, value)| MpvOption { name, value })

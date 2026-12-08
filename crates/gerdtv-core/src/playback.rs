@@ -84,13 +84,26 @@ const MIN_DEMUXER_BYTES: u64 = 32 * 1024 * 1024;
 /// (`paused-for-cache` yes, `demuxer-cache-idle` yes, `cache-buffering-state` stuck below 100).
 const READAHEAD_EXTRA_SECS: u32 = 5;
 
-/// The mpv options for a preset, as (name, value) pairs to set before `open()`.
+/// Pausing and rewinding live TV: the back buffer's window and the disk it may use (a quarter of `free_disk_bytes`;
+/// a recording or the system needs the rest).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Timeshift {
+    pub window_secs: u32,
+    pub free_disk_bytes: u64,
+}
+
+/// Every buffer option of a stream, as (name, value) pairs: set before `open()`, and set again as a whole whenever
+/// anything changes while it plays (a measured bitrate, another preset, Adaptive's raise). One set on purpose: the
+/// preset's and timeshift's options used to be applied apart, and a re-applied preset turned `cache-on-disk` off
+/// under a running timeshift, so up to 1 GB of back buffer grew in RAM; and a film after a live channel kept the
+/// channel's back buffer. `timeshift` None (a film, or the window set to 0) clears the back buffer.
 /// `bitrate_bps`: the stream's estimated bitrate, used to size the demuxer cache (target × bitrate × 1.5 headroom).
 /// `cache_dir`: where a large buffer goes on disk (the app's cache folder; empty = keep it in RAM).
 pub fn mpv_options(
     preset: BufferPreset,
     bitrate_bps: u64,
     cache_dir: &str,
+    timeshift: Option<Timeshift>,
 ) -> Vec<(String, String)> {
     let secs = preset.seconds();
     let bytes = (secs as u64 * bitrate_bps / 8 * 3 / 2).max(MIN_DEMUXER_BYTES);
@@ -114,10 +127,25 @@ pub fn mpv_options(
         ),
         ("network-timeout", "10".to_string()),
     ];
-    // Large buffers go to disk instead of RAM (media_kit enables cache-on-disk by default; set it explicitly so the
-    // behaviour doesn't depend on that default). Only with a folder: embedded libmpv has no default cache location
-    // on Android and iOS (no HOME), fails to create the file and silently keeps the whole buffer in RAM.
-    let disk = secs >= 30 && !cache_dir.is_empty();
+    // The back buffer: a window at the bitrate, within the disk budget; 0 turns timeshift off (live not seekable).
+    let back = timeshift.map_or(0, |t| {
+        (t.window_secs as u64 * bitrate_bps / 8).min(t.free_disk_bytes / 4)
+    });
+    opts.push(("demuxer-max-back-bytes", back.to_string()));
+    opts.push((
+        "force-seekable",
+        if back > 0 { "yes" } else { "no" }.to_string(),
+    ));
+    if back > 0 {
+        // Seek inside the cached range, never at the server: a live HTTP stream can't seek. (mpv's default "auto"
+        // usually does the same; explicit so it doesn't depend on that default.)
+        opts.push(("demuxer-seekable-cache", "yes".to_string()));
+    }
+    // Large buffers and any back buffer go to disk instead of RAM (media_kit enables cache-on-disk by default; set it
+    // explicitly so the behaviour doesn't depend on that default). Only with a folder: embedded libmpv has no default
+    // cache location on Android and iOS (no HOME), fails to create the file and silently keeps the whole buffer in
+    // RAM.
+    let disk = (secs >= 30 || back > 0) && !cache_dir.is_empty();
     opts.push(("cache-on-disk", if disk { "yes" } else { "no" }.to_string()));
     if disk {
         opts.push(("demuxer-cache-dir", cache_dir.to_string()));
@@ -128,39 +156,6 @@ pub fn mpv_options(
 /// Default timeshift windows (pause/rewind live): desktop 60 min, phone/tablet/TV 30 min.
 pub const TIMESHIFT_DESKTOP_SECS: u32 = 60 * 60;
 pub const TIMESHIFT_MOBILE_SECS: u32 = 30 * 60;
-
-/// The mpv options for pausing and rewinding live TV: a back buffer of `window_secs` at `bitrate_bps`, kept on disk
-/// in `cache_dir` (empty = in RAM; the app passes its cache folder), never more than a quarter of `free_disk_bytes` (a recording
-/// or the system needs the rest). `force-seekable` lets mpv seek inside a live stream's cache.
-/// Window 0 turns timeshift off (back buffer 0, live streams not seekable).
-pub fn timeshift_options(
-    window_secs: u32,
-    bitrate_bps: u64,
-    free_disk_bytes: u64,
-    cache_dir: &str,
-) -> Vec<(String, String)> {
-    let wanted = window_secs as u64 * bitrate_bps / 8;
-    let back = wanted.min(free_disk_bytes / 4);
-    let mut opts = vec![
-        ("demuxer-max-back-bytes".to_string(), back.to_string()),
-        (
-            "force-seekable".to_string(),
-            if back > 0 { "yes" } else { "no" }.to_string(),
-        ),
-    ];
-    if back > 0 {
-        // Seek inside the cached range, never at the server: a live HTTP stream can't seek. (mpv's default "auto"
-        // usually does the same; explicit so it doesn't depend on that default.)
-        opts.push(("demuxer-seekable-cache".to_string(), "yes".to_string()));
-        // On disk only with a folder: embedded libmpv has no default cache location ("Failed to create file
-        // cache"), and then the back buffer silently disappears. Without a folder it stays in RAM.
-        if !cache_dir.is_empty() {
-            opts.push(("cache-on-disk".to_string(), "yes".to_string()));
-            opts.push(("demuxer-cache-dir".to_string(), cache_dir.to_string()));
-        }
-    }
-    opts
-}
 
 /// Seconds behind live for the overlay ("−12:34 behind live"): the live edge minus the position. The live edge is
 /// the newest `demuxer-cache-time` seen before the user paused or rewound, plus the time since: after a seek mpv
@@ -576,7 +571,7 @@ mod tests {
             (BufferPreset::Custom(0), 1, MIN_DEMUXER_BYTES, "no"),
         ];
         for (preset, secs, bytes, disk) in table {
-            let o = mpv_options(preset, DEFAULT_BITRATE_BPS, "/cache");
+            let o = mpv_options(preset, DEFAULT_BITRATE_BPS, "/cache", None);
             assert_eq!(opt(&o, "cache-pause-wait"), secs.to_string(), "{preset:?}");
             // Reading ahead stops later than mpv's wait: equal, mpv waited for data the demuxer no longer fetched
             // and froze (paused for cache at 83–89 %, demuxer idle; the app journey's "keeps playing" step).
@@ -592,10 +587,29 @@ mod tests {
             // On disk always names its folder (mpv has none of its own on Android/iOS); without one it stays in RAM.
             let dir = o.iter().find(|(k, _)| k == "demuxer-cache-dir");
             assert_eq!(dir.is_some(), disk == "yes", "{preset:?}");
-            let no_dir = mpv_options(preset, DEFAULT_BITRATE_BPS, "");
+            let no_dir = mpv_options(preset, DEFAULT_BITRATE_BPS, "", None);
             assert_eq!(opt(&no_dir, "cache-on-disk"), "no", "{preset:?}");
             assert_eq!(opt(&o, "cache-pause-initial"), "yes");
             assert!(opt(&o, "stream-lavf-o").contains("reconnect_streamed=1"));
+            // Without timeshift (a film after a live channel) the back buffer is cleared, never inherited.
+            assert_eq!(opt(&o, "demuxer-max-back-bytes"), "0", "{preset:?}");
+            assert_eq!(opt(&o, "force-seekable"), "no", "{preset:?}");
+            // With timeshift every preset keeps its back buffer on disk, also when it is set again with a measured
+            // bitrate (the Shield's case: the re-applied preset turned the disk off and the buffer grew in RAM).
+            let ts = Some(Timeshift {
+                window_secs: TIMESHIFT_MOBILE_SECS,
+                free_disk_bytes: 4_000_000_000,
+            });
+            for bitrate in [DEFAULT_BITRATE_BPS, 3_000_000] {
+                let o = mpv_options(preset, bitrate, "/cache", ts);
+                assert_eq!(opt(&o, "cache-on-disk"), "yes", "{preset:?} {bitrate}");
+                assert_eq!(opt(&o, "demuxer-cache-dir"), "/cache", "{preset:?}");
+                assert_eq!(opt(&o, "force-seekable"), "yes", "{preset:?}");
+                let names: Vec<&str> = o.iter().map(|(k, _)| k.as_str()).collect();
+                let mut unique = names.clone();
+                unique.dedup();
+                assert_eq!(names.len(), unique.len(), "each option once: {names:?}");
+            }
         }
     }
 
@@ -954,8 +968,20 @@ mod tests {
         let opt = |o: &[(String, String)], k: &str| {
             o.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
         };
+        let ts = |window_secs, free_disk_bytes| {
+            Some(Timeshift {
+                window_secs,
+                free_disk_bytes,
+            })
+        };
+        let fast = BufferPreset::FastZap;
         // 60 min at 8 Mbit/s = 3.6 GB when the disk has room …
-        let o = timeshift_options(TIMESHIFT_DESKTOP_SECS, 8_000_000, 100_000_000_000, "/cache");
+        let o = mpv_options(
+            fast,
+            8_000_000,
+            "/cache",
+            ts(TIMESHIFT_DESKTOP_SECS, 100_000_000_000),
+        );
         assert_eq!(
             opt(&o, "demuxer-max-back-bytes").as_deref(),
             Some("3600000000")
@@ -963,24 +989,33 @@ mod tests {
         assert_eq!(opt(&o, "force-seekable").as_deref(), Some("yes"));
         assert_eq!(opt(&o, "demuxer-cache-dir").as_deref(), Some("/cache"));
         assert_eq!(opt(&o, "demuxer-seekable-cache").as_deref(), Some("yes"));
-        // … a quarter of the free space when it hasn't …
-        let o = timeshift_options(TIMESHIFT_DESKTOP_SECS, 8_000_000, 4_000_000_000, "");
+        // … a quarter of the free space when it hasn't (without a folder in RAM: embedded mpv has none) …
+        let o = mpv_options(
+            fast,
+            8_000_000,
+            "",
+            ts(TIMESHIFT_DESKTOP_SECS, 4_000_000_000),
+        );
         assert_eq!(
             opt(&o, "demuxer-max-back-bytes").as_deref(),
             Some("1000000000")
         );
         assert_eq!(
-            (opt(&o, "demuxer-cache-dir"), opt(&o, "cache-on-disk")),
-            (None, None)
+            (
+                opt(&o, "demuxer-cache-dir"),
+                opt(&o, "cache-on-disk").as_deref()
+            ),
+            (None, Some("no"))
         );
         // … and off when the window is 0.
-        let o = timeshift_options(0, 8_000_000, 100_000_000_000, "/cache");
+        let o = mpv_options(fast, 8_000_000, "/cache", ts(0, 100_000_000_000));
         assert_eq!(
             (
                 opt(&o, "demuxer-max-back-bytes").as_deref(),
-                opt(&o, "force-seekable").as_deref()
+                opt(&o, "force-seekable").as_deref(),
+                opt(&o, "cache-on-disk").as_deref()
             ),
-            (Some("0"), Some("no"))
+            (Some("0"), Some("no"), Some("no"))
         );
         assert_eq!((behind_live(754.4, 0.0), behind_live(10.0, 12.0)), (754, 0));
     }

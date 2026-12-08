@@ -16,3 +16,9 @@ stuck-video rule, sheet focus, TV settings rows, three-pane Live TV, player OK =
 
 ## Progress
 - 22:43 step 1 (shell entry) started.
+- 22:45 step 1 done (shell entry). 22:54 step 2 done (diagnostics log).
+- 22:59 step 3 changed by findings: media_kit's getProperty/setProperty are synchronous on the UI isolate, and Flutter
+  gives media_kit an ImageReader surface on API 29+ even under Skia; TV now uses SurfaceTexture. The guide refresh's
+  last lock hold measured 0.48 s at full scale (a hitch on a TV box, not a hang): budget test only. The planned
+  audio-pts rule (step 5) is dropped: mpv's time-pos follows the video, so the stall rule covers a stuck picture.
+- 22:59 step 4 (one buffer/timeshift option set) started.

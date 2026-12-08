@@ -1618,18 +1618,10 @@ class Session extends ChangeNotifier {
         final secs? => Duration(seconds: secs),
         null => null,
       },
-      extraOptions: [
-        ..._trackOptions(lib),
-        ...await _deinterlaceOptions(lib),
-        if (live && shift > 0)
-          ...timeshiftOptions(
-            windowSeconds: shift,
-            bitrateBps: bitrate > 0 ? BigInt.from(bitrate) : null,
-            // The back buffer's disk budget: a quarter of this. A free-space query per platform is a follow-up.
-            freeDiskBytes: BigInt.from(isDesktop ? 16000000000 : 4000000000),
-            cacheDir: await _mpvCacheDir(),
-          ),
-      ],
+      timeshiftSeconds: timeshiftWindow.value,
+      // The back buffer's disk budget: a quarter of this. A free-space query per platform is a follow-up.
+      freeDiskBytes: isDesktop ? 16000000000 : 4000000000,
+      extraOptions: [..._trackOptions(lib), ...await _deinterlaceOptions(lib)],
     );
   }
 

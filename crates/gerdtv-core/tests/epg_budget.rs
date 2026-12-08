@@ -31,7 +31,10 @@ fn import_2000_channels_7_days_under_60s() {
     epg::prune(&conn, now, 2).unwrap();
     let matched = epg::rebuild_matches(&mut conn, now).unwrap();
     let held = t.elapsed();
-    println!("guide refresh's last step: {matched} matches in {:.2} s", held.as_secs_f64());
+    println!(
+        "guide refresh's last step: {matched} matches in {:.2} s",
+        held.as_secs_f64()
+    );
     drop(conn);
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(took < Duration::from_secs(60), "{took:?}");
