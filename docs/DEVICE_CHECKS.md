@@ -67,14 +67,14 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Own engine: Player engine gerdTV, restart; HD channels play smoothly; the D-pad lifts tiles and reaches the sort button.
 - Install and remote: dark start (no white flash), sharp text (no grid or colour fringes), the wide logo banner on Home; D-pad reaches every field.
 - Movies: Recently added and a row per group, the focused title big; Show all opens the group; OK opens the page with its trailer.
-- Live TV: a channel plays with picture and sound, hardware decoded; Public TV (DE) and Pluto TV channels play too.
+- Live TV: a channel plays 30 min with picture, sound and a responsive remote, hardware decoded; About → Diagnostics log saves to Downloads.
 - Playing on: Back keeps a channel playing, the menu's Now playing returns; Home button stops it; Start with the last channel plays it at launch.
-- Guide: D-pad reaches every row, chip and list of Settings → Guide; Refresh now updates every source (http, https) with no error, the app stays responsive.
+- Settings: Right or OK enters every category (Playback too); a setting is one row with its value, OK opens its choices on the current one.
 - Plain HTTP: with a provider on http://, sync, logos, the guide and playback all still work (the cleartext config is gone).
-- Lists: the focused channel's programme and Next show on the right; the mode toggle is reachable; held OK opens the channel's menu, OK plays.
+- Live TV panes: groups, channels, details with the running picture; a focused group shows its channels, Right goes in on the playing one, Left back.
 - Search: Up reaches the section's search field; typed or spoken (its mic) words find channels of every group.
-- Guide: cells move in all four directions with a clear ring and the details above; player OK opens it over a small picture, OK on Now switches there.
-- Player: OK shows the big buttons with Pause focused; Down opens the list; digits jump to a channel; Back twice quickly returns to the channel before.
+- Guide: cells move in all four directions with a clear ring and the details above; the player's Guide button opens it over a small picture.
+- Player: OK or Up opens the list with the groups beside it; Down shows the big buttons, Pause focused; digits jump; Back twice returns to the last channel.
 - Updates: on an older release the bar's Install (after its background download) opens the system's installer and the new version starts.
 - Logo: picking another logo in Settings → Appearance changes the banner in the launcher row (if not, the banner stays the gTV wordmark).
 - Your data: Export says Downloads/gerdtv-….json; Import opens a file picker that reaches that file (if none opens, note the error shown).
