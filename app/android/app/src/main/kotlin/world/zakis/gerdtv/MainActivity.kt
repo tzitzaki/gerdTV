@@ -36,6 +36,7 @@ import android.util.Rational
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.renderer.FlutterRenderer
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
@@ -82,6 +83,14 @@ class MainActivity : FlutterActivity() {
     private var listening: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        // Android TV: the video surface is a SurfaceTexture, not Flutter's default ImageReader (HardwareBuffer) from
+        // Android 10 on. gerdTV renders with Skia over OpenGL ES (Impeller off, the manifest), and on the Shield live
+        // video froze after about a minute with the UI dead while the sound went on; SurfaceTexture is the GL path
+        // media_kit used for years. Flutter documents the flag for devices whose HardwareBuffer path breaks video
+        // (FlutterRenderer.hasAndroidHardwareBufferDefect); undefined only under Impeller's Vulkan, which is off.
+        // Phones keep the default that passed their device checks. Read when media_kit creates its surface, so it
+        // must be set before Dart starts. Debugging: logcat "New SurfaceTextureSurfaceProducer" (verbose) shows it.
+        if (isTv()) FlutterRenderer.debugForceSurfaceProducerGlTextures = true
         super.configureFlutterEngine(flutterEngine)
         PlaybackService.onCommand = { action -> channel?.invokeMethod("mediaCommand", action) }
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "gerdtv/platform").also {

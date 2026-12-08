@@ -21,7 +21,19 @@ fn import_2000_channels_7_days_under_60s() {
         stats.programmes,
         took.as_secs_f64()
     );
+    // The refresh's last step holds the app's database lock in one piece (Library::refresh_guide): prune, then
+    // matching the catalogue's 20,000 live entries to the guide. A UI-thread call waits for all of it, so it must
+    // stay short: 0.5 s on the dev machine, a few times that on a TV box (logged there as a slow hold).
+    let mut m3u = Vec::new();
+    gerdtv_testkit::generate::write_m3u(&mut m3u, 200_000, 1).unwrap();
+    db::import_m3u(&mut conn, m3u.as_slice(), &[]).unwrap();
+    let t = Instant::now();
+    epg::prune(&conn, now, 2).unwrap();
+    let matched = epg::rebuild_matches(&mut conn, now).unwrap();
+    let held = t.elapsed();
+    println!("guide refresh's last step: {matched} matches in {:.2} s", held.as_secs_f64());
     drop(conn);
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(took < Duration::from_secs(60), "{took:?}");
+    assert!(held < Duration::from_secs(2), "{held:?}");
 }
