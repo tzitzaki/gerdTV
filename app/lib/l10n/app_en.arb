@@ -1,5 +1,7 @@
 {
   "@@locale": "en",
+  "aboutDiagnostics": "Diagnostics log",
+  "aboutDiagnosticsHint": "Save the recent log (no logins, no addresses) to send with a problem report",
   "aboutVersion": "gerdTV {version}",
   "@aboutVersion": {
     "placeholders": {
@@ -621,6 +623,7 @@
   "settingsKeywordsData": "export import backup favourites file transfer",
   "settingsKeywordsDeinterlace": "interlaced combing picture",
   "settingsKeywordsDevices": "devices sync pair qr code transfer phone tv computer",
+  "settingsKeywordsDiagnostics": "log debug problem freeze report",
   "settingsKeywordsEngine": "engine mpv ffmpeg libmpv decoder player",
   "settingsKeywordsFrameRate": "hz fps judder refresh rate afr",
   "settingsKeywordsGestures": "swipe touch seek volume double tap",

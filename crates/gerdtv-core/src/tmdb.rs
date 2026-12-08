@@ -13,7 +13,7 @@
 //! this" row is those of them the catalogue has (Library::similar).
 
 use crate::xtream::Details;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 use std::time::Duration;
 
@@ -147,15 +147,10 @@ impl Tmdb {
     }
 
     /// The page's facts from TMDB, from the cache when it is fresh. A miss is an empty [Details].
-    pub async fn details(
-        &self,
-        conn: &std::sync::Mutex<Connection>,
-        w: &Wanted<'_>,
-    ) -> Result<Details> {
+    pub async fn details(&self, conn: &crate::db::Db, w: &Wanted<'_>) -> Result<Details> {
         let now = now();
         let cached: Option<String> = conn
             .lock()
-            .unwrap()
             .query_row(
                 "SELECT data FROM tmdb WHERE key = ?1 AND fetched_at > ?2",
                 params![w.key, now - KEEP_SECS],
@@ -186,7 +181,7 @@ impl Tmdb {
                     }
                     None => Value::Object(Default::default()),
                 };
-                conn.lock().unwrap().execute(
+                conn.lock().execute(
                     "INSERT INTO tmdb (key, data, fetched_at) VALUES (?1, ?2, ?3)
                      ON CONFLICT (key) DO UPDATE SET data = ?2, fetched_at = ?3",
                     params![w.key, data.to_string(), now],
@@ -291,10 +286,9 @@ fn now() -> i64 {
 mod tests {
     use super::*;
     use gerdtv_testkit::mock_tmdb::{KEY, MockTmdb};
-    use std::sync::Mutex;
 
-    fn cache() -> Mutex<Connection> {
-        Mutex::new(crate::db::open(std::path::Path::new(":memory:")).unwrap())
+    fn cache() -> crate::db::Db {
+        crate::db::Db::new(crate::db::open(std::path::Path::new(":memory:")).unwrap())
     }
 
     fn wanted<'a>(key: &'a str, name: &'a str, series: bool) -> Wanted<'a> {
@@ -374,7 +368,6 @@ mod tests {
         assert_eq!(mock.requests(), 5);
         // A hit cached before answers carried recommendations is asked again once (search and details), then kept.
         db.lock()
-            .unwrap()
             .execute(
                 "INSERT INTO tmdb (key, data, fetched_at) VALUES ('movie:3', '{\"id\":1004}', ?1)",
                 [now()],
@@ -388,7 +381,6 @@ mod tests {
         assert_eq!(mock.requests(), 7);
         let data: String = db
             .lock()
-            .unwrap()
             .query_row("SELECT data FROM tmdb WHERE key = 'movie:3'", [], |r| {
                 r.get(0)
             })

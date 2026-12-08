@@ -294,6 +294,8 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('settings.providerMenu')), findsNothing);
       expect(find.text('Licences'), findsOneWidget);
+      // The diagnostics log is saved from About (found by "freeze" too, below).
+      expect(find.byKey(const Key('settings.diagnostics')), findsOneWidget);
       await tester.tap(find.byKey(const Key('settings.section.Updates')));
       await tester.pumpAndSettle();
       expect(find.text('Check for updates'), findsOneWidget);
@@ -306,6 +308,13 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('settings.providerMenu')), findsOneWidget);
       expect(find.text('Licences'), findsNothing);
+
+      await tester.enterText(
+        find.byKey(const Key('settings.search')),
+        'freeze',
+      );
+      await tester.pump();
+      expect(find.byKey(const Key('settings.diagnostics')), findsOneWidget);
 
       await tester.enterText(find.byKey(const Key('settings.search')), 'zzz');
       await tester.pump();

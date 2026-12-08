@@ -5,6 +5,7 @@
 
 pub mod cast;
 pub mod db;
+pub mod diag;
 pub mod epg;
 pub mod free;
 pub mod groups;

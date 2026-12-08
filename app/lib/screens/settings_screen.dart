@@ -745,6 +745,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
           SettingsEntry(
+            id: 'diagnostics',
+            section: l10n.appTitle,
+            title: l10n.aboutDiagnostics,
+            keywords: l10n.settingsKeywordsDiagnostics,
+            build: (context) => ListTile(
+              key: const Key('settings.diagnostics'),
+              leading: const Icon(Icons.bug_report_outlined),
+              title: Text(l10n.aboutDiagnostics),
+              subtitle: Text(l10n.aboutDiagnosticsHint),
+              onTap: () => saveDiagnostics(context),
+            ),
+          ),
+          SettingsEntry(
             id: 'licences',
             section: l10n.appTitle,
             title: l10n.settingsLicences,

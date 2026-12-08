@@ -7,6 +7,7 @@
 // ignore_for_file: argument_type_not_assignable
 
 import 'api/cast.dart';
+import 'api/diag.dart';
 import 'api/hls.dart';
 import 'api/library.dart';
 import 'api/logos.dart';

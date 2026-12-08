@@ -358,7 +358,7 @@ fn public_items() -> Vec<NewItem> {
 
 /// Fetches Pluto's channels and writes all free rows into a profile's catalogue. Pluto unreachable: the public
 /// channels are still written and Pluto's previous rows kept (logged), so a sync never fails because of Pluto.
-pub async fn sync(conn: &Mutex<Connection>) -> db::Result<()> {
+pub async fn sync(conn: &db::Db) -> db::Result<()> {
     let pluto = match pluto_channels().await {
         Ok(p) => Some(p),
         Err(e) => {
@@ -366,7 +366,7 @@ pub async fn sync(conn: &Mutex<Connection>) -> db::Result<()> {
             None
         }
     };
-    write(&mut conn.lock().unwrap(), pluto.as_deref())
+    write(&mut conn.lock(), pluto.as_deref())
 }
 
 /// Replaces the free rows (None for Pluto: keep its rows as they are). Adds Pluto's guide as an extra source the

@@ -1,5 +1,7 @@
 {
   "@@locale": "de",
+  "aboutDiagnostics": "Diagnoseprotokoll",
+  "aboutDiagnosticsHint": "Das letzte Protokoll speichern (ohne Zugangsdaten und Adressen), um es mit einer Fehlermeldung zu schicken",
   "aboutVersion": "gerdTV {version}",
   "accentBlue": "Blau",
   "accentGold": "Gold",
@@ -319,6 +321,7 @@
   "settingsKeywordsData": "Export Import Sicherung Favoriten Datei übertragen",
   "settingsKeywordsDeinterlace": "halbbilder kanten bild interlaced",
   "settingsKeywordsDevices": "geräte abgleich koppeln qr code übertragen telefon tv computer",
+  "settingsKeywordsDiagnostics": "Protokoll Log Fehler Problem Hänger",
   "settingsKeywordsEngine": "Engine mpv ffmpeg libmpv Decoder Player",
   "settingsKeywordsFrameRate": "hz fps ruckeln bildrate afr",
   "settingsKeywordsGestures": "wischen touch spulen lautstärke doppelt tippen",

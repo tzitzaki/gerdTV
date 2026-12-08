@@ -1,4 +1,5 @@
 pub mod cast;
+pub mod diag;
 pub mod hls;
 pub mod library;
 pub mod logos;

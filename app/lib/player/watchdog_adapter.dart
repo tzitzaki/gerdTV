@@ -12,6 +12,8 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 
+import '../services/diagnostics.dart';
+import '../src/rust/api/diag.dart';
 import '../src/rust/api/playback.dart';
 
 /// Builds the play URL: `hls` asks for the `.m3u8` form of a live channel (it holds credentials: never log it).
@@ -171,15 +173,19 @@ class WatchdogAdapter {
       // FFmpeg reports HTTP status errors ("http: HTTP error 403 Forbidden") as warnings, which media_kit
       // never puts on `error`; read them from mpv's log (needs [playerConfiguration]).
       player.stream.log.listen((l) {
+        // Every mpv warning or error goes into the diagnostics log (redacted there; repeats are counted).
+        Diagnostics.log('mpv ${l.level} ${l.prefix}: ${l.text.trim()}');
         if (l.prefix == 'ffmpeg' && l.text.startsWith('http: HTTP error')) {
           _run(_watchdog?.onError(message: l.text));
         }
       }),
     ]);
     _lastTick = DateTime.now();
+    var ticks = 0;
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       _lastTick = DateTime.now();
       _run(_watchdog?.onTick());
+      if (++ticks % 60 == 0) unawaited(_diagnosticsLine());
     });
     // Back from sleep or the background: the core reloads live only if the app was frozen (seconds since the
     // last tick), since a stream that kept playing in the background is fine.
@@ -240,8 +246,43 @@ class WatchdogAdapter {
     failure.value = null;
   }
 
+  /// Once a minute while playing, one line in the diagnostics log: memory (this process and the device), what mpv
+  /// holds (cache on disk or in RAM, its size), where video and audio stand (a picture stuck while the sound plays
+  /// shows as time-pos standing while audio-pts moves), the decoder, and the frames Flutter drew.
+  Future<void> _diagnosticsLine() async {
+    final native = player.platform as NativePlayer;
+    final props = <String>[];
+    for (final p in const [
+      'time-pos',
+      'audio-pts',
+      'hwdec-current',
+      'estimated-vf-fps',
+      'frame-drop-count',
+      'decoder-frame-drop-count',
+      'cache-on-disk',
+      'demuxer-cache-duration',
+      'demuxer-max-back-bytes',
+      'paused-for-cache',
+    ]) {
+      try {
+        props.add('$p=${await native.getProperty(p)}');
+      } catch (_) {
+        props.add('$p=?');
+      }
+    }
+    final free = await diagMemAvailableKib().catchError((Object _) => null);
+    Diagnostics.log(
+      'playing: rss ${Diagnostics.rssMb()} MB, device free '
+      '${free == null ? '?' : '${free ~/ BigInt.from(1024)} MB'}, '
+      '${Diagnostics.takeFrames()}, ${props.join(' ')}',
+    );
+  }
+
   void _run(List<WatchdogCommand>? commands) {
     for (final c in commands ?? const <WatchdogCommand>[]) {
+      if (c.kind != CommandKind.health) {
+        Diagnostics.log('watchdog: ${c.kind.name} attempt ${c.attempt}');
+      }
       switch (c.kind) {
         case CommandKind.reload:
           _lastPosition = Duration.zero;

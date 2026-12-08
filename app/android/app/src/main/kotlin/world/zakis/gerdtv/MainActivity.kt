@@ -276,8 +276,9 @@ class MainActivity : FlutterActivity() {
                     "saveToDownloads" -> {
                         val name = call.argument<String>("name") ?: "gerdtv.json"
                         val text = call.argument<String>("text") ?: ""
+                        val mime = call.argument<String>("mime") ?: "application/json"
                         try {
-                            result.success(saveToDownloads(name, text.toByteArray()))
+                            result.success(saveToDownloads(name, mime, text.toByteArray()))
                         } catch (e: Exception) {
                             result.error("save", e.message, null)
                         }
@@ -288,8 +289,9 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /// Writes [bytes] as [name] into Downloads; returns where it went (shown to the user).
-    private fun saveToDownloads(name: String, bytes: ByteArray): String {
+    /// Writes [bytes] as [name] ([mime]: Android adds the type's extension if the name lacks it) into Downloads;
+    /// returns where it went (shown to the user).
+    private fun saveToDownloads(name: String, mime: String, bytes: ByteArray): String {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
             val file = java.io.File(dir, name)
@@ -298,7 +300,7 @@ class MainActivity : FlutterActivity() {
         }
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
-            put(MediaStore.Downloads.MIME_TYPE, "application/json")
+            put(MediaStore.Downloads.MIME_TYPE, mime)
         }
         val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw java.io.IOException("Downloads refused the file")

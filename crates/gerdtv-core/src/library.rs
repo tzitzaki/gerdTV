@@ -15,7 +15,7 @@ use crate::epg;
 use crate::groups;
 use crate::tmdb;
 use crate::xtream::{self, Account, XcError, Xtream};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -569,7 +569,7 @@ pub const GROUP_HITS: usize = 5;
 /// One open profile: its database and, for Xtream Codes, its client.
 pub struct Library {
     profile: Profile,
-    pub(crate) conn: Mutex<Connection>,
+    pub(crate) conn: db::Db,
     /// Running recordings by id (recorder.rs); each holds a provider connection.
     recording: Mutex<std::collections::HashMap<i64, crate::recorder::Recording>>,
     secrets: Vec<String>,
@@ -598,12 +598,14 @@ impl Library {
         let path = db_path(dir, profile_id);
         std::fs::create_dir_all(path.parent().unwrap())?;
         let conn = db::open(&path)?;
+        // From now on the diagnostics log hides this profile's login.
+        crate::diag::set_secrets(&secrets);
         let ua = Some(profile.user_agent.as_str());
         let xc = (profile.source == SourceKind::Xtream)
             .then(|| Xtream::new(&profile.server, &secrets[0], &secrets[1], ua));
         Ok(Library {
             profile,
-            conn: Mutex::new(conn),
+            conn: db::Db::new(conn),
             recording: Mutex::default(),
             secrets,
             xc,
@@ -687,13 +689,7 @@ impl Library {
         }
         // Next to the profile database, never the system temp folder: on Android Rust picks /data/local/tmp, which an app
         // may not write ("Permission denied (os error 13)"). The app's data folder is always writable.
-        let db = self
-            .conn
-            .lock()
-            .unwrap()
-            .path()
-            .unwrap_or_default()
-            .to_string();
+        let db = self.conn.lock().path().unwrap_or_default().to_string();
         let tmp = Path::new(&db)
             .with_file_name("downloads")
             .join(format!("{}-{name}", self.profile.id));
@@ -725,9 +721,9 @@ impl Library {
         // Free TV joins every provider's catalogue (a profile without provider shows no TV section, so not there):
         // the public channels here, Pluto's list by [sync_pluto] (network; the app calls it after this).
         if self.profile.source != SourceKind::None {
-            crate::free::write(&mut self.conn.lock().unwrap(), None)?;
+            crate::free::write(&mut self.conn.lock(), None)?;
         }
-        epg::rebuild_matches(&mut self.conn.lock().unwrap(), now())?;
+        epg::rebuild_matches(&mut self.conn.lock(), now())?;
         Ok(r)
     }
 
@@ -785,7 +781,7 @@ impl Library {
     /// The user's own groups in their order, then the categories of a kind in `sort` order (provider order or by
     /// name), with their item counts (of the provider's, empty ones and the ones the user hid left out).
     pub fn categories(&self, kind: Kind, sort: Sort) -> Result<Vec<Category>> {
-        let own = groups::list(&self.conn.lock().unwrap(), kind)?;
+        let own = groups::list(&self.conn.lock(), kind)?;
         let provider = self.all_categories(kind, sort)?;
         Ok(own
             .into_iter()
@@ -795,41 +791,41 @@ impl Library {
     }
 
     pub fn create_group(&self, kind: Kind, name: &str) -> Result<String> {
-        Ok(groups::create(&self.conn.lock().unwrap(), kind, name)?)
+        Ok(groups::create(&self.conn.lock(), kind, name)?)
     }
 
     pub fn delete_group(&self, category: &str) -> Result<()> {
-        Ok(groups::delete(&self.conn.lock().unwrap(), category)?)
+        Ok(groups::delete(&self.conn.lock(), category)?)
     }
 
     pub fn rename_group(&self, kind: Kind, category: &str, name: &str) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         Ok(groups::rename_group(&conn, kind, category, name)?)
     }
 
     pub fn rename_item(&self, key: &str, name: &str) -> Result<()> {
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.conn.lock();
         Ok(groups::rename_item(&mut conn, key, name)?)
     }
 
     pub fn set_group_order(&self, kind: Kind, ids: &[String]) -> Result<()> {
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.conn.lock();
         Ok(groups::set_group_order(&mut conn, kind, ids)?)
     }
 
     pub fn set_group_member(&self, category: &str, key: &str, member: bool) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         Ok(groups::set_member(&conn, category, key, member)?)
     }
 
     pub fn set_item_order(&self, category: &str, keys: &[String]) -> Result<()> {
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.conn.lock();
         Ok(groups::set_item_order(&mut conn, category, keys)?)
     }
 
     /// Every non-empty category of a kind with whether the user hid it (Settings → Hidden groups).
     pub fn all_categories(&self, kind: Kind, sort: Sort) -> Result<Vec<(Category, bool)>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT c.id, c.name, count(i.key),
                     EXISTS (SELECT 1 FROM hidden_groups h WHERE h.kind = c.kind AND h.category = c.id)
@@ -853,7 +849,7 @@ impl Library {
 
     pub fn set_group_hidden(&self, kind: Kind, category: &str, hidden: bool) -> Result<()> {
         Ok(db::set_group_hidden(
-            &self.conn.lock().unwrap(),
+            &self.conn.lock(),
             kind,
             category,
             hidden,
@@ -865,7 +861,6 @@ impl Library {
         Ok(self
             .conn
             .lock()
-            .unwrap()
             .query_row(
                 "SELECT key, kind, name, category, logo, number, archive_days FROM items WHERE key = ?1",
                 [key],
@@ -883,7 +878,7 @@ impl Library {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Hit>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         if category.starts_with(groups::CUSTOM) {
             return Ok(groups::items(&conn, category, sort, limit, offset)?);
         }
@@ -909,7 +904,7 @@ impl Library {
         limit: usize,
         offset: usize,
     ) -> Result<SearchResult> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         let hits = db::search(&conn, query, kinds, category, limit, offset)?;
         if offset > 0 {
             return Ok((hits, vec![], vec![]));
@@ -925,19 +920,15 @@ impl Library {
 
     /// Remembers a search the user opened a result of (the field's recent searches).
     pub fn record_search(&self, section: &str, query: &str) -> Result<()> {
-        Ok(db::record_search(
-            &self.conn.lock().unwrap(),
-            section,
-            query,
-        )?)
+        Ok(db::record_search(&self.conn.lock(), section, query)?)
     }
 
     pub fn set_favourite(&self, key: &str, on: bool) -> Result<()> {
-        Ok(db::set_favourite(&self.conn.lock().unwrap(), key, on)?)
+        Ok(db::set_favourite(&self.conn.lock(), key, on)?)
     }
 
     pub fn favourites(&self, kinds: &[Kind], sort: Sort) -> Result<Vec<Hit>> {
-        Ok(db::favourites(&self.conn.lock().unwrap(), kinds, sort)?)
+        Ok(db::favourites(&self.conn.lock(), kinds, sort)?)
     }
 
     /// Simkl's watched marks and paused positions since the last import (watch_import.rs), at most every 30 minutes
@@ -961,7 +952,7 @@ impl Library {
         let Some(changes) = changes else {
             return Ok(None);
         };
-        let n = crate::watch_import::apply(&mut self.conn.lock().unwrap(), &changes)?;
+        let n = crate::watch_import::apply(&mut self.conn.lock(), &changes)?;
         // Saved only after everything applied: a failure fetches the same slice again next time (Simkl's advice).
         self.set_setting(SETTING_SIMKL_SINCE, &changes.all)?;
         Ok(Some(n))
@@ -975,7 +966,7 @@ impl Library {
         start: i64,
         stop: i64,
     ) -> Result<i64> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         conn.execute(
             "INSERT INTO recordings (item_key, title, start, stop, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![item_key, title, start, stop, now()],
@@ -986,7 +977,7 @@ impl Library {
     /// Every recording, newest start first; a running one with its bytes so far.
     pub fn recordings(&self) -> Result<Vec<RecordingRow>> {
         let running = self.recording.lock().unwrap();
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         let mut st = conn.prepare(
             "SELECT id, item_key, title, start, stop, state, file, message, bytes FROM recordings
              ORDER BY start DESC, id DESC",
@@ -1016,7 +1007,7 @@ impl Library {
     /// Starts recording `id` into `file` (created by the app: a path, or an Android file descriptor) until its stop.
     /// `place`: what to show and play later (the path, or the document's content URI).
     pub async fn start_recording(&self, id: i64, file: std::fs::File, place: &str) -> Result<()> {
-        let (key, stop): (String, i64) = self.conn.lock().unwrap().query_row(
+        let (key, stop): (String, i64) = self.conn.lock().query_row(
             "SELECT item_key, stop FROM recordings WHERE id = ?1",
             [id],
             |r| Ok((r.get(0)?, r.get(1)?)),
@@ -1025,7 +1016,7 @@ impl Library {
         let url = self.stream_url(&key, "ts")?;
         let rec = crate::recorder::Recording::start(url, &self.profile.user_agent, file, stop)?;
         self.recording.lock().unwrap().insert(id, rec);
-        self.conn.lock().unwrap().execute(
+        self.conn.lock().execute(
             "UPDATE recordings SET state = 'recording', file = ?2, updated_at = ?3 WHERE id = ?1",
             params![id, place, now()],
         )?;
@@ -1055,7 +1046,7 @@ impl Library {
             Ended::Refused(code) => ("refused", crate::hls::refusal_message(*code)),
             Ended::Failed(why) => ("failed", why.clone()),
         };
-        self.conn.lock().unwrap().execute(
+        self.conn.lock().execute(
             "UPDATE recordings SET state = ?2, message = ?3, bytes = ?4, updated_at = ?5 WHERE id = ?1",
             params![id, state, message, s.bytes as i64, now()],
         )?;
@@ -1071,7 +1062,7 @@ impl Library {
                 self.note_ended(id, &s)?;
             }
             None => {
-                self.conn.lock().unwrap().execute(
+                self.conn.lock().execute(
                     "UPDATE recordings SET state = 'skipped', updated_at = ?2 WHERE id = ?1 AND state = 'scheduled'",
                     params![id, now()],
                 )?;
@@ -1089,7 +1080,6 @@ impl Library {
         }
         self.conn
             .lock()
-            .unwrap()
             .execute("DELETE FROM recordings WHERE id = ?1", [id])?;
         Ok(())
     }
@@ -1132,11 +1122,11 @@ impl Library {
     }
 
     pub fn set_watched(&self, key: &str, watched: bool) -> Result<()> {
-        Ok(db::set_watched(&self.conn.lock().unwrap(), key, watched)?)
+        Ok(db::set_watched(&self.conn.lock(), key, watched)?)
     }
 
     pub fn watched_keys(&self) -> Result<Vec<String>> {
-        Ok(db::watched_keys(&self.conn.lock().unwrap())?)
+        Ok(db::watched_keys(&self.conn.lock())?)
     }
 
     /// The episode after `key` (db::next_episode). An Xtream Codes series is asked first: its episodes are dropped by
@@ -1145,7 +1135,6 @@ impl Library {
         let series: Option<String> = self
             .conn
             .lock()
-            .unwrap()
             .query_row(
                 "SELECT category FROM items WHERE key = ?1 AND kind = 2",
                 [key],
@@ -1157,12 +1146,12 @@ impl Library {
         {
             tracing::warn!("next episode: {e}");
         }
-        Ok(db::next_episode(&self.conn.lock().unwrap(), key)?)
+        Ok(db::next_episode(&self.conn.lock(), key)?)
     }
 
     pub fn save_progress(&self, key: &str, position: u32, duration: u32) -> Result<()> {
         Ok(db::save_progress(
-            &self.conn.lock().unwrap(),
+            &self.conn.lock(),
             key,
             position,
             duration,
@@ -1170,54 +1159,41 @@ impl Library {
     }
 
     pub fn resume_position(&self, key: &str) -> Result<Option<u32>> {
-        Ok(db::resume_position(&self.conn.lock().unwrap(), key)?)
+        Ok(db::resume_position(&self.conn.lock(), key)?)
     }
 
     pub fn continue_watching(&self, kinds: &[Kind], limit: usize) -> Result<Vec<(Hit, u32, u32)>> {
-        Ok(db::continue_watching(
-            &self.conn.lock().unwrap(),
-            kinds,
-            limit,
-        )?)
+        Ok(db::continue_watching(&self.conn.lock(), kinds, limit)?)
     }
 
     pub fn touch_recent(&self, key: &str) -> Result<()> {
-        Ok(db::touch_recent(&self.conn.lock().unwrap(), key)?)
+        Ok(db::touch_recent(&self.conn.lock(), key)?)
     }
 
     pub fn recent_channels(&self, limit: usize) -> Result<Vec<Hit>> {
-        Ok(db::recent_channels(&self.conn.lock().unwrap(), limit)?)
+        Ok(db::recent_channels(&self.conn.lock(), limit)?)
     }
 
     pub fn recently_added(&self, kind: Kind, limit: usize) -> Result<Vec<Hit>> {
-        Ok(db::recently_added(&self.conn.lock().unwrap(), kind, limit)?)
+        Ok(db::recently_added(&self.conn.lock(), kind, limit)?)
     }
 
     /// Adds watched seconds (db::add_watch_time; the app's tick while something plays).
     pub fn add_watch_time(&self, day: i64, key: &str, secs: i64) -> Result<()> {
-        Ok(db::add_watch_time(
-            &self.conn.lock().unwrap(),
-            day,
-            key,
-            secs,
-        )?)
+        Ok(db::add_watch_time(&self.conn.lock(), day, key, secs)?)
     }
 
     /// "Your week" (db::watch_week).
     pub fn watch_week(&self, today: i64, top: usize) -> Result<db::Week> {
-        Ok(db::watch_week(&self.conn.lock().unwrap(), today, top)?)
+        Ok(db::watch_week(&self.conn.lock(), today, top)?)
     }
 
     pub fn favourite_keys(&self) -> Result<Vec<String>> {
-        Ok(db::favourite_keys(&self.conn.lock().unwrap())?)
+        Ok(db::favourite_keys(&self.conn.lock())?)
     }
 
     pub fn recent_searches(&self, section: &str, limit: usize) -> Result<Vec<String>> {
-        Ok(db::recent_searches(
-            &self.conn.lock().unwrap(),
-            section,
-            limit,
-        )?)
+        Ok(db::recent_searches(&self.conn.lock(), section, limit)?)
     }
 
     /// A series' episodes in season/episode order. Xtream Codes fetches them now (and caches them until the next
@@ -1230,11 +1206,11 @@ impl Library {
                 .and_then(|i| i.parse().ok()),
         ) {
             let items = xc.episodes(id).await?;
-            let mut conn = self.conn.lock().unwrap();
+            let mut conn = self.conn.lock();
             db::Sync::add_items(&mut conn, Kind::Episode, &items)?;
             crate::watch_import::apply_waiting(&conn, series_key)?;
         }
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         let mut stmt = conn.prepare_cached(
             "SELECT key, kind, name, category, logo, number, archive_days FROM items
              WHERE kind = 2 AND category = ?1 ORDER BY season, episode, position",
@@ -1256,7 +1232,7 @@ impl Library {
 
     /// What watch tracking sends for a movie or episode; None for other kinds and unknown keys. An episode's show is its series' name (`category` is the series key).
     pub fn track_info(&self, key: &str) -> Result<Option<crate::tracking::TrackInfo>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         Ok(conn
             .query_row(
                 "SELECT i.kind, i.name, i.year, coalesce(s.name, ''), coalesce(i.season, 0), coalesce(i.episode, 0),
@@ -1346,7 +1322,7 @@ impl Library {
         let Some(item) = self.item(key)? else {
             return Ok(Vec::new());
         };
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         let data: Option<String> = conn
             .query_row("SELECT data FROM tmdb WHERE key = ?1", [key], |r| r.get(0))
             .optional()?;
@@ -1383,7 +1359,6 @@ impl Library {
         let days: u32 = self
             .conn
             .lock()
-            .unwrap()
             .query_row(
                 "SELECT archive_days FROM items WHERE key = ?1",
                 [key],
@@ -1406,7 +1381,7 @@ impl Library {
 
     /// Reminders still to come (with the channel), soonest first; past ones are dropped on the way.
     pub fn reminders(&self) -> Result<Vec<Reminder>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         // Every device prunes by itself, so past ones aren't recorded as removed; their old removals go too.
         conn.execute("DELETE FROM reminders WHERE start < ?1", [now() - 3600])?;
         conn.execute(
@@ -1429,7 +1404,7 @@ impl Library {
 
     /// Sets (or with `on` false, clears) a reminder for a programme of a live channel.
     pub fn set_reminder(&self, r: &Reminder, on: bool) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         if on {
             conn.execute(
                 "INSERT INTO reminders (item_key, start, stop, title, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
@@ -1454,7 +1429,7 @@ impl Library {
     pub async fn sync_pluto(&self) -> Result<()> {
         if self.profile.source != SourceKind::None {
             crate::free::sync(&self.conn).await?;
-            epg::rebuild_matches(&mut self.conn.lock().unwrap(), now())?;
+            epg::rebuild_matches(&mut self.conn.lock(), now())?;
         }
         Ok(())
     }
@@ -1471,7 +1446,7 @@ impl Library {
             return Ok(crate::free::pluto_url(key)?);
         }
         if key.starts_with(crate::free::PREFIX) {
-            let conn = self.conn.lock().unwrap();
+            let conn = self.conn.lock();
             return Ok(conn.query_row("SELECT url FROM items WHERE key = ?1", [key], |r| r.get(0))?);
         }
         if let Some(xc) = &self.xc {
@@ -1486,7 +1461,6 @@ impl Library {
             let ext: String = self
                 .conn
                 .lock()
-                .unwrap()
                 .query_row("SELECT ext FROM items WHERE key = ?1", [key], |r| r.get(0))
                 .optional()?
                 .filter(|e: &String| !e.is_empty())
@@ -1504,7 +1478,7 @@ impl Library {
             };
             return Ok(xc.stream_url(kind, id, &ext));
         }
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         let url: String =
             conn.query_row("SELECT url FROM items WHERE key = ?1", [key], |r| r.get(0))?;
         Ok(db::fill_secrets(&url, &self.secret_refs()))
@@ -1618,12 +1592,12 @@ impl Library {
             .and_then(|h| h.parse().ok())
             .unwrap_or(0);
         if self.builtin_guide_url()?.is_some() {
-            self.conn.lock().unwrap().execute(
+            self.conn.lock().execute(
                 "INSERT OR IGNORE INTO epg_sources (url, builtin, updated_at) VALUES (?1, 1, ?2)",
                 params![BUILTIN, now()],
             )?;
         }
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         let mut st = conn.prepare_cached(
             // matched: a channel's programmes come from one source, so any one of them names it.
             "SELECT s.id, s.url, s.builtin, s.last_fetch, s.status, s.channels, s.programmes, coalesce(m.n, 0), s.offset_hours
@@ -1651,7 +1625,7 @@ impl Library {
 
     /// Adds an extra XMLTV URL (imported on the next refresh). Credentials in it are templated out on disk.
     pub fn add_guide_url(&self, url: &str) -> Result<()> {
-        self.conn.lock().unwrap().execute(
+        self.conn.lock().execute(
             "INSERT OR IGNORE INTO epg_sources (url, builtin, updated_at) VALUES (?1, 0, ?2)",
             params![db::template_secrets(url.trim(), &self.secret_refs()), now()],
         )?;
@@ -1660,7 +1634,7 @@ impl Library {
 
     /// An extra source's own time offset in hours (applied by the next refresh).
     pub fn set_guide_offset(&self, id: i64, hours: i64) -> Result<()> {
-        self.conn.lock().unwrap().execute(
+        self.conn.lock().execute(
             "UPDATE epg_sources SET offset_hours = ?2, updated_at = ?3 WHERE id = ?1 AND builtin = 0",
             params![id, hours, now()],
         )?;
@@ -1669,7 +1643,7 @@ impl Library {
 
     /// Removes an extra source and its programmes (the provider's built-in guide can't be removed).
     pub fn remove_guide_source(&self, id: i64) -> Result<()> {
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.conn.lock();
         conn.execute("DELETE FROM programmes_fts WHERE rowid IN (SELECT id FROM programmes WHERE source = ?1)", [id])?;
         conn.execute("DELETE FROM programmes WHERE source = ?1", [id])?;
         conn.execute("DELETE FROM epg_names WHERE channel IN (SELECT id FROM epg_channels WHERE source = ?1)", [id])?;
@@ -1692,7 +1666,7 @@ impl Library {
         let with = format!(
             "{} {days_ahead} {} {:?}",
             now() / 86_400,
-            epg::wanted_hash(&self.conn.lock().unwrap())?,
+            epg::wanted_hash(&self.conn.lock())?,
             sources.iter().map(|s| s.id).collect::<Vec<_>>()
         );
         for src in &sources {
@@ -1705,7 +1679,7 @@ impl Library {
                 db::fill_secrets(&src.url, &self.secret_refs())
             };
             let with = format!("{with} {}", src.offset_hours);
-            let (etag, modified): (String, String) = self.conn.lock().unwrap().query_row(
+            let (etag, modified): (String, String) = self.conn.lock().query_row(
                 "SELECT etag, last_modified FROM epg_sources WHERE id = ?1 AND imported_with = ?2
                  UNION ALL SELECT '', '' LIMIT 1",
                 params![src.id, with],
@@ -1726,7 +1700,7 @@ impl Library {
                 }
                 Err(e) => Err(e),
             };
-            let conn = self.conn.lock().unwrap();
+            let conn = self.conn.lock();
             match outcome {
                 Ok(None) => conn.execute(
                     "UPDATE epg_sources SET last_fetch = ?2, status = '', updated_at = ?2 WHERE id = ?1",
@@ -1744,7 +1718,7 @@ impl Library {
             };
         }
         {
-            let mut conn = self.conn.lock().unwrap();
+            let mut conn = self.conn.lock();
             epg::prune(&conn, now(), 2)?;
             epg::rebuild_matches(&mut conn, now())?;
         }
@@ -1763,17 +1737,17 @@ impl Library {
         offset_hours: i64,
     ) -> Result<epg::ImportStats> {
         let (plan, path) = {
-            let conn = self.conn.lock().unwrap();
+            let conn = self.conn.lock();
             let path = conn.path().unwrap_or_default().to_string();
             (epg::ImportPlan::read(&conn, source, now())?, path)
         };
         let mut guide = plan.parse(file, 2, days_ahead, offset_hours * 3600)?;
-        epg::pause_checkpoints(&self.conn.lock().unwrap(), true)?;
+        epg::pause_checkpoints(&self.conn.lock(), true)?;
         let written = (|| {
-            while !guide.write_step(&mut self.conn.lock().unwrap())? {}
+            while !guide.write_step(&mut self.conn.lock())? {}
             Ok::<_, LibraryError>(())
         })();
-        epg::pause_checkpoints(&self.conn.lock().unwrap(), false)?;
+        epg::pause_checkpoints(&self.conn.lock(), false)?;
         // The one checkpoint after the steps (epg::pause_checkpoints) on a connection of its own, so it doesn't hold
         // the app's lock either; PASSIVE copies what it can without waiting for anyone. Failing is harmless: the
         // next commit's automatic checkpoint catches up.
@@ -1792,19 +1766,19 @@ impl Library {
 
     /// Guide channels that an unmatched item may be (epg::suggest).
     pub fn suggest_guide_channels(&self, key: &str, limit: usize) -> Result<Vec<(String, String)>> {
-        Ok(epg::suggest(&self.conn.lock().unwrap(), key, limit)?)
+        Ok(epg::suggest(&self.conn.lock(), key, limit)?)
     }
 
     /// The items mapped by hand: key, name, guide channel's name.
     pub fn mapped_channels(&self) -> Result<Vec<(String, String, String)>> {
-        Ok(epg::mapped(&self.conn.lock().unwrap())?)
+        Ok(epg::mapped(&self.conn.lock())?)
     }
 
     pub fn now_next(
         &self,
         keys: &[String],
     ) -> Result<Vec<(Option<epg::Programme>, Option<epg::Programme>)>> {
-        Ok(epg::now_next(&self.conn.lock().unwrap(), keys, now())?)
+        Ok(epg::now_next(&self.conn.lock(), keys, now())?)
     }
 
     /// What runs at `at` on the live channels, favourites first (epg::on_at): Home's "on now" rows.
@@ -1814,12 +1788,12 @@ impl Library {
         genre: Option<epg::Genre>,
         limit: usize,
     ) -> Result<Vec<(epg::Programme, db::Hit)>> {
-        Ok(epg::on_at(&self.conn.lock().unwrap(), at, genre, limit)?)
+        Ok(epg::on_at(&self.conn.lock(), at, genre, limit)?)
     }
 
     /// A random unwatched pick of `kind` leaning to the better rated (db::surprise): "Surprise me".
     pub fn surprise(&self, kind: db::Kind) -> Result<Option<db::Hit>> {
-        Ok(db::surprise(&self.conn.lock().unwrap(), kind)?)
+        Ok(db::surprise(&self.conn.lock(), kind)?)
     }
 
     pub fn guide_window(
@@ -1828,11 +1802,11 @@ impl Library {
         from: i64,
         to: i64,
     ) -> Result<Vec<Vec<epg::Programme>>> {
-        Ok(epg::window(&self.conn.lock().unwrap(), keys, from, to)?)
+        Ok(epg::window(&self.conn.lock(), keys, from, to)?)
     }
 
     pub fn programme(&self, id: i64) -> Result<Option<epg::Programme>> {
-        Ok(epg::programme(&self.conn.lock().unwrap(), id)?)
+        Ok(epg::programme(&self.conn.lock(), id)?)
     }
 
     pub fn search_programmes(
@@ -1843,7 +1817,7 @@ impl Library {
         category: Option<&str>,
     ) -> Result<Vec<(epg::Programme, Hit)>> {
         Ok(epg::search(
-            &self.conn.lock().unwrap(),
+            &self.conn.lock(),
             query,
             now(),
             limit,
@@ -1858,25 +1832,16 @@ impl Library {
         offset: usize,
         query: &str,
     ) -> Result<Vec<(String, String)>> {
-        Ok(epg::unmatched(
-            &self.conn.lock().unwrap(),
-            limit,
-            offset,
-            query,
-        )?)
+        Ok(epg::unmatched(&self.conn.lock(), limit, offset, query)?)
     }
 
     pub fn find_guide_channels(&self, query: &str, limit: usize) -> Result<Vec<(String, String)>> {
-        Ok(epg::find_channels(
-            &self.conn.lock().unwrap(),
-            query,
-            limit,
-        )?)
+        Ok(epg::find_channels(&self.conn.lock(), query, limit)?)
     }
 
     pub fn map_channel(&self, item_key: &str, channel: Option<&str>) -> Result<()> {
         Ok(epg::map_channel(
-            &mut self.conn.lock().unwrap(),
+            &mut self.conn.lock(),
             item_key,
             channel,
             now(),
@@ -1892,7 +1857,7 @@ impl Library {
         recovered: bool,
         secs: u32,
     ) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         conn.execute(
             "INSERT INTO stream_health (at, key, trigger, attempts, recovered, secs) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![now(), key, trigger, attempts, recovered, secs],
@@ -1906,7 +1871,7 @@ impl Library {
 
     /// The newest stream_health rows first, with the item's current name.
     pub fn health(&self, limit: usize) -> Result<Vec<HealthEntry>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         let mut stmt = conn.prepare_cached(
             "SELECT h.at, h.key, coalesce(i.name, h.key), h.trigger, h.attempts, h.recovered, h.secs
              FROM stream_health h LEFT JOIN items i ON i.key = h.key ORDER BY h.id DESC LIMIT ?1",
@@ -1927,7 +1892,7 @@ impl Library {
 
     /// The profile's user data as JSON (Settings → Streaming → Your data; crate::userdata).
     pub fn export_user_data(&self) -> Result<String> {
-        Ok(crate::userdata::export(&self.conn.lock().unwrap())?)
+        Ok(crate::userdata::export(&self.conn.lock())?)
     }
 
     /// Merges an exported file into this profile (newer rows win, a newer recorded removal removes a row). A guide
@@ -1937,7 +1902,7 @@ impl Library {
         &self,
         json: &str,
     ) -> std::result::Result<crate::userdata::ImportCounts, crate::userdata::UserDataError> {
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.conn.lock();
         let n = crate::userdata::import(&mut conn, json)?;
         if n.guide_map > 0 || n.guide_map_removed > 0 {
             epg::rebuild_matches(&mut conn, now())?;
@@ -1947,7 +1912,7 @@ impl Library {
 
     /// A profile setting, or None when never set.
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         Ok(conn
             .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
                 r.get(0)
@@ -1956,7 +1921,7 @@ impl Library {
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
-        self.conn.lock().unwrap().execute(
+        self.conn.lock().execute(
             "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
              ON CONFLICT (key) DO UPDATE SET value = ?2, updated_at = ?3",
             params![key, value, now()],
@@ -1969,7 +1934,6 @@ impl Library {
         let own: Option<String> = self
             .conn
             .lock()
-            .unwrap()
             .query_row(
                 "SELECT buffer FROM stream_prefs WHERE key = ?1 AND buffer != ''",
                 [key],
@@ -1985,7 +1949,6 @@ impl Library {
         let own: Option<String> = self
             .conn
             .lock()
-            .unwrap()
             .query_row(
                 "SELECT buffer FROM stream_prefs WHERE key = ?1 AND buffer != ''",
                 [key],
@@ -2001,7 +1964,7 @@ impl Library {
         key: &str,
         preset: Option<crate::playback::BufferPreset>,
     ) -> Result<()> {
-        self.conn.lock().unwrap().execute(
+        self.conn.lock().execute(
             "INSERT INTO stream_prefs (key, prefer_hls, updated_at, buffer) VALUES (?1, 0, ?2, ?3)
              ON CONFLICT (key) DO UPDATE SET buffer = ?3, updated_at = ?2",
             params![key, now(), preset.map(|p| p.key()).unwrap_or_default()],
@@ -2021,7 +1984,6 @@ impl Library {
         let v: Option<i64> = self
             .conn
             .lock()
-            .unwrap()
             .query_row(
                 "SELECT bitrate FROM stream_prefs WHERE key = ?1",
                 [key],
@@ -2032,7 +1994,7 @@ impl Library {
     }
 
     pub fn set_bitrate(&self, key: &str, bps: u64) -> Result<()> {
-        self.conn.lock().unwrap().execute(
+        self.conn.lock().execute(
             "INSERT INTO stream_prefs (key, prefer_hls, updated_at, bitrate) VALUES (?1, 0, ?2, ?3)
              ON CONFLICT (key) DO UPDATE SET bitrate = ?3, updated_at = ?2",
             params![key, now(), bps as i64],
@@ -2042,7 +2004,7 @@ impl Library {
 
     /// Whether this channel last worked as HLS (false = TS, the default).
     pub fn prefer_hls(&self, key: &str) -> Result<bool> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         let v: Option<bool> = conn
             .query_row(
                 "SELECT prefer_hls FROM stream_prefs WHERE key = ?1",
@@ -2054,7 +2016,7 @@ impl Library {
     }
 
     pub fn set_prefer_hls(&self, key: &str, hls: bool) -> Result<()> {
-        self.conn.lock().unwrap().execute(
+        self.conn.lock().execute(
             "INSERT INTO stream_prefs (key, prefer_hls, updated_at) VALUES (?1, ?2, ?3)
              ON CONFLICT (key) DO UPDATE SET prefer_hls = ?2, updated_at = ?3",
             params![key, hls, now()],
@@ -2133,7 +2095,6 @@ mod tests {
                     let count: i64 = lib
                         .conn
                         .lock()
-                        .unwrap()
                         .query_row("SELECT coalesce(max(rowid), 0) FROM items", [], |r| {
                             r.get(0)
                         })
@@ -2193,7 +2154,6 @@ mod tests {
         let key = |name: &str| {
             lib.conn
                 .lock()
-                .unwrap()
                 .query_row("SELECT key FROM items WHERE name = ?1", [name], |r| {
                     r.get::<_, String>(0)
                 })
@@ -2214,7 +2174,6 @@ mod tests {
         ]}});
         lib.conn
             .lock()
-            .unwrap()
             .execute(
                 "INSERT INTO tmdb (key, data, fetched_at) VALUES (?1, ?2, 0)",
                 params![me, data.to_string()],
@@ -2606,7 +2565,7 @@ mod tests {
 
     /// UTC seconds as XMLTV's digits, by the database's clock functions (no date crate needed).
     fn xmltv_time(t: i64) -> String {
-        Connection::open_in_memory()
+        rusqlite::Connection::open_in_memory()
             .unwrap()
             .query_row(
                 "SELECT strftime('%Y%m%d%H%M%S', ?1, 'unixepoch')",
@@ -2808,7 +2767,6 @@ mod tests {
         let series: String = lib
             .conn
             .lock()
-            .unwrap()
             .query_row("SELECT key FROM items WHERE kind = 3 LIMIT 1", [], |r| {
                 r.get(0)
             })

@@ -403,11 +403,15 @@ class PlatformBridge {
       channel.invokeMethod('installApk', {'path': apk});
 
   /// Android: writes [text] as [name] into Downloads; returns where it went.
-  static Future<String> saveToDownloads(String name, String text) async =>
-      (await channel.invokeMethod<String>('saveToDownloads', {
-        'name': name,
-        'text': text,
-      }))!;
+  static Future<String> saveToDownloads(
+    String name,
+    String text, {
+    String mime = 'application/json',
+  }) async => (await channel.invokeMethod<String>('saveToDownloads', {
+    'name': name,
+    'text': text,
+    'mime': mime,
+  }))!;
 
   /// iOS: starts Picture-in-Picture of mpv's picture. False when PiP isn't possible right now.
   Future<bool> startApplePip() async {
