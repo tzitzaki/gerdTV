@@ -30,5 +30,7 @@ commits of their own, so `git log -p third_party/` shows every change. Its licen
 - `media_kit_video` 2.0.1: a double tap that seeks gives a light haptic tick (`HapticFeedback.selectionClick`).
 - `media_kit_video` 2.0.1, mobile controls: the centre bar stays while buffering (gerdTV shows no spinner, and play/pause
   must stay reachable), and `onDoubleTapSeek` takes the double tap's seek (timeshift's back buffer has no duration).
+- `media_kit_video` 2.0.1, both controls: `holdVisible` shows the controls and keeps them up while true (gerdTV: while
+  the user paused, so behind live and Live stay in view).
 
 Updating it: copy the new release over the folder in one commit, then re-apply the patches (see git log).

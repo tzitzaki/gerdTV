@@ -951,6 +951,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final accent = Theme.of(context).colorScheme.primary;
     return MaterialDesktopVideoControlsThemeData(
       bufferingIndicatorBuilder: _noSpinner,
+      // Paused by the user: the controls stay, with where it stands (behind live, Live) and how to go on.
+      holdVisible: _paused,
       displaySeekBar: false,
       buttonBarHeight: _barHeight + (_seekable ? _seekRowHeight : 0),
       seekBarPositionColor: accent,
@@ -961,11 +963,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
           desktop: true,
           transport: [
             _pauseButton(desktop: true),
-            if (_seekable) ...[
-              _skipButton(desktop: true, secs: -10),
-              _skipButton(desktop: true, secs: 10),
+            // A narrow window (below 600) has no room for these beside behind-live and Live: J/L and the arrows seek,
+            // M mutes and the scroll wheel sets the volume.
+            if (MediaQuery.sizeOf(context).width >= 600) ...[
+              if (_seekable) ...[
+                _skipButton(desktop: true, secs: -10),
+                _skipButton(desktop: true, secs: 10),
+              ],
+              const MaterialDesktopVolumeButton(),
             ],
-            const MaterialDesktopVolumeButton(),
           ],
         ),
       ],
@@ -991,6 +997,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return withGestures(
       MaterialVideoControlsThemeData(
         bufferingIndicatorBuilder: _noSpinner,
+        holdVisible: _paused, // as on desktop
         displaySeekBar: false,
         buttonBarHeight: _barHeight + (_seekable ? _seekRowHeight : 0),
         seekBarPositionColor: accent,
@@ -1034,7 +1041,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final row = [
       ...transport,
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Tokens.space),
+        padding: const EdgeInsets.symmetric(horizontal: Tokens.space / 2),
         child: _whereLabel(desktop: desktop),
       ),
       const Spacer(),
@@ -1100,6 +1107,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
         const SizedBox(width: Tokens.space),
         FilledButton.tonalIcon(
           key: const Key('player.live'),
+          // Compact: it shares the row with the utilities on a phone.
+          style: FilledButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 1.5),
+          ),
           onPressed: _goLive,
           icon: const Icon(Icons.skip_next),
           label: Text(l10n.goLive),
