@@ -59,7 +59,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Swipe: left edge closes a page; fast sideways switches section (not on Guide); player: double-tap seek ticks, right half volume, left brightness.
 - Cast, remote: Cast to a device lists the Shield; with gerdTV open there the remote button steers it (D-pad, TV volume), Play on… moves a movie over.
 - Languages: Settings → Playback → Audio language German picks the German track of a two-language movie.
-- One-hand use (also iPhone): Play, Stop, audio/subtitles, tune on the right; Appearance → Left-handed moves them left; Search at the bottom sits above the bar.
+- Player and one-hand use (also iPhone, upright and sideways): ±10 s and play/pause centred, Stop right; Left-handed mirrors the row; sleep timer stops.
 
 ## Shield
 - Welcome (fresh install): QR, code and Skip on one screen, Skip focused; the phone's camera pairs (Wi-Fi, then mobile data via the host).

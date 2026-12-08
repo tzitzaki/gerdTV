@@ -34,6 +34,7 @@ import '../theme.dart';
 import '../player/live_edge.dart';
 import '../player/next_up.dart';
 import '../player/picture.dart';
+import '../player/sleep_timer.dart';
 import '../player/stream_facts.dart';
 import '../player/track_prefs.dart';
 import 'buffer_picker.dart';
@@ -707,6 +708,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         return StatefulBuilder(
           builder: (context, setSheet) {
             final current = lib.bufferFor(key: key);
+            final player = widget.session.player;
+            final sleep = widget.session.sleepTimer;
             return SafeArea(
               child: SingleChildScrollView(
                 child: Column(
@@ -869,6 +872,61 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             (PictureFormat.classic, '4:3'),
                           ])
                             DropdownMenuItem(value: f, child: Text(label)),
+                        ],
+                      ),
+                    ),
+                    // Movies and episodes only: a live channel can't run ahead of live (the session puts 1× back
+                    // for the next item, mpv would keep it).
+                    if (_current.kind != ItemKind.live)
+                      ListTile(
+                        title: Text(l10n.playbackSpeed),
+                        trailing: DropdownButton<double>(
+                          key: const Key('player.speed'),
+                          value: _speeds.contains(player.state.rate)
+                              ? player.state.rate
+                              : 1.0,
+                          onChanged: (r) async {
+                            await player.setRate(r!);
+                            setSheet(() {});
+                          },
+                          items: [
+                            for (final r in _speeds)
+                              DropdownMenuItem(
+                                value: r,
+                                child: Text('${_speedLabel(r)}×'),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ListTile(
+                      title: Text(l10n.sleepTimer),
+                      subtitle: sleep.at.value == null
+                          ? null
+                          : Text(
+                              l10n.sleepTimerLeft(
+                                sleep.at.value!
+                                        .difference(DateTime.now())
+                                        .inMinutes +
+                                    1,
+                              ),
+                            ),
+                      trailing: DropdownButton<int>(
+                        key: const Key('player.sleep'),
+                        value: sleep.minutes,
+                        onChanged: (m) {
+                          sleep.set(m!);
+                          setSheet(() {});
+                        },
+                        items: [
+                          for (final m in SleepTimer.choices)
+                            DropdownMenuItem(
+                              value: m,
+                              child: Text(
+                                m == 0
+                                    ? l10n.sleepTimerOff
+                                    : l10n.sleepTimerMinutes(m),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -1049,6 +1107,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
       ],
     );
   }
+
+  /// The playback speeds offered for movies and episodes, and how they read ("1.25", "2").
+  static const _speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+  static String _speedLabel(double r) =>
+      r == r.roundToDouble() ? r.toInt().toString() : '$r';
 
   /// The seek bar over the back buffer: from the window's start (or the stream's) to live.
   Widget _timeshiftBar() {
