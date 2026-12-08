@@ -629,15 +629,17 @@ List<Widget> programmeSlivers(
       inline != null && (live.length > inline || upcoming.length > inline);
   Widget button(String key, String label, VoidCallback onPressed) =>
       SliverToBoxAdapter(
-        child: Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Tokens.space),
-            child: TextButton(
-              key: Key(key),
-              onPressed: onPressed,
-              child: Text(label),
-            ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Tokens.space),
+          // On the thumb's side (one-hand use).
+          child: ButtonRow(
+            children: [
+              TextButton(
+                key: Key(key),
+                onPressed: onPressed,
+                child: Text(label),
+              ),
+            ],
           ),
         ),
       );
