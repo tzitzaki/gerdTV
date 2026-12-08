@@ -200,9 +200,25 @@ Future<void> dpadReach(
     LogicalKeyboardKey.arrowLeft,
   ];
   // A row scrolled away is recycled: its node keeps a context that is deactivated, out of the tree (the test runs in
-  // debug mode, where Element.debugIsActive tells).
-  bool gone(FocusNode n) =>
+  // debug mode, where Element.debugIsActive tells). Or it is kept alive off screen: an InkWell keeps its row while a
+  // highlight shows (the focus highlight fading out after the arrow left it), and the list paints it nowhere, through a
+  // zero transform. Its place is NaN then, and focusing it again left the walk on a control the arrows can't leave
+  // (CI, where the fade outlasts the next press).
+  bool detached(FocusNode n) =>
       n.context == null || !(n.context! as Element).debugIsActive;
+  bool gone(FocusNode n) {
+    if (detached(n)) return true;
+    RenderObject? child = n.context!.findRenderObject();
+    for (var p = child?.parent; p != null; child = p, p = p.parent) {
+      if (p is RenderSliverMultiBoxAdaptor &&
+          child is RenderBox &&
+          !p.paintsChild(child)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // A control by its widget's key (a row built again gets a new node): the nearest key up to 24 levels up (an
   // ItemCard's is 18), else the node; noted while it is built.
   Object keyOf(FocusNode n) {
@@ -216,7 +232,7 @@ Future<void> dpadReach(
   }
 
   final ids = <FocusNode, Object>{};
-  Object id(FocusNode n) => ids[n] ??= gone(n) ? n : keyOf(n);
+  Object id(FocusNode n) => ids[n] ??= detached(n) ? n : keyOf(n);
 
   // A row scrolled away and back is built again with a new node: the one with its key (null: not built now).
   FocusNode? again(FocusNode n) => !gone(n)
@@ -262,9 +278,10 @@ Future<void> dpadReach(
     return to == node ? null : to;
   }
 
+  // Every control Tab saw that is still built (one kept alive off screen too: the walk finds it again by its key).
   final live = [
     for (final n in tabbed)
-      if (!gone(n)) n,
+      if (!detached(n)) n,
   ];
   // Known by key before the presses below scroll rows away.
   final want = {for (final n in live) id(n)};
