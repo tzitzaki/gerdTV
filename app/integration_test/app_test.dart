@@ -216,9 +216,8 @@ void main() {
     // Desktop mini player: the window shrinks to the floating player, playback continues, Restore brings it back.
     final mini = MiniWindow();
     final fullWidth = mini.size.width;
-    // In the tune sheet (the top bar keeps only what's used often).
-    await tapControl(tester, find.byKey(const Key('player.buffer')));
-    await tapReady(tester, find.byKey(const Key('player.mini')));
+    // In the top row, beside Cast.
+    await tapControl(tester, find.byKey(const Key('player.mini')));
     await waitFor(tester, find.byKey(const Key('player.picture')));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 800)),

@@ -22,7 +22,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - Swipe on phones: from the left edge back, sideways between sections (not on the guide), and in the player media_kit's seek, volume and brightness swipes (the player's volume; brightness on the left half; switchable).
 - Theme: dark by default, or light or the system's; orange by default among eight accent presets; neutral surfaces by default (tinted on request); pure black on request; app-wide.
 - Settings in seven categories: Streaming (provider, Premiumize, Your data), TV guide, Services (TMDB, OpenSubtitles, Trakt, Simkl), Devices, Playback, Appearance, About; each subcategory a card, one open at a time.
-- Player controls: the streaming apps' layout (back and title on top, ±10 s and play/pause centred, a full-width seek bar, time or LIVE left, utilities and Stop right); a sleep timer and speed in the tune sheet.
+- Player controls: the streaming apps' layout (back and title on top with Play on, picture-in-picture and Cast at the right, ±10 s and play/pause centred, a full-width seek bar, time or LIVE left, utilities and Stop right); a sleep timer and speed in the tune sheet.
 - Compact by default: rare actions behind a ⋮ (the provider's, an item's, a paired device's, the guide's order and 20:15), stars and checks only mark, the player's top bar fades after 3 s, desktop rows use compact density.
 - Profiles: added and switched in Settings → Streaming; with several, a start picker that remembers the last one and offers "Always open this one".
 - Hidden groups instead of PIN-locked ones: ticked in Settings → Appearance → Hidden groups, gone everywhere (lists, search, guide, favourites, continue watching); no PIN.

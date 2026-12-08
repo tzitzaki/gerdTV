@@ -150,6 +150,12 @@ class CastBar extends StatelessWidget {
   const CastBar({super.key, required this.session});
   final Session session;
 
+  /// Changes whenever [shows] may change; the frame (AppFrame) watches it to place the screen's insets.
+  static Listenable watch(Session session) => session.casting.active;
+
+  /// Whether the bar shows: something casts. One rule for the bar and the frame.
+  static bool shows(Session session) => session.casting.active.value != null;
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);

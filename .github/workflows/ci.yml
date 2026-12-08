@@ -40,6 +40,9 @@ jobs:
           echo "any=${{ steps.scope.outputs.rust == 'true' || steps.scope.outputs.flutter == 'true' || steps.scope.outputs.linux == 'true' || steps.scope.outputs.rules == 'true' }}" >> "$GITHUB_OUTPUT"
           echo "flutter=${{ steps.scope.outputs.rust == 'true' || steps.scope.outputs.flutter == 'true' || steps.scope.outputs.linux == 'true' }}" >> "$GITHUB_OUTPUT"
           echo "libmpv=${{ steps.scope.outputs.rust == 'true' || steps.scope.outputs.linux == 'true' }}" >> "$GITHUB_OUTPUT"
+      # The dependency caches' key, without gerdTV's own version (scripts/ci-deps-key.sh).
+      - id: deps
+        run: scripts/ci-deps-key.sh
       - if: steps.need.outputs.any == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -49,7 +52,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: linux-${{ hashFiles('app/FLUTTER_VERSION', 'Cargo.lock', 'app/pubspec.lock', 'rust-toolchain.toml') }}
+          key: linux-${{ steps.deps.outputs.deps }}
           restore-keys: linux-
       - if: steps.need.outputs.any == 'true'
         name: System packages
@@ -143,6 +146,9 @@ jobs:
             build/libmpv-apple/libgerdmpv-apple.txt
           key: libmpv-apple-${{ hashFiles('scripts/build-libmpv-apple.sh') }}
           fail-on-cache-miss: true
+      # The dependency caches' key, without gerdTV's own version (scripts/ci-deps-key.sh).
+      - id: deps
+        run: scripts/ci-deps-key.sh
       - if: steps.scope.outputs.macos == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -151,7 +157,7 @@ jobs:
             ~/.pub-cache
             ~/.cargo/registry
             ~/.cargo/git
-          key: macos-${{ hashFiles('app/FLUTTER_VERSION', 'Cargo.lock', 'app/pubspec.lock', 'rust-toolchain.toml') }}
+          key: macos-${{ steps.deps.outputs.deps }}
           restore-keys: macos-
       - if: steps.scope.outputs.macos == 'true'
         run: brew install just
@@ -188,6 +194,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      # The dependency caches' key, without gerdTV's own version (scripts/ci-deps-key.sh).
+      - id: deps
+        run: scripts/ci-deps-key.sh
       - if: steps.scope.outputs.android == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -197,7 +206,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             ~/.gradle/caches
-          key: android-${{ hashFiles('app/FLUTTER_VERSION', 'Cargo.lock', 'app/pubspec.lock', 'rust-toolchain.toml') }}
+          key: android-${{ steps.deps.outputs.deps }}
           restore-keys: android-
       - if: steps.scope.outputs.android == 'true'
         run: sudo apt-get install -y -q just
@@ -253,6 +262,9 @@ jobs:
           lookup-only: true
       - if: steps.libmpv-android.outputs.cache-hit != 'true'
         run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" scripts/build-libmpv-android-container.sh build/libmpv-android
+      # The dependency caches' key, without gerdTV's own version (scripts/ci-deps-key.sh).
+      - id: deps
+        run: scripts/ci-deps-key.sh
       - id: linux
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -262,7 +274,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: linux-${{ hashFiles('app/FLUTTER_VERSION', 'Cargo.lock', 'app/pubspec.lock', 'rust-toolchain.toml') }}
+          key: linux-${{ steps.deps.outputs.deps }}
           lookup-only: true
       # A miss: start from main's previous linux cache, build what the linux job builds first, save under the new key.
       - if: steps.linux.outputs.cache-hit != 'true'
@@ -274,7 +286,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: linux-${{ hashFiles('app/FLUTTER_VERSION', 'Cargo.lock', 'app/pubspec.lock', 'rust-toolchain.toml') }}
+          key: linux-${{ steps.deps.outputs.deps }}
           restore-keys: linux-
       - if: steps.linux.outputs.cache-hit != 'true'
         name: System packages and Flutter
@@ -302,4 +314,4 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: linux-${{ hashFiles('app/FLUTTER_VERSION', 'Cargo.lock', 'app/pubspec.lock', 'rust-toolchain.toml') }}
+          key: linux-${{ steps.deps.outputs.deps }}

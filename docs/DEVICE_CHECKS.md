@@ -14,7 +14,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Player window: no black bars, resizing keeps the ratio, 4:3 channels re-fit, back returns to the list size (also after a restart); P floats it at that ratio.
 - Catch-up: a past programme on a catch-up channel starts at its first minute (not an hour early or late), and seeking works.
 - Guide: Settings → Guide: sources show matched channels; community guides come as chip sections; open-epg loads; suggestions map; Stop beside pause.
-- Live (also Apple's player, Settings → Playback): zap, Space then −1:00 and Live, seek bar; Apple's: the tune sheet's picture-in-picture floats it.
+- Live (also Apple's player, Settings → Playback): zap, Space then −1:00 and Live, seek bar; Apple's: the top bar's picture-in-picture floats it.
 - Guide grid: ruler right under the controls; sideways scrolling keeps names aligned; light theme + violet: running titles and the now line read well.
 - Lists: a group shows logos, now with progress and next; the toggle cycles four modes; after a restart logos appear at once, even offline.
 - Updates: on an older release the bar under the app appears within a minute; quitting gerdTV installs it (the next start is new), or Install and restart.
@@ -24,7 +24,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Your data: Export saves a JSON file where the dialog says; Import of that file on another Mac adds the favourites and reminders.
 - Media keys: with gerdTV playing, the keyboard's play/pause and Control Center pause and resume it, also with another app in front.
 - Recordings: Record on a programme writes a .ts into Settings → Playback → Recordings folder; TV → Recordings plays and deletes it.
-- Cast: tune sheet → Cast to a device lists the Shield every time (within 12 s); a channel and a movie play there; the bar's play/pause and Stop work.
+- Cast: the player's top bar → Cast to a device lists the Shield every time (within 12 s); a channel and a movie play there; the bar's play/pause and Stop work.
 - Deinterlacing on: an interlaced HD channel shows no combed edges and still plays smoothly; off again: as before.
 - Subtitles online (with your OpenSubtitles key): Find subtitles online lists German ones for a movie; a tap shows them in the picture.
 - Compact look: Settings shows seven categories with one card open; the provider's ⋮ edits it; rows are tighter; the player's top bar fades after 3 s.
@@ -59,7 +59,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Swipe: left edge closes a page; fast sideways switches section (not on Guide); player: double-tap seek ticks, right half volume, left brightness.
 - Cast, remote: Cast to a device lists the Shield; with gerdTV open there the remote button steers it (D-pad, TV volume), Play on… moves a movie over.
 - Languages: Settings → Playback → Audio language German picks the German track of a two-language movie.
-- Player and one-hand use (also iPhone, upright and sideways): ±10 s and play/pause centred, Stop right; Left-handed mirrors the row; sleep timer stops.
+- Player (also iPhone, both ways): round centre buttons, Stop right, Cast top right, Left-handed mirrors, sleep timer stops; mini player on top, no gap.
 
 ## Shield
 - Welcome (fresh install): QR, code and Skip on one screen, Skip focused; the phone's camera pairs (Wi-Fi, then mobile data via the host).
