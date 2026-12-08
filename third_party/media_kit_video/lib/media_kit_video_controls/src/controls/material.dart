@@ -225,6 +225,10 @@ class MaterialVideoControlsThemeData {
   /// Optional callback called when brightness should be reset on dispose.
   final void Function()? onBrightnessReset;
 
+  /// gerdTV: the double tap's seek by a delta (back negative), when set, instead of a seek clamped to the duration.
+  /// A live stream with timeshift has no duration to clamp to; its back buffer has its own edges (player_screen.dart).
+  final void Function(Duration delta)? onDoubleTapSeek;
+
   /// Custom builder for seek indicator.
   final Widget Function(BuildContext, Duration)? seekIndicatorBuilder;
 
@@ -323,6 +327,7 @@ class MaterialVideoControlsThemeData {
     this.onBrightnessChanged,
     this.initialBrightness,
     this.onBrightnessReset,
+    this.onDoubleTapSeek,
     this.seekIndicatorBuilder,
     this.speedUpIndicatorBuilder,
     this.primaryButtonBar = const [
@@ -388,6 +393,7 @@ class MaterialVideoControlsThemeData {
     void Function(double)? onBrightnessChanged,
     double? initialBrightness,
     void Function()? onBrightnessReset,
+    void Function(Duration delta)? onDoubleTapSeek,
     Widget Function(BuildContext, Duration)? seekIndicatorBuilder,
     Widget Function(BuildContext, double)? speedUpIndicatorBuilder,
     List<Widget>? primaryButtonBar,
@@ -457,6 +463,7 @@ class MaterialVideoControlsThemeData {
       onBrightnessChanged: onBrightnessChanged ?? this.onBrightnessChanged,
       initialBrightness: initialBrightness ?? this.initialBrightness,
       onBrightnessReset: onBrightnessReset ?? this.onBrightnessReset,
+      onDoubleTapSeek: onDoubleTapSeek ?? this.onDoubleTapSeek,
       seekIndicatorBuilder: seekIndicatorBuilder ?? this.seekIndicatorBuilder,
       speedUpIndicatorBuilder:
           speedUpIndicatorBuilder ?? this.speedUpIndicatorBuilder,
@@ -1019,11 +1026,12 @@ class _MaterialVideoControlsState extends State<_MaterialVideoControls> {
                                   children: _theme(context).topButtonBar,
                                 ),
                               ),
-                              // Only display [primaryButtonBar] if [buffering] is false.
+                              // gerdTV: [primaryButtonBar] stays while buffering (upstream hides it for the spinner, which
+                                // gerdTV never shows): it holds play/pause and ±10 s, and live streams buffer often.
                               Expanded(
                                 child: AnimatedOpacity(
                                   curve: Curves.easeInOut,
-                                  opacity: buffering ? 0.0 : 1.0,
+                                  opacity: 1.0,
                                   duration: _theme(context)
                                       .controlsTransitionDuration,
                                   child: Center(
@@ -1416,6 +1424,12 @@ class _MaterialVideoControlsState extends State<_MaterialVideoControls> {
                                         setState(() {
                                           _hideSeekBackwardButton = true;
                                         });
+                                        final seekBy =
+                                            _theme(context).onDoubleTapSeek;
+                                        if (seekBy != null) {
+                                          seekBy(-value);
+                                          return;
+                                        }
                                         var result = controller(context)
                                                 .player
                                                 .state
@@ -1472,6 +1486,12 @@ class _MaterialVideoControlsState extends State<_MaterialVideoControls> {
                                           _hideSeekForwardButton = true;
                                         });
 
+                                        final seekBy =
+                                            _theme(context).onDoubleTapSeek;
+                                        if (seekBy != null) {
+                                          seekBy(value);
+                                          return;
+                                        }
                                         var result = controller(context)
                                                 .player
                                                 .state
