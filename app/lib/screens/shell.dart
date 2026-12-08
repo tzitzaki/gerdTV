@@ -114,8 +114,8 @@ class _ShellState extends State<Shell> {
     if (!mounted || FocusManager.instance.primaryFocus != from) return;
     if (_page == ShellPage.tv) {
       // Only focused: its node can keep the context of a picker built away, and revealing it looks up that context's
-      // ancestors, which threw (a detached node keeps its context).
-      if (_entry.context != null) return _entry.requestFocus();
+      // ancestors, which threw (a detached node keeps its context, so only a mounted one counts).
+      if (_entry.context?.mounted == true) return _entry.requestFocus();
     } else if (_firstControl() case final target?) {
       // Scrolled fully into view too (a tile in view can still lie half under the search field).
       return revealFocus(target);
@@ -132,7 +132,11 @@ class _ShellState extends State<Shell> {
   /// fields left out (Settings' search). Only one in view counts while there is one: a scrolled list keeps rows built
   /// above its view (its cache), and those came first, so Right from the menu went out of sight.
   FocusNode? _firstControl() {
-    final root = _contentFocus.context != null ? _contentFocus : _sectionFocus;
+    // A detached node keeps its context: after TV, Movies or Series, Settings and Home were searched under the search
+    // sections' gone content node and Right/OK did nothing. Only a mounted context means the node is in the tree.
+    final root = _contentFocus.context?.mounted == true
+        ? _contentFocus
+        : _sectionFocus;
     final nodes = root.traversalDescendants
         .where(
           (n) =>

@@ -14,6 +14,7 @@ import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/main.dart' show AppFrame;
 import 'package:gerdtv/screens/browse_screen.dart';
 import 'package:gerdtv/screens/home_screen.dart';
+import 'package:gerdtv/screens/settings_screen.dart';
 import 'package:gerdtv/screens/shell.dart';
 import 'package:gerdtv/screens/tv_menu.dart';
 import 'package:gerdtv/services/session.dart';
@@ -226,6 +227,26 @@ void main() {
     await tester.binding.handlePopRoute(); // the remote's Back
     await tester.pumpAndSettle();
     expect(focusIn(find.byKey(const Key('tv.menu'))), isTrue);
+    // After a section with a search bar (TV), Right still enters the next one: its content node had left the tree
+    // but kept its context, so the entry looked under a detached node and found nothing (Settings unreachable).
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown); // TV
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byType(BrowseScreen)), isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 3; i++) {
+      await tester.sendKeyEvent(
+        LogicalKeyboardKey.arrowDown,
+      ); // Movies, Series, Settings
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byType(SettingsScreen)), isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tv.menu.home')));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.byKey(const Key('item.movie:1')),
       200,
