@@ -168,6 +168,10 @@ class MaterialVideoControlsThemeData {
   /// Whether the controls are initially visible.
   final bool visibleOnMount;
 
+  /// gerdTV: the controls show and stay while true (the user paused: where it stands and how to go on stay in view,
+  /// as in streaming apps); once false they hide after [controlsHoverDuration] as after a tap or hover.
+  final bool holdVisible;
+
   /// Whether to speed up on long press.
   final bool speedUpOnLongPress;
 
@@ -224,6 +228,10 @@ class MaterialVideoControlsThemeData {
 
   /// Optional callback called when brightness should be reset on dispose.
   final void Function()? onBrightnessReset;
+
+  /// gerdTV: the double tap's seek by a delta (back negative), when set, instead of a seek clamped to the duration.
+  /// A live stream with timeshift has no duration to clamp to; its back buffer has its own edges (player_screen.dart).
+  final void Function(Duration delta)? onDoubleTapSeek;
 
   /// Custom builder for seek indicator.
   final Widget Function(BuildContext, Duration)? seekIndicatorBuilder;
@@ -307,6 +315,7 @@ class MaterialVideoControlsThemeData {
     this.seekOnDoubleTapBackwardDuration = const Duration(seconds: 10),
     this.seekOnDoubleTapForwardDuration = const Duration(seconds: 10),
     this.visibleOnMount = false,
+    this.holdVisible = false,
     this.speedUpOnLongPress = false,
     this.speedUpFactor = 2.0,
     this.verticalGestureSensitivity = 100,
@@ -323,6 +332,7 @@ class MaterialVideoControlsThemeData {
     this.onBrightnessChanged,
     this.initialBrightness,
     this.onBrightnessReset,
+    this.onDoubleTapSeek,
     this.seekIndicatorBuilder,
     this.speedUpIndicatorBuilder,
     this.primaryButtonBar = const [
@@ -373,6 +383,7 @@ class MaterialVideoControlsThemeData {
     Duration? seekOnDoubleTapBackwardDuration,
     Duration? seekOnDoubleTapForwardDuration,
     bool? visibleOnMount,
+    bool? holdVisible,
     bool? speedUpOnLongPress,
     double? speedUpFactor,
     double? verticalGestureSensitivity,
@@ -388,6 +399,7 @@ class MaterialVideoControlsThemeData {
     void Function(double)? onBrightnessChanged,
     double? initialBrightness,
     void Function()? onBrightnessReset,
+    void Function(Duration delta)? onDoubleTapSeek,
     Widget Function(BuildContext, Duration)? seekIndicatorBuilder,
     Widget Function(BuildContext, double)? speedUpIndicatorBuilder,
     List<Widget>? primaryButtonBar,
@@ -435,6 +447,7 @@ class MaterialVideoControlsThemeData {
       seekOnDoubleTapForwardDuration:
           seekOnDoubleTapForwardDuration ?? this.seekOnDoubleTapForwardDuration,
       visibleOnMount: visibleOnMount ?? this.visibleOnMount,
+      holdVisible: holdVisible ?? this.holdVisible,
       speedUpOnLongPress: speedUpOnLongPress ?? this.speedUpOnLongPress,
       speedUpFactor: speedUpFactor ?? this.speedUpFactor,
       verticalGestureSensitivity:
@@ -457,6 +470,7 @@ class MaterialVideoControlsThemeData {
       onBrightnessChanged: onBrightnessChanged ?? this.onBrightnessChanged,
       initialBrightness: initialBrightness ?? this.initialBrightness,
       onBrightnessReset: onBrightnessReset ?? this.onBrightnessReset,
+      onDoubleTapSeek: onDoubleTapSeek ?? this.onDoubleTapSeek,
       seekIndicatorBuilder: seekIndicatorBuilder ?? this.seekIndicatorBuilder,
       speedUpIndicatorBuilder:
           speedUpIndicatorBuilder ?? this.speedUpIndicatorBuilder,
@@ -535,6 +549,32 @@ class _MaterialVideoControls extends StatefulWidget {
 class _MaterialVideoControlsState extends State<_MaterialVideoControls> {
   late bool mount;
   late bool visible;
+
+  /// gerdTV: [MaterialVideoControlsThemeData.holdVisible] as last seen by build (see [_followHold]).
+  bool _held = false;
+
+  /// gerdTV: follows the theme's holdVisible at every build (the controls are rebuilt with the screen; the theme
+  /// itself may not notify): shows them when it turns on, hides them a while after it turns off. The hide timers
+  /// below keep them up while it is on.
+  void _followHold() {
+    final hold = _theme(context).holdVisible;
+    if (hold == _held) return;
+    _held = hold;
+    _timer?.cancel();
+    if (hold) {
+      mount = true;
+      visible = true;
+      return;
+    }
+    _timer = Timer(_theme(context).controlsHoverDuration, () {
+      if (mounted && !_held) {
+        setState(() {
+          visible = false;
+        });
+        unshiftSubtitle();
+      }
+    });
+  }
   Timer? _timer;
 
   double _brightnessValue = 0.0;
@@ -650,7 +690,7 @@ class _MaterialVideoControlsState extends State<_MaterialVideoControls> {
           () {
             if (mounted) {
               setState(() {
-                visible = false;
+                visible = _held;
               });
               unshiftSubtitle();
             }
@@ -704,7 +744,7 @@ class _MaterialVideoControlsState extends State<_MaterialVideoControls> {
       _timer = Timer(_theme(context).controlsHoverDuration, () {
         if (mounted) {
           setState(() {
-            visible = false;
+            visible = _held;
           });
           unshiftSubtitle();
         }
@@ -846,6 +886,7 @@ class _MaterialVideoControlsState extends State<_MaterialVideoControls> {
 
   @override
   Widget build(BuildContext context) {
+    _followHold(); // gerdTV
     var seekOnDoubleTapEnabledWhileControlsAreVisible =
         (_theme(context).seekOnDoubleTap &&
             _theme(context).seekOnDoubleTapEnabledWhileControlsVisible);
@@ -1019,11 +1060,12 @@ class _MaterialVideoControlsState extends State<_MaterialVideoControls> {
                                   children: _theme(context).topButtonBar,
                                 ),
                               ),
-                              // Only display [primaryButtonBar] if [buffering] is false.
+                              // gerdTV: [primaryButtonBar] stays while buffering (upstream hides it for the spinner, which
+                                // gerdTV never shows): it holds play/pause and ±10 s, and live streams buffer often.
                               Expanded(
                                 child: AnimatedOpacity(
                                   curve: Curves.easeInOut,
-                                  opacity: buffering ? 0.0 : 1.0,
+                                  opacity: 1.0,
                                   duration: _theme(context)
                                       .controlsTransitionDuration,
                                   child: Center(
@@ -1053,7 +1095,7 @@ class _MaterialVideoControlsState extends State<_MaterialVideoControls> {
                                           () {
                                             if (mounted) {
                                               setState(() {
-                                                visible = false;
+                                                visible = _held;
                                               });
                                               unshiftSubtitle();
                                             }
@@ -1416,6 +1458,12 @@ class _MaterialVideoControlsState extends State<_MaterialVideoControls> {
                                         setState(() {
                                           _hideSeekBackwardButton = true;
                                         });
+                                        final seekBy =
+                                            _theme(context).onDoubleTapSeek;
+                                        if (seekBy != null) {
+                                          seekBy(-value);
+                                          return;
+                                        }
                                         var result = controller(context)
                                                 .player
                                                 .state
@@ -1472,6 +1520,12 @@ class _MaterialVideoControlsState extends State<_MaterialVideoControls> {
                                           _hideSeekForwardButton = true;
                                         });
 
+                                        final seekBy =
+                                            _theme(context).onDoubleTapSeek;
+                                        if (seekBy != null) {
+                                          seekBy(value);
+                                          return;
+                                        }
                                         var result = controller(context)
                                                 .player
                                                 .state

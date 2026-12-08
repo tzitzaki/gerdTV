@@ -426,14 +426,20 @@ class _PairConfirmScreenState extends State<PairConfirmScreen> {
                 const SizedBox(height: Tokens.space * 2),
                 Text(l10n.devicesConfirmBody),
                 const SizedBox(height: Tokens.space * 3),
-                FilledButton(
-                  key: const Key('devices.sync'),
-                  onPressed: _busy ? null : _sync,
-                  child: Text(l10n.devicesSync),
-                ),
-                TextButton(
-                  onPressed: _busy ? null : () => Navigator.of(context).pop(),
-                  child: Text(l10n.cancel),
+                ButtonRow(
+                  children: [
+                    FilledButton(
+                      key: const Key('devices.sync'),
+                      onPressed: _busy ? null : _sync,
+                      child: Text(l10n.devicesSync),
+                    ),
+                    TextButton(
+                      onPressed: _busy
+                          ? null
+                          : () => Navigator.of(context).pop(),
+                      child: Text(l10n.cancel),
+                    ),
+                  ],
                 ),
                 if (_busy) const LinearProgressIndicator(),
                 if (_error != null)

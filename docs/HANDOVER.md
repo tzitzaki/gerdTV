@@ -1,9 +1,9 @@
 # Handover
 
 ## State
-- Version 1.261207.98: TV's Right from the menu enters a section showing search results again; watch for NaN tile rects in a TV screen check miss.
+- Version 1.261208.99: the player has the streaming apps' controls, speed and a sleep timer; buttons sit on the thumb's side on phones, sideways too.
 - Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
-- media_kit_video is vendored in third_party/ (Apple: libmpv looked up at run time, MPV.swift); the Apple libs packages come from pub.dev.
+- media_kit_video is vendored in third_party/ (Apple's libmpv lookup, the player controls' patches: third_party/README.md); Apple libs from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
 
 ## Owner decisions
@@ -52,7 +52,7 @@
 - flutter_secure_storage_linux crashes the app when deleting a key that was never written: delete only what exists (Session.removeProfile).
 
 ## Ideas not chosen
-- Sleep timer, playback speed, search across accounts, multiview, downloads, skip intro (session 7's comparison); a 32-bit Android build for older TV boxes.
+- Search across accounts, multiview, downloads, skip intro (session 7's comparison); a 32-bit Android build for older TV boxes.
 - Web player: an HTTPS relay for Firefox and .ts-only channels; a real offline PWA (needs HTTPS for the player page).
 - Apple Developer ID (99 USD a year): Keychain tied to the team ID, notarized; possible later step (docs/RELEASING.md).
 - The provider's short EPG per channel, an own iptv-org grabber, and seamless reconnect by a second player (costs a second connection).

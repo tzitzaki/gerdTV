@@ -389,21 +389,26 @@ class _GuideSourcesState extends State<GuideSources> {
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: Tokens.space),
-          child: TextButton.icon(
-            key: const Key('guide.community'),
-            icon: const Icon(Icons.public),
-            label: Text(l10n.guideCommunityAdd),
-            onPressed: () async {
-              // Read now: a source removed or pasted since the last build counts too.
-              final added = {
-                for (final src in await _lib.guideSources()) src.url,
-              };
-              if (!context.mounted) return;
-              await pickCommunityGuide(context, (url) async {
-                await _lib.addGuideUrl(url: url);
-                await widget.session.refreshGuide(force: true);
-              }, added: added);
-            },
+          // On the thumb's side (one-hand use).
+          child: ButtonRow(
+            children: [
+              TextButton.icon(
+                key: const Key('guide.community'),
+                icon: const Icon(Icons.public),
+                label: Text(l10n.guideCommunityAdd),
+                onPressed: () async {
+                  // Read now: a source removed or pasted since the last build counts too.
+                  final added = {
+                    for (final src in await _lib.guideSources()) src.url,
+                  };
+                  if (!context.mounted) return;
+                  await pickCommunityGuide(context, (url) async {
+                    await _lib.addGuideUrl(url: url);
+                    await widget.session.refreshGuide(force: true);
+                  }, added: added);
+                },
+              ),
+            ],
           ),
         ),
       ],

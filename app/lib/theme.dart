@@ -313,9 +313,23 @@ class Reach extends InheritedWidget {
   static Reach? _of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<Reach>();
 
+  /// A phone in the hand, upright or sideways: iOS or Android whose short side is below 600 (Material's phone
+  /// breakpoint). Not [isPhone]: that is the layout, and a phone turned sideways (~850 wide, the usual way to watch)
+  /// gets the wide one, but is still held in one hand. Tablets, desktop and the TV are never handheld here (a TV at
+  /// 1080p and density 2 is 540 short, hence the explicit [TvScope]).
+  static bool handheld(BuildContext context) =>
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.android) &&
+      !TvScope.of(context) &&
+      MediaQuery.sizeOf(context).shortestSide < 600;
+
   /// A phone held in the right hand: rows of buttons go to the right edge ([thumbRow]).
   static bool rightThumb(BuildContext context) =>
-      isPhone(context) && !(_of(context)?.leftHand ?? false);
+      handheld(context) && !(_of(context)?.leftHand ?? false);
+
+  /// A phone held in the left hand: the player's bottom row is mirrored (player_screen.dart `_bottomArea`).
+  static bool leftThumb(BuildContext context) =>
+      handheld(context) && (_of(context)?.leftHand ?? false);
 
   /// A phone with the search field at the bottom ([searchAndBody]).
   static bool searchAtBottom(BuildContext context) =>
@@ -340,14 +354,24 @@ class ButtonRow extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    alignment: Reach.rightThumb(context)
-        ? WrapAlignment.end
-        : WrapAlignment.start,
-    spacing: Tokens.space,
-    runSpacing: Tokens.space,
-    children: thumbRow(context, children),
-  );
+  Widget build(BuildContext context) {
+    final right = Reach.rightThumb(context);
+    // A Wrap is only as wide as its buttons, so its alignment alone moves nothing unless the parent stretches it (a
+    // Column with stretch did, a page body or a start-aligned Column didn't: the buttons stayed left). The Align
+    // takes the full width and puts the row on the thumb's side; heightFactor keeps it as tall as the buttons.
+    return Align(
+      alignment: right
+          ? AlignmentDirectional.centerEnd
+          : AlignmentDirectional.centerStart,
+      heightFactor: 1,
+      child: Wrap(
+        alignment: right ? WrapAlignment.end : WrapAlignment.start,
+        spacing: Tokens.space,
+        runSpacing: Tokens.space,
+        children: thumbRow(context, children),
+      ),
+    );
+  }
 }
 
 /// A page's search field above what it searches, or below it on a phone set to search at the bottom ([Reach]), with

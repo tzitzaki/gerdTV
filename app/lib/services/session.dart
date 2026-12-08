@@ -23,6 +23,7 @@ import '../player/floating.dart';
 import '../player/frame_rate.dart';
 import '../player/next_up.dart';
 import '../player/picture.dart';
+import '../player/sleep_timer.dart';
 import '../player/stream_facts.dart';
 import '../player/switch_player.dart';
 import '../player/track_prefs.dart';
@@ -74,6 +75,13 @@ class Session extends ChangeNotifier {
     nowPlaying.addListener(
       () => userPaused.value = false,
     ); // a new stream plays
+    // The playback speed (the tune sheet, movies and episodes) is the item's: mpv keeps its speed across files, so a
+    // movie left at 1.5× would play the next channel fast. Only once a player exists (unit tests have none).
+    nowPlaying.addListener(() {
+      if (_front != null && player.state.rate != 1) {
+        unawaited(player.setRate(1));
+      }
+    });
     // Paused while the player isn't open (left paused, or paused from the lock screen, a headset or the floating
     // window): playback ends instead of waiting in the bar (owner rule; the connection is freed too).
     userPaused.addListener(_stopIfPausedOutside);
@@ -1792,9 +1800,13 @@ class Session extends ChangeNotifier {
     }
   }
 
+  /// Stops playback after a chosen time (the tune sheet); Stop ends it.
+  late final sleepTimer = SleepTimer(() => unawaited(stopPlayback()));
+
   /// The only way playback ends besides starting another stream.
   Future<void> stopPlayback() async {
     nextUp.cancel();
+    sleepTimer.cancel();
     _saveProgress();
     _track('stop');
     _playingKey = null;
@@ -1817,6 +1829,7 @@ class Session extends ChangeNotifier {
     _progressTimer?.cancel();
     _menuBarTimer?.cancel();
     _pipTimer?.cancel();
+    sleepTimer.cancel();
     for (final s in _floatSubs ?? const <StreamSubscription<Object?>>[]) {
       unawaited(s.cancel());
     }

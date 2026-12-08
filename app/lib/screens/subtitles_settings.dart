@@ -100,10 +100,14 @@ class _SubtitlesSettingsState extends State<SubtitlesSettings> {
             ),
             Padding(
               padding: const EdgeInsets.only(top: Tokens.space),
-              child: FilledButton(
-                key: const Key('settings.subtitlesLogin'),
-                onPressed: _busy ? null : () => _login(_user.text),
-                child: Text(l10n.subtitlesLogin),
+              child: ButtonRow(
+                children: [
+                  FilledButton(
+                    key: const Key('settings.subtitlesLogin'),
+                    onPressed: _busy ? null : () => _login(_user.text),
+                    child: Text(l10n.subtitlesLogin),
+                  ),
+                ],
               ),
             ),
           ],
