@@ -715,9 +715,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // One-tap actions first (a small window shows them without scrolling): used now and then, so
-                    // here instead of the top bar (owner decision); P and the remote's last-channel key (or
-                    // Backspace) still work directly.
+                    // A one-tap action first (a small window shows it without scrolling): used now and then, so
+                    // here instead of the top bar (owner decision; Play on, picture-in-picture and Cast are there);
+                    // the remote's last-channel key (or Backspace) still works directly.
                     if (_current.kind == ItemKind.live &&
                         widget.session.lastChannel != null)
                       ListTile(
@@ -727,27 +727,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         onTap: () {
                           Navigator.of(context).pop();
                           _lastChannel();
-                        },
-                      ),
-                    if (isDesktop)
-                      ListTile(
-                        key: const Key('player.mini'),
-                        leading: const Icon(Icons.picture_in_picture_alt),
-                        title: Text(l10n.miniPlayer),
-                        onTap: () {
-                          Navigator.of(context).pop();
-                          _toggleMini();
-                        },
-                      ),
-                    // iOS always; the Mac for a live channel in AVPlayer (Apple's own floating window).
-                    if (isApple || widget.session.onAvPlayer.value)
-                      ListTile(
-                        key: const Key('player.applePip'),
-                        leading: const Icon(Icons.picture_in_picture_alt),
-                        title: Text(l10n.miniPlayer),
-                        onTap: () {
-                          Navigator.of(context).pop();
-                          _startPip();
                         },
                       ),
                     ListTile(
@@ -807,41 +786,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         setSheet(() {});
                       },
                     ),
-                    // Another paired app answers: hand this over to it, from where it stands (remote_sheet.dart).
-                    if (canPlayOn(widget.session, _current))
-                      ListTile(
-                        key: const Key('player.playOn'),
-                        leading: const Icon(Icons.cast_connected),
-                        title: Text(l10n.playOn),
-                        onTap: () {
-                          Navigator.of(context).pop();
-                          final it = _current;
-                          playOn(
-                            this.context,
-                            widget.session,
-                            it,
-                            pos: it.kind == ItemKind.live
-                                ? 0
-                                : widget
-                                          .session
-                                          .player
-                                          .state
-                                          .position
-                                          .inMilliseconds /
-                                      1000,
-                          );
-                        },
-                      ),
-                    if (castable(_current))
-                      ListTile(
-                        key: const Key('player.cast'),
-                        leading: const Icon(Icons.cast),
-                        title: Text(l10n.castTo),
-                        onTap: () {
-                          Navigator.of(context).pop();
-                          showCastSheet(context, widget.session, _current);
-                        },
-                      ),
                     if (canRecord && _current.kind == ItemKind.live)
                       ListTile(
                         key: const Key('player.record'),
@@ -957,7 +901,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
       buttonBarHeight: _barHeight + (_seekable ? _seekRowHeight : 0),
       seekBarPositionColor: accent,
       seekBarThumbColor: accent,
+      seekBarBufferColor: accent.withValues(alpha: 0.4),
+      seekBarHeight: _seekTrack,
+      seekBarHoverHeight: _seekTrack * 1.5,
       seekBarMargin: EdgeInsets.zero,
+      // The bottom area spans the full width: its scrim reaches both edges and it pads itself (_bottomArea).
+      bottomButtonBarMargin: EdgeInsets.zero,
       bottomButtonBar: [
         _bottomArea(
           desktop: true,
@@ -1002,7 +951,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
         buttonBarHeight: _barHeight + (_seekable ? _seekRowHeight : 0),
         seekBarPositionColor: accent,
         seekBarThumbColor: accent,
+        seekBarBufferColor: accent.withValues(alpha: 0.4),
+        seekBarHeight: _seekTrack,
         seekBarMargin: EdgeInsets.zero,
+        // No dim over the whole picture: the top and bottom bars bring their own scrims (_TopBar, _bottomArea).
+        backdropColor: const Color(0x00000000),
+        bottomButtonBarMargin: EdgeInsets.zero, // as on desktop
         // The vendored media_kit keeps this bar while buffering (third_party/README.md).
         primaryButtonBar: [
           if (_seekable) _skipButton(desktop: false, secs: -10),
@@ -1028,6 +982,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// The button row's height, and the seek row's above it (media_kit's seek bar is that tall).
   static const _barHeight = 56.0, _seekRowHeight = 36.0;
+
+  /// The seek bars' track (media_kit's for movies, the Slider for timeshift): one thickness in the accent.
+  static const _seekTrack = 4.0;
 
   /// A movie, an episode or a channel with timeshift: something to seek in.
   bool get _seekable => _shiftable || _current.kind != ItemKind.live;
@@ -1059,23 +1016,37 @@ class _PlayerScreenState extends State<PlayerScreen> {
       ),
       ..._utilityButtons(desktop: desktop),
     ];
+    // The bar's own scrim, rising from the bottom edge (media_kit's margins are zero, so it spans the full width);
+    // the content keeps media_kit's former side margins.
     return Expanded(
-      child: Column(
-        children: [
-          if (_seekable)
-            SizedBox(
-              height: _seekRowHeight,
-              child: _shiftable
-                  ? _timeshiftBar()
-                  : desktop
-                  ? const MaterialDesktopSeekBar()
-                  : const MaterialSeekBar(),
-            ),
-          SizedBox(
-            height: _barHeight,
-            child: Row(children: mirrored ? row.reversed.toList() : row),
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+            colors: [_scrim, Color(0x00000000)],
           ),
-        ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
+          child: Column(
+            children: [
+              if (_seekable)
+                SizedBox(
+                  height: _seekRowHeight,
+                  child: _shiftable
+                      ? _timeshiftBar()
+                      : desktop
+                      ? const MaterialDesktopSeekBar()
+                      : const MaterialSeekBar(),
+                ),
+              SizedBox(
+                height: _barHeight,
+                child: Row(children: mirrored ? row.reversed.toList() : row),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1142,16 +1113,125 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final e = _liveEdge;
     final live = e.live(now) ?? _position;
     final from = e.earliest(widget.session.timeshiftWindow.value, now);
-    return DpadSlider(
-      slider: Slider(
-        key: const Key('player.timeshift'),
-        min: from,
-        max: live > from ? live : from + 1,
-        value: _position.clamp(from, live > from ? live : from + 1),
-        onChanged: (v) => _seekTo(v),
+    // Looks like media_kit's bar for movies: the same track, a small thumb.
+    return SliderTheme(
+      data: SliderTheme.of(context).copyWith(
+        trackHeight: _seekTrack,
+        inactiveTrackColor: Colors.white24,
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+      ),
+      child: DpadSlider(
+        slider: Slider(
+          key: const Key('player.timeshift'),
+          min: from,
+          max: live > from ? live : from + 1,
+          value: _position.clamp(from, live > from ? live : from + 1),
+          onChanged: (v) => _seekTo(v),
+        ),
       ),
     );
   }
+
+  /// The dark of the scrims behind the top and bottom bars (about 60 % black at the edge, fading to the picture).
+  static const _scrim = Color(0x99000000);
+
+  /// The player's round buttons (top row, centre): white on a dark translucent circle, readable on any picture.
+  static final _roundButton = IconButton.styleFrom(
+    backgroundColor: Colors.black38,
+    foregroundColor: Colors.white,
+  );
+
+  /// The top bar's title: the logo, the name and, on a live channel, what's on now (smaller, dimmer; nothing where
+  /// the guide has no data).
+  Widget _title() {
+    final text = Theme.of(context).textTheme;
+    final now = _current.kind == ItemKind.live
+        ? _nowNext[_current.key]?.now?.title
+        : null;
+    return Row(
+      children: [
+        Logo(url: _current.logo, size: 32, icon: kindIcon(_current.kind)),
+        const SizedBox(width: Tokens.space),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _current.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.titleMedium?.copyWith(color: Colors.white),
+              ),
+              if (now != null)
+                Text(
+                  now,
+                  key: const Key('player.nowTitle'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodySmall?.copyWith(color: Colors.white70),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The top row's right side (owner decision, as popular services have it): Play on (another paired app answers),
+  /// picture-in-picture (the desktop's mini window; Apple's floating window on iOS, and on the Mac for AVPlayer's
+  /// live channels) and Cast. Each was in the tune sheet before; the keys stayed.
+  List<Widget> _topActions(AppLocalizations l10n) => [
+    ValueListenableBuilder(
+      valueListenable: widget.session.devices.reachable,
+      builder: (context, _, _) => canPlayOn(widget.session, _current)
+          ? IconButton(
+              key: const Key('player.playOn'),
+              style: _roundButton,
+              tooltip: l10n.playOn,
+              icon: const Icon(Icons.devices),
+              onPressed: () {
+                final it = _current;
+                // A live channel starts live there; a movie where it stands here.
+                playOn(
+                  context,
+                  widget.session,
+                  it,
+                  pos: it.kind == ItemKind.live
+                      ? 0
+                      : widget.session.player.state.position.inMilliseconds /
+                            1000,
+                );
+              },
+            )
+          : const SizedBox.shrink(),
+    ),
+    if (isDesktop)
+      IconButton(
+        key: const Key('player.mini'),
+        style: _roundButton,
+        tooltip: l10n.miniPlayer,
+        icon: const Icon(Icons.picture_in_picture_alt),
+        onPressed: _toggleMini,
+      ),
+    if (isApple || widget.session.onAvPlayer.value)
+      IconButton(
+        key: const Key('player.applePip'),
+        style: _roundButton,
+        tooltip: l10n.miniPlayer,
+        icon: const Icon(Icons.picture_in_picture_alt),
+        onPressed: _startPip,
+      ),
+    if (castable(_current))
+      IconButton(
+        key: const Key('player.cast'),
+        style: _roundButton,
+        tooltip: l10n.castTo,
+        icon: const Icon(Icons.cast),
+        onPressed: () => showCastSheet(context, widget.session, _current),
+      ),
+  ];
 
   Future<void> _togglePause() async {
     await widget.session.userPause(!_paused);
@@ -1177,6 +1257,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     required String label,
     required VoidCallback onPressed,
     double? size,
+    bool round = false,
     bool leaveFullscreen = false,
   }) => Builder(
     builder: (context) {
@@ -1188,6 +1269,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
         onPressed();
       }
 
+      // The centre's round buttons (phone and tablet): the same circle as the top row's ([_roundButton]).
+      if (round) {
+        return IconButton(
+          key: key,
+          style: _roundButton,
+          tooltip: label,
+          iconSize: size,
+          icon: i,
+          onPressed: press,
+        );
+      }
       return Tooltip(
         message: label,
         child: desktop
@@ -1216,6 +1308,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       icon: _paused ? Icons.play_arrow : Icons.pause,
       label: _paused ? l10n.playerPlay : l10n.playerPause,
       size: size,
+      round: !desktop,
       onPressed: _togglePause,
     );
   }
@@ -1230,6 +1323,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       icon: back ? Icons.replay_10 : Icons.forward_10,
       label: back ? l10n.playerBack10 : l10n.playerForward10,
       size: desktop ? null : 36,
+      round: !desktop,
       onPressed: () => _seekBy(secs),
     );
   }
@@ -1425,31 +1519,37 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             if (!tv)
                               _TopBar(
                                 shown: active || _paused || _panel,
-                                child: SafeArea(
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(Tokens.space),
-                                    // Back and the title only: every control is in the bottom bar (_bottomArea).
-                                    child: Row(
-                                      children: [
-                                        IconButton.filledTonal(
-                                          key: const Key('player.back'),
-                                          tooltip: l10n.back,
-                                          icon: const Icon(Icons.arrow_back),
-                                          onPressed: _back,
-                                        ),
-                                        const SizedBox(width: Tokens.space),
-                                        Expanded(
-                                          child: Text(
-                                            _current.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .titleMedium
-                                                ?.copyWith(color: Colors.white),
+                                // A scrim from the top instead of a dim over the whole picture: the title and buttons
+                                // read on any picture, the picture stays bright.
+                                child: DecoratedBox(
+                                  decoration: const BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [_scrim, Color(0x00000000)],
+                                    ),
+                                  ),
+                                  child: SafeArea(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(
+                                        Tokens.space,
+                                      ),
+                                      // Back, the title and what leaves the device (as the streaming apps have it);
+                                      // the playback controls are in the bottom bar (_bottomArea).
+                                      child: Row(
+                                        children: [
+                                          IconButton(
+                                            key: const Key('player.back'),
+                                            style: _roundButton,
+                                            tooltip: l10n.back,
+                                            icon: const Icon(Icons.arrow_back),
+                                            onPressed: _back,
                                           ),
-                                        ),
-                                      ],
+                                          const SizedBox(width: Tokens.space),
+                                          Expanded(child: _title()),
+                                          ..._topActions(l10n),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
