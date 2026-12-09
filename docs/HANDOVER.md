@@ -1,8 +1,8 @@
 # Handover
 
 ## State
-- Version 1.261208.101: phones show the now-playing bar on top; the player's top row has Cast, Play on and picture-in-picture, with scrims and round buttons.
-- Apple's player shows one AVPlayerLayer as a native view that the floating window lifts and gives back (no refresh, output switch or hidden layer).
+- Version 1.261209.102: Android TV overhaul: three-pane Live TV, OK opens the channel list with groups, one row per setting, sheets open on their choice.
+- Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (Apple's libmpv lookup, the player controls' patches: third_party/README.md); Apple libs from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
 
@@ -19,14 +19,14 @@
 - Enter your TMDB key and, if you want subtitles online, an OpenSubtitles key (opensubtitles.com → API consumers) in Settings → Services.
 - Move the signing files from the private config folder into the password manager, then delete them there.
 - Update the host to this release (by hand or nightly): one account, sync away from home and the 6-digit code need it; then pair each device once.
-- Install this release on the Shield, the Mac and iPhone; then docs/DEVICE_CHECKS.md (full at 90 lines: strike what you saw).
+- Install this release on the Shield, Mac and iPhone; Shield: 30 min of live TV; frozen: send About → Diagnostics log; then DEVICE_CHECKS.md.
 
 ## Open work
 - [MAC] AirPlay: on AVPlayer's external playback, restart live with the local HLS on the network address (back to 127.0.0.1 after); needs a video receiver.
 - [DEVICE] Android recordings while gerdTV is closed: try a start by the exact alarm alone (a headless engine) once the notification path is checked.
 - Streaming hub, one session each: TMDB where to watch with Open in Prime and co.; the Mediathek after checking its API terms; unified search and watchlist.
 - Trakt: import its watch progress like Simkl's (only scrobbling, now with TMDB ids, is built for Trakt).
-- M3U catch-up (catchup-source templates) when a profile needs it; FocusRing for the remaining lists (settings rows).
+- M3U catch-up when needed; FocusRing for settings rows; TV polish: the player list cuts group names at 160 px, Settings' Buffer card has a gap.
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
 
@@ -47,7 +47,7 @@
 - Apple's player: a channel starts after three local HLS segments (~6 s, slower zapping); German public channels' segments start on recovery points (open GOP).
 - Background PiP switches mpv to software rendering and decoding: a short freeze on leaving and returning; 4K HEVC may stutter there.
 - One media_kit Player per process: a second one misbehaved, and one per screen-check size hung CI's Linux job (#26).
-- Android renders with Skia (Impeller off in the manifest, the Shield garbled under it): recheck when a Flutter update drops Skia on Android.
+- Android renders with Skia (Impeller off, the Shield garbled under it), TV video via a forced SurfaceTexture: recheck both on Flutter updates.
 - Apple's player's native view (GerdtvAvPlayerPlugin.swift) is only built by CI; a freeze on device: send the console lines starting with GerdtvAvPlayer.
 - flutter_secure_storage_linux crashes the app when deleting a key that was never written: delete only what exists (Session.removeProfile).
 
