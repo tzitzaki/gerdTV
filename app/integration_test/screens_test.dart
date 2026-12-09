@@ -298,6 +298,17 @@ Future<void> dpadReach(
     for (final n in tabbed)
       if (!detached(n) && (only?.call(n) ?? true)) n,
   ];
+  // On macOS Tab stays in the search field (it goes to the system's text input), so on Live TV's panes it saw none
+  // of the channels: the walk then starts where the remote's Right enters them.
+  if (live.isEmpty && only != null) {
+    // From their scope (the route's): the root scope has no place on the screen to sort by.
+    final scope = FocusManager.instance.rootScope.traversalDescendants
+        .where(only)
+        .firstOrNull
+        ?.nearestScope;
+    final entry = scope == null ? null : firstControlIn(scope, only: only);
+    if (entry != null) live.add(entry);
+  }
   // Known by key before the presses below scroll rows away.
   final want = {for (final n in live) id(n)};
   // Traps: some arrow leaves each control (mostly the first one tried). A control alone in its scope (a sheet with
