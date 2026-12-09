@@ -19,3 +19,4 @@ Started 10:53.
 - Owner: playful colour, one rounded font everywhere, lively motion, Home hub everywhere, compact everywhere incl. TV and Settings, guide one line with smaller font, updates at start then hourly.
 
 ## Progress
+- 2 done 10:56 (Nunito variable, 277 KB; FontWeight moves its axis, measured; static instancing was blocked as running downloaded code, not needed).

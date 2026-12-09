@@ -610,6 +610,9 @@ ColorScheme gerdScheme(Brightness brightness, ThemePrefs prefs) {
   return s;
 }
 
+/// The app's one font, bundled (pubspec.yaml, assets/fonts/; its licence on the Licences screen).
+const appFont = 'Nunito';
+
 ThemeData gerdTheme(
   Brightness brightness, [
   ThemePrefs prefs = const ThemePrefs(),
@@ -618,6 +621,8 @@ ThemeData gerdTheme(
   return ThemeData(
     colorScheme: scheme,
     brightness: brightness,
+    // Nunito everywhere (owner decision: one rounded font, the same on every platform; pubspec.yaml bundles it).
+    fontFamily: appFont,
     // Compact rows and controls on desktop (mouse and keyboard: about 8 px less per row, owner decision), touch size
     // on phones, tablets and the TV (Android TV is Android: standard, its 10-foot layout needs the size).
     visualDensity: VisualDensity.adaptivePlatformDensity,

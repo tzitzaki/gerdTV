@@ -1,7 +1,8 @@
 // New, because nothing owned the theme's contrast (owner decision: every accent, both brightnesses, neutral or tinted
 // surfaces, pure black): text on surfaces and on the accent stays at WCAG AA (4.5:1), and the accent stands out from
 // the background (3:1, for focus rings, the now line and selected states); extended: the favourite star on its dark
-// disc (3:1); extended: the text of focused, hovered and selected rows and buttons (4.5:1).
+// disc (3:1); extended: the text of focused, hovered and selected rows and buttons (4.5:1); extended: one bundled
+// font for every text style, on every platform.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/screens/app_logo.dart';
 import 'package:gerdtv/screens/list_modes.dart';
@@ -11,6 +12,23 @@ import 'package:material_ui/material_ui.dart';
 import 'support/contrast.dart';
 
 void main() {
+  test('one bundled font for every text style', () {
+    for (final b in Brightness.values) {
+      final t = gerdTheme(b).textTheme;
+      for (final style in [
+        t.displayLarge,
+        t.titleLarge,
+        t.titleMedium,
+        t.bodyMedium,
+        t.bodySmall,
+        t.labelLarge,
+        t.labelSmall,
+      ]) {
+        expect(style?.fontFamily, appFont);
+      }
+    }
+  });
+
   test('every accent keeps AA contrast in every variant', () {
     for (var accent = 0; accent < Tokens.accents.length; accent++) {
       for (final brightness in Brightness.values) {

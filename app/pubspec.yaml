@@ -58,3 +58,11 @@ flutter:
     - assets/update/
     # TMDB's approved logo for the attribution in About (its SVG "Primary short (blue)", rendered unaltered at 4x).
     - assets/tmdb/
+    # The font's licence text, for the Licences screen (lib/licences.dart).
+    - assets/fonts/OFL.txt
+  # Nunito (SIL OFL 1.1, github.com/googlefonts/nunito), one variable file for every weight: the app's only font
+  # (owner decision). FontWeight moves its weight axis (measured: w800 is as wide as an explicit wght 800).
+  fonts:
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/Nunito.ttf
