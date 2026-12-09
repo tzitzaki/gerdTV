@@ -807,8 +807,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // The card's title says "Buffer": only the hint here.
-              ListTile(subtitle: Text(l10n.bufferHint)),
+              // The card's title says "Buffer": only the hint here, as plain text in a ListTile subtitle's look. A
+              // ListTile with only a subtitle kept an empty title line above it (the gap under the card's title).
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Tokens.space * 2,
+                  vertical: Tokens.space,
+                ),
+                child: Text(
+                  l10n.bufferHint,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
               BufferPicker(
                 title: l10n.settingsBuffer,
                 value: preset,
