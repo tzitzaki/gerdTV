@@ -72,10 +72,17 @@ class Tracking extends ChangeNotifier {
     _profile = profileId;
     tokens.clear();
     apps.clear();
-    for (final s in services) {
-      final t = await _secrets.readService(profileId, s.id);
+    // All services' token and app at once: each keychain read waits on its own (slow on some devices).
+    final read = await Future.wait([
+      for (final s in services) ...[
+        _secrets.readService(profileId, s.id),
+        _secrets.readService(profileId, '${s.id}-app'),
+      ],
+    ]);
+    for (final (i, s) in services.indexed) {
+      final t = read[i * 2];
       if (t != null) tokens[s.id] = t;
-      final app = await _secrets.readService(profileId, '${s.id}-app');
+      final app = read[i * 2 + 1];
       if (app == null) continue;
       final pair = (jsonDecode(app) as List).cast<String>();
       apps[s.id] = (pair[0], pair[1]);
