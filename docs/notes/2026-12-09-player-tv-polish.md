@@ -22,3 +22,4 @@ Started 08:15.
 - 5 coded 08:21 (inset was TvScope.overscan via ListTile's SafeArea; verify in the screen check).
 - 6 coded 08:21 (hint as plain text).
 - 7 coded 08:24 (FocusFrame: one painter for all of Settings' rows; a ring per entry would frame lists).
+- review 09:04: 4 of 5 agy findings confirmed (FocusFrame), fixed; tracking.load one not real (readService never throws).
