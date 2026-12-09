@@ -1,0 +1,21 @@
+# Playful overhaul (task note, deleted in the PR that finishes it)
+
+Started 10:53.
+
+## Steps
+1. Branch and note: 10:53.
+2. Font (Nunito, OFL).
+3. Colour tokens: section gradients, monogram hues.
+4. Compact density everywhere.
+5. Guide one line per row.
+6. Monogram logos and poster placeholders.
+7. Lively motion.
+8. Home as a hub.
+9. Update check at start and hourly.
+10. Docs.
+11. Wrap-up and release.
+
+## Decisions
+- Owner: playful colour, one rounded font everywhere, lively motion, Home hub everywhere, compact everywhere incl. TV and Settings, guide one line with smaller font, updates at start then hourly.
+
+## Progress
