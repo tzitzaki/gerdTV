@@ -20,31 +20,24 @@ String bufferKey({required BufferPreset preset, required int customSeconds}) =>
 BufferChoice parseBuffer({required String key}) =>
     RustLib.instance.api.crateApiPlaybackParseBuffer(key: key);
 
-/// The mpv options to set before opening a stream (bitrate unknown → the core's default estimate; `cache_dir`: the
-/// app's cache folder for a buffer on disk, empty = in RAM).
+/// Every buffer option of a stream (core::mpv_options: the preset's and timeshift's, one consistent set), set before
+/// opening and again whenever one changes. Bitrate unknown → the core's default estimate; `cache_dir`: the app's
+/// cache folder for a buffer on disk (empty = in RAM); `timeshift_seconds` 0 = no back buffer (films, timeshift off);
+/// `free_disk_bytes`: the back buffer takes at most a quarter of it.
 List<MpvOption> bufferOptions({
   required BufferPreset preset,
   required int customSeconds,
   BigInt? bitrateBps,
   required String cacheDir,
+  required int timeshiftSeconds,
+  required BigInt freeDiskBytes,
 }) => RustLib.instance.api.crateApiPlaybackBufferOptions(
   preset: preset,
   customSeconds: customSeconds,
   bitrateBps: bitrateBps,
   cacheDir: cacheDir,
-);
-
-/// Options for pausing/rewinding live TV (window 0 = off; the window comes from settings, default below).
-List<MpvOption> timeshiftOptions({
-  required int windowSeconds,
-  BigInt? bitrateBps,
-  required BigInt freeDiskBytes,
-  required String cacheDir,
-}) => RustLib.instance.api.crateApiPlaybackTimeshiftOptions(
-  windowSeconds: windowSeconds,
-  bitrateBps: bitrateBps,
+  timeshiftSeconds: timeshiftSeconds,
   freeDiskBytes: freeDiskBytes,
-  cacheDir: cacheDir,
 );
 
 /// The default timeshift window for this form factor, in seconds.

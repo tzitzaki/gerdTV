@@ -9,8 +9,16 @@ import 'package:cupertino_ui/cupertino_ui.dart'
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show kBackMouseButton;
 import 'package:flutter/services.dart'
-    show KeyDownEvent, KeyEvent, LogicalKeyboardKey, SystemChannels;
+    show
+        HardwareKeyboard,
+        KeyDownEvent,
+        KeyEvent,
+        KeyRepeatEvent,
+        LogicalKeyboardKey,
+        SystemChannels;
 import 'package:material_ui/material_ui.dart';
+
+import 'main.dart' show revealFocus;
 
 class Tokens {
   static const accent = Color(
@@ -164,6 +172,345 @@ Future<T?> showSheet<T>({
       child: child,
     ),
   );
+}
+
+/// OK on a remote or keyboard: Enter, Select and the game pad's A. One set for every place that tells OK apart
+/// (LongOk's hold, the sheets' held-OK guard below).
+final okKeys = {
+  LogicalKeyboardKey.enter,
+  LogicalKeyboardKey.numpadEnter,
+  LogicalKeyboardKey.select,
+  LogicalKeyboardKey.gameButtonA,
+};
+
+/// TV: every sheet and dialog opens with the obvious choice focused, so OK acts at once instead of needing an arrow
+/// first (docs/DESIGN.md, keyboard and remote). One observer on the app's navigator, so no sheet or dialog can forget
+/// it: after a pop-up route's first frame, if nothing inside it took the focus (a builder's own `autofocus` wins), it
+/// focuses the current choice (the first `ListTile` with `selected: true`: a track, a buffer, a setting's value),
+/// else the first control in reading order (a menu's first action; a confirmation's first action, Cancel). An OK
+/// still held from opening it (held OK opens an item's menu) would press what is now focused: its repeats and its
+/// release are swallowed until it is let go. Phones and desktop: nothing changes.
+/// Debugging a sheet that opens unfocused: it was pushed on another navigator, or nothing in it was focusable yet
+/// after ~1 s (content still loading).
+class OpeningFocus extends NavigatorObserver {
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    final context = route.navigator?.context;
+    if (route is! PopupRoute || context == null || !TvScope.of(context)) {
+      return;
+    }
+    _swallowHeldOk();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _focusFirst(route as ModalRoute<dynamic>, 10),
+    );
+  }
+
+  static void _focusFirst(ModalRoute<dynamic> route, int tries) {
+    final content = route.subtreeContext;
+    if (!route.isActive || content == null) return;
+    final scope = FocusScope.of(
+      content,
+    ); // the route's own scope (its content sits right inside it)
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary != null &&
+        primary != scope &&
+        primary.ancestors.contains(scope)) {
+      return; // the sheet focused something itself
+    }
+    final nodes = scope.traversalDescendants
+        .where((n) => n.canRequestFocus && n.context != null)
+        .toList();
+    if (nodes.isEmpty) {
+      // Still loading (a list filled from the core): look again shortly.
+      if (tries > 0) {
+        Future<void>.delayed(
+          const Duration(milliseconds: 100),
+          () => _focusFirst(route, tries - 1),
+        );
+      }
+      return;
+    }
+    final ordered = ReadingOrderTraversalPolicy().sortDescendants(nodes, scope);
+    final current = ordered.where((n) => _isCurrent(n.context!));
+    revealFocus(current.isEmpty ? ordered.first : current.first);
+  }
+
+  /// The current choice: a selected `ListTile` (TvChoice's rows, the track sheet), or a radio row whose value is its
+  /// group's (the player's buffer sheet). `is` with the raw types matches any `RadioListTile<T>`.
+  static bool _isCurrent(BuildContext context) {
+    if (context.findAncestorWidgetOfExactType<ListTile>()?.selected ?? false) {
+      return true;
+    }
+    Object? value;
+    var radio = false;
+    var current = false;
+    context.visitAncestorElements((e) {
+      final w = e.widget;
+      if (!radio && w is RadioListTile) {
+        radio = true;
+        value = w.value;
+      } else if (radio && w is RadioGroup) {
+        current = w.groupValue == value;
+        return false;
+      }
+      return true;
+    });
+    return current;
+  }
+
+  /// Swallows the repeats and the release of OK keys held while the route opened. An early focus handler: it runs
+  /// before the focused control (a HardwareKeyboard handler can't stop the focus system).
+  static void _swallowHeldOk() {
+    final held = HardwareKeyboard.instance.logicalKeysPressed.intersection(
+      okKeys,
+    );
+    if (held.isEmpty) return;
+    late final OnKeyEventCallback handler;
+    handler = (event) {
+      if (!held.contains(event.logicalKey)) return KeyEventResult.ignored;
+      // A release ends it; a new press means the release was missed, and that press counts.
+      if (event is! KeyRepeatEvent) held.remove(event.logicalKey);
+      if (held.isEmpty) {
+        FocusManager.instance.removeEarlyKeyEventHandler(handler);
+      }
+      return event is KeyDownEvent
+          ? KeyEventResult.ignored
+          : KeyEventResult.handled;
+    };
+    FocusManager.instance.addEarlyKeyEventHandler(handler);
+  }
+}
+
+/// The first control under [root] in reading order (the descendants' own order is when each was built: a tile added
+/// later, like Now playing, would come last), text fields left out (a search field is one Up away), and only those
+/// [only] accepts when given (Live TV's channel rows, not the header's buttons). Only one in view counts while there
+/// is one: a scrolled list keeps rows built above its view (its cache), and those came first, so the focus went out
+/// of sight. Where the remote enters a section (the TV menu's Right) or a Settings category.
+FocusNode? firstControlIn(FocusNode root, {bool Function(FocusNode)? only}) {
+  final all = root.traversalDescendants
+      .where((n) => n.canRequestFocus && (only?.call(n) ?? true))
+      .toList();
+  bool field(FocusNode n) =>
+      n.context?.findAncestorWidgetOfExactType<EditableText>() != null;
+  // A pane of only text fields (a service's key before anything is set up) still lets the remote in.
+  final nodes = all.any((n) => !field(n))
+      ? [
+          for (final n in all)
+            if (!field(n)) n,
+        ]
+      : all;
+  if (nodes.isEmpty) return null;
+  final inView = [
+    for (final n in nodes)
+      if (n.rect.overlaps(root.rect)) n,
+  ];
+  return ReadingOrderTraversalPolicy()
+      .sortDescendants(inView.isEmpty ? nodes : inView, root)
+      .first;
+}
+
+/// TV: moves the focus into a pane beside a list (Settings' category, Live TV's channels): to the first node [prefer]
+/// accepts (the playing channel), else its first control in view ([only]: see [firstControlIn]), after the frame that
+/// builds it. The frame is asked for: a Right on what is already shown changes nothing, so none would come. A pane
+/// still loading (a group's channels come a moment later) is tried again every 100 ms for a second.
+void enterPane(
+  FocusNode root, {
+  bool Function(FocusNode)? prefer,
+  bool Function(FocusNode)? only,
+  int tries = 10,
+  FocusNode? from,
+}) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    // A retry gives up once the remote went elsewhere since the first try (or the pane closed): it must not pull
+    // the focus back later. The first try always goes: the tap or key that asked for it may have moved the focus.
+    if (root.context?.mounted != true ||
+        (from != null && FocusManager.instance.primaryFocus != from)) {
+      return;
+    }
+    final preferred = prefer == null
+        ? null
+        : root.traversalDescendants
+              .where((n) => n.canRequestFocus && prefer(n))
+              .firstOrNull;
+    if (preferred ?? firstControlIn(root, only: only) case final target?) {
+      revealFocus(target);
+    } else if (tries > 0) {
+      final now = FocusManager.instance.primaryFocus;
+      Timer(
+        const Duration(milliseconds: 100),
+        () => enterPane(
+          root,
+          prefer: prefer,
+          only: only,
+          tries: tries - 1,
+          from: now,
+        ),
+      );
+    }
+  });
+  WidgetsBinding.instance.ensureVisualUpdate();
+}
+
+/// The key (a `Key('<prefix>…')`) of the nearest widget above [n] whose key starts with [prefix], or null: which
+/// list row a focus node sits in (a row's own focus is inside its tile), for [enterPane]'s filters.
+String? keyedAncestor(FocusNode n, String prefix) {
+  String? found;
+  n.context?.visitAncestorElements((e) {
+    if (e.widget.key case ValueKey<String>(:final value)
+        when value.startsWith(prefix)) {
+      found = value;
+      return false;
+    }
+    return true;
+  });
+  return found;
+}
+
+/// TV: a pane beside a list ([enterPane] goes in). Left inside it still moves inside (a card's ⋮ back to its
+/// header); a Left that would leave it lands on [back] (the list's shown row: the category or group it belongs to),
+/// not on whichever row happens to be level with the focus. Sliders and text fields take their own Left first.
+class TvPane extends StatelessWidget {
+  const TvPane({
+    super.key,
+    required this.focusNode,
+    required this.back,
+    required this.child,
+  });
+
+  /// The pane's root: not focusable itself (FocusNode(skipTraversal: true, canRequestFocus: false)).
+  final FocusNode focusNode;
+  final FocusNode? Function() back;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    focusNode: focusNode,
+    onKeyEvent: (_, e) {
+      if (!TvScope.of(context) ||
+          e is! KeyDownEvent ||
+          e.logicalKey != LogicalKeyboardKey.arrowLeft) {
+        return KeyEventResult.ignored;
+      }
+      // A text field's Left moves its caret (its shortcuts sit above the navigator, after this handler); at its
+      // start FieldDpadKeys leaves it.
+      if (FocusManager.instance.primaryFocus?.context
+              ?.findAncestorWidgetOfExactType<EditableText>() !=
+          null) {
+        return KeyEventResult.ignored;
+      }
+      final moved =
+          FocusManager.instance.primaryFocus?.focusInDirection(
+            TraversalDirection.left,
+          ) ??
+          false;
+      // The move applies in a microtask; where it went is checked in the next one.
+      scheduleMicrotask(() {
+        final now = FocusManager.instance.primaryFocus;
+        if (!moved || !(now?.ancestors.contains(focusNode) ?? false)) {
+          back()?.requestFocus();
+        }
+      });
+      return KeyEventResult.handled;
+    },
+    // Tab sorts the pane's controls among themselves, as on a page of their own: in the section's reading order a
+    // scrolled grid's tile built but not painted (no place on screen) scrambled the whole section's order, and Tab
+    // skipped the search field and the groups. The arrows still cross the pane's edges.
+    child: FocusTraversalGroup(
+      policy: ReadingOrderTraversalPolicy(requestFocusCallback: revealFocus),
+      child: child,
+    ),
+  );
+}
+
+/// TV: the list beside a pane; Right enters the pane ([enterPane]) wherever the focus is level with ([onRight] null:
+/// Right moves as anywhere else).
+class TvPaneList extends StatelessWidget {
+  const TvPaneList({super.key, required this.onRight, required this.child});
+  final VoidCallback? onRight;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onKeyEvent: (_, e) {
+      final right = onRight;
+      if (!TvScope.of(context) ||
+          right == null ||
+          e is! KeyDownEvent ||
+          e.logicalKey != LogicalKeyboardKey.arrowRight) {
+        return KeyEventResult.ignored;
+      }
+      right();
+      return KeyEventResult.handled;
+    },
+    child: child,
+  );
+}
+
+/// A choice's value, its label, and one line about it ('' for none).
+typedef TvOption<T> = (T value, String label, String hint);
+
+/// TV: one setting as one row, "Buffer · Balanced ›" (owner decision), instead of a radio group, dropdown or segmented
+/// button the remote has to walk through. OK opens the choices in the side panel (showSheet) with the current one
+/// focused (OpeningFocus); picking one closes it. Off TV it is [child] unchanged, so phones and desktop keep their
+/// own controls; each setting keeps its logic in one place (the same [onChanged]).
+class TvChoice<T> extends StatelessWidget {
+  const TvChoice({
+    super.key,
+    required this.title,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+    required this.child,
+  });
+  final String title;
+  final T value;
+  final List<TvOption<T>> options;
+  final ValueChanged<T> onChanged;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!TvScope.of(context)) return child;
+    final label = options.where((o) => o.$1 == value).firstOrNull?.$2 ?? '';
+    return ListTile(
+      title: Text(title),
+      subtitle: Text(label),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => showSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (sheet) => SafeArea(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  title: Text(
+                    title,
+                    style: Theme.of(sheet).textTheme.titleMedium,
+                  ),
+                ),
+                for (final (v, l, hint) in options)
+                  ListTile(
+                    key: Key('choice.$l'),
+                    leading: Icon(v == value ? Icons.check : null),
+                    title: Text(l),
+                    subtitle: hint.isEmpty ? null : Text(hint),
+                    selected: v == value,
+                    onTap: () {
+                      Navigator.of(sheet).pop();
+                      if (v != value) onChanged(v);
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// The look the user picked (app-wide, Settings → Appearance → Theme; stored by the session in app.json).

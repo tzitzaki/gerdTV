@@ -1,7 +1,7 @@
 // New, because nothing owned the TV layout (TvScope): it starts on Home with the remote in the menu, which widens
 // while focused, pushing the section right (it covered it before), and narrows once Right goes into the section, Back
 // comes back to it; Search in the menu lands in TV's search field; TV (with the guide inside, as elsewhere) is entered
-// on its group picker, Favourites; a group opens with its first item focused and that channel's details beside the list; Up/Down never leave a section for the
+// on its group picker, Favourites; a group opens with its first item focused and that channel's details beside the list, the groups staying beside them (three panes: Left back, a focused group previewed, the playing channel focused on the way in); Up/Down never leave a section for the
 // menu (only Left does); Home's Jump in tiles go into their section (movies and series as rows of posters: Recently added,
 // a row per group) and its rows show favourites; a running stream heads
 // the menu and Home's Jump in as Now playing (the bar under the app is out of the remote's reach); every sheet slides
@@ -14,6 +14,7 @@ import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/main.dart' show AppFrame;
 import 'package:gerdtv/screens/browse_screen.dart';
 import 'package:gerdtv/screens/home_screen.dart';
+import 'package:gerdtv/screens/settings_screen.dart';
 import 'package:gerdtv/screens/shell.dart';
 import 'package:gerdtv/screens/tv_menu.dart';
 import 'package:gerdtv/services/session.dart';
@@ -226,6 +227,26 @@ void main() {
     await tester.binding.handlePopRoute(); // the remote's Back
     await tester.pumpAndSettle();
     expect(focusIn(find.byKey(const Key('tv.menu'))), isTrue);
+    // After a section with a search bar (TV), Right still enters the next one: its content node had left the tree
+    // but kept its context, so the entry looked under a detached node and found nothing (Settings unreachable).
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown); // TV
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byType(BrowseScreen)), isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 3; i++) {
+      await tester.sendKeyEvent(
+        LogicalKeyboardKey.arrowDown,
+      ); // Movies, Series, Settings
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byType(SettingsScreen)), isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tv.menu.home')));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.byKey(const Key('item.movie:1')),
       200,
@@ -336,6 +357,41 @@ void main() {
       find.descendant(of: details, matching: find.text('Item live:2')),
       findsOneWidget,
     );
+    // Three panes (owner decision): the groups stay beside the channels, Left goes back to the group shown, and
+    // focusing another group shows its channels after a short pause, without leaving the groups.
+    final group = find.widgetWithText(ListTile, 'Group');
+    final channels = find.byType(ItemsScreen);
+    expect(find.byKey(const Key('browse.favourites')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(focusIn(group), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      find.descendant(of: channels, matching: find.text('Group')),
+      findsOneWidget,
+    );
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(
+      find.descendant(of: channels, matching: find.text('Favourites')),
+      findsOneWidget,
+    );
+    expect(focusIn(find.byKey(const Key('browse.favourites'))), isTrue);
+    // While a channel plays, going into a group lands on it. (Its picture above the details needs the real player:
+    // with the player open, as here, it waits for the player to close; the integration screen check shows it.)
+    final session = tester
+        .widget<BrowseScreen>(find.byType(BrowseScreen))
+        .session;
+    session.playerOpen.value = true;
+    session.nowPlaying.value = _item('live:3', ItemKind.live);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('item.live:3'))), isTrue);
+    expect(find.byKey(const Key('channels.picture')), findsNothing);
+    session.nowPlaying.value = null;
+    session.playerOpen.value = false;
+    await tester.pump();
   });
 
   testWidgets('a running stream heads the menu and Home as Now playing', (
@@ -434,25 +490,136 @@ void main() {
     });
   }
 
+  // A pane beside a list (Settings' category, Live TV's channels): a text field in it keeps its Left (it lost the
+  // focus to the list instead of moving the caret), and a pane of only text fields can still be entered (a service's
+  // key before anything is set up: the remote could not get in).
+  testWidgets('a pane keeps a field\'s Left and can be entered on its field', (
+    tester,
+  ) async {
+    final pane = FocusNode(skipTraversal: true, canRequestFocus: false);
+    final tile = FocusNode();
+    final field = TextEditingController(text: 'abc');
+    addTearDown(pane.dispose);
+    addTearDown(tile.dispose);
+    addTearDown(field.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => TvScope(tv: true, child: child!),
+        home: Scaffold(
+          body: Row(
+            children: [
+              SizedBox(
+                width: 200,
+                child: TvPaneList(
+                  onRight: () => enterPane(pane),
+                  child: ListTile(
+                    focusNode: tile,
+                    title: const Text('Category'),
+                    onTap: () {},
+                  ),
+                ),
+              ),
+              Expanded(
+                child: TvPane(
+                  focusNode: pane,
+                  back: () => tile,
+                  child: TextField(key: const Key('key'), controller: field),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    tile.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('key'))), isTrue);
+    field.selection = const TextSelection.collapsed(offset: 2);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('key'))), isTrue);
+    expect(field.selection.baseOffset, 1);
+  });
+
   for (final tv in [true, false]) {
     testWidgets('a sheet on ${tv ? 'a TV' : 'a phone'}', (tester) async {
       tester.view.physicalSize = const Size(960, 540);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
+      var pressed = <String>[];
+      // A menu (title, two actions) or a choice (the current one marked), or a confirmation dialog.
+      Widget menu({bool current = false}) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const ListTile(title: Text('Title')),
+          for (final name in ['First', 'Choice'])
+            ListTile(
+              key: Key('sheet.$name'),
+              title: Text(name),
+              selected: current && name == 'Choice',
+              onTap: () => pressed.add(name),
+            ),
+        ],
+      );
       await tester.pumpWidget(
         MaterialApp(
+          navigatorObservers: [OpeningFocus()],
           builder: (context, child) => TvScope(tv: tv, child: child!),
           home: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showSheet<void>(
-                context: context,
-                builder: (_) => const ListTile(title: Text('Choice')),
-              ),
-              child: const Text('open'),
+            builder: (context) => Column(
+              children: [
+                TextButton(
+                  autofocus: true,
+                  onPressed: () => showSheet<void>(
+                    context: context,
+                    builder: (_) => menu(current: true),
+                  ),
+                  child: const Text('open'),
+                ),
+                TextButton(
+                  onPressed: () =>
+                      showSheet<void>(context: context, builder: (_) => menu()),
+                  child: const Text('menu'),
+                ),
+                TextButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => AlertDialog(
+                      title: const Text('Remove?'),
+                      actions: [
+                        TextButton(
+                          onPressed: () {},
+                          child: const Text('Cancel'),
+                        ),
+                        TextButton(
+                          onPressed: () {},
+                          child: const Text('Remove'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  child: const Text('confirm'),
+                ),
+              ],
             ),
           ),
         ),
       );
+      bool focused(Finder f) =>
+          FocusManager.instance.primaryFocus?.context?.widget ==
+              tester.widget(f) ||
+          find
+              .ancestor(
+                of: find.byWidgetPredicate(
+                  (w) =>
+                      w == FocusManager.instance.primaryFocus?.context?.widget,
+                ),
+                matching: f,
+              )
+              .evaluate()
+              .isNotEmpty;
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
       expect(find.text('Choice'), findsOneWidget);
@@ -460,12 +627,40 @@ void main() {
         final panel = tester.getRect(find.byKey(const Key('sheet.panel')));
         expect(panel.right, 960, reason: 'along the right edge');
         expect(panel.height, 540, reason: 'full height');
+        // The current choice has the focus, so OK picks it at once.
+        expect(focused(find.byKey(const Key('sheet.Choice'))), isTrue);
       } else {
         expect(find.byType(BottomSheet), findsOneWidget);
+        expect(focused(find.byKey(const Key('sheet.Choice'))), isFalse);
       }
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.text('Choice'), findsNothing, reason: 'Esc closes it');
+      if (!tv) return;
+
+      // A menu without a current choice: its first action. Opened by an OK that is still held (as held OK opens an
+      // item's menu): its repeats and release press nothing; the next OK does.
+      FocusManager.instance.primaryFocus?.unfocus();
+      Focus.of(tester.element(find.text('menu'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(focused(find.byKey(const Key('sheet.First'))), isTrue);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(pressed, isEmpty);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(pressed, ['First']);
+      pressed = [];
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      // A confirmation: Cancel, its first action, never the destructive one.
+      await tester.tap(find.text('confirm'));
+      await tester.pumpAndSettle();
+      expect(focused(find.widgetWithText(TextButton, 'Cancel')), isTrue);
     });
   }
 }

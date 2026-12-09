@@ -36,6 +36,7 @@ import android.util.Rational
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.renderer.FlutterRenderer
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
@@ -82,6 +83,14 @@ class MainActivity : FlutterActivity() {
     private var listening: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        // Android TV: the video surface is a SurfaceTexture, not Flutter's default ImageReader (HardwareBuffer) from
+        // Android 10 on. gerdTV renders with Skia over OpenGL ES (Impeller off, the manifest), and on the Shield live
+        // video froze after about a minute with the UI dead while the sound went on; SurfaceTexture is the GL path
+        // media_kit used for years. Flutter documents the flag for devices whose HardwareBuffer path breaks video
+        // (FlutterRenderer.hasAndroidHardwareBufferDefect); undefined only under Impeller's Vulkan, which is off.
+        // Phones keep the default that passed their device checks. Read when media_kit creates its surface, so it
+        // must be set before Dart starts. Debugging: logcat "New SurfaceTextureSurfaceProducer" (verbose) shows it.
+        if (isTv()) FlutterRenderer.debugForceSurfaceProducerGlTextures = true
         super.configureFlutterEngine(flutterEngine)
         PlaybackService.onCommand = { action -> channel?.invokeMethod("mediaCommand", action) }
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "gerdtv/platform").also {
@@ -276,8 +285,9 @@ class MainActivity : FlutterActivity() {
                     "saveToDownloads" -> {
                         val name = call.argument<String>("name") ?: "gerdtv.json"
                         val text = call.argument<String>("text") ?: ""
+                        val mime = call.argument<String>("mime") ?: "application/json"
                         try {
-                            result.success(saveToDownloads(name, text.toByteArray()))
+                            result.success(saveToDownloads(name, mime, text.toByteArray()))
                         } catch (e: Exception) {
                             result.error("save", e.message, null)
                         }
@@ -288,8 +298,9 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /// Writes [bytes] as [name] into Downloads; returns where it went (shown to the user).
-    private fun saveToDownloads(name: String, bytes: ByteArray): String {
+    /// Writes [bytes] as [name] ([mime]: Android adds the type's extension if the name lacks it) into Downloads;
+    /// returns where it went (shown to the user).
+    private fun saveToDownloads(name: String, mime: String, bytes: ByteArray): String {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
             val file = java.io.File(dir, name)
@@ -298,7 +309,7 @@ class MainActivity : FlutterActivity() {
         }
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
-            put(MediaStore.Downloads.MIME_TYPE, "application/json")
+            put(MediaStore.Downloads.MIME_TYPE, mime)
         }
         val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw java.io.IOException("Downloads refused the file")

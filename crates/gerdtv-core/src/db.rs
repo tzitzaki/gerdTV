@@ -565,9 +565,77 @@ impl Steps for &mut Connection {
     }
 }
 
-impl Steps for &std::sync::Mutex<Connection> {
+impl Steps for &Db {
     fn with<R>(&mut self, f: impl FnOnce(&mut Connection) -> R) -> R {
-        f(&mut self.lock().unwrap())
+        f(&mut self.lock())
+    }
+}
+
+/// The app's shared connection behind one lock that knows who holds it: each [Db::lock] records its call site, and a
+/// wait or a hold of at least [crate::diag::SLOW_LOCK] goes into the diagnostics log with both sites. A UI-thread
+/// (sync) call waiting for this lock freezes the whole app, so this is the first place to look at a hang (the log's
+/// "UI stalled … database lock held by <file:line>").
+pub struct Db(std::sync::Mutex<Connection>);
+
+/// A locked [Db]: derefs to the connection; logs a slow hold when dropped.
+pub struct DbGuard<'a> {
+    conn: std::sync::MutexGuard<'a, Connection>,
+    at: &'static std::panic::Location<'static>,
+    since: std::time::Instant,
+}
+
+impl Db {
+    pub fn new(conn: Connection) -> Db {
+        Db(std::sync::Mutex::new(conn))
+    }
+
+    /// Waits for the connection (a poisoned lock panics, as `lock().unwrap()` did).
+    #[track_caller]
+    pub fn lock(&self) -> DbGuard<'_> {
+        let at = std::panic::Location::caller();
+        let asked = std::time::Instant::now();
+        // Who holds it as we start waiting (one global slot: with two profiles' databases open it may name the
+        // other one; good enough for a log line).
+        let holder = crate::diag::holder();
+        let conn = self.0.lock().unwrap();
+        let since = std::time::Instant::now();
+        crate::diag::set_holder(Some((at, since)));
+        let waited = since - asked;
+        if waited >= crate::diag::SLOW_LOCK {
+            let by = holder.map_or("?".to_string(), |(p, _)| p.to_string());
+            crate::diag::append(&format!(
+                "database: {at} waited {} ms for {by}",
+                waited.as_millis()
+            ));
+        }
+        DbGuard { conn, at, since }
+    }
+}
+
+impl std::ops::Deref for DbGuard<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        &self.conn
+    }
+}
+
+impl std::ops::DerefMut for DbGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        &mut self.conn
+    }
+}
+
+impl Drop for DbGuard<'_> {
+    fn drop(&mut self) {
+        let held = self.since.elapsed();
+        crate::diag::set_holder(None);
+        if held >= crate::diag::SLOW_LOCK {
+            crate::diag::append(&format!(
+                "database: {} held the lock {} ms",
+                self.at,
+                held.as_millis()
+            ));
+        }
     }
 }
 

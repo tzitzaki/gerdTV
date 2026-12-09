@@ -12,6 +12,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/main.dart';
+import 'package:gerdtv/screens/browse_screen.dart' show ItemsScreen;
+import 'package:gerdtv/screens/guide_screen.dart' show GroupColumn;
 import 'package:gerdtv/screens/guide_settings.dart';
 import 'package:gerdtv/screens/list_modes.dart';
 import 'package:gerdtv/screens/player_screen.dart';
@@ -165,7 +167,18 @@ Future<void> checkScreen(
   expect(seen, isNotEmpty, reason: '$where: Tab reaches no control');
   // TV: the arrows alone reach the same controls (the player's arrows zap and seek: its keys have their own tests).
   if (form == 'tv' && !screen.startsWith('player')) {
-    await dpadReach(tester, where, seen);
+    await dpadReach(
+      tester,
+      where,
+      seen,
+      // TV's group screens are Live TV's three panes: a group that keeps the focus shows its own channels (by
+      // design), so a walk over the groups replaced the channels Tab saw. The walk stays in the channels; the
+      // groups are walked on the live screen, and leaving the channels counts as a move that stayed.
+      only: screen.startsWith('group-')
+          ? (n) =>
+                n.context?.findAncestorWidgetOfExactType<ItemsScreen>() != null
+          : null,
+    );
   }
   // Where the sweep ended on TV's menu, the menu stayed open over the section's left part (the next taps missed).
   final menu = find.byKey(const Key('tv.menu'));
@@ -185,13 +198,15 @@ Future<void> checkScreen(
 /// none keeps the focus against all four (Appearance's slider took Up/Down, the remote was stuck in it). Depth first:
 /// each control reached is tried at once, while it is still built (a long list recycles the rows it scrolled away),
 /// and it stops once all are reached (every screen's sweep shares the test's 5 minutes).
+/// [only]: the controls the walk keeps to (Tab's and the arrows'; an arrow out of them counts as staying).
 /// Debugging: a miss names the control; a trap names the one that swallowed every arrow (a widget handling the keys
 /// itself: give it DpadSlider or FieldDpadKeys' treatment).
 Future<void> dpadReach(
   WidgetTester tester,
   String where,
-  Set<FocusNode> tabbed,
-) async {
+  Set<FocusNode> tabbed, {
+  bool Function(FocusNode)? only,
+}) async {
   // Down and Right first: Tab went that way, so the depth-first walk meets its controls soonest.
   const arrows = [
     LogicalKeyboardKey.arrowDown,
@@ -275,14 +290,25 @@ Future<void> dpadReach(
     // the TV test pass its 5 minutes on Linux once the walk got through every screen.
     await tester.pump();
     final to = FocusManager.instance.primaryFocus;
-    return to == node ? null : to;
+    return to == node || (to != null && only != null && !only(to)) ? null : to;
   }
 
   // Every control Tab saw that is still built (one kept alive off screen too: the walk finds it again by its key).
   final live = [
     for (final n in tabbed)
-      if (!detached(n)) n,
+      if (!detached(n) && (only?.call(n) ?? true)) n,
   ];
+  // On macOS Tab stays in the search field (it goes to the system's text input), so on Live TV's panes it saw none
+  // of the channels: the walk then starts where the remote's Right enters them.
+  if (live.isEmpty && only != null) {
+    // From their scope (the route's): the root scope has no place on the screen to sort by.
+    final scope = FocusManager.instance.rootScope.traversalDescendants
+        .where(only)
+        .firstOrNull
+        ?.nearestScope;
+    final entry = scope == null ? null : firstControlIn(scope, only: only);
+    if (entry != null) live.add(entry);
+  }
   // Known by key before the presses below scroll rows away.
   final want = {for (final n in live) id(n)};
   // Traps: some arrow leaves each control (mostly the first one tried). A control alone in its scope (a sheet with
@@ -584,9 +610,16 @@ void main() {
       expect(find.byKey(const Key('player.panel')), findsNothing);
       expect(find.byType(PlayerScreen), findsOneWidget);
       if (form == 'tv') {
-        // OK on a channel: the guide over the picture (Back closes it); the info key: the remote's controls, with
-        // Stop among them.
+        // OK on a channel: the list with the groups beside it; Down: the controls, whose Guide opens the guide over
+        // the picture (Back closes it); the info key: the controls again, with Stop among them.
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await waitFor(tester, find.byKey(const Key('player.panel')));
+        await waitFor(tester, find.byType(GroupColumn));
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await waitFor(tester, find.byKey(const Key('player.remote.guide')));
+        await tapReady(tester, find.byKey(const Key('player.remote.guide')));
         await waitFor(tester, find.byKey(const Key('player.guide')));
         await checkScreen(tester, form, 'player-guide', size);
         await tester.binding.handlePopRoute();
@@ -602,7 +635,8 @@ void main() {
       await settle(
         tester,
       ); // the player is still closing (two Back buttons until then)
-      await tester.pageBack();
+      // TV shows the channels beside the groups, no page of their own to leave.
+      if (form != 'tv') await tester.pageBack();
       await settle(tester);
 
       for (final (label, name) in [
@@ -693,6 +727,11 @@ void main() {
         await tapReady(tester, find.byKey(Key('settings.cat.$cat')));
         await settle(tester);
         await checkScreen(tester, form, 'settings-$cat', size);
+        // TV: the check's walk over the categories showed each one it focused (by design); back to this one.
+        if (form == 'tv') {
+          await tapReady(tester, find.byKey(Key('settings.cat.$cat')));
+          await settle(tester);
+        }
         if (cat == 'streaming') {
           // The provider's edit page (in the provider card's ⋮) closes by its back arrow and by Esc (it was a dead
           // end on desktop).
@@ -741,11 +780,14 @@ void main() {
       await settle(tester);
       await tapReady(tester, find.byKey(const Key('settings.cat.guide')));
       await settle(tester);
-      await tapReady(
-        tester,
-        find.byKey(const Key('settings.section.Channels without guide')),
-      );
-      await settle(tester);
+      // On TV every card is open (owner decision): no header to open it by.
+      if (form != 'tv') {
+        await tapReady(
+          tester,
+          find.byKey(const Key('settings.section.Channels without guide')),
+        );
+        await settle(tester);
+      }
       final list = find
           .descendant(
             of: find.byKey(const Key('settings.content')),
@@ -758,6 +800,16 @@ void main() {
         scrollable: list,
       );
       await checkScreen(tester, form, 'settings-guide-end', size);
+      // TV: the check's walk over the categories showed each one it focused (by design); back to the guide's.
+      if (form == 'tv') {
+        await tapReady(tester, find.byKey(const Key('settings.cat.guide')));
+        await settle(tester);
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('guide.unmatched')),
+          300,
+          scrollable: list,
+        );
+      }
       await tapReady(tester, find.byKey(const Key('guide.unmatched')));
       await waitFor(tester, find.byType(UnmatchedChannelsScreen));
       await checkScreen(tester, form, 'guide-unmatched', size);

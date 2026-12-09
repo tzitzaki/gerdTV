@@ -43,7 +43,7 @@ impl Harness {
             Ok(())
         })
         .expect("libmpv");
-        for (k, v) in mpv_options(preset, 1_000_000, "") {
+        for (k, v) in mpv_options(preset, 1_000_000, "", None) {
             mpv.set_property(&k, v.as_str())
                 .unwrap_or_else(|e| panic!("mpv option {k}={v}: {e:?}"));
         }
@@ -423,17 +423,21 @@ fn a_refused_stream_stops_without_looping() {
 #[ignore = "libmpv harness: just test-harness"]
 fn live_can_be_rewound_with_timeshift() {
     let _serial = serial();
-    use gerdtv_core::playback::{TIMESHIFT_MOBILE_SECS, behind_live, timeshift_options};
+    use gerdtv_core::playback::{TIMESHIFT_MOBILE_SECS, Timeshift, behind_live};
     let rt = runtime();
     let srv = rt.block_on(FaultServer::start());
     let mut h = Harness::new(srv.url("/live/timeshift"), true, BufferPreset::FastZap);
     let cache = std::env::temp_dir().join(format!("gerdtv-timeshift-{}", std::process::id()));
     std::fs::create_dir_all(&cache).unwrap();
-    for (k, v) in timeshift_options(
-        TIMESHIFT_MOBILE_SECS,
+    let timeshift = Timeshift {
+        window_secs: TIMESHIFT_MOBILE_SECS,
+        free_disk_bytes: 100_000_000_000,
+    };
+    for (k, v) in mpv_options(
+        BufferPreset::FastZap,
         1_000_000,
-        100_000_000_000,
         cache.to_str().unwrap(),
+        Some(timeshift),
     ) {
         h.mpv.set_property(&k, v.as_str()).unwrap();
     }

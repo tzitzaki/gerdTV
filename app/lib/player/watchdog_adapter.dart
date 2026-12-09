@@ -12,6 +12,8 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 
+import '../services/diagnostics.dart';
+import '../src/rust/api/diag.dart';
 import '../src/rust/api/playback.dart';
 
 /// Builds the play URL: `hls` asks for the `.m3u8` form of a live channel (it holds credentials: never log it).
@@ -68,6 +70,8 @@ class WatchdogAdapter {
   Watchdog? _watchdog;
   BufferPreset _preset = BufferPreset.balanced;
   int _customSeconds = 0;
+  int _timeshiftSeconds = 0;
+  int _freeDiskBytes = 0;
   bool _bitrateReported = false;
 
   /// Sets a preset's mpv options (sized for [bitrate] when known) and the target the overlay compares with.
@@ -77,11 +81,15 @@ class WatchdogAdapter {
     int customSeconds,
     int? bitrate,
   ) async {
+    // Always the whole set, timeshift included (core mpv_options): set apart, a re-applied preset once turned the
+    // back buffer's disk off and it grew in RAM.
     final options = bufferOptions(
       preset: preset,
       customSeconds: customSeconds,
       bitrateBps: bitrate == null || bitrate <= 0 ? null : BigInt.from(bitrate),
       cacheDir: await cacheDir?.call() ?? '',
+      timeshiftSeconds: _timeshiftSeconds,
+      freeDiskBytes: BigInt.from(_freeDiskBytes),
     );
     for (final o in options) {
       await native.setProperty(o.name, o.value);
@@ -111,6 +119,8 @@ class WatchdogAdapter {
     int? bitrate,
     bool adaptive = false,
     bool preferHls = false,
+    int timeshiftSeconds = 0,
+    int freeDiskBytes = 0,
     List<MpvOption> extraOptions = const [],
     String userAgent = '',
     Duration? start,
@@ -119,6 +129,8 @@ class WatchdogAdapter {
     _urlFor = urlFor;
     _preset = preset;
     _customSeconds = customSeconds;
+    _timeshiftSeconds = timeshiftSeconds;
+    _freeDiskBytes = freeDiskBytes;
     final native = player.platform as NativePlayer;
     await _applyBuffer(native, preset, customSeconds, bitrate);
     for (final o in extraOptions) {
@@ -151,6 +163,9 @@ class WatchdogAdapter {
         ); // demuxer-max-bytes can change while playing
       }
     });
+    for (final p in _diagProperties) {
+      await native.observeProperty(p, (v) async => _diag[p] = v);
+    }
     _subs.addAll([
       // Position moving forward is the only reliable sign that playback really advances.
       player.stream.position.listen((p) {
@@ -171,15 +186,19 @@ class WatchdogAdapter {
       // FFmpeg reports HTTP status errors ("http: HTTP error 403 Forbidden") as warnings, which media_kit
       // never puts on `error`; read them from mpv's log (needs [playerConfiguration]).
       player.stream.log.listen((l) {
+        // Every mpv warning or error goes into the diagnostics log (redacted there; repeats are counted).
+        Diagnostics.log('mpv ${l.level} ${l.prefix}: ${l.text.trim()}');
         if (l.prefix == 'ffmpeg' && l.text.startsWith('http: HTTP error')) {
           _run(_watchdog?.onError(message: l.text));
         }
       }),
     ]);
     _lastTick = DateTime.now();
+    var ticks = 0;
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       _lastTick = DateTime.now();
       _run(_watchdog?.onTick());
+      if (++ticks % 60 == 0) unawaited(_diagnosticsLine());
     });
     // Back from sleep or the background: the core reloads live only if the app was frozen (seconds since the
     // last tick), since a stream that kept playing in the background is fine.
@@ -222,13 +241,14 @@ class WatchdogAdapter {
 
   Future<void> stop() async {
     _ticker?.cancel();
-    try {
-      await (player.platform as NativePlayer).unobserveProperty(
-        'video-bitrate',
-      );
-    } catch (_) {
-      // Not observed yet.
+    for (final p in ['video-bitrate', ..._diagProperties]) {
+      try {
+        await (player.platform as NativePlayer).unobserveProperty(p);
+      } catch (_) {
+        // Not observed yet.
+      }
     }
+    _diag.clear();
     _lifecycle?.dispose();
     _lifecycle = null;
     for (final s in _subs) {
@@ -240,8 +260,40 @@ class WatchdogAdapter {
     failure.value = null;
   }
 
+  /// mpv properties the once-a-minute diagnostics line shows, kept up to date by mpv's observers. Never read with
+  /// getProperty: media_kit answers that synchronously on the UI isolate, so a stuck mpv would freeze the app inside
+  /// the very line meant to show the freeze.
+  static const _diagProperties = [
+    'hwdec-current',
+    'cache-on-disk',
+    'demuxer-max-back-bytes',
+    'paused-for-cache',
+    'frame-drop-count',
+    'decoder-frame-drop-count',
+  ];
+  final _diag = <String, String>{};
+
+  /// Once a minute while playing, one line in the diagnostics log: memory (this process and the device), what mpv
+  /// holds (cache on disk or in RAM), where playback stands and how much is buffered, the decoder and dropped
+  /// frames, and the frames Flutter drew (none while the heartbeat runs: the raster thread or the video surface is
+  /// stuck, not the UI isolate).
+  Future<void> _diagnosticsLine() async {
+    final free = await diagMemAvailableKib().catchError((Object _) => null);
+    final s = player.state;
+    Diagnostics.log(
+      'playing: rss ${Diagnostics.rssMb()} MB, device free '
+      '${free == null ? '?' : '${free ~/ BigInt.from(1024)} MB'}, '
+      '${Diagnostics.takeFrames()}, position ${s.position.inSeconds} s, '
+      'buffered ${(s.buffer - s.position).inSeconds} s, '
+      '${[for (final e in _diag.entries) '${e.key}=${e.value}'].join(' ')}',
+    );
+  }
+
   void _run(List<WatchdogCommand>? commands) {
     for (final c in commands ?? const <WatchdogCommand>[]) {
+      if (c.kind != CommandKind.health) {
+        Diagnostics.log('watchdog: ${c.kind.name} attempt ${c.attempt}');
+      }
       switch (c.kind) {
         case CommandKind.reload:
           _lastPosition = Duration.zero;

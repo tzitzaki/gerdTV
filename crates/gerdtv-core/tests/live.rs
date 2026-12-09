@@ -410,7 +410,7 @@ async fn live_tmdb_matching() {
     let t = Tmdb::new(BASE, &env("GERDTV_TMDB_KEY"));
     let dir = std::env::temp_dir().join(format!("gerdtv-live-tmdb-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let cache = std::sync::Mutex::new(db::open(&dir.join("tmdb.db")).unwrap());
+    let cache = db::Db::new(db::open(&dir.join("tmdb.db")).unwrap());
     let known = Wanted {
         key: "movie:known",
         name: "EN - Inception (2010) 4K",
@@ -491,11 +491,10 @@ async fn live_free_tv() {
     );
     assert!(broken.is_empty(), "no playlist from: {broken:?}");
 
-    let conn = std::sync::Mutex::new(db::open(std::path::Path::new(":memory:")).unwrap());
+    let conn = db::Db::new(db::open(std::path::Path::new(":memory:")).unwrap());
     free::sync(&conn).await.unwrap();
     let key: String = conn
         .lock()
-        .unwrap()
         .query_row(
             "SELECT key FROM items WHERE key LIKE 'free:pluto:%' LIMIT 1",
             [],

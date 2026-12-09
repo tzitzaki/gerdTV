@@ -196,6 +196,7 @@ void main() {
       Size size, {
       double beside = 0,
       String appDir = 'unused-by-the-fake',
+      bool tv = false,
     }) async {
       final session = Session(appDir: appDir);
       tester.view.physicalSize = size;
@@ -209,6 +210,8 @@ void main() {
             ...GlobalMaterialLocalizations.delegates,
           ],
           supportedLocales: AppLocalizations.supportedLocales,
+          navigatorObservers: [OpeningFocus()],
+          builder: (context, child) => TvScope(tv: tv, child: child!),
           home: Scaffold(
             body: Row(
               children: [
@@ -294,6 +297,8 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('settings.providerMenu')), findsNothing);
       expect(find.text('Licences'), findsOneWidget);
+      // The diagnostics log is saved from About (found by "freeze" too, below).
+      expect(find.byKey(const Key('settings.diagnostics')), findsOneWidget);
       await tester.tap(find.byKey(const Key('settings.section.Updates')));
       await tester.pumpAndSettle();
       expect(find.text('Check for updates'), findsOneWidget);
@@ -306,6 +311,13 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('settings.providerMenu')), findsOneWidget);
       expect(find.text('Licences'), findsNothing);
+
+      await tester.enterText(
+        find.byKey(const Key('settings.search')),
+        'freeze',
+      );
+      await tester.pump();
+      expect(find.byKey(const Key('settings.diagnostics')), findsOneWidget);
 
       await tester.enterText(find.byKey(const Key('settings.search')), 'zzz');
       await tester.pump();
@@ -380,6 +392,66 @@ void main() {
     ) async {
       await pump(tester, const Size(800, 600), beside: 81);
       expect(find.byKey(const Key('settings.providerMenu')), findsOneWidget);
+    });
+
+    // Owner decision (TV): moving over the categories shows each, OK or Right enters it, Left comes back; inside,
+    // one row per setting with its value, its choices in the side panel on the current one; no folding cards.
+    testWidgets('TV: categories by the remote, a setting as one row', (
+      tester,
+    ) async {
+      final session = await pump(tester, const Size(960, 540), tv: true);
+      bool focusIn(Finder f) => find
+          .descendant(
+            of: f,
+            matching: find.byWidgetPredicate(
+              (w) => w == FocusManager.instance.primaryFocus?.context?.widget,
+            ),
+          )
+          .evaluate()
+          .isNotEmpty;
+      Focus.of(
+        tester.element(
+          find
+              .descendant(
+                of: find.byKey(const Key('settings.cat.streaming')),
+                matching: find.byType(Text),
+              )
+              .first,
+        ),
+      ).requestFocus();
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 4; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+      }
+      // Focus alone shows Appearance: Theme and Logo as rows with their values, both cards open, no radio list.
+      expect(focusIn(find.byKey(const Key('settings.cat.appearance'))), isTrue);
+      expect(find.byType(TvChoice<ThemeMode>), findsOneWidget);
+      expect(find.byType(TvChoice<AppLogo>), findsOneWidget);
+      expect(find.byType(SegmentedButton<ThemeMode>), findsNothing);
+      expect(find.byKey(const Key('settings.logo.signal')), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(focusIn(find.byType(TvChoice<ThemeMode>)), isTrue);
+      // OK: the choices, on the current one (dark); Down and OK pick Light, the panel closes, the row shows it.
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(focusIn(find.byKey(const Key('choice.Dark'))), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('choice.Dark')), findsNothing);
+      expect(session.theme.value.mode, ThemeMode.light);
+      expect(
+        find.descendant(
+          of: find.byType(TvChoice<ThemeMode>),
+          matching: find.text('Light'),
+        ),
+        findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(focusIn(find.byKey(const Key('settings.cat.appearance'))), isTrue);
     });
 
     testWidgets('phone: a category list that opens a page', (tester) async {

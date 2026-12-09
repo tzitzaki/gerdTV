@@ -16,6 +16,7 @@ import 'package:share_plus/share_plus.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../platform/platform_bridge.dart';
 import '../services/session.dart';
+import '../src/rust/api/diag.dart';
 
 /// The export's file name: `gerdtv-<profile>-<YYYY-MM-DD>.json`, the profile name reduced to safe characters.
 String userDataFileName(String profile, DateTime day) {
@@ -31,6 +32,79 @@ const _json = XTypeGroup(
   mimeTypes: ['application/json'],
   uniformTypeIdentifiers: ['public.json'],
 );
+
+/// Saves [text] as [name] where this platform keeps a user's files: Android's Downloads (phone and TV alike), the
+/// share sheet on iPhone/iPad ("Save to Files"), a save dialog on macOS/Linux. Returns where it went, or null when
+/// the share sheet took it or the user cancelled. Shared by Your data's export and About's diagnostics log.
+Future<String?> saveTextFile(
+  BuildContext context,
+  String name,
+  String text,
+  XTypeGroup type,
+) async {
+  if (Platform.isAndroid) {
+    return PlatformBridge.saveToDownloads(
+      name,
+      text,
+      mime: type.mimeTypes!.first,
+    );
+  }
+  if (Platform.isIOS) {
+    // iPad shows the share sheet as a popover, which needs a rectangle to point at (without one share_plus throws).
+    final box = context.findRenderObject() as RenderBox?;
+    final origin = box == null
+        ? null
+        : box.localToGlobal(Offset.zero) & box.size;
+    final file = File('${(await getTemporaryDirectory()).path}/$name');
+    await file.writeAsString(text);
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(file.path, mimeType: type.mimeTypes!.first)],
+        sharePositionOrigin: origin,
+      ),
+    );
+    return null; // the share sheet says itself whether it was saved
+  }
+  final target = await getSaveLocation(
+    suggestedName: name,
+    acceptedTypeGroups: [type],
+  );
+  if (target == null) return null;
+  await File(target.path).writeAsString(text);
+  return target.path;
+}
+
+const _text = XTypeGroup(
+  label: 'Text',
+  extensions: ['txt'],
+  mimeTypes: ['text/plain'],
+  uniformTypeIdentifiers: ['public.plain-text'],
+);
+
+/// Settings → About → Diagnostics log: saves the core's log (crates/gerdtv-core/src/diag.rs, already redacted) as
+/// `gerdtv-diagnostics-<YYYY-MM-DD>.txt` and says where it went.
+Future<void> saveDiagnostics(BuildContext context) async {
+  final l10n = AppLocalizations.of(context);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final text = await diagText();
+  if (!context.mounted) return;
+  final day = DateTime.now().toIso8601String().substring(0, 10);
+  try {
+    final where = await saveTextFile(
+      context,
+      'gerdtv-diagnostics-$day.txt',
+      text,
+      _text,
+    );
+    if (where != null) {
+      messenger?.showSnackBar(
+        SnackBar(content: Text(l10n.userDataExportedTo(where))),
+      );
+    }
+  } catch (e) {
+    messenger?.showSnackBar(SnackBar(content: Text(l10n.userDataFailed('$e'))));
+  }
+}
 
 class UserDataSettings extends StatefulWidget {
   const UserDataSettings({super.key, required this.session});
@@ -60,39 +134,14 @@ class _UserDataSettingsState extends State<UserDataSettings> {
   /// Returns the line to show, or null when the user cancelled.
   Future<String?> _export() async {
     final l10n = AppLocalizations.of(context);
-    // iPad shows the share sheet as a popover, which needs a rectangle to point at (without one share_plus throws).
-    final box = context.findRenderObject() as RenderBox?;
-    final origin = box == null
-        ? null
-        : box.localToGlobal(Offset.zero) & box.size;
     final json = await widget.session.library!.exportUserData();
+    if (!mounted) return null;
     final name = userDataFileName(
       widget.session.profile?.name ?? '',
       DateTime.now(),
     );
-    if (Platform.isAndroid) {
-      return l10n.userDataExportedTo(
-        await PlatformBridge.saveToDownloads(name, json),
-      );
-    }
-    if (Platform.isIOS) {
-      final file = File('${(await getTemporaryDirectory()).path}/$name');
-      await file.writeAsString(json);
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [XFile(file.path, mimeType: 'application/json')],
-          sharePositionOrigin: origin,
-        ),
-      );
-      return null; // the share sheet says itself whether it was saved
-    }
-    final target = await getSaveLocation(
-      suggestedName: name,
-      acceptedTypeGroups: [_json],
-    );
-    if (target == null) return null;
-    await File(target.path).writeAsString(json);
-    return l10n.userDataExportedTo(target.path);
+    final where = await saveTextFile(context, name, json, _json);
+    return where == null ? null : l10n.userDataExportedTo(where);
   }
 
   Future<String?> _import() async {

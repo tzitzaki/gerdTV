@@ -5,7 +5,7 @@
 // the guide opens on it), then the Live section's groups. Jumps: Now, 20:15, and a day from 2 back to the kept days ahead. Keyboard and remote move between cells.
 // Rows load in pages of 50 channels as they come into view; a page holds the whole day for its channels.
 // On TV the focused programme's details sit above the grid (title, time, how far it got, what it's about), as in
-// TiviMate. The player's guide overlay (OK on a live channel, TV) is this screen with [GuideScreen.played]: the groups
+// TiviMate. The player's guide overlay (Guide in a live channel's controls, TV) is this screen with [GuideScreen.played]: the groups
 // as a list one step Left, opened on the playing channel's running programme, and a running programme plays here.
 // Debugging: an empty grid means no guide match for the group (Settings → Guide lists the unmatched channels).
 
@@ -26,6 +26,108 @@ import 'list_modes.dart';
 import 'logo.dart';
 import 'programme_sheet.dart';
 import 'programme_text.dart';
+
+/// The channels' order of Live TV, shared by its lists, the guide and the player's channel list (owner decision).
+String liveSort(Session session) =>
+    session.library!.setting(key: sortSetting(ItemKind.live, groups: false)) ??
+    ListSort.provider.value;
+
+/// Channels of a group shown at most (a guide or list of more rows than this is not browsable anyway).
+const maxGroupChannels = 1000;
+
+/// Live TV's groups as the guide and the player's channel list show them: Favourites first while TV has any (told
+/// apart by identity, a provider group could carry the same id), then the section's groups in its group order.
+/// Null when [context] left meanwhile.
+Future<({List<CategoryInfo> all, CategoryInfo? favourites})?> liveGroups(
+  BuildContext context,
+  Session session,
+) async {
+  final lib = session.library!;
+  final groups = await lib.categories(
+    kind: ItemKind.live,
+    sort: groupSort(session, ItemKind.live).value,
+  );
+  final favs = await lib.favourites(
+    kinds: sectionKinds(SearchSection.live),
+    sort: liveSort(session),
+  );
+  if (!context.mounted) return null;
+  final fav = favs.isEmpty
+      ? null
+      : CategoryInfo(
+          id: '',
+          name: AppLocalizations.of(context).favourites,
+          count: favs.length,
+        );
+  return (all: [?fav, ...groups], favourites: fav);
+}
+
+/// [group]'s channels in Live TV's order; [favourites]: it is the Favourites entry.
+Future<List<ItemInfo>> liveChannels(
+  Session session,
+  CategoryInfo group, {
+  required bool favourites,
+}) => favourites
+    ? session.library!.favourites(
+        kinds: sectionKinds(SearchSection.live),
+        sort: liveSort(session),
+      )
+    : session.library!.items(
+        kind: ItemKind.live,
+        category: group.id,
+        sort: liveSort(session),
+        limit: maxGroupChannels,
+        offset: 0,
+      );
+
+/// The groups as a narrow list left of the channels (TiviMate): the guide overlay and the player's channel list.
+/// [selected] is highlighted; [onFocus] (when given) is told each row that gets the focus, [focusNode] gives a row
+/// its node (where Left from the channels comes back).
+class GroupColumn extends StatelessWidget {
+  const GroupColumn({
+    super.key,
+    required this.keyPrefix,
+    required this.groups,
+    required this.favourites,
+    required this.selected,
+    required this.onTap,
+    this.onFocus,
+    this.focusNode,
+  });
+  final String keyPrefix;
+  final List<CategoryInfo> groups;
+  final CategoryInfo? favourites;
+  final CategoryInfo? selected;
+  final void Function(CategoryInfo) onTap;
+  final void Function(CategoryInfo)? onFocus;
+  final FocusNode Function(CategoryInfo)? focusNode;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 160,
+    child: ListView(
+      children: [
+        for (final g in groups)
+          ListTile(
+            key: Key('$keyPrefix${g.id}'),
+            focusNode: focusNode?.call(g),
+            dense: true,
+            selected: identical(g, selected),
+            leading: identical(g, favourites)
+                ? const Icon(Icons.star, size: 18)
+                : null,
+            title: Text(g.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            onFocusChange: onFocus == null
+                ? null
+                : (on) {
+                    if (on) onFocus!(g);
+                  },
+            onTap: () => onTap(g),
+          ),
+      ],
+    ),
+  );
+}
 
 class GuideScreen extends StatefulWidget {
   const GuideScreen({
@@ -61,9 +163,6 @@ class GuideScreen extends StatefulWidget {
 
 class _GuideScreenState extends State<GuideScreen> {
   static const _page = 50;
-
-  /// Channels of a group shown at most (a guide of more rows than this is not browsable anyway).
-  static const _maxChannels = 1000;
 
   Library get _lib => widget.session.library!;
 
@@ -155,12 +254,7 @@ class _GuideScreenState extends State<GuideScreen> {
   }
 
   /// The channels' order, shared with Live TV (the Favourites group follows it too).
-  String get _sort =>
-      _lib.setting(key: sortSetting(ItemKind.live, groups: false)) ??
-      ListSort.provider.value;
-
-  Future<List<ItemInfo>> _favouriteChannels() =>
-      _lib.favourites(kinds: sectionKinds(SearchSection.live), sort: _sort);
+  String get _sort => liveSort(widget.session);
 
   /// Opens on the first group (Favourites when any). [keep]: a provider group to stay on while it is there;
   /// [favourites]: stay on Favourites while any are left. Both keep the shown time.
@@ -169,23 +263,9 @@ class _GuideScreenState extends State<GuideScreen> {
     bool favourites = false,
   }) async {
     // The guide follows the Live section's orders (groups and channels).
-    final groups = await _lib.categories(
-      kind: ItemKind.live,
-      sort:
-          _lib.setting(key: sortSetting(ItemKind.live, groups: true)) ??
-          ListSort.provider.value,
-    );
-    final favs = await _favouriteChannels();
-    if (!mounted) return;
-    final fav = favs.isEmpty
-        ? null
-        : CategoryInfo(
-            id: '',
-            name: AppLocalizations.of(context).favourites,
-            count: favs.length,
-          );
-    final all = [?fav, ...groups];
-    if (all.isEmpty) return;
+    final groups = await liveGroups(context, widget.session);
+    if (groups == null || groups.all.isEmpty) return;
+    final (:all, favourites: fav) = groups;
     setState(() {
       _favourites = fav;
       _groups = all;
@@ -199,7 +279,9 @@ class _GuideScreenState extends State<GuideScreen> {
         ? null
         : fav != null && widget.session.favourites.contains(start.key)
         ? fav
-        : groups.where((g) => g.id == start.category).firstOrNull;
+        : all
+              .where((g) => g.id == start.category && !identical(g, fav))
+              .firstOrNull;
     await _selectGroup(
       startGroup ?? (favourites && fav != null ? fav : all.first),
       keepTime: keep != null || favourites,
@@ -228,15 +310,11 @@ class _GuideScreenState extends State<GuideScreen> {
   }
 
   Future<void> _selectGroup(CategoryInfo g, {bool keepTime = false}) async {
-    final items = identical(g, _favourites)
-        ? await _favouriteChannels()
-        : await _lib.items(
-            kind: ItemKind.live,
-            category: g.id,
-            sort: _sort,
-            limit: _maxChannels,
-            offset: 0,
-          );
+    final items = await liveChannels(
+      widget.session,
+      g,
+      favourites: identical(g, _favourites),
+    );
     if (!mounted) return;
     setState(() {
       _group = g;
@@ -628,23 +706,12 @@ class _GuideScreenState extends State<GuideScreen> {
     );
 
     // The overlay: the groups as a list left of the channels (one step Left, TiviMate), instead of the pickers.
-    final groups = SizedBox(
-      width: 160,
-      child: ListView(
-        children: [
-          for (final g in _groups)
-            ListTile(
-              key: Key('guide.groups.${g.id}'),
-              dense: true,
-              selected: identical(g, _group),
-              leading: identical(g, _favourites)
-                  ? const Icon(Icons.star, size: 18)
-                  : null,
-              title: Text(g.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-              onTap: () => _selectGroup(g),
-            ),
-        ],
-      ),
+    final groups = GroupColumn(
+      keyPrefix: 'guide.groups.',
+      groups: _groups,
+      favourites: _favourites,
+      selected: _group,
+      onTap: _selectGroup,
     );
     final picture = widget.picture;
     return Padding(
@@ -873,9 +940,14 @@ class GuideDetails extends StatelessWidget {
           ),
           Row(
             children: [
-              Text(
-                programmeWhen(l10n, locale, p),
-                style: text.bodyMedium?.copyWith(color: scheme.primary),
+              // Flexible: in a narrow pane (Live TV's details on a TV) the time shortens, the progress bar stays.
+              Flexible(
+                child: Text(
+                  programmeWhen(l10n, locale, p),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodyMedium?.copyWith(color: scheme.primary),
+                ),
               ),
               if (running) ...[
                 const SizedBox(width: Tokens.space),
@@ -902,13 +974,21 @@ class GuideDetails extends StatelessWidget {
     );
     // The guide's picture of the programme to the right, where it has one.
     if (p == null || !hasProgrammePicture(p)) return details;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: details),
-        const SizedBox(width: Tokens.space * 2),
-        ProgrammePicture(programme: p, width: 160),
-      ],
+    const pictureWidth = 160.0;
+    // Only where the text keeps at least the picture's width: Live TV's narrow details pane on a TV shows the
+    // running channel's picture above instead.
+    return LayoutBuilder(
+      builder: (context, box) =>
+          box.maxWidth < 2 * pictureWidth + Tokens.space * 2
+          ? details
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: details),
+                const SizedBox(width: Tokens.space * 2),
+                ProgrammePicture(programme: p, width: pictureWidth),
+              ],
+            ),
     );
   }
 }

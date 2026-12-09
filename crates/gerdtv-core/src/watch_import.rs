@@ -191,7 +191,7 @@ mod tests {
         let lib = Library::open(&dir, &p.id, vec![USER.into(), PASS.into()]).unwrap();
         lib.sync().await.unwrap();
         let first = |kind: i64| -> (String, String) {
-            let conn = lib.conn.lock().unwrap();
+            let conn = lib.conn.lock();
             conn.query_row(
                 "SELECT key, name FROM items WHERE kind = ?1 ORDER BY position LIMIT 1",
                 [kind],
@@ -239,7 +239,7 @@ mod tests {
         // Opening the series brings its episodes, and the waiting mark onto that one.
         let episodes = lib.episodes(&series).await.unwrap();
         let marked = {
-            let conn = lib.conn.lock().unwrap();
+            let conn = lib.conn.lock();
             conn.query_row(
                 "SELECT key FROM items WHERE category = ?1 AND season = ?2 AND episode = ?3",
                 rusqlite::params![&series, season, number],

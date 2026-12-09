@@ -23,6 +23,7 @@ import 'screens/profile_picker.dart';
 import 'screens/shell.dart';
 import 'screens/update_bar.dart';
 import 'screens/welcome_screen.dart';
+import 'services/diagnostics.dart';
 import 'services/reminders.dart';
 import 'services/tv_home.dart';
 import 'services/session.dart';
@@ -51,6 +52,8 @@ Future<void> main() async {
   // The player engine (Settings → Playback): on Linux applied before this process loaded anything
   // (linux/runner/main.cc), on Android here (engine.dart).
   startEngine((await getApplicationSupportDirectory()).path);
+  // The diagnostics log (Settings → About) and its UI heartbeat, before anything that could hang.
+  await Diagnostics.start((await getApplicationSupportDirectory()).path);
   final session = Session();
   // A tapped reminder, a Mac menu bar channel or a quick action plays its item (it may have left the catalogue
   // since: then nothing happens). With the player already open it switches there, as zapping does: a second player
@@ -245,6 +248,8 @@ class GerdTvApp extends StatelessWidget {
   Widget _app(ThemePrefs prefs) {
     return MaterialApp(
       navigatorKey: session.navigatorKey,
+      // TV: sheets and dialogs open on their obvious choice (it checks TvScope itself).
+      navigatorObservers: [OpeningFocus()],
       // The now-playing bar around every screen (playback continues until Stop or another stream): AppFrame.
       // One-hand use (Settings → Appearance) applies at once on every page: Reach.
       builder: (context, child) => ValueListenableBuilder(
