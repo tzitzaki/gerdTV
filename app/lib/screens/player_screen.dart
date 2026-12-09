@@ -209,7 +209,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// Timeshift: where live is, for the running channel ([_edgeKey]); a new channel starts a new edge.
   LiveEdge _edge = LiveEdge();
   String? _edgeKey;
-  Timer? _shiftTick;
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<Duration>? _bufferSub;
 
@@ -276,10 +275,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
     session.nowPlaying.addListener(_onStopped);
     PlatformBridge.brightness().then((b) {
       if (b != null && mounted) setState(() => _brightness = b);
-    });
-    // The "behind live" label counts up while paused or rewound.
-    _shiftTick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && _shiftable) setState(() {});
     });
   }
 
@@ -648,7 +643,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _backTwice.cancel();
     _bannerTimer?.cancel();
     _digitTimer?.cancel();
-    _shiftTick?.cancel();
     _positionSub?.cancel();
     _bufferSub?.cancel();
     _bufferingSub?.cancel();
@@ -1013,7 +1007,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 : AlignmentDirectional.centerStart,
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: _whereLabel(desktop: desktop),
+              // Only this label (and the timeshift bar, the remote's controls) follows the clock: behind live counts
+              // up while paused or rewound. EverySecond rebuilds just them, not the whole player.
+              child: EverySecond(builder: (_) => _whereLabel(desktop: desktop)),
             ),
           ),
         ),
@@ -1039,7 +1035,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 SizedBox(
                   height: _seekRowHeight,
                   child: _shiftable
-                      ? _timeshiftBar()
+                      ? EverySecond(builder: (_) => _timeshiftBar())
                       : desktop
                       ? const MaterialDesktopSeekBar()
                       : const MaterialSeekBar(),
@@ -1566,7 +1562,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 left: 0,
                                 right: 0,
                                 bottom: 0,
-                                child: _remoteControls(l10n),
+                                child: EverySecond(
+                                  builder: (_) => _remoteControls(l10n),
+                                ),
                               ),
                             if (widget.session.nextUp.value case final next?)
                               Positioned(
