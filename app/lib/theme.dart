@@ -698,9 +698,9 @@ ThemeData gerdTheme(
     brightness: brightness,
     // Nunito everywhere (owner decision: one rounded font, the same on every platform; pubspec.yaml bundles it).
     fontFamily: appFont,
-    // Compact rows and controls on desktop (mouse and keyboard: about 8 px less per row, owner decision), touch size
-    // on phones, tablets and the TV (Android TV is Android: standard, its 10-foot layout needs the size).
-    visualDensity: VisualDensity.adaptivePlatformDensity,
+    // Compact rows and controls on every platform, phones and the TV too (owner decision: as little vertical
+    // scrolling as possible); buttons keep their 48 px tap target on touch screens (materialTapTargetSize).
+    visualDensity: VisualDensity.compact,
     // A clearly visible focus ring for keyboard and remote navigation.
     focusColor: scheme.primary.withValues(alpha: 0.35),
     // Screen changes (docs/DESIGN.md, motion): a short fade, or on phones the iOS-style slide with edge swipe-back.
@@ -711,6 +711,8 @@ ThemeData gerdTheme(
     ),
     listTileTheme: const ListTileThemeData(
       contentPadding: EdgeInsets.symmetric(horizontal: Tokens.space * 2),
+      // Rows hug their text: 4 px above and below instead of Material's 8.
+      minVerticalPadding: Tokens.space / 2,
     ),
     inputDecorationTheme: InputDecorationTheme(
       border: OutlineInputBorder(

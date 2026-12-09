@@ -3,7 +3,8 @@
 // the background (3:1, for focus rings, the now line and selected states); extended: the favourite star on its dark
 // disc (3:1); extended: the text of focused, hovered and selected rows and buttons (4.5:1); extended: one bundled
 // font for every text style, on every platform; extended: white text on every section colour and monogram colour
-// (AA), and a name keeps its monogram colour.
+// (AA), and a name keeps its monogram colour; extended: compact density on every platform.
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/screens/app_logo.dart';
 import 'package:gerdtv/screens/list_modes.dart';
@@ -57,6 +58,21 @@ void main() {
       }.length,
       greaterThan(4),
     );
+  });
+
+  test('compact density on every platform', () {
+    for (final p in TargetPlatform.values) {
+      debugDefaultTargetPlatformOverride = p;
+      try {
+        expect(
+          gerdTheme(Brightness.dark).visualDensity,
+          VisualDensity.compact,
+          reason: '$p',
+        );
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    }
   });
 
   test('one bundled font for every text style', () {

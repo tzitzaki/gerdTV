@@ -20,6 +20,9 @@ import 'search_text.dart';
 
 enum ListMode { compact, list, tiles, largeTiles }
 
+/// The compact list's rows: dense and 4 density steps tighter than Material's, 32 px for one line.
+const listCompactDensity = VisualDensity(horizontal: -2, vertical: -4);
+
 /// The profile setting that holds a section's mode.
 String listModeSetting(ItemKind kind) => 'list_mode_${kind.name}';
 
@@ -374,9 +377,11 @@ class _ItemRowState extends State<ItemRow> with StarPop {
     final tile = ListTile(
       key: Key('item.${item.key}'),
       dense: compact,
+      // Compact: one line per channel, 32 px a row (owner decision: as little scrolling as possible).
+      visualDensity: compact ? listCompactDensity : null,
       leading: Logo(
         url: item.logo,
-        size: compact ? 32 : 48,
+        size: compact ? 24 : 40,
         icon: kindIcon(item.kind),
       ),
       title: highlight == null
@@ -393,28 +398,27 @@ class _ItemRowState extends State<ItemRow> with StarPop {
               mainAxisSize: MainAxisSize.min,
               children: [
                 ?group,
-                if (current != null) ...[
-                  Text(
-                    current.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                // Now and, after a dot, next on one line (a line less per channel), then the progress bar.
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      if (current != null) TextSpan(text: current.title),
+                      if (current != null && next != null)
+                        const TextSpan(text: ' · '),
+                      if (next != null)
+                        TextSpan(text: next.title, style: text.bodySmall),
+                    ],
                   ),
-                  const SizedBox(height: Tokens.space / 2),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (current != null) ...[
+                  const SizedBox(height: 2),
                   LinearProgressIndicator(
                     value: progressOf(current, widget.now),
                     minHeight: 3,
                   ),
                 ],
-                if (next != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: Tokens.space / 2),
-                    child: Text(
-                      next.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.bodySmall,
-                    ),
-                  ),
               ],
             ),
       // State marks only (favourite, watched); the ⋮ keeps its room on desktop so the texts don't move on hover.

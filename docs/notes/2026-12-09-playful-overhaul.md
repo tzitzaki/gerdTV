@@ -21,3 +21,4 @@ Started 10:53.
 ## Progress
 - 2 done 10:56 (Nunito variable, 277 KB; FontWeight moves its axis, measured; static instancing was blocked as running downloaded code, not needed).
 - 3 done 10:59 (Section enum + SectionScope + sectionWash; rail/bar indicator and TV menu in the section colour; monogram palette, all AA).
+- 4 done 11:01 (density compact everywhere, ListTile min padding 4; compact rows 32 px, list rows 60 px with now · next on one line; player list 52 px; settings cards 40 px headers, 4 px gaps).

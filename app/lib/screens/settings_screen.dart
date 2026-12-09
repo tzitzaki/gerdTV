@@ -1161,12 +1161,13 @@ class _SettingsCard extends StatelessWidget {
     final motion = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : Tokens.motion;
+    // Compact (owner decision): 4 px between cards, a 40 px header.
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         Tokens.space,
-        Tokens.space / 2,
+        Tokens.space / 4,
         Tokens.space,
-        Tokens.space / 2,
+        Tokens.space / 4,
       ),
       child: Card(
         margin: EdgeInsets.zero,
@@ -1205,9 +1206,9 @@ class _SettingsCard extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(
                     Tokens.space * 2,
+                    Tokens.space / 2,
                     Tokens.space,
-                    Tokens.space,
-                    Tokens.space,
+                    Tokens.space / 2,
                   ),
                   child: Row(
                     children: [
@@ -1222,8 +1223,8 @@ class _SettingsCard extends StatelessWidget {
                       ?actions,
                       // Keeps the header's height when there's no arrow (search results).
                       SizedBox(
-                        height: 40,
-                        width: onToggle == null ? 0 : 40,
+                        height: 32,
+                        width: onToggle == null ? 0 : 32,
                         child: onToggle == null
                             ? null
                             : AnimatedRotation(

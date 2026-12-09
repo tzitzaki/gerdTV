@@ -2624,13 +2624,16 @@ class _ChannelPanel extends StatefulWidget {
 }
 
 class _ChannelPanelState extends State<_ChannelPanel> {
+  /// A channel row: its name and what's on, two lines with compact density (scroll offset and itemExtent).
+  static const _rowExtent = 52.0;
+
   // Created once (opens at the playing channel), so a rebuild after now/next loads keeps the scroll position.
   late final _scroll = ScrollController(
     initialScrollOffset:
         widget.channels
             .indexWhere((c) => c.key == widget.current.key)
             .clamp(0, 1 << 30) *
-        64.0,
+        _rowExtent,
   );
 
   List<CategoryInfo> _groups = const [];
@@ -2745,7 +2748,7 @@ class _ChannelPanelState extends State<_ChannelPanel> {
         Expanded(
           child: ListView.builder(
             controller: _scroll,
-            itemExtent: 64,
+            itemExtent: _rowExtent,
             itemCount: channels.length,
             itemBuilder: (context, i) {
               final c = channels[i];
