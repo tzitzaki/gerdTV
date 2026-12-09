@@ -19,3 +19,4 @@ Started 08:15.
 - 2 done 08:17 (EverySecond, test extended in live_edge_test).
 - 3 done 08:18 (no widget test can build the player: refactor kept green by the suite and the integration journeys).
 - 4 done 08:20 (timing line in the diagnostics log; measured in the screen-check run at just ready).
+- 5 coded 08:21 (inset was TvScope.overscan via ListTile's SafeArea; verify in the screen check).

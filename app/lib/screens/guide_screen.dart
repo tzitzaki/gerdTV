@@ -102,9 +102,12 @@ class GroupColumn extends StatelessWidget {
   final void Function(CategoryInfo)? onFocus;
   final FocusNode Function(CategoryInfo)? focusNode;
 
+  /// Room for a group name like "AT | Nachrichten" on a TV (160 cut them to about eight letters).
+  static const width = 220.0;
+
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 160,
+    width: width,
     child: ListView(
       children: [
         for (final g in groups)

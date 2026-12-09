@@ -1620,20 +1620,29 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 right:
                                     Tokens.space * 2 +
                                     MediaQuery.paddingOf(context).right,
-                                // TV: the groups beside the channels.
-                                width: tv ? 540 : 360,
-                                child: _ChannelPanel(
-                                  session: widget.session,
-                                  groups: tv,
-                                  channels: _channels,
-                                  current: _current,
-                                  nowNext: _nowNext,
-                                  onPick: (c, list) {
-                                    widget.session.zapList = list;
-                                    setState(() => _panel = false);
-                                    _rootFocus.requestFocus();
-                                    _switchTo(c);
-                                  },
+                                // TV: the groups beside the channels (the channels keep 380).
+                                width: tv ? GroupColumn.width + 380 : 360,
+                                // Positioned clear of the screen's edges already: the rows inside would add the
+                                // screen's padding again (a TV's 48 px overscan per side, through ListTile's SafeArea).
+                                child: MediaQuery.removePadding(
+                                  context: context,
+                                  removeTop: true,
+                                  removeBottom: true,
+                                  removeLeft: true,
+                                  removeRight: true,
+                                  child: _ChannelPanel(
+                                    session: widget.session,
+                                    groups: tv,
+                                    channels: _channels,
+                                    current: _current,
+                                    nowNext: _nowNext,
+                                    onPick: (c, list) {
+                                      widget.session.zapList = list;
+                                      setState(() => _panel = false);
+                                      _rootFocus.requestFocus();
+                                      _switchTo(c);
+                                    },
+                                  ),
                                 ),
                               ),
                             // Below the top bar's height, at the left (the number card is at the right).
