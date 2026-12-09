@@ -78,8 +78,8 @@ class _TitleRowsState extends State<TitleRows> {
           final favs = data[2] as List<ItemInfo>;
           final added = data[3] as List<ItemInfo>;
           if (groups.isEmpty && favs.isEmpty) {
-            return Center(
-              child: Text(session.syncing ? l10n.syncing : l10n.browseEmpty),
+            return EmptyState(
+              session.syncing ? l10n.syncing : l10n.browseEmpty,
             );
           }
           // The fixed rows first, then one per group (built as they come into view).

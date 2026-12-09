@@ -1161,12 +1161,13 @@ class _SettingsCard extends StatelessWidget {
     final motion = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : Tokens.motion;
+    // Compact (owner decision): 4 px between cards, a 40 px header.
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         Tokens.space,
-        Tokens.space / 2,
+        Tokens.space / 4,
         Tokens.space,
-        Tokens.space / 2,
+        Tokens.space / 4,
       ),
       child: Card(
         margin: EdgeInsets.zero,
@@ -1205,9 +1206,9 @@ class _SettingsCard extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(
                     Tokens.space * 2,
+                    Tokens.space / 2,
                     Tokens.space,
-                    Tokens.space,
-                    Tokens.space,
+                    Tokens.space / 2,
                   ),
                   child: Row(
                     children: [
@@ -1222,8 +1223,8 @@ class _SettingsCard extends StatelessWidget {
                       ?actions,
                       // Keeps the header's height when there's no arrow (search results).
                       SizedBox(
-                        height: 40,
-                        width: onToggle == null ? 0 : 40,
+                        height: 32,
+                        width: onToggle == null ? 0 : 32,
                         child: onToggle == null
                             ? null
                             : AnimatedRotation(
@@ -1399,11 +1400,7 @@ class YourWeek extends StatelessWidget {
                 ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  leading: Logo(
-                    url: c.item.logo,
-                    size: 32,
-                    icon: kindIcon(c.item.kind),
-                  ),
+                  leading: Logo.item(c.item, size: 32),
                   title: Text(
                     c.item.name,
                     maxLines: 1,
@@ -1463,7 +1460,8 @@ class _HealthList extends StatelessWidget {
 }
 
 /// Settings → Appearance → Theme (owner decision): light, dark or the system's; the accent from [Tokens.accents];
-/// neutral or accent-tinted surfaces; pure black for OLED screens (dark only). App-wide, applied at once.
+/// the sections' colour preset (SectionPreset); neutral or accent-tinted surfaces; pure black for OLED screens (dark
+/// only). App-wide, applied at once.
 class _ThemeSettings extends StatelessWidget {
   const _ThemeSettings({required this.session});
   final Session session;
@@ -1480,6 +1478,11 @@ class _ThemeSettings extends StatelessWidget {
       l10n.accentTeal,
       l10n.accentGreen,
       l10n.accentGold,
+    ];
+    final presets = [
+      (SectionPreset.playful, l10n.themeSectionsPlayful),
+      (SectionPreset.ocean, l10n.themeSectionsOcean),
+      (SectionPreset.calm, l10n.themeSectionsCalm),
     ];
     return ValueListenableBuilder<ThemePrefs>(
       valueListenable: session.theme,
@@ -1546,6 +1549,39 @@ class _ThemeSettings extends StatelessWidget {
                     selected: t.accent == i,
                     onTap: () => session.setTheme(t.copyWith(accent: i)),
                   ),
+              ],
+            ),
+          ),
+          // The sections' colours: the same TvChoice as the mode above (a list on the TV, segments elsewhere).
+          TvChoice<SectionPreset>(
+            title: l10n.themeSections,
+            value: t.sections,
+            options: [for (final (p, name) in presets) (p, name, '')],
+            onChanged: (p) => session.setTheme(t.copyWith(sections: p)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ListTile(
+                  title: Text(
+                    l10n.themeSections,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Tokens.space * 2,
+                  ),
+                  child: SegmentedButton<SectionPreset>(
+                    key: const Key('settings.sections'),
+                    segments: [
+                      for (final (p, name) in presets)
+                        ButtonSegment(value: p, label: Text(name)),
+                    ],
+                    selected: {t.sections},
+                    onSelectionChanged: (p) =>
+                        session.setTheme(t.copyWith(sections: p.first)),
+                  ),
+                ),
               ],
             ),
           ),

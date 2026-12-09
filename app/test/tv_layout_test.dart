@@ -6,7 +6,8 @@
 // a row per group) and its rows show favourites; a running stream heads
 // the menu and Home's Jump in as Now playing (the bar under the app is out of the remote's reach); every sheet slides
 // in from the right on a TV and stays a bottom sheet elsewhere; the spot's cross-fade takes a quick back and forth. Before, the TV had the desktop's layout.
-// Extended: phones and desktop start on Home too, with its rows but without the TV's Jump in and focused name;
+// Extended: phones and desktop start on Home too, with its rows, Jump in (a hub everywhere: TV, the guide, Movies,
+// Series, Surprise me) and Recently added, but without the TV's focused name;
 // the guide's on-now rows show where they have something (tonight's only before 20:15), and load again after a sync.
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -453,7 +454,7 @@ void main() {
     ('phone', const Size(390, 844)),
     ('desktop', const Size(1280, 800)),
   ]) {
-    testWidgets('$form: starts on Home with its rows, without Jump in', (
+    testWidgets('$form: starts on Home with its rows and Jump in', (
       tester,
     ) async {
       final session = await pump(tester, tv: false, size: size);
@@ -477,7 +478,25 @@ void main() {
       expect(find.byKey(const Key('home.greeting')), findsOneWidget);
       expect(find.text('Favourite channels'), findsOneWidget);
       expect(find.text('Item live:1'), findsOneWidget);
-      expect(find.byKey(const Key('home.jump.tv')), findsNothing);
+      // Jump in leads the hub (swiped along on a phone), Recently added closes it.
+      expect(find.byKey(const Key('home.jump.tv')), findsOneWidget);
+      for (final key in [
+        'home.jump.guide',
+        'home.jump.movies',
+        'home.jump.series',
+        'home.surprise',
+      ]) {
+        await tester.dragUntilVisible(
+          find.byKey(Key(key)),
+          find.byKey(const Key('home.jump.tv')),
+          const Offset(-150, 0),
+        );
+      }
+      await tester.dragUntilVisible(
+        find.byKey(const Key('home.added')),
+        find.byKey(const Key('home')),
+        const Offset(0, -300),
+      );
       expect(find.byType(SpotBackdrop), findsNothing);
       // A sync, a guide refresh or another profile (a new generation): the rows load again.
       final calls = lib.onNowCalls;

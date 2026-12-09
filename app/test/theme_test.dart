@@ -1,7 +1,11 @@
 // New, because nothing owned the theme's contrast (owner decision: every accent, both brightnesses, neutral or tinted
 // surfaces, pure black): text on surfaces and on the accent stays at WCAG AA (4.5:1), and the accent stands out from
 // the background (3:1, for focus rings, the now line and selected states); extended: the favourite star on its dark
-// disc (3:1); extended: the text of focused, hovered and selected rows and buttons (4.5:1).
+// disc (3:1); extended: the text of focused, hovered and selected rows and buttons (4.5:1); extended: one bundled
+// font for every text style, on every platform; extended: white text on every section colour and monogram colour
+// (AA) in every section preset, and a name keeps its monogram colour; extended: compact density on every platform; extended: Lively motion (a list's first items come in staggered, later ones
+// and everything with reduced motion at once; an empty state's icon in the section's colour, from the picked preset).
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/screens/app_logo.dart';
 import 'package:gerdtv/screens/list_modes.dart';
@@ -11,6 +15,88 @@ import 'package:material_ui/material_ui.dart';
 import 'support/contrast.dart';
 
 void main() {
+  test('white text reads on every section and monogram colour', () {
+    for (final c in [
+      for (final preset in SectionPreset.values)
+        for (final g in preset.gradients.values) ...g,
+      ...monogramPalette,
+    ]) {
+      expect(
+        contrast(Colors.white, c),
+        greaterThanOrEqualTo(4.5),
+        reason: '$c',
+      );
+    }
+    // Text on a section's wash (the top of its page, the TV menu's shown section) keeps AA in both themes.
+    for (final b in Brightness.values) {
+      final scheme = gerdScheme(b, const ThemePrefs());
+      for (final (sec, g) in [
+        for (final preset in SectionPreset.values)
+          for (final e in preset.gradients.entries) (e.key, e.value),
+      ]) {
+        final washed = Color.alphaBlend(
+          g.first.withValues(alpha: sectionWashAlpha),
+          scheme.surface,
+        );
+        expect(
+          contrast(scheme.onSurface, washed),
+          greaterThanOrEqualTo(4.5),
+          reason: '$b $sec',
+        );
+      }
+    }
+    // Stable per name (not String.hashCode), and names spread over the palette.
+    expect(monogramColour('Das Erste'), monogramColour('Das Erste'));
+    expect(
+      {
+        for (final n in [
+          'ARD',
+          'ZDF',
+          'RTL',
+          'SAT.1',
+          'ProSieben',
+          'VOX',
+          'arte',
+          '3sat',
+        ])
+          monogramColour(n),
+      }.length,
+      greaterThan(4),
+    );
+  });
+
+  test('compact density on every platform', () {
+    for (final p in TargetPlatform.values) {
+      debugDefaultTargetPlatformOverride = p;
+      try {
+        expect(
+          gerdTheme(Brightness.dark).visualDensity,
+          VisualDensity.compact,
+          reason: '$p',
+        );
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    }
+  });
+
+  test('one bundled font for every text style', () {
+    for (final b in Brightness.values) {
+      final t = gerdTheme(b).textTheme;
+      for (final style in [
+        t.displayLarge,
+        t.titleLarge,
+        t.titleMedium,
+        t.bodyMedium,
+        t.bodySmall,
+        t.labelLarge,
+        t.labelSmall,
+      ]) {
+        expect(style?.fontFamily, appFont);
+      }
+    }
+  });
+
   test('every accent keeps AA contrast in every variant', () {
     for (var accent = 0; accent < Tokens.accents.length; accent++) {
       for (final brightness in Brightness.values) {
@@ -114,6 +200,79 @@ void main() {
     expect(
       gerdScheme(Brightness.light, const ThemePrefs(black: true)).surface,
       isNot(Colors.black),
+    );
+  });
+
+  testWidgets('lively motion: staggered entrance, still with reduced motion', (
+    tester,
+  ) async {
+    double? opacity() {
+      final fade = find.descendant(
+        of: find.byType(Entrance),
+        matching: find.byType(FadeTransition),
+      );
+      return fade.evaluate().isEmpty
+          ? null
+          : tester.widget<FadeTransition>(fade).opacity.value;
+    }
+
+    Future<void> show(int index, {bool still = false}) => tester.pumpWidget(
+      MediaQuery(
+        data: MediaQueryData(disableAnimations: still),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Entrance(
+            key: UniqueKey(),
+            index: index,
+            child: const Text('item'),
+          ),
+        ),
+      ),
+    );
+
+    // The third item waits for the two before it, then fades in fully.
+    await show(2);
+    expect(opacity(), 0);
+    await tester.pump(Entrance.gap * 2);
+    expect(opacity(), 0);
+    await tester.pump(Entrance.run);
+    expect(opacity(), 1);
+    // Past the first screenful, and with reduced motion: no animation at all.
+    await show(Entrance.staggered);
+    expect(opacity(), isNull);
+    await show(0, still: true);
+    expect(opacity(), isNull);
+    // An empty state's icon takes its section's colour.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SectionScope(
+          section: Section.movies,
+          child: const EmptyState('Nothing here'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Icon>(find.byType(Icon)).color,
+      SectionPreset.playful.gradients[Section.movies]!.first,
+    );
+    // Another preset (Settings → Appearance) recolours it through the theme.
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: gerdTheme(
+          Brightness.dark,
+          const ThemePrefs(sections: SectionPreset.ocean),
+        ),
+        home: SectionScope(
+          section: Section.movies,
+          child: const EmptyState('Nothing here'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Icon>(find.byType(Icon)).color,
+      SectionPreset.ocean.gradients[Section.movies]!.first,
     );
   });
 }

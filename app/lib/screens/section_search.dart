@@ -540,10 +540,7 @@ class _SectionSearchState extends State<SectionSearch> {
         ),
         if (nothing)
           SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(Tokens.space * 3),
-              child: Center(child: Text(l10n.searchNoResults(q))),
-            ),
+            child: EmptyState(l10n.searchNoResults(q), icon: Icons.search_off),
           ),
       ],
       trailing: [

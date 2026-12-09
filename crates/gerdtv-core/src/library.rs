@@ -233,6 +233,7 @@ pub const SYNCED_APP_SETTINGS: &[&str] = &[
     "theme_accent",
     "theme_black",
     "theme_mode",
+    "theme_sections",
     "theme_tinted",
 ];
 

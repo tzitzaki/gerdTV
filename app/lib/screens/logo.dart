@@ -1,14 +1,40 @@
 // A channel logo or poster from the core's disk cache (gerdtv_core::logos): downloaded once, then read from disk.
-// Until the file is there (or when the URL fails) the kind's icon shows, so rows never jump; the picture then fades
-// in (Tokens.motion; at once with reduced motion, or when the file was decoded before).
+// Until the file is there (or when there is none, or the URL fails) a placeholder shows, so rows never jump; the picture
+// then fades in (Tokens.motion; at once with reduced motion, or when the file was decoded before). The placeholder of a
+// named item ([Logo.item]) is its monogram: initials on the name's colour (monogramColour), or for a poster the title on
+// a gradient in that colour; otherwise the kind's icon.
 // [fill]: posters fill their whole box, edge to edge (cropped, BoxFit.cover); logos sit whole inside a square.
 
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../src/rust/api/library.dart' show ItemInfo;
 import '../src/rust/api/logos.dart';
 import '../theme.dart';
+import 'list_modes.dart' show kindIcon;
+
+/// A channel's initials for its monogram: without a country prefix ("DE | ", "[UK] ") or quality tags (HD, 4K…), an
+/// acronym ("ZDF", "3SAT") whole, else the first letters of up to two words ("Das Erste" → "DE").
+String monogram(String name) {
+  final words = name
+      .replaceFirst(RegExp(r'^[\s|\[(]*[A-Z]{2}\s*[|:\])-]+\s*'), '')
+      .split(RegExp(r'[\s|:\-_]+'))
+      .where(
+        (w) =>
+            w.isNotEmpty &&
+            !RegExp(
+              r'^(F|U)?HD\+?$|^4K$|^SD$|^HEVC$|^H\.?26[45]$|^RAW$',
+              caseSensitive: false,
+            ).hasMatch(w),
+      )
+      .toList();
+  if (words.isEmpty) return '?'; // an empty name, or tags only
+  final first = words.first;
+  final acronym = first.length <= 4 && first == first.toUpperCase();
+  if (words.length == 1 && acronym) return first;
+  return words.take(2).map((w) => w.characters.first.toUpperCase()).join();
+}
 
 class Logo extends StatelessWidget {
   const Logo({
@@ -17,8 +43,18 @@ class Logo extends StatelessWidget {
     required this.size,
     required this.icon,
     this.fill = false,
-  });
+  }) : name = null;
+
+  /// An item's picture (logo or poster) with its monogram as the placeholder.
+  Logo.item(ItemInfo item, {super.key, required this.size, this.fill = false})
+    : url = item.logo,
+      icon = kindIcon(item.kind),
+      name = item.name;
+
   final String url;
+
+  /// The item's name, for the monogram placeholder; without one, the [icon] shows.
+  final String? name;
 
   /// The square's side; with [fill], the width the picture is decoded at (the box itself comes from the parent).
   final double size;
@@ -33,7 +69,7 @@ class Logo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fallback = Icon(icon, size: (fill ? 48.0 : size) * 0.6);
+    final fallback = _placeholder(context);
     Widget box(Widget child) => fill
         ? SizedBox.expand(child: child)
         : SizedBox.square(dimension: size, child: child);
@@ -60,6 +96,42 @@ class Logo extends StatelessWidget {
                   ),
           );
         },
+      ),
+    );
+  }
+
+  /// The monogram: initials on the name's colour, a rounded square for a logo, a gradient filling the box for a
+  /// poster. A poster shows initials too, not the title: its caption already sits beneath it.
+  Widget _placeholder(BuildContext context) {
+    final name = this.name;
+    if (name == null) return Icon(icon, size: (fill ? 48.0 : size) * 0.6);
+    final colour = monogramColour(name);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: fill ? null : colour,
+        gradient: fill
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [colour, Color.lerp(colour, Colors.black, 0.45)!],
+              )
+            : null,
+        borderRadius: fill ? null : BorderRadius.circular(size / 4),
+      ),
+      child: FractionallySizedBox(
+        // Scaled down to fit, never past the box (three letters at 24 px); a poster's initials take half its width.
+        widthFactor: fill ? 0.5 : 0.75,
+        heightFactor: fill ? 0.5 : 0.75,
+        child: FittedBox(
+          child: Text(
+            monogram(name),
+            // White on every monogram colour reads at AA (theme_test.dart); the poster's darker end only adds to that.
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
       ),
     );
   }

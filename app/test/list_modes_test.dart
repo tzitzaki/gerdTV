@@ -4,7 +4,8 @@
 // short OK opens. Extended: a star pops in once when its item becomes a favourite where it is shown, never when a
 // favourite scrolls or opens into view, and not with reduced motion; a picture is decoded at the size it shows at
 // (device pixels), not the file's (providers ship 1000 px logos); a row of posters drags with the mouse too (desktop
-// has no touch to swipe it).
+// has no touch to swipe it); extended: rows hug their content (compact 32 px, list 60 px); extended: a channel without
+// a logo shows its monogram (clean initials on its name's colour).
 import 'dart:convert';
 import 'dart:io';
 
@@ -78,6 +79,7 @@ void main() {
         addTearDown(tester.view.reset);
         await tester.pumpWidget(
           MaterialApp(
+            theme: gerdTheme(Brightness.dark), // the app's density and paddings
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             home: Scaffold(
               body: ItemsView(
@@ -99,15 +101,24 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.text('News at eight'),
+          find.textContaining('News at eight', findRichText: true),
           showsNow ? findsOneWidget : findsNothing,
         );
+        // Rows hug their content (owner decision: as little scrolling as possible): compact is one 32 px line, the
+        // list's row (now and next on one line, the bar) within 60 px.
+        if (mode == ListMode.compact || mode == ListMode.list) {
+          final h = tester.getSize(find.byKey(const Key('item.live:1'))).height;
+          expect(h, lessThanOrEqualTo(mode == ListMode.compact ? 32 : 60));
+        }
         if (mode == ListMode.list) {
           final bar = tester.widget<LinearProgressIndicator>(
             find.byType(LinearProgressIndicator),
           );
           expect(bar.value, closeTo(0.5, 0.01));
-          expect(find.text('Late film'), findsOneWidget);
+          expect(
+            find.textContaining('Late film', findRichText: true),
+            findsOneWidget,
+          );
         }
       });
     }
@@ -299,6 +310,43 @@ void main() {
     final logo = tester.widget<Logo>(find.byType(Logo));
     final image = tester.widget<Image>(find.byType(Image)).image;
     expect((image as ResizeImage).width, (logo.size * 2).round());
+  });
+
+  testWidgets('without a logo, a channel shows its monogram', (tester) async {
+    // Initials without the country prefix and quality tags; an acronym whole.
+    for (final (name, want) in [
+      ('DE | Das Erste HD', 'DE'),
+      ('[UK] Sky Sport 1 FHD', 'SS'),
+      ('ZDF', 'ZDF'),
+      ('arte 4K', 'A'),
+      ('', '?'),
+    ]) {
+      expect(monogram(name), want, reason: name);
+    }
+    // A row without a logo URL: the initials on the name's colour, not the kind's grey icon.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Logo.item(
+          const ItemInfo(
+            key: 'live:1',
+            kind: ItemKind.live,
+            name: 'DE: Das Erste',
+            category: 'g',
+            logo: '',
+            archiveDays: 0,
+            group: '',
+          ),
+          size: 40,
+        ),
+      ),
+    );
+    expect(find.text('DE'), findsOneWidget);
+    expect(find.byType(Icon), findsNothing);
+    final box = tester.widget<DecoratedBox>(find.byType(DecoratedBox).first);
+    expect(
+      (box.decoration as BoxDecoration).color,
+      monogramColour('DE: Das Erste'),
+    );
   });
 
   test('sort options per list', () {

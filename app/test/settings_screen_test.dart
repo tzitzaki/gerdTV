@@ -5,7 +5,7 @@
 // change; extended: Web player shows without a paired host, saying what it needs; every category's entries sit in
 // cards; extended: the focused row has the focus ring (FocusFrame); extended: Your week draws a bar per day (today
 // last, the longest full height) with the top channels, and a hint when nothing was watched; its days are local
-// calendar days.
+// calendar days; extended: the sections' colour preset is stored app-wide (Appearance).
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -425,10 +425,15 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pumpAndSettle();
       }
-      // Focus alone shows Appearance: Theme and Logo as rows with their values, both cards open, no radio list.
+      // Focus alone shows Appearance: Theme, Section colours and Logo as rows with their values, the cards open, no
+      // radio list (Logo below the fold).
       expect(focusIn(find.byKey(const Key('settings.cat.appearance'))), isTrue);
       expect(find.byType(TvChoice<ThemeMode>), findsOneWidget);
-      expect(find.byType(TvChoice<AppLogo>), findsOneWidget);
+      expect(find.byType(TvChoice<SectionPreset>), findsOneWidget);
+      expect(
+        find.byType(TvChoice<AppLogo>, skipOffstage: false),
+        findsOneWidget,
+      );
       expect(find.byType(SegmentedButton<ThemeMode>), findsNothing);
       expect(find.byKey(const Key('settings.logo.signal')), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
@@ -597,6 +602,11 @@ void main() {
         expect(session.theme.value.mode, ThemeMode.light);
         expect(core.appSettings[Session.settingThemeAccent], '4');
         expect(core.appSettings[Session.settingThemeMode], 'light');
+        // The sections' colour preset: stored (the theme carries it, theme_test.dart).
+        await tester.tap(find.text('Ocean'));
+        await tester.pump();
+        expect(session.theme.value.sections, SectionPreset.ocean);
+        expect(core.appSettings[Session.settingThemeSections], 'ocean');
         // Pure black is for the dark theme only.
         final black = tester.widget<SwitchListTile>(
           find.byKey(const Key('settings.black')),
@@ -618,10 +628,14 @@ void main() {
           ThemePrefs.parse(mode: 'light', accent: '4', tinted: 'true').tinted,
           isTrue,
         );
-        final odd = ThemePrefs.parse(mode: 'neon', accent: '99');
+        final odd = ThemePrefs.parse(
+          mode: 'neon',
+          accent: '99',
+          sections: 'disco',
+        );
         expect(
-          (odd.mode, odd.accent),
-          (ThemeMode.dark, Tokens.accents.length - 1),
+          (odd.mode, odd.accent, odd.sections),
+          (ThemeMode.dark, Tokens.accents.length - 1, SectionPreset.playful),
         );
       },
     );

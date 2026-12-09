@@ -35,6 +35,16 @@ import 'tv_menu.dart';
 /// A section of the navigation (the guide is TV's switch beside its search field).
 enum ShellPage { home, tv, movies, series, premiumize, settings }
 
+/// A page's colours (theme.dart Section); the TV page in guide view is the guide's. Also Home's Jump in tiles.
+Section sectionOf(ShellPage p, {required bool guide}) => switch (p) {
+  ShellPage.home => Section.home,
+  ShellPage.tv => guide ? Section.guide : Section.tv,
+  ShellPage.movies => Section.movies,
+  ShellPage.series => Section.series,
+  ShellPage.premiumize => Section.premiumize,
+  ShellPage.settings => Section.settings,
+};
+
 /// How long "Press Back again to exit" waits for the second Back (Android).
 const exitBackWindow = Duration(seconds: 2);
 
@@ -78,6 +88,9 @@ class _ShellState extends State<Shell> {
 
   /// The guide is shown: TV switched to it (on every platform: owner decision).
   bool get _showsGuide => _page == ShellPage.tv && _guide;
+
+  /// The section shown, for its colours (theme.dart Section): the TV page in guide view is the guide's.
+  Section get _colours => sectionOf(_page, guide: _showsGuide);
 
   /// The search of the section shown (Settings has its own, Home and Premiumize none).
   SearchSection? get _section => switch (_page) {
@@ -533,26 +546,28 @@ class _ShellState extends State<Shell> {
     final page = switch (_page) {
       ShellPage.home => HomeScreen(
         session: s,
-        // Jump in: the sections Home leads to, each going there as the menu would.
+        // Jump in: the sections Home leads to, each going there as the menu would; TV's list and its guide apart.
         jumps: [
           for (final (i, p) in pages.indexed)
-            if (p == ShellPage.tv ||
-                p == ShellPage.movies ||
-                p == ShellPage.series)
-              (
-                icon: destinations[i].$1,
-                label: destinations[i].$2,
-                key: Key('home.jump.${p.name}'),
-                // On TV straight into the section, as OK on the menu does (after go's menu focus, a frame later).
-                onTap: () {
-                  go(i);
-                  if (_tv) {
-                    WidgetsBinding.instance.addPostFrameCallback(
-                      (_) => _enterSection(),
-                    );
-                  }
-                },
-              ),
+            for (final guide in [false, true])
+              if (p == ShellPage.tv ||
+                  (!guide && (p == ShellPage.movies || p == ShellPage.series)))
+                (
+                  icon: guide ? Icons.calendar_view_week : destinations[i].$1,
+                  label: guide ? l10n.navGuide : destinations[i].$2,
+                  key: Key('home.jump.${guide ? 'guide' : p.name}'),
+                  section: sectionOf(p, guide: guide),
+                  // On TV straight into the section, as OK on the menu does (after go's menu focus, a frame later).
+                  onTap: () {
+                    if (p == ShellPage.tv) _showGuide(guide);
+                    go(i);
+                    if (_tv) {
+                      WidgetsBinding.instance.addPostFrameCallback(
+                        (_) => _enterSection(),
+                      );
+                    }
+                  },
+                ),
         ],
       ),
       ShellPage.tv =>
@@ -597,95 +612,115 @@ class _ShellState extends State<Shell> {
         ),
       ],
     );
+    // The section's colour washes down from the top (about a third of the height), so each section has its own
+    // mood; the text above it keeps AA (theme_test.dart, sectionWash).
+    final washed = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: sectionWash(sectionColour(context, _colours)),
+      ),
+      child: body,
+    );
     // Typing in a section searches it; `/` and Ctrl/Cmd+F focus its field (in Settings: the settings search).
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _back();
-      },
-      child: TypeToSearch(
-        focus: section == null ? _settingsFocus : _focus[section]!,
-        field: section == null ? null : _queries[section],
-        child: LayoutBuilder(
-          builder: (context, c) {
-            if (_tv && nav) {
-              return _tvScaffold(
-                body,
-                pages: pages,
-                destinations: destinations,
-                index: index,
-                go: go,
-              );
-            }
-            if (c.maxWidth >= Tokens.wideLayout) {
+    // SectionScope: everything in the shell (the menu too) knows the section's colour.
+    return SectionScope(
+      section: _colours,
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _back();
+        },
+        child: TypeToSearch(
+          focus: section == null ? _settingsFocus : _focus[section]!,
+          field: section == null ? null : _queries[section],
+          child: LayoutBuilder(
+            builder: (context, c) {
+              if (_tv && nav) {
+                return _tvScaffold(
+                  washed,
+                  pages: pages,
+                  destinations: destinations,
+                  index: index,
+                  go: go,
+                );
+              }
+              if (c.maxWidth >= Tokens.wideLayout) {
+                return Scaffold(
+                  body: SafeArea(
+                    child: Row(
+                      children: [
+                        if (nav) ...[
+                          Focus(
+                            focusNode: _menuFocus,
+                            child: NavigationRail(
+                              selectedIndex: index,
+                              labelType: NavigationRailLabelType.all,
+                              leading: ListenableBuilder(
+                                listenable: s,
+                                builder: (context, _) => Padding(
+                                  padding: const EdgeInsets.only(
+                                    bottom: Tokens.space,
+                                  ),
+                                  child: AppLogoMark(logo: s.logo, size: 40),
+                                ),
+                              ),
+                              onDestinationSelected: go,
+                              // The shown section's colour, with a white icon (AA on every section colour).
+                              indicatorColor: sectionColour(context, _colours),
+                              destinations: [
+                                for (final d in destinations)
+                                  NavigationRailDestination(
+                                    icon: Icon(d.$1),
+                                    selectedIcon: Icon(
+                                      d.$1,
+                                      color: Colors.white,
+                                    ),
+                                    label: Text(d.$2),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const VerticalDivider(width: 1),
+                        ],
+                        Expanded(child: washed),
+                      ],
+                    ),
+                  ),
+                );
+              }
+              // Phones: a horizontal fling moves to the neighbouring section (owner decision), except on the guide,
+              // where a horizontal drag scrolls time.
               return Scaffold(
                 body: SafeArea(
-                  child: Row(
-                    children: [
-                      if (nav) ...[
-                        Focus(
-                          focusNode: _menuFocus,
-                          child: NavigationRail(
-                            selectedIndex: index,
-                            labelType: NavigationRailLabelType.all,
-                            leading: ListenableBuilder(
-                              listenable: s,
-                              builder: (context, _) => Padding(
-                                padding: const EdgeInsets.only(
-                                  bottom: Tokens.space,
-                                ),
-                                child: AppLogoMark(logo: s.logo, size: 40),
-                              ),
-                            ),
-                            onDestinationSelected: go,
-                            destinations: [
-                              for (final d in destinations)
-                                NavigationRailDestination(
-                                  icon: Icon(d.$1),
-                                  label: Text(d.$2),
-                                ),
-                            ],
-                          ),
-                        ),
-                        const VerticalDivider(width: 1),
-                      ],
-                      Expanded(child: body),
-                    ],
+                  child: SectionSwipe(
+                    enabled: section != SearchSection.guide,
+                    onPrevious: index > 0 ? () => go(index - 1) : null,
+                    onNext: index < destinations.length - 1
+                        ? () => go(index + 1)
+                        : null,
+                    child: washed,
                   ),
                 ),
+                bottomNavigationBar: nav
+                    ? Focus(
+                        focusNode: _menuFocus,
+                        child: NavigationBar(
+                          selectedIndex: index,
+                          onDestinationSelected: go,
+                          indicatorColor: sectionColour(context, _colours),
+                          destinations: [
+                            for (final d in destinations)
+                              NavigationDestination(
+                                icon: Icon(d.$1),
+                                selectedIcon: Icon(d.$1, color: Colors.white),
+                                label: d.$2,
+                              ),
+                          ],
+                        ),
+                      )
+                    : null,
               );
-            }
-            // Phones: a horizontal fling moves to the neighbouring section (owner decision), except on the guide,
-            // where a horizontal drag scrolls time.
-            return Scaffold(
-              body: SafeArea(
-                child: SectionSwipe(
-                  enabled: section != SearchSection.guide,
-                  onPrevious: index > 0 ? () => go(index - 1) : null,
-                  onNext: index < destinations.length - 1
-                      ? () => go(index + 1)
-                      : null,
-                  child: body,
-                ),
-              ),
-              bottomNavigationBar: nav
-                  ? Focus(
-                      focusNode: _menuFocus,
-                      child: NavigationBar(
-                        selectedIndex: index,
-                        onDestinationSelected: go,
-                        destinations: [
-                          for (final d in destinations)
-                            NavigationDestination(
-                              icon: Icon(d.$1),
-                              label: d.$2,
-                            ),
-                        ],
-                      ),
-                    )
-                  : null,
-            );
-          },
+            },
+          ),
         ),
       ),
     );

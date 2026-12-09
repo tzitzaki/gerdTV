@@ -1,6 +1,7 @@
 // The Licences screen lists more than the Dart packages Flutter registers itself: every Rust crate bundled in the
 // core (assets/licences/rust.txt, written and checked by scripts/licences.sh) and the native libmpv/FFmpeg builds
-// per platform (assets/licences/native.txt, by hand from docs/ARCHITECTURE.md "Native libraries").
+// per platform (assets/licences/native.txt, by hand from docs/ARCHITECTURE.md "Native libraries"), and the bundled
+// font (assets/fonts/OFL.txt).
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +18,9 @@ void registerBundledLicences() {
         lines.first,
       ], lines.skip(1).join('\n').trim());
     }
+    yield LicenseEntryWithLineBreaks([
+      'Nunito (font)',
+    ], await rootBundle.loadString('assets/fonts/OFL.txt'));
     // One "name version licence" line per crate (the licence is an SPDX expression and may have spaces).
     final rust = await rootBundle.loadString('assets/licences/rust.txt');
     for (final line in rust.split('\n').where((l) => l.trim().isNotEmpty)) {

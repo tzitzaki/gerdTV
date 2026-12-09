@@ -212,7 +212,10 @@ class _BrowseScreenState extends State<BrowseScreen> {
           future: groups,
           builder: (context, snap) {
             if (snap.hasError) {
-              return _Message(l10n.syncFailed('${snap.error}'));
+              return EmptyState(
+                l10n.syncFailed('${snap.error}'),
+                icon: Icons.cloud_off,
+              );
             }
             final list = snap.data;
             if (list == null) {
@@ -221,7 +224,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
               );
             }
             if (list.isEmpty) {
-              return _Message(
+              return EmptyState(
                 session.syncing ? l10n.syncing : l10n.browseEmpty,
               );
             }
@@ -441,10 +444,9 @@ class ContinueRow extends StatelessWidget {
                             children: [
                               Expanded(
                                 child: LayoutBuilder(
-                                  builder: (context, c) => Logo(
-                                    url: r.item.logo,
+                                  builder: (context, c) => Logo.item(
+                                    r.item,
                                     size: c.maxWidth,
-                                    icon: kindIcon(r.item.kind),
                                     fill: true,
                                   ),
                                 ),
@@ -898,7 +900,10 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
               builder: (context, snap) {
                 if (snap.hasError) {
                   return SliverFillRemaining(
-                    child: _Message(l10n.syncFailed('${snap.error}')),
+                    child: EmptyState(
+                      l10n.syncFailed('${snap.error}'),
+                      icon: Icons.cloud_off,
+                    ),
                   );
                 }
                 final eps = snap.data;
@@ -910,7 +915,7 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
                 }
                 if (eps.isEmpty) {
                   return SliverFillRemaining(
-                    child: _Message(l10n.episodesEmpty),
+                    child: EmptyState(l10n.episodesEmpty),
                   );
                 }
                 return SliverList.builder(
@@ -1029,29 +1034,11 @@ class _Backdrop extends StatelessWidget {
             borderRadius: BorderRadius.circular(Tokens.radius / 2),
             child: Hero(
               tag: 'poster:${item.key}',
-              child: Logo(
-                url: item.logo,
-                size: 100,
-                icon: kindIcon(item.kind),
-                fill: true,
-              ),
+              child: Logo.item(item, size: 100, fill: true),
             ),
           ),
         ),
       ],
     );
   }
-}
-
-class _Message extends StatelessWidget {
-  const _Message(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(Tokens.space * 3),
-      child: Text(text, textAlign: TextAlign.center),
-    ),
-  );
 }

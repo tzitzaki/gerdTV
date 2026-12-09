@@ -480,7 +480,8 @@ class Session extends ChangeNotifier {
   static const settingThemeMode = 'theme_mode',
       settingThemeAccent = 'theme_accent',
       settingThemeTinted = 'theme_tinted',
-      settingThemeBlack = 'theme_black';
+      settingThemeBlack = 'theme_black',
+      settingThemeSections = 'theme_sections';
 
   /// Stores and applies a new look at once.
   Future<void> setTheme(ThemePrefs t) async {
@@ -489,6 +490,7 @@ class Session extends ChangeNotifier {
     setAppSetting(dir: dir, key: settingThemeAccent, value: '${t.accent}');
     setAppSetting(dir: dir, key: settingThemeTinted, value: '${t.tinted}');
     setAppSetting(dir: dir, key: settingThemeBlack, value: '${t.black}');
+    setAppSetting(dir: dir, key: settingThemeSections, value: t.sections.name);
     theme.value = t;
   }
 
@@ -606,6 +608,7 @@ class Session extends ChangeNotifier {
       accent: appSetting(dir: dir, key: settingThemeAccent),
       tinted: appSetting(dir: dir, key: settingThemeTinted),
       black: appSetting(dir: dir, key: settingThemeBlack),
+      sections: appSetting(dir: dir, key: settingThemeSections),
     );
     overlayTranslucency.value = parseOverlayTranslucency(
       appSetting(dir: dir, key: settingOverlayTranslucency),
@@ -651,7 +654,7 @@ class Session extends ChangeNotifier {
     unawaited(
       devices.init(),
     ); // remembered devices, a pairing link from the camera
-    updater.startAuto(); // release builds: a check in 30 s, then every 12 h
+    updater.startAuto(); // release builds: a check in 5 s, then hourly and on resume
   }
 
   /// Self-heal at start: profiles of one provider account under several ids (made before a sync matched accounts)
@@ -1835,6 +1838,7 @@ class Session extends ChangeNotifier {
     _menuBarTimer?.cancel();
     _pipTimer?.cancel();
     sleepTimer.cancel();
+    updater.dispose();
     for (final s in _floatSubs ?? const <StreamSubscription<Object?>>[]) {
       unawaited(s.cancel());
     }

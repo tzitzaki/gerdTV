@@ -473,7 +473,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (last != null) _switchTo(last);
   }
 
+  /// Every channel change in the open player (Up/Down, skip, the channel list, digits, last channel) passes here.
   Future<void> _switchTo(ItemInfo channel) async {
+    // A light tick per zap on phones (owner decision; as a favourite's toggle); a no-op without a vibrator.
+    unawaited(HapticFeedback.selectionClick());
     await widget.session.play(channel);
     await _showBanner();
   }
@@ -1158,7 +1161,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         : null;
     return Row(
       children: [
-        Logo(url: _current.logo, size: 32, icon: kindIcon(_current.kind)),
+        Logo.item(_current, size: 32),
         const SizedBox(width: Tokens.space),
         Expanded(
           child: Column(
@@ -2271,7 +2274,7 @@ class DigitsPreview extends StatelessWidget {
               key: const Key('player.number.channel'),
               mainAxisSize: MainAxisSize.min,
               children: [
-                Logo(url: c.logo, size: 32, icon: Icons.tv),
+                Logo.item(c, size: 32),
                 const SizedBox(width: Tokens.space),
                 Flexible(
                   child: Text(
@@ -2624,13 +2627,17 @@ class _ChannelPanel extends StatefulWidget {
 }
 
 class _ChannelPanelState extends State<_ChannelPanel> {
+  /// A channel row: its name and what's on, two lines with compact density (scroll offset and itemExtent), grown
+  /// with the system's text size so larger text isn't cut off.
+  double get _rowExtent => MediaQuery.textScalerOf(context).scale(52);
+
   // Created once (opens at the playing channel), so a rebuild after now/next loads keeps the scroll position.
   late final _scroll = ScrollController(
     initialScrollOffset:
         widget.channels
             .indexWhere((c) => c.key == widget.current.key)
             .clamp(0, 1 << 30) *
-        64.0,
+        _rowExtent,
   );
 
   List<CategoryInfo> _groups = const [];
@@ -2745,7 +2752,7 @@ class _ChannelPanelState extends State<_ChannelPanel> {
         Expanded(
           child: ListView.builder(
             controller: _scroll,
-            itemExtent: 64,
+            itemExtent: _rowExtent,
             itemCount: channels.length,
             itemBuilder: (context, i) {
               final c = channels[i];

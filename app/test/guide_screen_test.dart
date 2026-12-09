@@ -5,7 +5,8 @@
 // its fill in every theme; extended: a focused cell shows its ring (3:1 to the fill) and no tint; extended: the
 // player's guide overlay (TV) opens on the playing channel's running programme with its details above the grid, and
 // the groups are one step Left; extended: Surprise me beside the groups' sort opens its pick or says there is none;
-// extended: the details show the guide's picture of the programme only for a fetchable (http) one.
+// extended: the details show the guide's picture of the programme only for a fetchable (http) one;
+// extended: one text line per row (cells and channel names).
 import 'dart:async';
 
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -348,6 +349,15 @@ void main() {
       reason: 'the programme begins left of the view',
     );
     expect(tester.getRect(title).left, greaterThanOrEqualTo(viewLeft));
+    // One line per row (owner decision): the cell and the channel's name are one text line plus padding high, not the
+    // old 64 px rows with a mostly empty second line.
+    final line = tester.getSize(title).height;
+    expect(tester.widget<Text>(title).maxLines, 1);
+    expect(tester.getSize(cell).height, lessThanOrEqualTo(line + 8));
+    expect(
+      tester.getSize(find.byKey(const Key('guide.channel.live:1'))).height,
+      lessThanOrEqualTo(line + 12),
+    );
     // The running cell is filled with the accent's container colour: its title must stay readable on it (AA) in every
     // theme. It once kept the default text colour, dark on the light theme's saturated violet.
     for (var accent = 0; accent < Tokens.accents.length; accent++) {

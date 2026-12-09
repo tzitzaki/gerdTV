@@ -8,7 +8,6 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../services/session.dart';
 import '../theme.dart';
-import 'list_modes.dart';
 import 'logo.dart';
 import 'player_screen.dart';
 
@@ -66,11 +65,7 @@ class NowPlayingBar extends StatelessWidget {
                       child: session.floating.value
                           ? Center(
                               key: const Key('nowPlaying.floating'),
-                              child: Logo(
-                                url: item.logo,
-                                size: 48,
-                                icon: kindIcon(item.kind),
-                              ),
+                              child: Logo.item(item, size: 48),
                             )
                           : playerVideo(
                               session.video,

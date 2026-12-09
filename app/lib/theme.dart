@@ -52,6 +52,240 @@ class Tokens {
   static const wideLayout = 720.0;
 }
 
+/// The app's sections, each with its own colours (owner decision, the playful look): a gradient from the first
+/// colour to the second, used for its menu indicator, the wash behind its top, its Jump in tile, the running
+/// programme in the guide and the focus glow inside it. The colours come from the [SectionPreset] picked in Settings →
+/// Appearance; read them with [sectionGradient] / [sectionColour]. The user's accent stays for buttons and selections.
+enum Section { home, tv, guide, movies, series, premiumize, settings }
+
+/// The section colour presets (Settings → Appearance; owner decision). Every colour is dark enough for white text
+/// (AA, test/theme_test.dart), so any preset works with any accent and brightness.
+enum SectionPreset {
+  playful({
+    Section.home: [Color(0xFFBE185D), Color(0xFF6D28D9)], // pink → violet
+    Section.tv: [Color(0xFFC2410C), Color(0xFFBE185D)], // orange → pink
+    Section.guide: [Color(0xFFB45309), Color(0xFFB91C1C)], // amber → red
+    Section.movies: [Color(0xFF6D28D9), Color(0xFF1D4ED8)], // violet → blue
+    Section.series: [Color(0xFF0F766E), Color(0xFF15803D)], // teal → green
+    Section.premiumize: [Color(0xFF1D4ED8), Color(0xFF0E7490)], // blue → cyan
+    Section.settings: _slate,
+  }),
+  // Cool blues and greens only.
+  ocean({
+    Section.home: [Color(0xFF0E7490), Color(0xFF1D4ED8)], // cyan → blue
+    Section.tv: [Color(0xFF0369A1), Color(0xFF4338CA)], // sky → indigo
+    Section.guide: [Color(0xFF1D4ED8), Color(0xFF6D28D9)], // blue → violet
+    Section.movies: [Color(0xFF4338CA), Color(0xFF0E7490)], // indigo → cyan
+    Section.series: [Color(0xFF047857), Color(0xFF0E7490)], // emerald → cyan
+    Section.premiumize: [Color(0xFF0F766E), Color(0xFF1D4ED8)], // teal → blue
+    Section.settings: _slate,
+  }),
+  // One quiet slate everywhere: the look before the playful colours.
+  calm({
+    Section.home: _slate,
+    Section.tv: _slate,
+    Section.guide: _slate,
+    Section.movies: _slate,
+    Section.series: _slate,
+    Section.premiumize: _slate,
+    Section.settings: _slate,
+  });
+
+  const SectionPreset(this.gradients);
+  final Map<Section, List<Color>> gradients;
+
+  static const _slate = [Color(0xFF475569), Color(0xFF334155)];
+}
+
+/// The picked [SectionPreset], carried by the theme (gerdTheme), so every widget reads it without plumbing.
+class SectionColours extends ThemeExtension<SectionColours> {
+  const SectionColours(this.preset);
+  final SectionPreset preset;
+
+  @override
+  SectionColours copyWith({SectionPreset? preset}) =>
+      SectionColours(preset ?? this.preset);
+
+  /// No blend between presets: a theme change switches at once.
+  @override
+  SectionColours lerp(SectionColours? other, double t) =>
+      t < 0.5 || other == null ? this : other;
+}
+
+/// [s]'s gradient in the picked preset (Playful without a gerdTheme, e.g. a bare test app).
+List<Color> sectionGradient(BuildContext context, Section s) =>
+    (Theme.of(context).extension<SectionColours>()?.preset ??
+            SectionPreset.playful)
+        .gradients[s]!;
+
+/// The main colour (the gradient's start) of [s], or of the section around [context] (SectionScope).
+Color sectionColour(BuildContext context, [Section? s]) =>
+    sectionGradient(context, s ?? SectionScope.of(context)).first;
+
+/// How strongly a section's colour washes the top of its page ([sectionWash]).
+const sectionWashAlpha = 0.28;
+
+/// A section's wash: its [colour] at [sectionWashAlpha] at the top, fading out a third of the way down.
+LinearGradient sectionWash(Color colour) => LinearGradient(
+  begin: Alignment.topCenter,
+  end: Alignment.bottomCenter,
+  stops: const [0, 0.35],
+  colors: [
+    colour.withValues(alpha: sectionWashAlpha),
+    colour.withValues(alpha: 0),
+  ],
+);
+
+/// Which section [child] belongs to (the shell sets it per page): its colour for anything inside that follows the
+/// section (the focus glow, headers). Outside a section (dialogs from the root, tests) it is Home.
+class SectionScope extends InheritedWidget {
+  const SectionScope({super.key, required this.section, required super.child});
+  final Section section;
+
+  static Section of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<SectionScope>()?.section ??
+      Section.home;
+
+  @override
+  bool updateShouldNotify(SectionScope old) => old.section != section;
+}
+
+/// Lively motion (owner decision): a list's first screenful fades and slides in, one item after the other. [index]
+/// is the item's place in its list; from the 12th on (off screen anyway) and with reduced motion it shows at once.
+/// Debugging: an item that stays invisible means its controller never ran (a missing TickerMode); one that replays
+/// on scrolling back was built anew (left the scroll view's cache), which is expected.
+class Entrance extends StatefulWidget {
+  const Entrance({super.key, required this.index, required this.child});
+  final int index;
+  final Widget child;
+
+  /// Items after this many show at once.
+  static const staggered = 12;
+
+  /// The gap between two items' starts, and each item's own run (together at most 250 ms on screen per item).
+  static const gap = Duration(milliseconds: 30),
+      run = Duration(milliseconds: 200);
+
+  @override
+  State<Entrance> createState() => _EntranceState();
+}
+
+class _EntranceState extends State<Entrance>
+    with SingleTickerProviderStateMixin {
+  // Only the first screenful animates: later items get no controller at all (no ticker running for them).
+  late final _animates = widget.index < Entrance.staggered;
+  late final _c = AnimationController(
+    vsync: this,
+    duration: Entrance.run + Entrance.gap * widget.index,
+  );
+  late final _in = CurvedAnimation(
+    parent: _c,
+    curve: Interval(
+      Entrance.gap.inMilliseconds * widget.index / _c.duration!.inMilliseconds,
+      1,
+      curve: Curves.easeOutCubic,
+    ),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (_animates) _c.forward();
+  }
+
+  @override
+  void dispose() {
+    if (_animates) {
+      _in.dispose();
+      _c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_animates || MediaQuery.disableAnimationsOf(context)) {
+      return widget.child;
+    }
+    return FadeTransition(
+      opacity: _in,
+      child: SlideTransition(
+        position: Tween(
+          begin: const Offset(0, 0.15),
+          end: Offset.zero,
+        ).animate(_in),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// A screen or list with nothing to show: a friendly icon in the section's colour that pops in (Lively motion; still
+/// with reduced motion) above the [text]. [icon] defaults to a sparkle; errors pass their own.
+class EmptyState extends StatelessWidget {
+  const EmptyState(
+    this.text, {
+    super.key,
+    this.icon = Icons.auto_awesome_outlined,
+  });
+  final String text;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(Tokens.space * 3),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: still ? 1 : 0.4, end: 1),
+              duration: still
+                  ? Duration.zero
+                  : const Duration(milliseconds: 250),
+              curve: Curves.easeOutBack,
+              builder: (context, scale, child) =>
+                  Transform.scale(scale: scale, child: child),
+              child: Icon(icon, size: 48, color: sectionColour(context)),
+            ),
+            const SizedBox(height: Tokens.space),
+            Text(text, textAlign: TextAlign.center),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Monogram backgrounds for channels and titles without artwork: twelve dark hues, each with white text at AA
+/// (test/theme_test.dart). A name always gets the same one ([monogramColour]).
+const monogramPalette = [
+  Color(0xFFB91C1C), // red
+  Color(0xFFC2410C), // orange
+  Color(0xFFA16207), // amber
+  Color(0xFF15803D), // green
+  Color(0xFF047857), // emerald
+  Color(0xFF0F766E), // teal
+  Color(0xFF0E7490), // cyan
+  Color(0xFF1D4ED8), // blue
+  Color(0xFF4338CA), // indigo
+  Color(0xFF6D28D9), // violet
+  Color(0xFFA21CAF), // fuchsia
+  Color(0xFFBE185D), // pink
+];
+
+/// [name]'s monogram colour: the same on every run and platform (FNV-1a over its UTF-16 units, not String.hashCode,
+/// which Dart doesn't promise to keep stable).
+Color monogramColour(String name) {
+  var h = 0x811c9dc5;
+  for (final u in name.codeUnits) {
+    h = ((h ^ u) * 0x01000193) & 0xffffffff;
+  }
+  return monogramPalette[h % monogramPalette.length];
+}
+
 /// Android TV's 10-foot layout (docs/DESIGN.md, form factors): true on a TV (PlatformBridge.isTv), or when the app
 /// is started with `--dart-define=GERDTV_TV=true`, so the Linux desktop build and the screen check can show and walk
 /// the TV layout. Widgets ask [TvScope.of] instead of the platform, so one place decides.
@@ -523,6 +757,7 @@ class ThemePrefs {
     this.accent = 0,
     this.tinted = false,
     this.black = false,
+    this.sections = SectionPreset.playful,
   });
 
   final ThemeMode mode;
@@ -536,12 +771,16 @@ class ThemePrefs {
   /// Pure black backgrounds in the dark theme (OLED screens).
   final bool black;
 
+  /// The sections' colours.
+  final SectionPreset sections;
+
   /// From the stored strings; anything unknown keeps the default.
   factory ThemePrefs.parse({
     String? mode,
     String? accent,
     String? tinted,
     String? black,
+    String? sections,
   }) => ThemePrefs(
     mode: ThemeMode.values.firstWhere(
       (m) => m.name == mode,
@@ -553,6 +792,10 @@ class ThemePrefs {
     ),
     tinted: tinted == 'true',
     black: black == 'true',
+    sections: SectionPreset.values.firstWhere(
+      (p) => p.name == sections,
+      orElse: () => SectionPreset.playful,
+    ),
   );
 
   ThemePrefs copyWith({
@@ -560,11 +803,13 @@ class ThemePrefs {
     int? accent,
     bool? tinted,
     bool? black,
+    SectionPreset? sections,
   }) => ThemePrefs(
     mode: mode ?? this.mode,
     accent: accent ?? this.accent,
     tinted: tinted ?? this.tinted,
     black: black ?? this.black,
+    sections: sections ?? this.sections,
   );
 }
 
@@ -610,6 +855,9 @@ ColorScheme gerdScheme(Brightness brightness, ThemePrefs prefs) {
   return s;
 }
 
+/// The app's one font, bundled (pubspec.yaml, assets/fonts/; its licence on the Licences screen).
+const appFont = 'Nunito';
+
 ThemeData gerdTheme(
   Brightness brightness, [
   ThemePrefs prefs = const ThemePrefs(),
@@ -618,9 +866,12 @@ ThemeData gerdTheme(
   return ThemeData(
     colorScheme: scheme,
     brightness: brightness,
-    // Compact rows and controls on desktop (mouse and keyboard: about 8 px less per row, owner decision), touch size
-    // on phones, tablets and the TV (Android TV is Android: standard, its 10-foot layout needs the size).
-    visualDensity: VisualDensity.adaptivePlatformDensity,
+    // Nunito everywhere (owner decision: one rounded font, the same on every platform; pubspec.yaml bundles it).
+    fontFamily: appFont,
+    extensions: [SectionColours(prefs.sections)],
+    // Compact rows and controls on every platform, phones and the TV too (owner decision: as little vertical
+    // scrolling as possible); buttons keep their 48 px tap target on touch screens (materialTapTargetSize).
+    visualDensity: VisualDensity.compact,
     // A clearly visible focus ring for keyboard and remote navigation.
     focusColor: scheme.primary.withValues(alpha: 0.35),
     // Screen changes (docs/DESIGN.md, motion): a short fade, or on phones the iOS-style slide with edge swipe-back.
@@ -631,6 +882,8 @@ ThemeData gerdTheme(
     ),
     listTileTheme: const ListTileThemeData(
       contentPadding: EdgeInsets.symmetric(horizontal: Tokens.space * 2),
+      // Rows hug their text: 4 px above and below instead of Material's 8.
+      minVerticalPadding: Tokens.space / 2,
     ),
     inputDecorationTheme: InputDecorationTheme(
       border: OutlineInputBorder(

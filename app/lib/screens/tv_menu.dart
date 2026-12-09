@@ -133,17 +133,17 @@ class _EntryState extends State<_Entry> {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final still = MediaQuery.disableAnimationsOf(context);
-    // Focused: the accent, filled. The section shown (not focused): a faint accent wash with the accent's icon, so
-    // it is found again but never mistaken for the focus.
+    // Focused: the accent, filled. The section shown (not focused): a wash of the section's own colour (SectionScope)
+    // with plain text, so it is found again but never mistaken for the focus.
     final bg = _focused
         ? scheme.primary
         : widget.selected
-        ? scheme.primary.withValues(alpha: 0.16)
+        ? sectionColour(context).withValues(alpha: sectionWashAlpha)
         : Colors.transparent;
     final fg = _focused
         ? scheme.onPrimary
         : widget.selected
-        ? scheme.primary
+        ? scheme.onSurface
         : scheme.onSurfaceVariant;
     return Padding(
       padding: const EdgeInsets.symmetric(

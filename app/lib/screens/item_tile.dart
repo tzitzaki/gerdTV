@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
-import 'list_modes.dart';
 import 'logo.dart';
 
 class ItemTile extends StatelessWidget {
@@ -32,7 +31,7 @@ class ItemTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final logo = Logo(url: item.logo, size: 48, icon: kindIcon(item.kind));
+    final logo = Logo.item(item, size: 48);
     return ListTile(
       leading: logo,
       title: Text(

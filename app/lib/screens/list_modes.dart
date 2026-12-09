@@ -20,6 +20,9 @@ import 'search_text.dart';
 
 enum ListMode { compact, list, tiles, largeTiles }
 
+/// The compact list's rows: dense and 4 density steps tighter than Material's, 32 px for one line.
+const listCompactDensity = VisualDensity(horizontal: -2, vertical: -4);
+
 /// The profile setting that holds a section's mode.
 String listModeSetting(ItemKind kind) => 'list_mode_${kind.name}';
 
@@ -259,16 +262,20 @@ class ItemsView extends StatelessWidget {
       final cellOk = hold == null
           ? cellWidget
           : LongOk(onTap: () => onTap(it), onLong: hold, child: cellWidget);
-      return onFocusItem == null
-          ? cellOk
-          : Focus(
-              canRequestFocus: false,
-              skipTraversal: true,
-              onFocusChange: (on) {
-                if (on) onFocusItem!(it);
-              },
-              child: cellOk,
-            );
+      // The first screenful comes in one after the other (Lively motion).
+      return Entrance(
+        index: i,
+        child: onFocusItem == null
+            ? cellOk
+            : Focus(
+                canRequestFocus: false,
+                skipTraversal: true,
+                onFocusChange: (on) {
+                  if (on) onFocusItem!(it);
+                },
+                child: cellOk,
+              ),
+      );
     }
 
     final body = switch (mode) {
@@ -374,11 +381,9 @@ class _ItemRowState extends State<ItemRow> with StarPop {
     final tile = ListTile(
       key: Key('item.${item.key}'),
       dense: compact,
-      leading: Logo(
-        url: item.logo,
-        size: compact ? 32 : 48,
-        icon: kindIcon(item.kind),
-      ),
+      // Compact: one line per channel, 32 px a row (owner decision: as little scrolling as possible).
+      visualDensity: compact ? listCompactDensity : null,
+      leading: Logo.item(item, size: compact ? 24 : 40),
       title: highlight == null
           ? Text(name, maxLines: 1, overflow: TextOverflow.ellipsis)
           : Text.rich(
@@ -393,28 +398,27 @@ class _ItemRowState extends State<ItemRow> with StarPop {
               mainAxisSize: MainAxisSize.min,
               children: [
                 ?group,
-                if (current != null) ...[
-                  Text(
-                    current.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                // Now and, after a dot, next on one line (a line less per channel), then the progress bar.
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      if (current != null) TextSpan(text: current.title),
+                      if (current != null && next != null)
+                        const TextSpan(text: ' · '),
+                      if (next != null)
+                        TextSpan(text: next.title, style: text.bodySmall),
+                    ],
                   ),
-                  const SizedBox(height: Tokens.space / 2),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (current != null) ...[
+                  const SizedBox(height: 2),
                   LinearProgressIndicator(
                     value: progressOf(current, widget.now),
                     minHeight: 3,
                   ),
                 ],
-                if (next != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: Tokens.space / 2),
-                    child: Text(
-                      next.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.bodySmall,
-                    ),
-                  ),
               ],
             ),
       // State marks only (favourite, watched); the ⋮ keeps its room on desktop so the texts don't move on hover.
@@ -740,12 +744,7 @@ class _ItemCardState extends State<ItemCard> with StarPop {
             child: LayoutBuilder(
               builder: (context, c) => Hero(
                 tag: 'poster:${item.key}',
-                child: Logo(
-                  url: item.logo,
-                  size: c.maxWidth,
-                  icon: kindIcon(item.kind),
-                  fill: true,
-                ),
+                child: Logo.item(item, size: c.maxWidth, fill: true),
               ),
             ),
           ),
@@ -802,10 +801,9 @@ class _ItemCardState extends State<ItemCard> with StarPop {
                         padding: const EdgeInsets.all(Tokens.space),
                         child: LayoutBuilder(
                           builder: (context, c) => Center(
-                            child: Logo(
-                              url: item.logo,
+                            child: Logo.item(
+                              item,
                               size: c.biggest.shortestSide,
-                              icon: kindIcon(item.kind),
                             ),
                           ),
                         ),
@@ -832,6 +830,8 @@ class _ItemCardState extends State<ItemCard> with StarPop {
         key: Key('item.${item.key}'),
         clipBehavior: Clip.antiAlias,
         elevation: _lifted ? 8 : 1,
+        // Lifted, the tile glows in its section's colour (Lively motion); at rest the theme's shadow.
+        shadowColor: _lifted ? sectionColour(context) : null,
         shape: tv
             ? RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(Tokens.radius),

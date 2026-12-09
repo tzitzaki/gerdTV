@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261209.103: the player redraws only its clock parts, the start reads keys together (log line start:), TV groups readable, Settings' focus ring.
+- Version 1.261209.104: playful look (section colour presets, Nunito, monograms, lively motion), compact everywhere, one-line guide, Home hub, hourly updates.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (Apple's libmpv lookup, the player controls' patches: third_party/README.md); Apple libs from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
