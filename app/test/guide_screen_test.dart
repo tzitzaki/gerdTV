@@ -216,61 +216,68 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  for (final (icon, shown) in [
-    ('http://example.invalid/p.jpg', true),
-    ('', false),
-    ('/var/guide/p.jpg', false), // a path on the guide's machine
+  for (final (icon, width, shown) in [
+    ('http://example.invalid/p.jpg', 600.0, true),
+    (
+      'http://example.invalid/p.jpg',
+      228.0,
+      false,
+    ), // Live TV's details pane on a TV: too narrow for it
+    ('', 600.0, false),
+    ('/var/guide/p.jpg', 600.0, false), // a path on the guide's machine
   ]) {
-    testWidgets('the details show a picture: ${icon.isEmpty ? 'none' : icon}', (
-      tester,
-    ) async {
-      useFakeCore();
-      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          home: Scaffold(
-            body: SizedBox(
-              height: 200,
-              child: GuideDetails(
-                focused: (
-                  ProgrammeInfo(
-                    id: 1,
-                    channel: 'c',
-                    start: now - 600,
-                    stop: now + 600,
-                    title: 'With a picture',
-                    subTitle: '',
-                    desc: 'About it',
-                    category: '',
-                    episode: '',
-                    icon: icon,
+    testWidgets(
+      'the details show a picture: ${icon.isEmpty ? 'none' : icon} at $width',
+      (tester) async {
+        useFakeCore();
+        final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            home: Scaffold(
+              body: SizedBox(
+                width: width,
+                height: 200,
+                child: GuideDetails(
+                  focused: (
+                    ProgrammeInfo(
+                      id: 1,
+                      channel: 'c',
+                      start: now - 600,
+                      stop: now + 600,
+                      title: 'With a picture',
+                      subTitle: '',
+                      desc: 'About it',
+                      category: '',
+                      episode: '',
+                      icon: icon,
+                    ),
+                    const ItemInfo(
+                      key: 'live:1',
+                      kind: ItemKind.live,
+                      name: 'Channel',
+                      category: 'g',
+                      logo: '',
+                      archiveDays: 0,
+                      group: '',
+                    ),
                   ),
-                  const ItemInfo(
-                    key: 'live:1',
-                    kind: ItemKind.live,
-                    name: 'Channel',
-                    category: 'g',
-                    logo: '',
-                    archiveDays: 0,
-                    group: '',
-                  ),
+                  locale: 'en',
+                  now: now,
                 ),
-                locale: 'en',
-                now: now,
               ),
             ),
           ),
-        ),
-      );
-      await tester.pump();
-      expect(tester.takeException(), isNull);
-      expect(
-        find.byKey(const Key('programme.picture')),
-        shown ? findsOneWidget : findsNothing,
-      );
-      expect(find.text('With a picture'), findsOneWidget);
-    });
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(
+          find.byKey(const Key('programme.picture')),
+          shown ? findsOneWidget : findsNothing,
+        );
+        expect(find.text('With a picture'), findsOneWidget);
+      },
+    );
   }
 
   testWidgets('a running title sticks to the left edge of the view', (

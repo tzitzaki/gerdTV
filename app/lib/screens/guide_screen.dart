@@ -940,9 +940,14 @@ class GuideDetails extends StatelessWidget {
           ),
           Row(
             children: [
-              Text(
-                programmeWhen(l10n, locale, p),
-                style: text.bodyMedium?.copyWith(color: scheme.primary),
+              // Flexible: in a narrow pane (Live TV's details on a TV) the time shortens, the progress bar stays.
+              Flexible(
+                child: Text(
+                  programmeWhen(l10n, locale, p),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodyMedium?.copyWith(color: scheme.primary),
+                ),
               ),
               if (running) ...[
                 const SizedBox(width: Tokens.space),
@@ -969,13 +974,21 @@ class GuideDetails extends StatelessWidget {
     );
     // The guide's picture of the programme to the right, where it has one.
     if (p == null || !hasProgrammePicture(p)) return details;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: details),
-        const SizedBox(width: Tokens.space * 2),
-        ProgrammePicture(programme: p, width: 160),
-      ],
+    const pictureWidth = 160.0;
+    // Only where the text keeps at least the picture's width: Live TV's narrow details pane on a TV shows the
+    // running channel's picture above instead.
+    return LayoutBuilder(
+      builder: (context, box) =>
+          box.maxWidth < 2 * pictureWidth + Tokens.space * 2
+          ? details
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: details),
+                const SizedBox(width: Tokens.space * 2),
+                ProgrammePicture(programme: p, width: pictureWidth),
+              ],
+            ),
     );
   }
 }
