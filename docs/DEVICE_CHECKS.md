@@ -4,7 +4,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 
 ## Mac
 - Own engine: Settings → Playback → Player engine gerdTV, restart; a movie plays with picture and sound, hardware decoded.
-- Look: posters fill movie tiles and lift under the pointer; Settings → Appearance → Theme switches light, accent and black at once.
+- Look: Nunito; posters lift and glow under the pointer; Appearance switches light, accent, black and section colours at once; no-logo channels show initials.
 - Search: in TV lists and guide "tnt 4"-style queries list the channel first, then Live now and Upcoming; Show earlier; the guide's group chip limits it.
 - Movie page: plot and Play, after 2 s the trailer muted (Trailer: with sound); several languages: the subtitles button switches.
 - Back: Settings → Streaming → the provider's ⋮ → Edit the provider closes with its back arrow, Esc and the mouse's side button; an open dialog closes first.
@@ -15,7 +15,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Catch-up: a past programme on a catch-up channel starts at its first minute (not an hour early or late), and seeking works.
 - Guide: Settings → Guide: sources show matched channels; community guides come as chip sections; open-epg loads; suggestions map; Stop beside pause.
 - Live (also Apple's player, Settings → Playback): zap, Space then −1:00 and Live, seek bar; Apple's: the top bar's picture-in-picture floats it.
-- Guide grid: ruler right under the controls; sideways scrolling keeps names aligned; light theme + violet: running titles and the now line read well.
+- Guide grid: ruler under the controls; names stay aligned sideways; one line per row; light + violet: running cells and the now line read well.
 - Lists: a group shows logos, now with progress and next; the toggle cycles four modes; after a restart logos appear at once, even offline.
 - Updates: on an older release the bar under the app appears within a minute; quitting gerdTV installs it (the next start is new), or Install and restart.
 - Sandbox off: after updating from a sandboxed release, profiles, favourites and the login are still there without entering anything again.
@@ -56,7 +56,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Background: with the screen off the sound keeps playing for at least 10 minutes; the gerdTV notification opens the app.
 - Logo: another logo in Settings → Appearance changes the launcher icon within seconds, gerdTV runs on; a long press offers three items that play.
 - Voice search: the mic in TV's search field opens Google's speech prompt; the spoken words become the search.
-- Swipe: left edge closes a page; fast sideways switches section (not on Guide); player: double-tap seek ticks, right half volume, left brightness.
+- Swipe: left edge closes a page; fast sideways switches section (not on Guide); player: double-tap seek and every zap tick, right volume, left brightness.
 - Cast, remote: Cast to a device lists the Shield; with gerdTV open there the remote button steers it (D-pad, TV volume), Play on… moves a movie over.
 - Languages: Settings → Playback → Audio language German picks the German track of a two-language movie.
 - Player (also iPhone, both ways): round centre buttons, Stop right, Cast top right, Left-handed mirrors, sleep timer stops; mini player on top, no gap.
@@ -87,4 +87,4 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Own groups: holding a channel → Add to a group → New group; the group sits above the provider's, also in the guide; rename and move work.
 - Next episode: an episode played to its end counts down 10 s to the next one; Cancel keeps it; the episode gets its check mark.
 - Picture format: the tune sheet's Zoom fills a 4:3 channel's black bars; it stays for that channel after a restart.
-- Home: greeting, Jump in tiles, favourite rows; the focused item's name and blurred picture on top; ≡ or held OK opens a panel from the right.
+- Home: greeting, Jump in in section colours, Recently added; the focused item's name and blurred picture on top; ≡ or held OK opens a panel from the right.
