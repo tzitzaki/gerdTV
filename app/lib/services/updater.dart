@@ -92,6 +92,7 @@ class Updater {
     _timer?.cancel();
     _first?.cancel();
     _lifecycle?.dispose();
+    _timer = _first = _lifecycle = null;
   }
 
   void _autoNow() {

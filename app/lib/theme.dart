@@ -172,6 +172,8 @@ class Entrance extends StatefulWidget {
 
 class _EntranceState extends State<Entrance>
     with SingleTickerProviderStateMixin {
+  // Only the first screenful animates: later items get no controller at all (no ticker running for them).
+  late final _animates = widget.index < Entrance.staggered;
   late final _c = AnimationController(
     vsync: this,
     duration: Entrance.run + Entrance.gap * widget.index,
@@ -188,20 +190,21 @@ class _EntranceState extends State<Entrance>
   @override
   void initState() {
     super.initState();
-    _c.forward();
+    if (_animates) _c.forward();
   }
 
   @override
   void dispose() {
-    _in.dispose();
-    _c.dispose();
+    if (_animates) {
+      _in.dispose();
+      _c.dispose();
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (widget.index >= Entrance.staggered ||
-        MediaQuery.disableAnimationsOf(context)) {
+    if (!_animates || MediaQuery.disableAnimationsOf(context)) {
       return widget.child;
     }
     return FadeTransition(

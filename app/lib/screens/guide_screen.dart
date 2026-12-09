@@ -223,9 +223,12 @@ class _GuideScreenState extends State<GuideScreen> {
   /// size, so a larger setting still fits; at the default size it is 28 px.
   double _rowHeight(BuildContext c) {
     final style = guideText(c);
-    final line = MediaQuery.textScalerOf(c)
-        .scale(style.fontSize! * (style.height ?? 1.2));
-    return (line + 2 * (2 + _cellPadding)).ceilToDouble();
+    // The text scaler scales the font size, the line height multiplies the result (as TextPainter does; Android's
+    // non-linear scaling differs otherwise). At least the 24 px logo, at a small text size too.
+    final line =
+        MediaQuery.textScalerOf(c).scale(style.fontSize!) *
+        (style.height ?? 1.2);
+    return ((line < 24 ? 24 : line) + 2 * (2 + _cellPadding)).ceilToDouble();
   }
 
   @override

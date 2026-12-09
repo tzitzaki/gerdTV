@@ -2627,8 +2627,9 @@ class _ChannelPanel extends StatefulWidget {
 }
 
 class _ChannelPanelState extends State<_ChannelPanel> {
-  /// A channel row: its name and what's on, two lines with compact density (scroll offset and itemExtent).
-  static const _rowExtent = 52.0;
+  /// A channel row: its name and what's on, two lines with compact density (scroll offset and itemExtent), grown
+  /// with the system's text size so larger text isn't cut off.
+  double get _rowExtent => MediaQuery.textScalerOf(context).scale(52);
 
   // Created once (opens at the playing channel), so a rebuild after now/next loads keeps the scroll position.
   late final _scroll = ScrollController(
