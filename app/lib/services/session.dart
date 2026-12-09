@@ -651,7 +651,7 @@ class Session extends ChangeNotifier {
     unawaited(
       devices.init(),
     ); // remembered devices, a pairing link from the camera
-    updater.startAuto(); // release builds: a check in 30 s, then every 12 h
+    updater.startAuto(); // release builds: a check in 5 s, then hourly and on resume
   }
 
   /// Self-heal at start: profiles of one provider account under several ids (made before a sync matched accounts)
@@ -1835,6 +1835,7 @@ class Session extends ChangeNotifier {
     _menuBarTimer?.cancel();
     _pipTimer?.cancel();
     sleepTimer.cancel();
+    updater.dispose();
     for (final s in _floatSubs ?? const <StreamSubscription<Object?>>[]) {
       unawaited(s.cancel());
     }
