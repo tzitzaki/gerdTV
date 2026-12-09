@@ -3,7 +3,8 @@
 // the background (3:1, for focus rings, the now line and selected states); extended: the favourite star on its dark
 // disc (3:1); extended: the text of focused, hovered and selected rows and buttons (4.5:1); extended: one bundled
 // font for every text style, on every platform; extended: white text on every section colour and monogram colour
-// (AA), and a name keeps its monogram colour; extended: compact density on every platform.
+// (AA), and a name keeps its monogram colour; extended: compact density on every platform; extended: Lively motion (a list's first items come in staggered, later ones
+// and everything with reduced motion at once; an empty state's icon in the section's colour).
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/screens/app_logo.dart';
@@ -196,5 +197,57 @@ void main() {
       gerdScheme(Brightness.light, const ThemePrefs(black: true)).surface,
       isNot(Colors.black),
     );
+  });
+
+  testWidgets('lively motion: staggered entrance, still with reduced motion', (
+    tester,
+  ) async {
+    double? opacity() {
+      final fade = find.descendant(
+        of: find.byType(Entrance),
+        matching: find.byType(FadeTransition),
+      );
+      return fade.evaluate().isEmpty
+          ? null
+          : tester.widget<FadeTransition>(fade).opacity.value;
+    }
+
+    Future<void> show(int index, {bool still = false}) => tester.pumpWidget(
+      MediaQuery(
+        data: MediaQueryData(disableAnimations: still),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Entrance(
+            key: UniqueKey(),
+            index: index,
+            child: const Text('item'),
+          ),
+        ),
+      ),
+    );
+
+    // The third item waits for the two before it, then fades in fully.
+    await show(2);
+    expect(opacity(), 0);
+    await tester.pump(Entrance.gap * 2);
+    expect(opacity(), 0);
+    await tester.pump(Entrance.run);
+    expect(opacity(), 1);
+    // Past the first screenful, and with reduced motion: no animation at all.
+    await show(Entrance.staggered);
+    expect(opacity(), isNull);
+    await show(0, still: true);
+    expect(opacity(), isNull);
+    // An empty state's icon takes its section's colour.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SectionScope(
+          section: Section.movies,
+          child: const EmptyState('Nothing here'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<Icon>(find.byType(Icon)).color, Section.movies.colour);
   });
 }

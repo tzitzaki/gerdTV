@@ -262,16 +262,20 @@ class ItemsView extends StatelessWidget {
       final cellOk = hold == null
           ? cellWidget
           : LongOk(onTap: () => onTap(it), onLong: hold, child: cellWidget);
-      return onFocusItem == null
-          ? cellOk
-          : Focus(
-              canRequestFocus: false,
-              skipTraversal: true,
-              onFocusChange: (on) {
-                if (on) onFocusItem!(it);
-              },
-              child: cellOk,
-            );
+      // The first screenful comes in one after the other (Lively motion).
+      return Entrance(
+        index: i,
+        child: onFocusItem == null
+            ? cellOk
+            : Focus(
+                canRequestFocus: false,
+                skipTraversal: true,
+                onFocusChange: (on) {
+                  if (on) onFocusItem!(it);
+                },
+                child: cellOk,
+              ),
+      );
     }
 
     final body = switch (mode) {
@@ -826,6 +830,8 @@ class _ItemCardState extends State<ItemCard> with StarPop {
         key: Key('item.${item.key}'),
         clipBehavior: Clip.antiAlias,
         elevation: _lifted ? 8 : 1,
+        // Lifted, the tile glows in its section's colour (Lively motion); at rest the theme's shadow.
+        shadowColor: _lifted ? SectionScope.of(context).colour : null,
         shape: tv
             ? RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(Tokens.radius),

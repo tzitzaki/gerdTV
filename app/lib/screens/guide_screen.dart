@@ -772,7 +772,7 @@ class _GuideScreenState extends State<GuideScreen> {
                       ruler,
                       Expanded(
                         child: _channels.isEmpty
-                            ? Center(child: Text(l10n.guideEmpty))
+                            ? EmptyState(l10n.guideEmpty)
                             : Row(
                                 children: [
                                   column,

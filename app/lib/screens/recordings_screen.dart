@@ -35,7 +35,7 @@ class RecordingsScreen extends StatelessWidget {
         builder: (context, _) {
           final list = rec.list();
           if (list.isEmpty) {
-            return Center(child: Text(l10n.recordingsEmpty));
+            return EmptyState(l10n.recordingsEmpty);
           }
           return ListView(
             children: [for (final r in list) _Row(session: session, r: r)],

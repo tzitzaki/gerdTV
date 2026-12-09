@@ -212,7 +212,10 @@ class _BrowseScreenState extends State<BrowseScreen> {
           future: groups,
           builder: (context, snap) {
             if (snap.hasError) {
-              return _Message(l10n.syncFailed('${snap.error}'));
+              return EmptyState(
+                l10n.syncFailed('${snap.error}'),
+                icon: Icons.cloud_off,
+              );
             }
             final list = snap.data;
             if (list == null) {
@@ -221,7 +224,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
               );
             }
             if (list.isEmpty) {
-              return _Message(
+              return EmptyState(
                 session.syncing ? l10n.syncing : l10n.browseEmpty,
               );
             }
@@ -897,7 +900,10 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
               builder: (context, snap) {
                 if (snap.hasError) {
                   return SliverFillRemaining(
-                    child: _Message(l10n.syncFailed('${snap.error}')),
+                    child: EmptyState(
+                      l10n.syncFailed('${snap.error}'),
+                      icon: Icons.cloud_off,
+                    ),
                   );
                 }
                 final eps = snap.data;
@@ -909,7 +915,7 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
                 }
                 if (eps.isEmpty) {
                   return SliverFillRemaining(
-                    child: _Message(l10n.episodesEmpty),
+                    child: EmptyState(l10n.episodesEmpty),
                   );
                 }
                 return SliverList.builder(
@@ -1035,17 +1041,4 @@ class _Backdrop extends StatelessWidget {
       ],
     );
   }
-}
-
-class _Message extends StatelessWidget {
-  const _Message(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(Tokens.space * 3),
-      child: Text(text, textAlign: TextAlign.center),
-    ),
-  );
 }

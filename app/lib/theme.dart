@@ -100,6 +100,116 @@ class SectionScope extends InheritedWidget {
   bool updateShouldNotify(SectionScope old) => old.section != section;
 }
 
+/// Lively motion (owner decision): a list's first screenful fades and slides in, one item after the other. [index]
+/// is the item's place in its list; from the 12th on (off screen anyway) and with reduced motion it shows at once.
+/// Debugging: an item that stays invisible means its controller never ran (a missing TickerMode); one that replays
+/// on scrolling back was built anew (left the scroll view's cache), which is expected.
+class Entrance extends StatefulWidget {
+  const Entrance({super.key, required this.index, required this.child});
+  final int index;
+  final Widget child;
+
+  /// Items after this many show at once.
+  static const staggered = 12;
+
+  /// The gap between two items' starts, and each item's own run (together at most 250 ms on screen per item).
+  static const gap = Duration(milliseconds: 30),
+      run = Duration(milliseconds: 200);
+
+  @override
+  State<Entrance> createState() => _EntranceState();
+}
+
+class _EntranceState extends State<Entrance>
+    with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(
+    vsync: this,
+    duration: Entrance.run + Entrance.gap * widget.index,
+  );
+  late final _in = CurvedAnimation(
+    parent: _c,
+    curve: Interval(
+      Entrance.gap.inMilliseconds * widget.index / _c.duration!.inMilliseconds,
+      1,
+      curve: Curves.easeOutCubic,
+    ),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _c.forward();
+  }
+
+  @override
+  void dispose() {
+    _in.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.index >= Entrance.staggered ||
+        MediaQuery.disableAnimationsOf(context)) {
+      return widget.child;
+    }
+    return FadeTransition(
+      opacity: _in,
+      child: SlideTransition(
+        position: Tween(
+          begin: const Offset(0, 0.15),
+          end: Offset.zero,
+        ).animate(_in),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// A screen or list with nothing to show: a friendly icon in the section's colour that pops in (Lively motion; still
+/// with reduced motion) above the [text]. [icon] defaults to a sparkle; errors pass their own.
+class EmptyState extends StatelessWidget {
+  const EmptyState(
+    this.text, {
+    super.key,
+    this.icon = Icons.auto_awesome_outlined,
+  });
+  final String text;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(Tokens.space * 3),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: still ? 1 : 0.4, end: 1),
+              duration: still
+                  ? Duration.zero
+                  : const Duration(milliseconds: 250),
+              curve: Curves.easeOutBack,
+              builder: (context, scale, child) =>
+                  Transform.scale(scale: scale, child: child),
+              child: Icon(
+                icon,
+                size: 48,
+                color: SectionScope.of(context).colour,
+              ),
+            ),
+            const SizedBox(height: Tokens.space),
+            Text(text, textAlign: TextAlign.center),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Monogram backgrounds for channels and titles without artwork: twelve dark hues, each with white text at AA
 /// (test/theme_test.dart). A name always gets the same one ([monogramColour]).
 const monogramPalette = [
