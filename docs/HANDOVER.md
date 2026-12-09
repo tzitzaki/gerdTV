@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261209.102: Android TV overhaul: three-pane Live TV, OK opens the channel list with groups, one row per setting, sheets open on their choice.
+- Version 1.261209.103: the player redraws only its clock parts, the start reads keys together (log line start:), TV groups readable, Settings' focus ring.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (Apple's libmpv lookup, the player controls' patches: third_party/README.md); Apple libs from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
@@ -26,7 +26,7 @@
 - [DEVICE] Android recordings while gerdTV is closed: try a start by the exact alarm alone (a headless engine) once the notification path is checked.
 - Streaming hub, one session each: TMDB where to watch with Open in Prime and co.; the Mediathek after checking its API terms; unified search and watchlist.
 - Trakt: import its watch progress like Simkl's (only scrobbling, now with TMDB ids, is built for Trakt).
-- M3U catch-up when needed; FocusRing for settings rows; TV polish: the player list cuts group names at 160 px, Settings' Buffer card has a gap.
+- M3U catch-up when needed.
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
 
