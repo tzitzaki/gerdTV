@@ -69,12 +69,12 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Movies: Recently added and a row per group, the focused title big; Show all opens the group; OK opens the page with its trailer.
 - Live TV: a channel plays 30 min with picture, sound and a responsive remote, hardware decoded; About → Diagnostics log saves to Downloads.
 - Playing on: Back keeps a channel playing, the menu's Now playing returns; Home button stops it; Start with the last channel plays it at launch.
-- Settings: Right or OK enters every category (Playback too); a setting is one row with its value, OK opens its choices on the current one.
+- Settings: Right or OK enters every category (Playback too); a setting is one row with its value, OK opens its choices; a ring marks the focused row.
 - Plain HTTP: with a provider on http://, sync, logos, the guide and playback all still work (the cleartext config is gone).
 - Live TV panes: groups, channels, details with the running picture; a focused group shows its channels, Right goes in on the playing one, Left back.
 - Search: Up reaches the section's search field; typed or spoken (its mic) words find channels of every group.
 - Guide: cells move in all four directions with a clear ring and the details above; the player's Guide button opens it over a small picture.
-- Player: OK or Up opens the list with the groups beside it; Down shows the big buttons, Pause focused; digits jump; Back twice returns to the last channel.
+- Player: OK or Up opens the list with the groups (names readable) beside it; Down shows the big buttons, Pause focused; digits jump; Back twice: last channel.
 - Updates: on an older release the bar's Install (after its background download) opens the system's installer and the new version starts.
 - Logo: picking another logo in Settings → Appearance changes the banner in the launcher row (if not, the banner stays the gTV wordmark).
 - Your data: Export says Downloads/gerdtv-….json; Import opens a file picker that reaches that file (if none opens, note the error shown).
