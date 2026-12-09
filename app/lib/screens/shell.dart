@@ -35,6 +35,16 @@ import 'tv_menu.dart';
 /// A section of the navigation (the guide is TV's switch beside its search field).
 enum ShellPage { home, tv, movies, series, premiumize, settings }
 
+/// A page's colours (theme.dart Section); the TV page in guide view is the guide's. Also Home's Jump in tiles.
+Section sectionOf(ShellPage p, {required bool guide}) => switch (p) {
+  ShellPage.home => Section.home,
+  ShellPage.tv => guide ? Section.guide : Section.tv,
+  ShellPage.movies => Section.movies,
+  ShellPage.series => Section.series,
+  ShellPage.premiumize => Section.premiumize,
+  ShellPage.settings => Section.settings,
+};
+
 /// How long "Press Back again to exit" waits for the second Back (Android).
 const exitBackWindow = Duration(seconds: 2);
 
@@ -80,14 +90,7 @@ class _ShellState extends State<Shell> {
   bool get _showsGuide => _page == ShellPage.tv && _guide;
 
   /// The section shown, for its colours (theme.dart Section): the TV page in guide view is the guide's.
-  Section get _colours => switch (_page) {
-    ShellPage.home => Section.home,
-    ShellPage.tv => _showsGuide ? Section.guide : Section.tv,
-    ShellPage.movies => Section.movies,
-    ShellPage.series => Section.series,
-    ShellPage.premiumize => Section.premiumize,
-    ShellPage.settings => Section.settings,
-  };
+  Section get _colours => sectionOf(_page, guide: _showsGuide);
 
   /// The search of the section shown (Settings has its own, Home and Premiumize none).
   SearchSection? get _section => switch (_page) {
@@ -543,26 +546,28 @@ class _ShellState extends State<Shell> {
     final page = switch (_page) {
       ShellPage.home => HomeScreen(
         session: s,
-        // Jump in: the sections Home leads to, each going there as the menu would.
+        // Jump in: the sections Home leads to, each going there as the menu would; TV's list and its guide apart.
         jumps: [
           for (final (i, p) in pages.indexed)
-            if (p == ShellPage.tv ||
-                p == ShellPage.movies ||
-                p == ShellPage.series)
-              (
-                icon: destinations[i].$1,
-                label: destinations[i].$2,
-                key: Key('home.jump.${p.name}'),
-                // On TV straight into the section, as OK on the menu does (after go's menu focus, a frame later).
-                onTap: () {
-                  go(i);
-                  if (_tv) {
-                    WidgetsBinding.instance.addPostFrameCallback(
-                      (_) => _enterSection(),
-                    );
-                  }
-                },
-              ),
+            for (final guide in [false, true])
+              if (p == ShellPage.tv ||
+                  (!guide && (p == ShellPage.movies || p == ShellPage.series)))
+                (
+                  icon: guide ? Icons.calendar_view_week : destinations[i].$1,
+                  label: guide ? l10n.navGuide : destinations[i].$2,
+                  key: Key('home.jump.${guide ? 'guide' : p.name}'),
+                  section: sectionOf(p, guide: guide),
+                  // On TV straight into the section, as OK on the menu does (after go's menu focus, a frame later).
+                  onTap: () {
+                    if (p == ShellPage.tv) _showGuide(guide);
+                    go(i);
+                    if (_tv) {
+                      WidgetsBinding.instance.addPostFrameCallback(
+                        (_) => _enterSection(),
+                      );
+                    }
+                  },
+                ),
         ],
       ),
       ShellPage.tv =>

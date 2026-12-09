@@ -1,10 +1,11 @@
 // Home, the first section with a provider (docs/DESIGN.md, form factors; SPEC "Home"): a greeting with the time, then
 // rows: Continue watching, Favourite channels (with what's on), Recently watched channels, Films on now, Sport on
 // now, Tonight at 20:15 (before then; a tile opens the programme), Favourite movies and series. The on-now rows
-// come from the guide (epg::on_at in the core): without a guide, or one without categories, they stay away. In the TV layout also the focused item big over a blurred picture of it and Jump in (TV, Movies, Series)
-// first, the remote's way to the sections; phones and desktop have their bottom bar or rail for that, and no focus
-// to follow, so neither shows there.
-// Rows that would be empty don't show; with none at all, a hint says how favourites get here. Down moves from row
+// come from the guide (epg::on_at in the core): without a guide, or one without categories, they stay away. First, on
+// every form factor (owner decision: a hub everywhere), Jump in: TV, the guide, Movies and Series in their section
+// colours, and Surprise me; last, Recently added (the newest movies and series), so Home is never just a sentence. In
+// the TV layout also the focused item big over a blurred picture of it (touch and the mouse focus nothing).
+// Rows that would be empty don't show; with no personal row at all, a hint says how favourites get here. Down moves from row
 // to row, Left/Right along a row (the focused tile is scrolled into view, revealFocus in main.dart), OK opens or
 // plays, holding OK or the menu key opens a channel's menu or toggles a movie's or series' favourite (LongOk).
 //
@@ -30,8 +31,14 @@ import 'now_playing_bar.dart';
 import 'remote_sheet.dart';
 import 'section_search.dart' show sectionKinds, SearchSection;
 
-/// A Jump in tile: a section to go to.
-typedef HomeJump = ({IconData icon, String label, Key key, VoidCallback onTap});
+/// A Jump in tile: a section to go to, in its colours.
+typedef HomeJump = ({
+  IconData icon,
+  String label,
+  Key key,
+  Section section,
+  VoidCallback onTap,
+});
 
 /// "Good evening": by the hour (morning 5–11, afternoon 12–17, evening 18–22, else night).
 String greeting(AppLocalizations l10n, int hour) => switch (hour) {
@@ -60,6 +67,7 @@ typedef _Rows = ({
   List<OnNow> films,
   List<OnNow> sport,
   List<OnNow> tonight,
+  List<ItemInfo> added,
 });
 
 /// The evening's start in German TV (the main programmes begin at 20:15), today in local time.
@@ -135,6 +143,8 @@ class _HomeScreenState extends State<HomeScreen> {
         lib.onNow(at: secs(evening), limit: 20)
       else
         Future.value(const <OnNow>[]),
+      lib.recentlyAdded(kind: ItemKind.movie, limit: 10),
+      lib.recentlyAdded(kind: ItemKind.series, limit: 10),
     ]);
     final channels = results[1] as List<ItemInfo>;
     final recent = results[2] as List<ItemInfo>;
@@ -153,6 +163,19 @@ class _HomeScreenState extends State<HomeScreen> {
       films: results[4] as List<OnNow>,
       sport: results[5] as List<OnNow>,
       tonight: results[6] as List<OnNow>,
+      added: [...results[7] as List<ItemInfo>, ...results[8] as List<ItemInfo>],
+    );
+  }
+
+  Future<void> _surprise() async {
+    final kinds = [ItemKind.movie, ItemKind.series]..shuffle();
+    for (final kind in kinds) {
+      final pick = await session.library!.surprise(kind: kind);
+      if (!mounted) return;
+      if (pick != null) return openItem(context, session, pick);
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(AppLocalizations.of(context).surpriseNone)),
     );
   }
 
@@ -172,30 +195,35 @@ class _HomeScreenState extends State<HomeScreen> {
             // The phone as remote (the TV is what it steers): beside the clock, as Home has no search bar.
             trailing: tv ? null : RemoteButton(session: widget.session),
           ),
-          if (tv) RowLabel(l10n.homeJumpIn),
-          if (tv)
-            SizedBox(
-              height: 128,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: spotRowPadding,
-                children: [
-                  // The running stream first: OK goes back to it (rebuilt on nowPlaying, _changes).
-                  if (session.nowPlaying.value case final playing?)
-                    _JumpTile(
-                      jump: (
-                        icon: Icons.play_circle_filled,
-                        label: '${l10n.navNowPlaying}: ${playing.name}',
-                        key: const Key('home.jump.playing'),
-                        onTap: () => reopenPlayer(session),
-                      ),
-                      colour: widget.jumps.length,
-                    ),
-                  for (final (i, j) in widget.jumps.indexed)
-                    _JumpTile(jump: j, colour: i),
-                ],
-              ),
+          RowLabel(l10n.homeJumpIn),
+          SizedBox(
+            // Smaller off the TV: a phone shows two tiles and a half, so the row reads as swipeable.
+            height: tv ? 128 : 96,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: spotRowPadding,
+              children: [
+                // The running stream first: OK goes back to it (rebuilt on nowPlaying, _changes).
+                if (session.nowPlaying.value case final playing?)
+                  _JumpTile((
+                    icon: Icons.play_circle_filled,
+                    label: '${l10n.navNowPlaying}: ${playing.name}',
+                    key: const Key('home.jump.playing'),
+                    section: Section.home,
+                    onTap: () => reopenPlayer(session),
+                  )),
+                for (final j in widget.jumps) _JumpTile(j),
+                // A random movie or series, the other kind when one has nothing left to pick.
+                _JumpTile((
+                  icon: Icons.casino_outlined,
+                  label: l10n.surpriseMe,
+                  key: const Key('home.surprise'),
+                  section: Section.home,
+                  onTap: _surprise,
+                )),
+              ],
             ),
+          ),
         ];
         if (rows != null) {
           if (rows.resume.isNotEmpty) {
@@ -272,6 +300,15 @@ class _HomeScreenState extends State<HomeScreen> {
               RowLabel(l10n.homeFavouriteTitles),
               spotRow(poster: true, [
                 for (final t in rows.titles)
+                  spotCard(context, session, _spot, t, poster: true),
+              ]),
+            ]);
+          }
+          if (rows.added.isNotEmpty) {
+            children.addAll([
+              RowLabel(l10n.sortAdded, key: const Key('home.added')),
+              spotRow(poster: true, [
+                for (final t in rows.added)
                   spotCard(context, session, _spot, t, poster: true),
               ]),
             ]);
@@ -478,7 +515,6 @@ class _SpotHeaderState extends State<SpotHeader> {
     final spot = widget.spot;
     final l10n = AppLocalizations.of(context);
     final text = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
     String two(int v) => v.toString().padLeft(2, '0');
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -497,7 +533,10 @@ class _SpotHeaderState extends State<SpotHeader> {
                   child: Text(
                     greeting(l10n, now.hour),
                     key: const Key('home.greeting'),
-                    style: text.titleMedium?.copyWith(color: scheme.primary),
+                    // The rounded font's heavy weight, big: the hub's friendly hello.
+                    style: text.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
                 Text(
@@ -607,13 +646,11 @@ class SpotBackdrop extends StatelessWidget {
   }
 }
 
-/// A big, colourful tile for a section; focused it grows and gets a white edge.
+/// A big, colourful tile for a section, in its gradient (white text reads on every section colour, theme_test.dart);
+/// focused it grows and gets a white edge.
 class _JumpTile extends StatefulWidget {
-  const _JumpTile({required this.jump, required this.colour});
+  const _JumpTile(this.jump);
   final HomeJump jump;
-
-  /// Its place: each tile turns the accent's hue a little further, so the row reads as a family.
-  final int colour;
 
   @override
   State<_JumpTile> createState() => _JumpTileState();
@@ -624,31 +661,24 @@ class _JumpTileState extends State<_JumpTile> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final still = MediaQuery.disableAnimationsOf(context);
-    final hue = HSLColor.fromColor(scheme.primary);
-    // Dark and muted enough for white text in either theme; each tile turns the hue a little (a family, not a rainbow).
-    Color tone(double shift) => hue
-        .withHue((hue.hue + shift + widget.colour * 14) % 360)
-        .withSaturation((hue.saturation * 0.7).clamp(0, 1))
-        .withLightness(0.3)
-        .toColor();
+    final tv = TvScope.of(context);
     return Padding(
       padding: const EdgeInsets.only(right: Tokens.space * 1.5),
       child: AnimatedScale(
         scale: _focused && !still ? 1.08 : 1,
         duration: still ? Duration.zero : Tokens.motion,
         child: Container(
-          width: 200,
+          width: tv ? 200 : 152,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(Tokens.radius * 1.5),
-            gradient: LinearGradient(colors: [tone(0), tone(24)]),
+            gradient: LinearGradient(colors: widget.jump.section.gradient),
             border: Border.all(
               color: _focused ? Colors.white : Colors.transparent,
               width: 3,
             ),
             boxShadow: _focused
-                ? const [BoxShadow(blurRadius: 16, color: Colors.black45)]
+                ? [BoxShadow(blurRadius: 16, color: widget.jump.section.colour)]
                 : null,
           ),
           child: Material(
@@ -660,18 +690,28 @@ class _JumpTileState extends State<_JumpTile> {
               onFocusChange: (f) => setState(() => _focused = f),
               onTap: widget.jump.onTap,
               child: Padding(
-                padding: const EdgeInsets.all(Tokens.space * 2),
+                padding: EdgeInsets.all(Tokens.space * (tv ? 2 : 1.5)),
                 child: Row(
                   children: [
-                    Icon(widget.jump.icon, color: Colors.white, size: 36),
+                    Icon(
+                      widget.jump.icon,
+                      color: Colors.white,
+                      size: tv ? 36 : 28,
+                    ),
                     const SizedBox(width: Tokens.space * 1.5),
                     Expanded(
                       child: Text(
                         widget.jump.label,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleLarge
-                            ?.copyWith(color: Colors.white),
+                        style:
+                            (tv
+                                    ? Theme.of(context).textTheme.titleLarge
+                                    : Theme.of(context).textTheme.titleMedium)
+                                ?.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                ),
                       ),
                     ),
                   ],
