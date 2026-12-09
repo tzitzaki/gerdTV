@@ -8,6 +8,7 @@ import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoPageTransitionsBuilder;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show kBackMouseButton;
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart'
     show
         HardwareKeyboard,
@@ -1057,6 +1058,124 @@ class _FocusRingState extends State<FocusRing> {
       ),
     );
   }
+}
+
+/// [FocusRing]'s mark for a whole screen of rows (Settings): the 3 px ring around whichever row inside [child] has
+/// the keyboard or remote focus, in [colour] (the rows' text colour), instead of one FocusRing per row. Settings has
+/// dozens of rows of every kind (ListTile, switches, TvChoice, card headers), and one entry can hold several rows, so
+/// a ring per entry would frame whole lists. The theme's focus tint is off inside (it changed a row by too little on
+/// the TV, see FocusRing).
+/// How: a painter over [child] reads the focused node's box when it paints, clipped to its scroll view, and repaints
+/// on focus, highlight-mode, scroll and size changes. Focus in a sheet or dialog lies outside [child]: no ring here.
+/// Debugging: a ring left behind where a row was means something moved it without a scroll or size notification
+/// (an animation): add that notification to [_FocusFrameState._onNotification].
+class FocusFrame extends StatefulWidget {
+  const FocusFrame({super.key, required this.colour, required this.child});
+  final Color colour;
+  final Widget child;
+
+  @override
+  State<FocusFrame> createState() => _FocusFrameState();
+}
+
+class _FocusFrameState extends State<FocusFrame> {
+  final _box = GlobalKey();
+  final _repaint = ValueNotifier(0); // bumped to repaint the ring
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_changed);
+    FocusManager.instance.addHighlightModeListener(_modeChanged);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_changed);
+    FocusManager.instance.removeHighlightModeListener(_modeChanged);
+    _repaint.dispose();
+    super.dispose();
+  }
+
+  void _changed() => _repaint.value++;
+  void _modeChanged(FocusHighlightMode _) => _changed();
+
+  bool _onNotification(Notification n) {
+    if (n is ScrollNotification || n is SizeChangedLayoutNotification) {
+      _changed();
+    }
+    return false;
+  }
+
+  /// The focused row's rect in this frame's coordinates, cut to what its scroll view shows; null: no ring.
+  Rect? _ring() {
+    if (FocusManager.instance.highlightMode != FocusHighlightMode.traditional) {
+      return null;
+    }
+    final focused = FocusManager.instance.primaryFocus?.context;
+    final me = _box.currentContext?.findRenderObject();
+    if (focused == null || me is! RenderBox || !focused.mounted) return null;
+    if (focused.findAncestorStateOfType<_FocusFrameState>() != this) {
+      return null;
+    }
+    final box = focused.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    var rect = MatrixUtils.transformRect(
+      box.getTransformTo(me),
+      Offset.zero & box.size,
+    );
+    // Typed as a RenderObject, so the check below promotes it to a box.
+    final RenderObject? view = RenderAbstractViewport.maybeOf(box);
+    if (view is RenderBox) {
+      final shown = MatrixUtils.transformRect(
+        view.getTransformTo(me),
+        Offset.zero & view.size,
+      );
+      rect = rect.intersect(shown);
+      if (rect.isEmpty) return null;
+    }
+    return rect;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return NotificationListener<Notification>(
+      onNotification: _onNotification,
+      child: CustomPaint(
+        key: _box,
+        foregroundPainter: _FramePainter(this, widget.colour, _repaint),
+        child: Theme(
+          data: theme.copyWith(focusColor: Colors.transparent),
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
+class _FramePainter extends CustomPainter {
+  _FramePainter(this.frame, this.colour, Listenable repaint)
+    : super(repaint: repaint);
+  final _FocusFrameState frame;
+  final Color colour;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = frame._ring();
+    if (r == null) return;
+    // Inside the row's edge, as FocusRing's border: the 3 px stroke is centred on the rect.
+    canvas.drawRect(
+      r.deflate(1.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..color = colour,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_FramePainter old) => old.colour != colour;
 }
 
 /// A small heading above a group of rows (owner decision: no 56 px ListTile for one word): the label style in the

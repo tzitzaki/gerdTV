@@ -921,110 +921,115 @@ class _SettingsScreenState extends State<SettingsScreen> {
         onChanged: (_) => setState(() {}),
       ),
     );
-    return ListenableBuilder(
-      listenable: session,
-      builder: (context, _) {
-        final categories = _categories(l10n);
-        final searching = _query.text.trim().isNotEmpty;
-        final matches = filterSettings(categories, _query.text);
-        return Builder(
-          builder: (context) {
-            // The window's width, like the shell's rail/bar switch: beside the rail Settings gets less than 720 px.
-            if (MediaQuery.sizeOf(context).width >= Tokens.wideLayout) {
-              // Master-detail: categories left, the selected one (or the search results) right.
-              final shown = searching ? matches : categories;
-              final selected = categories.firstWhere(
-                (x) => x.id == _selected,
-                orElse: () => categories.first,
-              );
-              // TV (owner decision): moving over the tiles shows each category, OK or Right enters it at its
-              // first control, Left from its content comes back to its tile. Sliders and text fields take their
-              // own Left first, so only a Left nothing used gets here.
-              final tv = TvScope.of(context);
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 260,
-                    child: Column(
-                      children: [
-                        search,
-                        Expanded(
-                          child: TvPaneList(
-                            onRight: searching
-                                ? null
-                                : () => enterPane(_content),
-                            child: ListView(
-                              children: [
-                                for (final cat in shown)
-                                  _categoryTile(
-                                    cat,
-                                    selected:
-                                        !searching && cat.id == selected.id,
-                                    focusNode: tv
-                                        ? _tiles.putIfAbsent(
-                                            cat.id,
-                                            FocusNode.new,
-                                          )
-                                        : null,
-                                    onFocus: tv && !searching
-                                        ? () =>
-                                              setState(() => _selected = cat.id)
-                                        : null,
-                                    onTap: () {
-                                      setState(() {
-                                        _query.clear();
-                                        _selected = cat.id;
-                                      });
-                                      if (tv) enterPane(_content);
-                                    },
-                                  ),
-                              ],
+    // The focused row (remote or keyboard) gets a ring in the rows' text colour, as the guide and the player's list.
+    return FocusFrame(
+      colour: Theme.of(context).colorScheme.onSurface,
+      child: ListenableBuilder(
+        listenable: session,
+        builder: (context, _) {
+          final categories = _categories(l10n);
+          final searching = _query.text.trim().isNotEmpty;
+          final matches = filterSettings(categories, _query.text);
+          return Builder(
+            builder: (context) {
+              // The window's width, like the shell's rail/bar switch: beside the rail Settings gets less than 720 px.
+              if (MediaQuery.sizeOf(context).width >= Tokens.wideLayout) {
+                // Master-detail: categories left, the selected one (or the search results) right.
+                final shown = searching ? matches : categories;
+                final selected = categories.firstWhere(
+                  (x) => x.id == _selected,
+                  orElse: () => categories.first,
+                );
+                // TV (owner decision): moving over the tiles shows each category, OK or Right enters it at its
+                // first control, Left from its content comes back to its tile. Sliders and text fields take their
+                // own Left first, so only a Left nothing used gets here.
+                final tv = TvScope.of(context);
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 260,
+                      child: Column(
+                        children: [
+                          search,
+                          Expanded(
+                            child: TvPaneList(
+                              onRight: searching
+                                  ? null
+                                  : () => enterPane(_content),
+                              child: ListView(
+                                children: [
+                                  for (final cat in shown)
+                                    _categoryTile(
+                                      cat,
+                                      selected:
+                                          !searching && cat.id == selected.id,
+                                      focusNode: tv
+                                          ? _tiles.putIfAbsent(
+                                              cat.id,
+                                              FocusNode.new,
+                                            )
+                                          : null,
+                                      onFocus: tv && !searching
+                                          ? () => setState(
+                                              () => _selected = cat.id,
+                                            )
+                                          : null,
+                                      onTap: () {
+                                        setState(() {
+                                          _query.clear();
+                                          _selected = cat.id;
+                                        });
+                                        if (tv) enterPane(_content);
+                                      },
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const VerticalDivider(width: 1),
-                  Expanded(
-                    child: TvPane(
-                      focusNode: _content,
-                      back: () => searching ? null : _tiles[selected.id],
-                      child: searching
-                          ? _results(context, l10n, matches)
-                          : _CategoryContent(
-                              key: ValueKey(selected.id),
-                              category: selected,
-                            ),
-                    ),
-                  ),
-                ],
-              );
-            }
-            // Phone: the categories (or the search results) in one list; a category opens its own page.
-            return Column(
-              children: searchAndBody(
-                context,
-                search: search,
-                body: searching
-                    ? _results(context, l10n, matches)
-                    : ListView(
-                        children: [
-                          for (final cat in categories)
-                            _categoryTile(
-                              cat,
-                              selected: false,
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: () => _openCategory(context, cat.id),
-                            ),
                         ],
                       ),
-              ),
-            );
-          },
-        );
-      },
+                    ),
+                    const VerticalDivider(width: 1),
+                    Expanded(
+                      child: TvPane(
+                        focusNode: _content,
+                        back: () => searching ? null : _tiles[selected.id],
+                        child: searching
+                            ? _results(context, l10n, matches)
+                            : _CategoryContent(
+                                key: ValueKey(selected.id),
+                                category: selected,
+                              ),
+                      ),
+                    ),
+                  ],
+                );
+              }
+              // Phone: the categories (or the search results) in one list; a category opens its own page.
+              return Column(
+                children: searchAndBody(
+                  context,
+                  search: search,
+                  body: searching
+                      ? _results(context, l10n, matches)
+                      : ListView(
+                          children: [
+                            for (final cat in categories)
+                              _categoryTile(
+                                cat,
+                                selected: false,
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () => _openCategory(context, cat.id),
+                              ),
+                          ],
+                        ),
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 

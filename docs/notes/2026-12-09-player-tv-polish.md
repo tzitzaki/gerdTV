@@ -21,3 +21,4 @@ Started 08:15.
 - 4 done 08:20 (timing line in the diagnostics log; measured in the screen-check run at just ready).
 - 5 coded 08:21 (inset was TvScope.overscan via ListTile's SafeArea; verify in the screen check).
 - 6 coded 08:21 (hint as plain text).
+- 7 coded 08:24 (FocusFrame: one painter for all of Settings' rows; a ring per entry would frame lists).
