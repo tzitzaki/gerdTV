@@ -9,6 +9,7 @@ import 'package:cupertino_ui/cupertino_ui.dart'
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show kBackMouseButton;
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart'
     show
         HardwareKeyboard,
@@ -1063,12 +1064,12 @@ class _FocusRingState extends State<FocusRing> {
 /// [FocusRing]'s mark for a whole screen of rows (Settings): the 3 px ring around whichever row inside [child] has
 /// the keyboard or remote focus, in [colour] (the rows' text colour), instead of one FocusRing per row. Settings has
 /// dozens of rows of every kind (ListTile, switches, TvChoice, card headers), and one entry can hold several rows, so
-/// a ring per entry would frame whole lists. The theme's focus tint is off inside (it changed a row by too little on
-/// the TV, see FocusRing).
-/// How: a painter over [child] reads the focused node's box when it paints, clipped to its scroll view, and repaints
-/// on focus, highlight-mode, scroll and size changes. Focus in a sheet or dialog lies outside [child]: no ring here.
-/// Debugging: a ring left behind where a row was means something moved it without a scroll or size notification
-/// (an animation): add that notification to [_FocusFrameState._onNotification].
+/// a ring per entry would frame whole lists. The theme's focus tint stays: switching it off here would also reach
+/// the sheets opened from inside (themes travel into them), where no ring is drawn.
+/// How: after every frame the focused node's box is measured (clipped to its scroll view); when the ring moved, it
+/// repaints. Measured after the frame, not while painting: a row removed in this frame can still hold the focus
+/// then, and anything that moves a row (scrolling, a card opening, a rebuild) draws a frame anyway.
+/// Debugging: no ring means the focus sits outside [child] (a sheet, the rail) or the highlight mode is touch.
 class FocusFrame extends StatefulWidget {
   const FocusFrame({super.key, required this.colour, required this.child});
   final Color colour;
@@ -1080,46 +1081,51 @@ class FocusFrame extends StatefulWidget {
 
 class _FocusFrameState extends State<FocusFrame> {
   final _box = GlobalKey();
-  final _repaint = ValueNotifier(0); // bumped to repaint the ring
+
+  /// Where the ring is drawn, in this frame's coordinates; null: none.
+  final _ring = ValueNotifier<Rect?>(null);
 
   @override
   void initState() {
     super.initState();
-    FocusManager.instance.addListener(_changed);
+    // A focus or highlight-mode change alone may draw no frame: ask for one, so the check below runs.
+    FocusManager.instance.addListener(_frame);
     FocusManager.instance.addHighlightModeListener(_modeChanged);
+    SchedulerBinding.instance.addPostFrameCallback(_measure);
   }
 
   @override
   void dispose() {
-    FocusManager.instance.removeListener(_changed);
+    FocusManager.instance.removeListener(_frame);
     FocusManager.instance.removeHighlightModeListener(_modeChanged);
-    _repaint.dispose();
+    _ring.dispose();
     super.dispose();
   }
 
-  void _changed() => _repaint.value++;
-  void _modeChanged(FocusHighlightMode _) => _changed();
+  void _frame() => SchedulerBinding.instance.scheduleFrame();
+  void _modeChanged(FocusHighlightMode _) => _frame();
 
-  bool _onNotification(Notification n) {
-    if (n is ScrollNotification || n is SizeChangedLayoutNotification) {
-      _changed();
-    }
-    return false;
+  /// After each frame (a post-frame callback asks for no frame itself): the ring's place now; again next frame.
+  void _measure(Duration _) {
+    if (!mounted) return;
+    _ring.value = _where();
+    SchedulerBinding.instance.addPostFrameCallback(_measure);
   }
 
-  /// The focused row's rect in this frame's coordinates, cut to what its scroll view shows; null: no ring.
-  Rect? _ring() {
+  Rect? _where() {
     if (FocusManager.instance.highlightMode != FocusHighlightMode.traditional) {
       return null;
     }
-    final focused = FocusManager.instance.primaryFocus?.context;
     final me = _box.currentContext?.findRenderObject();
-    if (focused == null || me is! RenderBox || !focused.mounted) return null;
-    if (focused.findAncestorStateOfType<_FocusFrameState>() != this) {
-      return null;
+    final box = FocusManager.instance.primaryFocus?.context?.findRenderObject();
+    if (me is! RenderBox || box is! RenderBox) return null;
+    if (!box.attached || !box.hasSize) return null;
+    // Inside this frame: its render box is an ancestor (a sheet's or the rail's rows are not).
+    RenderObject? up = box;
+    while (up != null && up != me) {
+      up = up.parent;
     }
-    final box = focused.findRenderObject();
-    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    if (up == null) return null;
     var rect = MatrixUtils.transformRect(
       box.getTransformTo(me),
       Offset.zero & box.size,
@@ -1127,42 +1133,33 @@ class _FocusFrameState extends State<FocusFrame> {
     // Typed as a RenderObject, so the check below promotes it to a box.
     final RenderObject? view = RenderAbstractViewport.maybeOf(box);
     if (view is RenderBox) {
-      final shown = MatrixUtils.transformRect(
-        view.getTransformTo(me),
-        Offset.zero & view.size,
+      rect = rect.intersect(
+        MatrixUtils.transformRect(
+          view.getTransformTo(me),
+          Offset.zero & view.size,
+        ),
       );
-      rect = rect.intersect(shown);
-      if (rect.isEmpty) return null;
     }
-    return rect;
+    // Scrolled almost out (or nothing to frame): the 3 px ring wouldn't fit.
+    return rect.width > 3 && rect.height > 3 ? rect : null;
   }
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return NotificationListener<Notification>(
-      onNotification: _onNotification,
-      child: CustomPaint(
-        key: _box,
-        foregroundPainter: _FramePainter(this, widget.colour, _repaint),
-        child: Theme(
-          data: theme.copyWith(focusColor: Colors.transparent),
-          child: widget.child,
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => CustomPaint(
+    key: _box,
+    foregroundPainter: _FramePainter(_ring, widget.colour),
+    child: widget.child,
+  );
 }
 
 class _FramePainter extends CustomPainter {
-  _FramePainter(this.frame, this.colour, Listenable repaint)
-    : super(repaint: repaint);
-  final _FocusFrameState frame;
+  _FramePainter(this.ring, this.colour) : super(repaint: ring);
+  final ValueListenable<Rect?> ring;
   final Color colour;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final r = frame._ring();
+    final r = ring.value;
     if (r == null) return;
     // Inside the row's edge, as FocusRing's border: the 3 px stroke is centred on the rect.
     canvas.drawRect(

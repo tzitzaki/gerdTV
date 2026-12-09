@@ -457,6 +457,15 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
       expect(focusIn(find.byKey(const Key('choice.Dark'))), isTrue);
+      // The sheet lies outside the frame: no ring around anything there.
+      expect(
+        tester.renderObject(find.byType(FocusFrame)),
+        isNot(
+          paints..something(
+            (m, args) => m == #drawRect && (args[1] as Paint).strokeWidth == 3,
+          ),
+        ),
+      );
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
