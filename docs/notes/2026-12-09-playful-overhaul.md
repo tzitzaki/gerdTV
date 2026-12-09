@@ -20,3 +20,4 @@ Started 10:53.
 
 ## Progress
 - 2 done 10:56 (Nunito variable, 277 KB; FontWeight moves its axis, measured; static instancing was blocked as running downloaded code, not needed).
+- 3 done 10:59 (Section enum + SectionScope + sectionWash; rail/bar indicator and TV menu in the section colour; monogram palette, all AA).

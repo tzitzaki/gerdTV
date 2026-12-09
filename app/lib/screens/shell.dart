@@ -79,6 +79,16 @@ class _ShellState extends State<Shell> {
   /// The guide is shown: TV switched to it (on every platform: owner decision).
   bool get _showsGuide => _page == ShellPage.tv && _guide;
 
+  /// The section shown, for its colours (theme.dart Section): the TV page in guide view is the guide's.
+  Section get _colours => switch (_page) {
+    ShellPage.home => Section.home,
+    ShellPage.tv => _showsGuide ? Section.guide : Section.tv,
+    ShellPage.movies => Section.movies,
+    ShellPage.series => Section.series,
+    ShellPage.premiumize => Section.premiumize,
+    ShellPage.settings => Section.settings,
+  };
+
   /// The search of the section shown (Settings has its own, Home and Premiumize none).
   SearchSection? get _section => switch (_page) {
     ShellPage.tv => _showsGuide ? SearchSection.guide : SearchSection.live,
@@ -597,95 +607,113 @@ class _ShellState extends State<Shell> {
         ),
       ],
     );
+    // The section's colour washes down from the top (about a third of the height), so each section has its own
+    // mood; the text above it keeps AA (theme_test.dart, sectionWash).
+    final washed = DecoratedBox(
+      decoration: BoxDecoration(gradient: sectionWash(_colours)),
+      child: body,
+    );
     // Typing in a section searches it; `/` and Ctrl/Cmd+F focus its field (in Settings: the settings search).
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _back();
-      },
-      child: TypeToSearch(
-        focus: section == null ? _settingsFocus : _focus[section]!,
-        field: section == null ? null : _queries[section],
-        child: LayoutBuilder(
-          builder: (context, c) {
-            if (_tv && nav) {
-              return _tvScaffold(
-                body,
-                pages: pages,
-                destinations: destinations,
-                index: index,
-                go: go,
-              );
-            }
-            if (c.maxWidth >= Tokens.wideLayout) {
+    // SectionScope: everything in the shell (the menu too) knows the section's colour.
+    return SectionScope(
+      section: _colours,
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _back();
+        },
+        child: TypeToSearch(
+          focus: section == null ? _settingsFocus : _focus[section]!,
+          field: section == null ? null : _queries[section],
+          child: LayoutBuilder(
+            builder: (context, c) {
+              if (_tv && nav) {
+                return _tvScaffold(
+                  washed,
+                  pages: pages,
+                  destinations: destinations,
+                  index: index,
+                  go: go,
+                );
+              }
+              if (c.maxWidth >= Tokens.wideLayout) {
+                return Scaffold(
+                  body: SafeArea(
+                    child: Row(
+                      children: [
+                        if (nav) ...[
+                          Focus(
+                            focusNode: _menuFocus,
+                            child: NavigationRail(
+                              selectedIndex: index,
+                              labelType: NavigationRailLabelType.all,
+                              leading: ListenableBuilder(
+                                listenable: s,
+                                builder: (context, _) => Padding(
+                                  padding: const EdgeInsets.only(
+                                    bottom: Tokens.space,
+                                  ),
+                                  child: AppLogoMark(logo: s.logo, size: 40),
+                                ),
+                              ),
+                              onDestinationSelected: go,
+                              // The shown section's colour, with a white icon (AA on every section colour).
+                              indicatorColor: _colours.colour,
+                              destinations: [
+                                for (final d in destinations)
+                                  NavigationRailDestination(
+                                    icon: Icon(d.$1),
+                                    selectedIcon: Icon(
+                                      d.$1,
+                                      color: Colors.white,
+                                    ),
+                                    label: Text(d.$2),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const VerticalDivider(width: 1),
+                        ],
+                        Expanded(child: washed),
+                      ],
+                    ),
+                  ),
+                );
+              }
+              // Phones: a horizontal fling moves to the neighbouring section (owner decision), except on the guide,
+              // where a horizontal drag scrolls time.
               return Scaffold(
                 body: SafeArea(
-                  child: Row(
-                    children: [
-                      if (nav) ...[
-                        Focus(
-                          focusNode: _menuFocus,
-                          child: NavigationRail(
-                            selectedIndex: index,
-                            labelType: NavigationRailLabelType.all,
-                            leading: ListenableBuilder(
-                              listenable: s,
-                              builder: (context, _) => Padding(
-                                padding: const EdgeInsets.only(
-                                  bottom: Tokens.space,
-                                ),
-                                child: AppLogoMark(logo: s.logo, size: 40),
-                              ),
-                            ),
-                            onDestinationSelected: go,
-                            destinations: [
-                              for (final d in destinations)
-                                NavigationRailDestination(
-                                  icon: Icon(d.$1),
-                                  label: Text(d.$2),
-                                ),
-                            ],
-                          ),
-                        ),
-                        const VerticalDivider(width: 1),
-                      ],
-                      Expanded(child: body),
-                    ],
+                  child: SectionSwipe(
+                    enabled: section != SearchSection.guide,
+                    onPrevious: index > 0 ? () => go(index - 1) : null,
+                    onNext: index < destinations.length - 1
+                        ? () => go(index + 1)
+                        : null,
+                    child: washed,
                   ),
                 ),
+                bottomNavigationBar: nav
+                    ? Focus(
+                        focusNode: _menuFocus,
+                        child: NavigationBar(
+                          selectedIndex: index,
+                          onDestinationSelected: go,
+                          indicatorColor: _colours.colour,
+                          destinations: [
+                            for (final d in destinations)
+                              NavigationDestination(
+                                icon: Icon(d.$1),
+                                selectedIcon: Icon(d.$1, color: Colors.white),
+                                label: d.$2,
+                              ),
+                          ],
+                        ),
+                      )
+                    : null,
               );
-            }
-            // Phones: a horizontal fling moves to the neighbouring section (owner decision), except on the guide,
-            // where a horizontal drag scrolls time.
-            return Scaffold(
-              body: SafeArea(
-                child: SectionSwipe(
-                  enabled: section != SearchSection.guide,
-                  onPrevious: index > 0 ? () => go(index - 1) : null,
-                  onNext: index < destinations.length - 1
-                      ? () => go(index + 1)
-                      : null,
-                  child: body,
-                ),
-              ),
-              bottomNavigationBar: nav
-                  ? Focus(
-                      focusNode: _menuFocus,
-                      child: NavigationBar(
-                        selectedIndex: index,
-                        onDestinationSelected: go,
-                        destinations: [
-                          for (final d in destinations)
-                            NavigationDestination(
-                              icon: Icon(d.$1),
-                              label: d.$2,
-                            ),
-                        ],
-                      ),
-                    )
-                  : null,
-            );
-          },
+            },
+          ),
         ),
       ),
     );

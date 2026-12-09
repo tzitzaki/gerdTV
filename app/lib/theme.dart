@@ -52,6 +52,81 @@ class Tokens {
   static const wideLayout = 720.0;
 }
 
+/// The sections' own colours (owner decision, the playful look): each section has a gradient, from the first colour
+/// to the second, used for its menu indicator, the wash behind its top, its Jump in tile and the focus glow inside
+/// it. Both ends are dark enough for white text (AA, test/theme_test.dart); the user's accent stays for buttons and
+/// selections, so Settings → Appearance → Theme still decides those.
+enum Section {
+  home([Color(0xFFBE185D), Color(0xFF6D28D9)]), // pink → violet
+  tv([Color(0xFFC2410C), Color(0xFFBE185D)]), // orange → pink
+  guide([Color(0xFFB45309), Color(0xFFB91C1C)]), // amber → red
+  movies([Color(0xFF6D28D9), Color(0xFF1D4ED8)]), // violet → blue
+  series([Color(0xFF0F766E), Color(0xFF15803D)]), // teal → green
+  premiumize([Color(0xFF1D4ED8), Color(0xFF0E7490)]), // blue → cyan
+  settings([Color(0xFF475569), Color(0xFF334155)]); // slate
+
+  const Section(this.gradient);
+  final List<Color> gradient;
+
+  /// The section's main colour (the gradient's start).
+  Color get colour => gradient.first;
+}
+
+/// How strongly a section's colour washes the top of its page ([sectionWash]).
+const sectionWashAlpha = 0.28;
+
+/// A section's wash: its colour at [sectionWashAlpha] at the top, fading out a third of the way down.
+LinearGradient sectionWash(Section s) => LinearGradient(
+  begin: Alignment.topCenter,
+  end: Alignment.bottomCenter,
+  stops: const [0, 0.35],
+  colors: [
+    s.colour.withValues(alpha: sectionWashAlpha),
+    s.colour.withValues(alpha: 0),
+  ],
+);
+
+/// Which section [child] belongs to (the shell sets it per page): its colour for anything inside that follows the
+/// section (the focus glow, headers). Outside a section (dialogs from the root, tests) it is Home.
+class SectionScope extends InheritedWidget {
+  const SectionScope({super.key, required this.section, required super.child});
+  final Section section;
+
+  static Section of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<SectionScope>()?.section ??
+      Section.home;
+
+  @override
+  bool updateShouldNotify(SectionScope old) => old.section != section;
+}
+
+/// Monogram backgrounds for channels and titles without artwork: twelve dark hues, each with white text at AA
+/// (test/theme_test.dart). A name always gets the same one ([monogramColour]).
+const monogramPalette = [
+  Color(0xFFB91C1C), // red
+  Color(0xFFC2410C), // orange
+  Color(0xFFA16207), // amber
+  Color(0xFF15803D), // green
+  Color(0xFF047857), // emerald
+  Color(0xFF0F766E), // teal
+  Color(0xFF0E7490), // cyan
+  Color(0xFF1D4ED8), // blue
+  Color(0xFF4338CA), // indigo
+  Color(0xFF6D28D9), // violet
+  Color(0xFFA21CAF), // fuchsia
+  Color(0xFFBE185D), // pink
+];
+
+/// [name]'s monogram colour: the same on every run and platform (FNV-1a over its UTF-16 units, not String.hashCode,
+/// which Dart doesn't promise to keep stable).
+Color monogramColour(String name) {
+  var h = 0x811c9dc5;
+  for (final u in name.codeUnits) {
+    h = ((h ^ u) * 0x01000193) & 0xffffffff;
+  }
+  return monogramPalette[h % monogramPalette.length];
+}
+
 /// Android TV's 10-foot layout (docs/DESIGN.md, form factors): true on a TV (PlatformBridge.isTv), or when the app
 /// is started with `--dart-define=GERDTV_TV=true`, so the Linux desktop build and the screen check can show and walk
 /// the TV layout. Widgets ask [TvScope.of] instead of the platform, so one place decides.

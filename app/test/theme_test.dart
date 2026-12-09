@@ -2,7 +2,8 @@
 // surfaces, pure black): text on surfaces and on the accent stays at WCAG AA (4.5:1), and the accent stands out from
 // the background (3:1, for focus rings, the now line and selected states); extended: the favourite star on its dark
 // disc (3:1); extended: the text of focused, hovered and selected rows and buttons (4.5:1); extended: one bundled
-// font for every text style, on every platform.
+// font for every text style, on every platform; extended: white text on every section colour and monogram colour
+// (AA), and a name keeps its monogram colour.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/screens/app_logo.dart';
 import 'package:gerdtv/screens/list_modes.dart';
@@ -12,6 +13,52 @@ import 'package:material_ui/material_ui.dart';
 import 'support/contrast.dart';
 
 void main() {
+  test('white text reads on every section and monogram colour', () {
+    for (final c in [
+      for (final sec in Section.values) ...sec.gradient,
+      ...monogramPalette,
+    ]) {
+      expect(
+        contrast(Colors.white, c),
+        greaterThanOrEqualTo(4.5),
+        reason: '$c',
+      );
+    }
+    // Text on a section's wash (the top of its page, the TV menu's shown section) keeps AA in both themes.
+    for (final b in Brightness.values) {
+      final scheme = gerdScheme(b, const ThemePrefs());
+      for (final sec in Section.values) {
+        final washed = Color.alphaBlend(
+          sec.colour.withValues(alpha: sectionWashAlpha),
+          scheme.surface,
+        );
+        expect(
+          contrast(scheme.onSurface, washed),
+          greaterThanOrEqualTo(4.5),
+          reason: '$b $sec',
+        );
+      }
+    }
+    // Stable per name (not String.hashCode), and names spread over the palette.
+    expect(monogramColour('Das Erste'), monogramColour('Das Erste'));
+    expect(
+      {
+        for (final n in [
+          'ARD',
+          'ZDF',
+          'RTL',
+          'SAT.1',
+          'ProSieben',
+          'VOX',
+          'arte',
+          '3sat',
+        ])
+          monogramColour(n),
+      }.length,
+      greaterThan(4),
+    );
+  });
+
   test('one bundled font for every text style', () {
     for (final b in Brightness.values) {
       final t = gerdTheme(b).textTheme;
