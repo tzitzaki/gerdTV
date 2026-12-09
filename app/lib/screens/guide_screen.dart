@@ -132,6 +132,14 @@ class GroupColumn extends StatelessWidget {
   );
 }
 
+/// The guide's one text style, for channel names and titles: bodySmall without letter spacing, so more of a title
+/// fits on its single line.
+TextStyle guideText(BuildContext context) =>
+    Theme.of(context).textTheme.bodySmall!.copyWith(letterSpacing: 0);
+
+/// The space around a guide row's text and logo.
+const _cellPadding = 4.0;
+
 class GuideScreen extends StatefulWidget {
   const GuideScreen({
     super.key,
@@ -210,8 +218,15 @@ class _GuideScreenState extends State<GuideScreen> {
   double _pxPerMin(BuildContext c) =>
       MediaQuery.sizeOf(c).width < Tokens.wideLayout ? 3 : 4;
 
-  double _rowHeight(BuildContext c) =>
-      MediaQuery.sizeOf(c).width < Tokens.wideLayout ? 56 : 64;
+  /// One line of [guideText] plus the cell's 2 px margin and 4 px padding above and below (owner decision: one
+  /// line per row, the font shrunk so as much of a title as possible stays readable). It follows the system's text
+  /// size, so a larger setting still fits; at the default size it is 28 px.
+  double _rowHeight(BuildContext c) {
+    final style = guideText(c);
+    final line = MediaQuery.textScalerOf(c)
+        .scale(style.fontSize! * (style.height ?? 1.2));
+    return (line + 2 * (2 + _cellPadding)).ceilToDouble();
+  }
 
   @override
   void initState() {
@@ -631,18 +646,14 @@ class _GuideScreenState extends State<GuideScreen> {
               },
               child: Row(
                 children: [
-                  Logo(
-                    url: c.logo,
-                    size: narrow ? 28 : 36,
-                    icon: kindIcon(c.kind),
-                  ),
-                  const SizedBox(width: Tokens.space),
+                  Logo(url: c.logo, size: 24, icon: kindIcon(c.kind)),
+                  const SizedBox(width: _cellPadding),
                   Expanded(
                     child: Text(
                       c.name,
-                      maxLines: 2,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall,
+                      style: guideText(context),
                     ),
                   ),
                 ],
@@ -684,8 +695,8 @@ class _GuideScreenState extends State<GuideScreen> {
               },
             ),
             // The now line: the accent with a 1 px surface-coloured edge on each side. It always crosses the running
-            // programmes, whose fill (the accent's container) can be as light or dark as the accent itself (1.3:1 on
-            // dark gold); against its own edge (accent on surface) it keeps at least 3:1 in every theme (theme_test.dart).
+            // programmes, whose fill (the section's colour) can be as light or dark as the accent itself; against
+            // its own edge (accent on surface) it keeps at least 3:1 in every theme (theme_test.dart).
             if (nowX != null)
               Positioned(
                 left: nowX - 1,
@@ -805,17 +816,16 @@ class _GuideRowView extends StatelessWidget {
   final FocusNode? runningNode;
   final void Function(ProgrammeInfo)? onFocus;
 
-  /// On air now: drawn on the accent's container colour.
+  /// On air now: drawn on the section's colour (the guide's own, or Home's in the player's overlay).
   bool _running(ProgrammeInfo p) => p.start <= now && now < p.stop;
 
   /// The title's colour, also its focus ring's: the "on" colour of the cell's fill.
   Color _ink(ColorScheme scheme, ProgrammeInfo p) =>
-      _running(p) ? scheme.onPrimaryContainer : scheme.onSurface;
+      _running(p) ? Colors.white : scheme.onSurface;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
     return AnimatedBuilder(
       animation: scroll,
       builder: (context, _) => Stack(
@@ -825,7 +835,7 @@ class _GuideRowView extends StatelessWidget {
               Positioned(
                 left: g.left,
                 width: g.width,
-                top: 2,
+                top: 2, // the 2 px margins in _rowHeight
                 bottom: 2,
                 child: Padding(
                   padding: const EdgeInsets.only(right: 2),
@@ -835,13 +845,12 @@ class _GuideRowView extends StatelessWidget {
                     radius: Tokens.radius / 2,
                     child: Material(
                       color: _running(p)
-                          ? scheme.primaryContainer
+                          ? SectionScope.of(context).colour
                           : scheme.surfaceContainerHigh,
-                      // The title's colour pairs with the fill: the running programme's accent container needs its "on"
-                      // colour (the default text colour was unreadable there: 2:1 on dark orange, dark on light violet).
-                      textStyle: text.bodySmall?.copyWith(
-                        color: _ink(scheme, p),
-                      ),
+                      // The title's colour pairs with the fill: white on the section colour (theme_test.dart checks AA
+                      // for every section), the surface's own on its grey (the default once read 2:1 on dark orange).
+                      textStyle: guideText(context)
+                          .copyWith(color: _ink(scheme, p)),
                       borderRadius: BorderRadius.circular(Tokens.radius / 2),
                       child: InkWell(
                         key: Key('guide.cell.${p.id}'),
@@ -857,7 +866,7 @@ class _GuideRowView extends StatelessWidget {
                           padding: EdgeInsets.only(
                             // The part left of the view; 32 px stay for the text.
                             left:
-                                Tokens.space +
+                                _cellPadding +
                                 ((scroll.hasClients ? scroll.offset : 0) -
                                         g.left)
                                     .clamp(
@@ -867,13 +876,13 @@ class _GuideRowView extends StatelessWidget {
                                         double.infinity,
                                       ),
                                     ),
-                            right: Tokens.space,
-                            top: Tokens.space / 2,
-                            bottom: Tokens.space / 2,
+                            right: _cellPadding,
+                            top: _cellPadding,
+                            bottom: _cellPadding,
                           ),
                           child: Text(
                             p.title,
-                            maxLines: 2,
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
