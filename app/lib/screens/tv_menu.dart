@@ -138,7 +138,7 @@ class _EntryState extends State<_Entry> {
     final bg = _focused
         ? scheme.primary
         : widget.selected
-        ? SectionScope.of(context).colour.withValues(alpha: sectionWashAlpha)
+        ? sectionColour(context).withValues(alpha: sectionWashAlpha)
         : Colors.transparent;
     final fg = _focused
         ? scheme.onPrimary

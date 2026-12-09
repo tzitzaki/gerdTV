@@ -845,7 +845,7 @@ class _GuideRowView extends StatelessWidget {
                     radius: Tokens.radius / 2,
                     child: Material(
                       color: _running(p)
-                          ? SectionScope.of(context).colour
+                          ? sectionColour(context)
                           : scheme.surfaceContainerHigh,
                       // The title's colour pairs with the fill: white on the section colour (theme_test.dart checks AA
                       // for every section), the surface's own on its grey (the default once read 2:1 on dark orange).

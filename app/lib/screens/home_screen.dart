@@ -672,13 +672,20 @@ class _JumpTileState extends State<_JumpTile> {
           width: tv ? 200 : 152,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(Tokens.radius * 1.5),
-            gradient: LinearGradient(colors: widget.jump.section.gradient),
+            gradient: LinearGradient(
+              colors: sectionGradient(context, widget.jump.section),
+            ),
             border: Border.all(
               color: _focused ? Colors.white : Colors.transparent,
               width: 3,
             ),
             boxShadow: _focused
-                ? [BoxShadow(blurRadius: 16, color: widget.jump.section.colour)]
+                ? [
+                    BoxShadow(
+                      blurRadius: 16,
+                      color: sectionColour(context, widget.jump.section),
+                    ),
+                  ]
                 : null,
           ),
           child: Material(

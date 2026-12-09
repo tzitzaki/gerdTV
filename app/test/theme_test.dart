@@ -3,8 +3,8 @@
 // the background (3:1, for focus rings, the now line and selected states); extended: the favourite star on its dark
 // disc (3:1); extended: the text of focused, hovered and selected rows and buttons (4.5:1); extended: one bundled
 // font for every text style, on every platform; extended: white text on every section colour and monogram colour
-// (AA), and a name keeps its monogram colour; extended: compact density on every platform; extended: Lively motion (a list's first items come in staggered, later ones
-// and everything with reduced motion at once; an empty state's icon in the section's colour).
+// (AA) in every section preset, and a name keeps its monogram colour; extended: compact density on every platform; extended: Lively motion (a list's first items come in staggered, later ones
+// and everything with reduced motion at once; an empty state's icon in the section's colour, from the picked preset).
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/screens/app_logo.dart';
@@ -17,7 +17,8 @@ import 'support/contrast.dart';
 void main() {
   test('white text reads on every section and monogram colour', () {
     for (final c in [
-      for (final sec in Section.values) ...sec.gradient,
+      for (final preset in SectionPreset.values)
+        for (final g in preset.gradients.values) ...g,
       ...monogramPalette,
     ]) {
       expect(
@@ -29,9 +30,12 @@ void main() {
     // Text on a section's wash (the top of its page, the TV menu's shown section) keeps AA in both themes.
     for (final b in Brightness.values) {
       final scheme = gerdScheme(b, const ThemePrefs());
-      for (final sec in Section.values) {
+      for (final (sec, g) in [
+        for (final preset in SectionPreset.values)
+          for (final e in preset.gradients.entries) (e.key, e.value),
+      ]) {
         final washed = Color.alphaBlend(
-          sec.colour.withValues(alpha: sectionWashAlpha),
+          g.first.withValues(alpha: sectionWashAlpha),
           scheme.surface,
         );
         expect(
@@ -248,6 +252,27 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(tester.widget<Icon>(find.byType(Icon)).color, Section.movies.colour);
+    expect(
+      tester.widget<Icon>(find.byType(Icon)).color,
+      SectionPreset.playful.gradients[Section.movies]!.first,
+    );
+    // Another preset (Settings → Appearance) recolours it through the theme.
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: gerdTheme(
+          Brightness.dark,
+          const ThemePrefs(sections: SectionPreset.ocean),
+        ),
+        home: SectionScope(
+          section: Section.movies,
+          child: const EmptyState('Nothing here'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Icon>(find.byType(Icon)).color,
+      SectionPreset.ocean.gradients[Section.movies]!.first,
+    );
   });
 }

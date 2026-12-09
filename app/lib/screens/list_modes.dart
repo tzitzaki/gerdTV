@@ -831,7 +831,7 @@ class _ItemCardState extends State<ItemCard> with StarPop {
         clipBehavior: Clip.antiAlias,
         elevation: _lifted ? 8 : 1,
         // Lifted, the tile glows in its section's colour (Lively motion); at rest the theme's shadow.
-        shadowColor: _lifted ? SectionScope.of(context).colour : null,
+        shadowColor: _lifted ? sectionColour(context) : null,
         shape: tv
             ? RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(Tokens.radius),

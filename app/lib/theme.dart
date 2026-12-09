@@ -52,37 +52,87 @@ class Tokens {
   static const wideLayout = 720.0;
 }
 
-/// The sections' own colours (owner decision, the playful look): each section has a gradient, from the first colour
-/// to the second, used for its menu indicator, the wash behind its top, its Jump in tile and the focus glow inside
-/// it. Both ends are dark enough for white text (AA, test/theme_test.dart); the user's accent stays for buttons and
-/// selections, so Settings → Appearance → Theme still decides those.
-enum Section {
-  home([Color(0xFFBE185D), Color(0xFF6D28D9)]), // pink → violet
-  tv([Color(0xFFC2410C), Color(0xFFBE185D)]), // orange → pink
-  guide([Color(0xFFB45309), Color(0xFFB91C1C)]), // amber → red
-  movies([Color(0xFF6D28D9), Color(0xFF1D4ED8)]), // violet → blue
-  series([Color(0xFF0F766E), Color(0xFF15803D)]), // teal → green
-  premiumize([Color(0xFF1D4ED8), Color(0xFF0E7490)]), // blue → cyan
-  settings([Color(0xFF475569), Color(0xFF334155)]); // slate
+/// The app's sections, each with its own colours (owner decision, the playful look): a gradient from the first
+/// colour to the second, used for its menu indicator, the wash behind its top, its Jump in tile, the running
+/// programme in the guide and the focus glow inside it. The colours come from the [SectionPreset] picked in Settings →
+/// Appearance; read them with [sectionGradient] / [sectionColour]. The user's accent stays for buttons and selections.
+enum Section { home, tv, guide, movies, series, premiumize, settings }
 
-  const Section(this.gradient);
-  final List<Color> gradient;
+/// The section colour presets (Settings → Appearance; owner decision). Every colour is dark enough for white text
+/// (AA, test/theme_test.dart), so any preset works with any accent and brightness.
+enum SectionPreset {
+  playful({
+    Section.home: [Color(0xFFBE185D), Color(0xFF6D28D9)], // pink → violet
+    Section.tv: [Color(0xFFC2410C), Color(0xFFBE185D)], // orange → pink
+    Section.guide: [Color(0xFFB45309), Color(0xFFB91C1C)], // amber → red
+    Section.movies: [Color(0xFF6D28D9), Color(0xFF1D4ED8)], // violet → blue
+    Section.series: [Color(0xFF0F766E), Color(0xFF15803D)], // teal → green
+    Section.premiumize: [Color(0xFF1D4ED8), Color(0xFF0E7490)], // blue → cyan
+    Section.settings: _slate,
+  }),
+  // Cool blues and greens only.
+  ocean({
+    Section.home: [Color(0xFF0E7490), Color(0xFF1D4ED8)], // cyan → blue
+    Section.tv: [Color(0xFF0369A1), Color(0xFF4338CA)], // sky → indigo
+    Section.guide: [Color(0xFF1D4ED8), Color(0xFF6D28D9)], // blue → violet
+    Section.movies: [Color(0xFF4338CA), Color(0xFF0E7490)], // indigo → cyan
+    Section.series: [Color(0xFF047857), Color(0xFF0E7490)], // emerald → cyan
+    Section.premiumize: [Color(0xFF0F766E), Color(0xFF1D4ED8)], // teal → blue
+    Section.settings: _slate,
+  }),
+  // One quiet slate everywhere: the look before the playful colours.
+  calm({
+    Section.home: _slate,
+    Section.tv: _slate,
+    Section.guide: _slate,
+    Section.movies: _slate,
+    Section.series: _slate,
+    Section.premiumize: _slate,
+    Section.settings: _slate,
+  });
 
-  /// The section's main colour (the gradient's start).
-  Color get colour => gradient.first;
+  const SectionPreset(this.gradients);
+  final Map<Section, List<Color>> gradients;
+
+  static const _slate = [Color(0xFF475569), Color(0xFF334155)];
 }
+
+/// The picked [SectionPreset], carried by the theme (gerdTheme), so every widget reads it without plumbing.
+class SectionColours extends ThemeExtension<SectionColours> {
+  const SectionColours(this.preset);
+  final SectionPreset preset;
+
+  @override
+  SectionColours copyWith({SectionPreset? preset}) =>
+      SectionColours(preset ?? this.preset);
+
+  /// No blend between presets: a theme change switches at once.
+  @override
+  SectionColours lerp(SectionColours? other, double t) =>
+      t < 0.5 || other == null ? this : other;
+}
+
+/// [s]'s gradient in the picked preset (Playful without a gerdTheme, e.g. a bare test app).
+List<Color> sectionGradient(BuildContext context, Section s) =>
+    (Theme.of(context).extension<SectionColours>()?.preset ??
+            SectionPreset.playful)
+        .gradients[s]!;
+
+/// The main colour (the gradient's start) of [s], or of the section around [context] (SectionScope).
+Color sectionColour(BuildContext context, [Section? s]) =>
+    sectionGradient(context, s ?? SectionScope.of(context)).first;
 
 /// How strongly a section's colour washes the top of its page ([sectionWash]).
 const sectionWashAlpha = 0.28;
 
-/// A section's wash: its colour at [sectionWashAlpha] at the top, fading out a third of the way down.
-LinearGradient sectionWash(Section s) => LinearGradient(
+/// A section's wash: its [colour] at [sectionWashAlpha] at the top, fading out a third of the way down.
+LinearGradient sectionWash(Color colour) => LinearGradient(
   begin: Alignment.topCenter,
   end: Alignment.bottomCenter,
   stops: const [0, 0.35],
   colors: [
-    s.colour.withValues(alpha: sectionWashAlpha),
-    s.colour.withValues(alpha: 0),
+    colour.withValues(alpha: sectionWashAlpha),
+    colour.withValues(alpha: 0),
   ],
 );
 
@@ -195,11 +245,7 @@ class EmptyState extends StatelessWidget {
               curve: Curves.easeOutBack,
               builder: (context, scale, child) =>
                   Transform.scale(scale: scale, child: child),
-              child: Icon(
-                icon,
-                size: 48,
-                color: SectionScope.of(context).colour,
-              ),
+              child: Icon(icon, size: 48, color: sectionColour(context)),
             ),
             const SizedBox(height: Tokens.space),
             Text(text, textAlign: TextAlign.center),
@@ -708,6 +754,7 @@ class ThemePrefs {
     this.accent = 0,
     this.tinted = false,
     this.black = false,
+    this.sections = SectionPreset.playful,
   });
 
   final ThemeMode mode;
@@ -721,12 +768,16 @@ class ThemePrefs {
   /// Pure black backgrounds in the dark theme (OLED screens).
   final bool black;
 
+  /// The sections' colours.
+  final SectionPreset sections;
+
   /// From the stored strings; anything unknown keeps the default.
   factory ThemePrefs.parse({
     String? mode,
     String? accent,
     String? tinted,
     String? black,
+    String? sections,
   }) => ThemePrefs(
     mode: ThemeMode.values.firstWhere(
       (m) => m.name == mode,
@@ -738,6 +789,10 @@ class ThemePrefs {
     ),
     tinted: tinted == 'true',
     black: black == 'true',
+    sections: SectionPreset.values.firstWhere(
+      (p) => p.name == sections,
+      orElse: () => SectionPreset.playful,
+    ),
   );
 
   ThemePrefs copyWith({
@@ -745,11 +800,13 @@ class ThemePrefs {
     int? accent,
     bool? tinted,
     bool? black,
+    SectionPreset? sections,
   }) => ThemePrefs(
     mode: mode ?? this.mode,
     accent: accent ?? this.accent,
     tinted: tinted ?? this.tinted,
     black: black ?? this.black,
+    sections: sections ?? this.sections,
   );
 }
 
@@ -808,6 +865,7 @@ ThemeData gerdTheme(
     brightness: brightness,
     // Nunito everywhere (owner decision: one rounded font, the same on every platform; pubspec.yaml bundles it).
     fontFamily: appFont,
+    extensions: [SectionColours(prefs.sections)],
     // Compact rows and controls on every platform, phones and the TV too (owner decision: as little vertical
     // scrolling as possible); buttons keep their 48 px tap target on touch screens (materialTapTargetSize).
     visualDensity: VisualDensity.compact,

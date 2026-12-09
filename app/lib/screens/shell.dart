@@ -615,7 +615,9 @@ class _ShellState extends State<Shell> {
     // The section's colour washes down from the top (about a third of the height), so each section has its own
     // mood; the text above it keeps AA (theme_test.dart, sectionWash).
     final washed = DecoratedBox(
-      decoration: BoxDecoration(gradient: sectionWash(_colours)),
+      decoration: BoxDecoration(
+        gradient: sectionWash(sectionColour(context, _colours)),
+      ),
       child: body,
     );
     // Typing in a section searches it; `/` and Ctrl/Cmd+F focus its field (in Settings: the settings search).
@@ -663,7 +665,7 @@ class _ShellState extends State<Shell> {
                               ),
                               onDestinationSelected: go,
                               // The shown section's colour, with a white icon (AA on every section colour).
-                              indicatorColor: _colours.colour,
+                              indicatorColor: sectionColour(context, _colours),
                               destinations: [
                                 for (final d in destinations)
                                   NavigationRailDestination(
@@ -704,7 +706,7 @@ class _ShellState extends State<Shell> {
                         child: NavigationBar(
                           selectedIndex: index,
                           onDestinationSelected: go,
-                          indicatorColor: _colours.colour,
+                          indicatorColor: sectionColour(context, _colours),
                           destinations: [
                             for (final d in destinations)
                               NavigationDestination(
