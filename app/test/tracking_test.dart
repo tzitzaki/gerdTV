@@ -1,6 +1,8 @@
 // New, because nothing owned watch tracking on the app side: only linked services hear of a movie or episode,
 // Trakt needs the user's own app (no secret ships with gerdTV), a refreshed token is stored, a removed profile
 // deletes only the links it has, and items that aren't movies or episodes send nothing.
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/services/tracking.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
@@ -26,6 +28,28 @@ class _Library implements Library {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Answers service reads only once [count] of them are waiting: a load that reads one after another never finishes.
+/// Opening a profile reads every link before the first screen shows, and each keychain read waits on its own.
+class _AllAtOnce extends MemorySecrets {
+  _AllAtOnce(this.from, this.count);
+  final MemorySecrets from;
+  final int count;
+  final _waiting = <Completer<void>>[];
+
+  @override
+  Future<String?> readService(String profileId, String service) async {
+    final c = Completer<void>();
+    _waiting.add(c);
+    if (_waiting.length == count) {
+      for (final w in _waiting) {
+        w.complete();
+      }
+    }
+    await c.future;
+    return from.readService(profileId, service);
+  }
 }
 
 void main() {
@@ -73,11 +97,16 @@ void main() {
       await t.scrobble(lib, 'live:1', 'start', 0);
       expect(core.scrobbles, hasLength(3), reason: 'live TV is not tracked');
 
-      // Reopened: links and the own app come back from the secure storage.
+      // Reopened: links and the own app come back from the secure storage, all read at once.
+      final reopened = Tracking(
+        _AllAtOnce(secrets, 4),
+        services: const [trakt, simkl],
+      );
+      await reopened.load('p1').timeout(const Duration(seconds: 1));
+      expect(reopened.client(trakt), ('my-id', 'my-secret'));
+      expect(reopened.linked(simkl), isTrue);
       final again = Tracking(secrets, services: const [trakt, simkl]);
       await again.load('p1');
-      expect(again.client(trakt), ('my-id', 'my-secret'));
-      expect(again.linked(simkl), isTrue);
 
       // The profile's removal deletes only what exists (deleting a never-written key crashed on Linux).
       secrets.writes.clear();

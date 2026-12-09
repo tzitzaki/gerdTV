@@ -209,7 +209,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// Timeshift: where live is, for the running channel ([_edgeKey]); a new channel starts a new edge.
   LiveEdge _edge = LiveEdge();
   String? _edgeKey;
-  Timer? _shiftTick;
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<Duration>? _bufferSub;
 
@@ -276,10 +275,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
     session.nowPlaying.addListener(_onStopped);
     PlatformBridge.brightness().then((b) {
       if (b != null && mounted) setState(() => _brightness = b);
-    });
-    // The "behind live" label counts up while paused or rewound.
-    _shiftTick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && _shiftable) setState(() {});
     });
   }
 
@@ -490,8 +485,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// Keys drive this player as a remote: everywhere but the desktop, and in the TV layout (TvScope, also forced on
   /// the Linux build for the screen check).
   bool get _remoteKeys => !isDesktop || TvScope.of(context);
-  bool get _readout =>
+  // Settings this screen draws with, each read once from the database (late final: on first use), not on every
+  // build. Safe because Settings can't be opened while the player is open: a change applies at the next open.
+  late final bool _readout =
       widget.session.library?.setting(key: bufferReadoutSetting) == 'on';
+  late final bool _gestures =
+      widget.session.library?.setting(key: playerGesturesSetting) != 'off';
+  late final _subtitles = subtitleLook(
+    size: widget.session.library?.setting(key: settingSubtitleSize),
+    background: widget.session.library?.setting(key: settingSubtitleBackground),
+  );
   final _rootFocus = FocusNode();
 
   void _hideRemote() {
@@ -648,7 +651,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _backTwice.cancel();
     _bannerTimer?.cancel();
     _digitTimer?.cancel();
-    _shiftTick?.cancel();
     _positionSub?.cancel();
     _bufferSub?.cancel();
     _bufferingSub?.cancel();
@@ -971,8 +973,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         ],
         bottomButtonBar: [_bottomArea(desktop: false, transport: const [])],
       ),
-      enabled:
-          widget.session.library?.setting(key: playerGesturesSetting) != 'off',
+      enabled: _gestures,
       vod: _current.kind != ItemKind.live,
       shiftable: _shiftable,
       onSeek: (delta) => _seekBy(delta.inSeconds),
@@ -1013,7 +1014,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 : AlignmentDirectional.centerStart,
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: _whereLabel(desktop: desktop),
+              // Only this label (and the timeshift bar, the remote's controls) follows the clock: behind live counts
+              // up while paused or rewound. EverySecond rebuilds just them, not the whole player.
+              child: EverySecond(builder: (_) => _whereLabel(desktop: desktop)),
             ),
           ),
         ),
@@ -1039,7 +1042,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 SizedBox(
                   height: _seekRowHeight,
                   child: _shiftable
-                      ? _timeshiftBar()
+                      ? EverySecond(builder: (_) => _timeshiftBar())
                       : desktop
                       ? const MaterialDesktopSeekBar()
                       : const MaterialSeekBar(),
@@ -1508,15 +1511,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                         : AdaptiveVideoControls,
                                     window: widget.session.videoWindow,
                                     format: widget.session.pictureFormat.value,
-                                    subtitles: subtitleLook(
-                                      size: widget.session.library?.setting(
-                                        key: settingSubtitleSize,
-                                      ),
-                                      background: widget.session.library
-                                          ?.setting(
-                                            key: settingSubtitleBackground,
-                                          ),
-                                    ),
+                                    subtitles: _subtitles,
                                   ),
                                 ),
                               ),
@@ -1566,7 +1561,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 left: 0,
                                 right: 0,
                                 bottom: 0,
-                                child: _remoteControls(l10n),
+                                child: EverySecond(
+                                  builder: (_) => _remoteControls(l10n),
+                                ),
                               ),
                             if (widget.session.nextUp.value case final next?)
                               Positioned(
@@ -1623,20 +1620,29 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 right:
                                     Tokens.space * 2 +
                                     MediaQuery.paddingOf(context).right,
-                                // TV: the groups beside the channels.
-                                width: tv ? 540 : 360,
-                                child: _ChannelPanel(
-                                  session: widget.session,
-                                  groups: tv,
-                                  channels: _channels,
-                                  current: _current,
-                                  nowNext: _nowNext,
-                                  onPick: (c, list) {
-                                    widget.session.zapList = list;
-                                    setState(() => _panel = false);
-                                    _rootFocus.requestFocus();
-                                    _switchTo(c);
-                                  },
+                                // TV: the groups beside the channels (the channels keep 380).
+                                width: tv ? GroupColumn.width + 380 : 360,
+                                // Positioned clear of the screen's edges already: the rows inside would add the
+                                // screen's padding again (a TV's 48 px overscan per side, through ListTile's SafeArea).
+                                child: MediaQuery.removePadding(
+                                  context: context,
+                                  removeTop: true,
+                                  removeBottom: true,
+                                  removeLeft: true,
+                                  removeRight: true,
+                                  child: _ChannelPanel(
+                                    session: widget.session,
+                                    groups: tv,
+                                    channels: _channels,
+                                    current: _current,
+                                    nowNext: _nowNext,
+                                    onPick: (c, list) {
+                                      widget.session.zapList = list;
+                                      setState(() => _panel = false);
+                                      _rootFocus.requestFocus();
+                                      _switchTo(c);
+                                    },
+                                  ),
                                 ),
                               ),
                             // Below the top bar's height, at the left (the number card is at the right).

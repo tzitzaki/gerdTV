@@ -42,6 +42,7 @@ import 'reminders.dart';
 import 'remote.dart';
 import 'media_card.dart';
 import 'devices.dart';
+import 'diagnostics.dart';
 import 'updater.dart';
 import 'secrets.dart';
 import 'tracking.dart';
@@ -864,21 +865,33 @@ class Session extends ChangeNotifier {
 
   Future<bool> _open(ProfileInfo p, List<String> s) async {
     try {
+      // Everything here runs before the first screen shows; the diagnostics log gets how long each part took
+      // (Settings → About → Diagnostics), so a slow start on a device says whether the database or the keychain waits.
+      final clock = Stopwatch()..start();
       library = await Library.open(
         dir: await _dir(),
         profileId: p.id,
         secrets: s,
       );
+      final dbMs = clock.elapsedMilliseconds;
       profile = p;
-      premiumizeToken = await secrets.readService(p.id, 'premiumize');
-      premiumizeApp = await secrets.readService(p.id, 'premiumize-app');
-      tmdbKey = await secrets.readService(_appSecrets, 'tmdb');
-      subtitlesKey = await secrets.readService(_appSecrets, 'opensubtitles');
-      _subtitlesLogin = await secrets.readService(
-        _appSecrets,
-        'opensubtitles-login',
+      // The keychain answers each read separately (slow on some devices): all at once, not one after another.
+      final keys = await Future.wait([
+        secrets.readService(p.id, 'premiumize'),
+        secrets.readService(p.id, 'premiumize-app'),
+        secrets.readService(_appSecrets, 'tmdb'),
+        secrets.readService(_appSecrets, 'opensubtitles'),
+        secrets.readService(_appSecrets, 'opensubtitles-login'),
+        tracking.load(p.id).then((_) => null),
+      ]);
+      premiumizeToken = keys[0];
+      premiumizeApp = keys[1];
+      tmdbKey = keys[2];
+      subtitlesKey = keys[3];
+      _subtitlesLogin = keys[4];
+      Diagnostics.log(
+        'start: database $dbMs ms, keys ${clock.elapsedMilliseconds - dbMs} ms',
       );
-      await tracking.load(p.id);
       state = SessionState.ready;
       notifyListeners();
       unawaited(

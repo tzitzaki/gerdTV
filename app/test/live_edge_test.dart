@@ -1,4 +1,5 @@
 // Owns: where live is while pausing and rewinding (the "behind live" label, the seek bar's range, Go live).
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/player/live_edge.dart';
 
@@ -117,4 +118,28 @@ void main() {
       expect(behindLabel(secs), label);
     }
   });
+
+  // The label follows the clock by rebuilding only itself (EverySecond), not the whole player screen.
+  testWidgets(
+    'EverySecond rebuilds its builder once a second and stops when gone',
+    (t) async {
+      var builds = 0;
+      await t.pumpWidget(
+        EverySecond(
+          builder: (_) {
+            builds++;
+            return const SizedBox();
+          },
+        ),
+      );
+      expect(builds, 1);
+      for (var i = 0; i < 3; i++) {
+      await t.pump(const Duration(seconds: 1));
+    }
+      expect(builds, 4);
+      await t.pumpWidget(
+        const SizedBox(),
+      ); // its timer must not outlive it (the test fails on a pending timer)
+    },
+  );
 }

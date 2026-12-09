@@ -7,7 +7,10 @@
 // Debugging a wrong "behind live" label: print cacheEnd and position per second; a cacheEnd that jumps back after a
 // seek is normal, a frozen one while attached means mpv stopped reading (network).
 
+import 'dart:async';
 import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
 
 /// Closer than this to live always counts as live (mpv's cache end runs a little ahead of the position).
 const liveSlack = 3.0;
@@ -108,3 +111,32 @@ String clockLabel(int secs) {
 
 /// "−5:12" or "−1:02:03": how far behind live, for the player.
 String behindLabel(int secs) => '−${clockLabel(secs)}';
+
+/// Rebuilds [builder] once a second, and nothing else: the "behind live" label counts up while paused or rewound.
+/// A timer in the player's own state rebuilt the whole player screen every second while timeshift was on.
+class EverySecond extends StatefulWidget {
+  const EverySecond({super.key, required this.builder});
+  final WidgetBuilder builder;
+
+  @override
+  State<EverySecond> createState() => _EverySecondState();
+}
+
+class _EverySecondState extends State<EverySecond> {
+  late Timer _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context);
+}

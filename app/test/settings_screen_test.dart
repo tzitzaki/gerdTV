@@ -3,8 +3,9 @@
 // that opens a page on phones), with the search narrowing the visible entries as you type; picking a logo stores it
 // app-wide; the player choices are stored for the next start, and say so only for a real
 // change; extended: Web player shows without a paired host, saying what it needs; every category's entries sit in
-// cards; extended: Your week draws a bar per day (today last, the longest full height) with the top channels, and a
-// hint when nothing was watched; its days are local calendar days.
+// cards; extended: the focused row has the focus ring (FocusFrame); extended: Your week draws a bar per day (today
+// last, the longest full height) with the top channels, and a hint when nothing was watched; its days are local
+// calendar days.
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -433,10 +434,38 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
       expect(focusIn(find.byType(TvChoice<ThemeMode>)), isTrue);
+      // The focused row has the ring (FocusFrame), around that row only, inside its edge.
+      final frame = find.byType(FocusFrame);
+      final row = tester
+          .getRect(
+            find.descendant(
+              of: find.byType(TvChoice<ThemeMode>),
+              matching: find.byType(ListTile),
+            ),
+          )
+          .shift(-tester.getTopLeft(frame));
+      expect(
+        tester.renderObject(frame),
+        paints..something(
+          (m, args) =>
+              m == #drawRect &&
+              args[0] == row.deflate(1.5) &&
+              (args[1] as Paint).strokeWidth == 3,
+        ),
+      );
       // OK: the choices, on the current one (dark); Down and OK pick Light, the panel closes, the row shows it.
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
       expect(focusIn(find.byKey(const Key('choice.Dark'))), isTrue);
+      // The sheet lies outside the frame: no ring around anything there.
+      expect(
+        tester.renderObject(find.byType(FocusFrame)),
+        isNot(
+          paints..something(
+            (m, args) => m == #drawRect && (args[1] as Paint).strokeWidth == 3,
+          ),
+        ),
+      );
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
