@@ -485,8 +485,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// Keys drive this player as a remote: everywhere but the desktop, and in the TV layout (TvScope, also forced on
   /// the Linux build for the screen check).
   bool get _remoteKeys => !isDesktop || TvScope.of(context);
-  bool get _readout =>
+  // Settings this screen draws with, each read once from the database (late final: on first use), not on every
+  // build. Safe because Settings can't be opened while the player is open: a change applies at the next open.
+  late final bool _readout =
       widget.session.library?.setting(key: bufferReadoutSetting) == 'on';
+  late final bool _gestures =
+      widget.session.library?.setting(key: playerGesturesSetting) != 'off';
+  late final _subtitles = subtitleLook(
+    size: widget.session.library?.setting(key: settingSubtitleSize),
+    background: widget.session.library?.setting(key: settingSubtitleBackground),
+  );
   final _rootFocus = FocusNode();
 
   void _hideRemote() {
@@ -965,8 +973,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         ],
         bottomButtonBar: [_bottomArea(desktop: false, transport: const [])],
       ),
-      enabled:
-          widget.session.library?.setting(key: playerGesturesSetting) != 'off',
+      enabled: _gestures,
       vod: _current.kind != ItemKind.live,
       shiftable: _shiftable,
       onSeek: (delta) => _seekBy(delta.inSeconds),
@@ -1504,15 +1511,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                         : AdaptiveVideoControls,
                                     window: widget.session.videoWindow,
                                     format: widget.session.pictureFormat.value,
-                                    subtitles: subtitleLook(
-                                      size: widget.session.library?.setting(
-                                        key: settingSubtitleSize,
-                                      ),
-                                      background: widget.session.library
-                                          ?.setting(
-                                            key: settingSubtitleBackground,
-                                          ),
-                                    ),
+                                    subtitles: _subtitles,
                                   ),
                                 ),
                               ),
