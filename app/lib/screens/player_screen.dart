@@ -473,7 +473,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (last != null) _switchTo(last);
   }
 
+  /// Every channel change in the open player (Up/Down, skip, the channel list, digits, last channel) passes here.
   Future<void> _switchTo(ItemInfo channel) async {
+    // A light tick per zap on phones (owner decision; as a favourite's toggle); a no-op without a vibrator.
+    unawaited(HapticFeedback.selectionClick());
     await widget.session.play(channel);
     await _showBanner();
   }
