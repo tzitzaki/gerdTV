@@ -1400,11 +1400,7 @@ class YourWeek extends StatelessWidget {
                 ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  leading: Logo(
-                    url: c.item.logo,
-                    size: 32,
-                    icon: kindIcon(c.item.kind),
-                  ),
+                  leading: Logo.item(c.item, size: 32),
                   title: Text(
                     c.item.name,
                     maxLines: 1,

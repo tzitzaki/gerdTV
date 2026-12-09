@@ -441,10 +441,9 @@ class ContinueRow extends StatelessWidget {
                             children: [
                               Expanded(
                                 child: LayoutBuilder(
-                                  builder: (context, c) => Logo(
-                                    url: r.item.logo,
+                                  builder: (context, c) => Logo.item(
+                                    r.item,
                                     size: c.maxWidth,
-                                    icon: kindIcon(r.item.kind),
                                     fill: true,
                                   ),
                                 ),
@@ -1029,12 +1028,7 @@ class _Backdrop extends StatelessWidget {
             borderRadius: BorderRadius.circular(Tokens.radius / 2),
             child: Hero(
               tag: 'poster:${item.key}',
-              child: Logo(
-                url: item.logo,
-                size: 100,
-                icon: kindIcon(item.kind),
-                fill: true,
-              ),
+              child: Logo.item(item, size: 100, fill: true),
             ),
           ),
         ),

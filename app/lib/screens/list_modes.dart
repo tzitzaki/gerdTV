@@ -379,11 +379,7 @@ class _ItemRowState extends State<ItemRow> with StarPop {
       dense: compact,
       // Compact: one line per channel, 32 px a row (owner decision: as little scrolling as possible).
       visualDensity: compact ? listCompactDensity : null,
-      leading: Logo(
-        url: item.logo,
-        size: compact ? 24 : 40,
-        icon: kindIcon(item.kind),
-      ),
+      leading: Logo.item(item, size: compact ? 24 : 40),
       title: highlight == null
           ? Text(name, maxLines: 1, overflow: TextOverflow.ellipsis)
           : Text.rich(
@@ -744,12 +740,7 @@ class _ItemCardState extends State<ItemCard> with StarPop {
             child: LayoutBuilder(
               builder: (context, c) => Hero(
                 tag: 'poster:${item.key}',
-                child: Logo(
-                  url: item.logo,
-                  size: c.maxWidth,
-                  icon: kindIcon(item.kind),
-                  fill: true,
-                ),
+                child: Logo.item(item, size: c.maxWidth, fill: true),
               ),
             ),
           ),
@@ -806,10 +797,9 @@ class _ItemCardState extends State<ItemCard> with StarPop {
                         padding: const EdgeInsets.all(Tokens.space),
                         child: LayoutBuilder(
                           builder: (context, c) => Center(
-                            child: Logo(
-                              url: item.logo,
+                            child: Logo.item(
+                              item,
                               size: c.biggest.shortestSide,
-                              icon: kindIcon(item.kind),
                             ),
                           ),
                         ),

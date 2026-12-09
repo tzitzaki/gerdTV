@@ -646,7 +646,7 @@ class _GuideScreenState extends State<GuideScreen> {
               },
               child: Row(
                 children: [
-                  Logo(url: c.logo, size: 24, icon: kindIcon(c.kind)),
+                  Logo.item(c, size: 24),
                   const SizedBox(width: _cellPadding),
                   Expanded(
                     child: Text(
@@ -925,7 +925,7 @@ class GuideDetails extends StatelessWidget {
       children: [
         Row(
           children: [
-            Logo(url: channel.logo, size: 28, icon: kindIcon(channel.kind)),
+            Logo.item(channel, size: 28),
             const SizedBox(width: Tokens.space),
             Flexible(
               child: Text(

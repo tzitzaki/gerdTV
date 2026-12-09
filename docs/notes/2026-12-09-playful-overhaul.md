@@ -23,3 +23,5 @@ Started 10:53.
 - 3 done 10:59 (Section enum + SectionScope + sectionWash; rail/bar indicator and TV menu in the section colour; monogram palette, all AA).
 - 4 done 11:01 (density compact everywhere, ListTile min padding 4; compact rows 32 px, list rows 60 px with now · next on one line; player list 52 px; settings cards 40 px headers, 4 px gaps).
 - 11:01 step 5 guide one line: rows 28 px from the text style (textScaler), one-line titles and names, logos 24 px, running cell in the section colour with white ink. No pulsing now-line: a repeating animation never settles (pumpAndSettle in every guide test) and redraws the grid each frame on the TV box.
+- 11:04 step 6 monograms: `Logo.item` (one constructor for every item picture) shows clean initials on the name's colour while there is no logo or poster; posters show initials on a gradient, not the title (their caption already shows it).
+- 11:05 owner added the two "later" ideas to this session: theme presets for the section colours (Settings → Appearance) and haptic ticks on phones when zapping. New steps 9a and 9b, after the updater.

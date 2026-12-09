@@ -292,12 +292,7 @@ class _MovieScreenState extends State<MovieScreen> {
                   item: widget.movie,
                   details: snap.data,
                   active: onTop,
-                  fallback: Logo(
-                    url: widget.movie.logo,
-                    size: 320,
-                    icon: kindIcon(widget.movie.kind),
-                    fill: true,
-                  ),
+                  fallback: Logo.item(widget.movie, size: 320, fill: true),
                 ),
               ),
             ),

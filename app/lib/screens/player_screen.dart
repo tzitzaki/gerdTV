@@ -1158,7 +1158,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         : null;
     return Row(
       children: [
-        Logo(url: _current.logo, size: 32, icon: kindIcon(_current.kind)),
+        Logo.item(_current, size: 32),
         const SizedBox(width: Tokens.space),
         Expanded(
           child: Column(
@@ -2271,7 +2271,7 @@ class DigitsPreview extends StatelessWidget {
               key: const Key('player.number.channel'),
               mainAxisSize: MainAxisSize.min,
               children: [
-                Logo(url: c.logo, size: 32, icon: Icons.tv),
+                Logo.item(c, size: 32),
                 const SizedBox(width: Tokens.space),
                 Flexible(
                   child: Text(
