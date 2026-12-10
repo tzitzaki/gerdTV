@@ -58,7 +58,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Voice search: the mic in TV's search field opens Google's speech prompt; the spoken words become the search.
 - Swipe: left edge closes a page; fast sideways switches section (not on Guide); player: double-tap seek and every zap tick, right volume, left brightness.
 - Cast, remote: Cast to a device lists the Shield; with gerdTV open there the remote button steers it (D-pad, TV volume), Play on… moves a movie over.
-- Languages: Settings → Playback → Audio language German picks the German track of a two-language movie.
+- Languages: Audio language German picks a two-language movie's German track; an episode: skip its intro, the next shows Skip intro.
 - Player (also iPhone, both ways): round centre buttons, Stop right, Cast top right, Left-handed mirrors, sleep timer stops; mini player on top, no gap.
 
 ## Shield

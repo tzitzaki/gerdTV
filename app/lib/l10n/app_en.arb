@@ -807,6 +807,7 @@
     }
   },
   "simklOwnAppHint": "Simkl needs your own Simkl app (no client ID ships with gerdTV): on simkl.com/settings/developer create one of the type TV and devices; enter its client ID here.",
+  "skipIntro": "Skip intro",
   "sleepTimer": "Sleep timer",
   "sleepTimerLeft": "Stops in {minutes} min",
   "@sleepTimerLeft": {

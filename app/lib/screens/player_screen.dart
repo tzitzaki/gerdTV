@@ -31,6 +31,7 @@ import '../services/recordings.dart' show canRecord;
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
+import '../player/intro.dart';
 import '../player/live_edge.dart';
 import '../player/next_up.dart';
 import '../player/picture.dart';
@@ -254,9 +255,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _bufferingSub = session.player.stream.buffering.listen((b) {
       if (mounted) setState(() => _buffering = b);
     });
-    _positionSub = session.player.stream.position.listen(
-      (p) => _liveEdge.position(p.inMilliseconds / 1000),
-    );
+    _positionSub = session.player.stream.position.listen((p) {
+      final secs = p.inMilliseconds / 1000;
+      _liveEdge.position(secs);
+      _learnIntro(secs);
+    });
     if (VideoWindow.supported) {
       _widthSub = session.player.stream.width.listen((_) => _followPicture());
       _heightSub = session.player.stream.height.listen((_) => _followPicture());
@@ -290,6 +293,35 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   bool get _shiftable => widget.session.timeshiftWindow.value > 0;
+
+  /// Skip intro (player/intro.dart): the playing episode's series' setting key, or null for anything else.
+  String? get _introKey => _current.kind == ItemKind.episode
+      ? introSetting(_current.category)
+      : null;
+  int? get _introEnd => switch (_introKey) {
+    final k? => int.tryParse(widget.session.library?.setting(key: k) ?? ''),
+    null => null,
+  };
+  double _lastSecs = 0;
+
+  /// A jump forward in an episode's first minutes: where its series' intro ends.
+  void _learnIntro(double secs) {
+    final from = _lastSecs;
+    _lastSecs = secs;
+    final key = _introKey;
+    if (key != null && learnsIntro(from, secs)) {
+      widget.session.library?.setSetting(key: key, value: '${secs.round()}');
+    }
+  }
+
+  bool get _skipIntroShown =>
+      showsSkipIntro(_position, _introEnd) && !_panel && !_guide;
+
+  void _skipIntro() {
+    final end = _introEnd;
+    if (end == null) return;
+    widget.session.player.seek(Duration(seconds: end));
+  }
 
   /// The PiP button was pressed: once the window floats, the player closes (the picture would show twice). Not when
   /// leaving the app floats it: the player is still open on return.
@@ -542,7 +574,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// OK on the picture: on TV a live channel's list; otherwise the remote's controls, or on the desktop the channel
   /// list (just the banner without one).
-  void _ok() => _tvLive ? _openPanel() : _controls();
+  /// OK skips the intro while Skip intro shows (TV: the button can't take the focus from the picture).
+  void _ok() => _skipIntroShown
+      ? _skipIntro()
+      : _tvLive
+      ? _openPanel()
+      : _controls();
 
   /// The guide overlay (the controls' Guide on TV).
   void _openGuide() => setState(() {
@@ -1582,6 +1619,27 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                   builder: (_) => _remoteControls(l10n),
                                 ),
                               ),
+                            // Skip intro: in an episode's first minutes once its series taught where the intro
+                            // ends (OK does it too).
+                            Positioned(
+                              right:
+                                  Tokens.space * 2 +
+                                  MediaQuery.paddingOf(context).right,
+                              bottom:
+                                  _controlsHeight +
+                                  Tokens.space * 2 +
+                                  MediaQuery.paddingOf(context).bottom,
+                              child: EverySecond(
+                                builder: (_) => _skipIntroShown
+                                    ? FilledButton.icon(
+                                        key: const Key('player.skipIntro'),
+                                        icon: const Icon(Icons.skip_next),
+                                        label: Text(l10n.skipIntro),
+                                        onPressed: _skipIntro,
+                                      )
+                                    : const SizedBox.shrink(),
+                              ),
+                            ),
                             if (widget.session.nextUp.value case final next?)
                               Positioned(
                                 right:

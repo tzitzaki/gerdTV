@@ -434,6 +434,7 @@
   "simklImportNothing": "Nichts Neues bei Simkl.",
   "simklImported": "{watched} gesehen, {positions} Positionen übernommen",
   "simklOwnAppHint": "Simkl braucht deine eigene Simkl-App (gerdTV bringt keine Client-ID mit): auf simkl.com/settings/developer eine vom Typ TV und Geräte anlegen und ihre Client-ID hier eintragen.",
+  "skipIntro": "Intro überspringen",
   "sleepTimer": "Sleep-Timer",
   "sleepTimerLeft": "Stoppt in {minutes} Min.",
   "sleepTimerMinutes": "{minutes} Min.",

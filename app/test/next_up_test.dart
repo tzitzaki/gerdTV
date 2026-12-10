@@ -1,6 +1,8 @@
 // New, because nothing owns what follows an episode: only a file that got to its end counts, the countdown plays the
 // next one once, Cancel keeps it away, and Play now doesn't play it a second time when the countdown would have ended.
+// Extended: Skip intro learns from a jump forward in an episode's first minutes and shows until shortly before it.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gerdtv/player/intro.dart';
 import 'package:gerdtv/player/next_up.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
 
@@ -43,4 +45,19 @@ void main() {
       n.dispose();
     });
   }
+
+  test('skip intro: a jump forward early on teaches it, the button shows until then', () {
+    for (final (from, to, learns) in [
+      (40.0, 95.0, true), // the intro skipped
+      (0.0, 1200.0, false), // a resumed episode's start
+      (40.0, 50.0, false), // +10 s: too small to tell
+      (300.0, 700.0, false), // beyond the first minutes
+      (95.0, 40.0, false), // back
+    ]) {
+      expect(learnsIntro(from, to), learns, reason: '$from → $to');
+    }
+    expect(showsSkipIntro(10, 95), isTrue);
+    expect(showsSkipIntro(93, 95), isFalse, reason: 'nearly there');
+    expect(showsSkipIntro(10, null), isFalse, reason: 'nothing learned');
+  });
 }
