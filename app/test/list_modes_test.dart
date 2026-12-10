@@ -6,7 +6,8 @@
 // (device pixels), not the file's (providers ship 1000 px logos); a row of posters drags with the mouse too (desktop
 // has no touch to swipe it); extended: rows hug their content (compact 32 px, list 60 px); extended: a channel without
 // a logo shows its monogram (clean initials on its name's colour); extended: a movie shows its clean name (owner
-// decision A1), never the provider's, with its year, quality and country as one line where the mode has room.
+// decision A1), never the provider's, with its rating, year, quality and country as one line where the mode has
+// room, and "New" on its poster while the provider added it in the last week (A2).
 import 'dart:convert';
 import 'dart:io';
 
@@ -63,6 +64,8 @@ void main() {
     year: 2020,
     country: 'CH',
     tags: 'HEVC',
+    fresh: true,
+    rating: 7.4,
   );
   final items = [channel(1), movie, for (var i = 2; i <= 30; i++) channel(i)];
   final nowNext = {
@@ -125,8 +128,14 @@ void main() {
         );
         expect(find.textContaining('CH |', findRichText: true), findsNothing);
         expect(
-          find.text('2020 · HEVC · CH'),
+          find.text('★ 7.4 · 2020 · HEVC · CH'),
           mode == ListMode.compact ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.text('New'),
+          mode == ListMode.tiles || mode == ListMode.largeTiles
+              ? findsOneWidget
+              : findsNothing,
         );
         // Rows hug their content (owner decision: as little scrolling as possible): compact is one 32 px line, the
         // list's row (now and next on one line, the bar) within 60 px.

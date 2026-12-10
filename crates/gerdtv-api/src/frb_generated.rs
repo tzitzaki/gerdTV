@@ -8661,6 +8661,8 @@ impl SseDecode for crate::api::library::ItemInfo {
         let mut var_year = <u32>::sse_decode(deserializer);
         let mut var_country = <String>::sse_decode(deserializer);
         let mut var_tags = <String>::sse_decode(deserializer);
+        let mut var_fresh = <bool>::sse_decode(deserializer);
+        let mut var_rating = <f64>::sse_decode(deserializer);
         return crate::api::library::ItemInfo {
             key: var_key,
             kind: var_kind,
@@ -8674,6 +8676,8 @@ impl SseDecode for crate::api::library::ItemInfo {
             year: var_year,
             country: var_country,
             tags: var_tags,
+            fresh: var_fresh,
+            rating: var_rating,
         };
     }
 }
@@ -11094,6 +11098,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::library::ItemInfo {
             self.year.into_into_dart().into_dart(),
             self.country.into_into_dart().into_dart(),
             self.tags.into_into_dart().into_dart(),
+            self.fresh.into_into_dart().into_dart(),
+            self.rating.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -12467,6 +12473,8 @@ impl SseEncode for crate::api::library::ItemInfo {
         <u32>::sse_encode(self.year, serializer);
         <String>::sse_encode(self.country, serializer);
         <String>::sse_encode(self.tags, serializer);
+        <bool>::sse_encode(self.fresh, serializer);
+        <f64>::sse_encode(self.rating, serializer);
     }
 }
 

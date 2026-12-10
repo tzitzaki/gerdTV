@@ -868,7 +868,7 @@ impl Library {
             .conn
             .lock()
             .query_row(
-                "SELECT key, kind, name, category, logo, number, archive_days FROM items WHERE key = ?1",
+                "SELECT key, kind, name, category, logo, number, archive_days, added, rating FROM items WHERE key = ?1",
                 [key],
                 db::hit,
             )
@@ -889,7 +889,7 @@ impl Library {
             return Ok(groups::items(&conn, category, sort, limit, offset)?);
         }
         let mut stmt = conn.prepare_cached(&format!(
-            "SELECT key, kind, name, category, logo, number, archive_days FROM items
+            "SELECT key, kind, name, category, logo, number, archive_days, added, rating FROM items
              WHERE kind = ?1 AND category = ?2 ORDER BY {} LIMIT ?3 OFFSET ?4",
             sort.items_sql("")
         ))?;
@@ -1219,21 +1219,10 @@ impl Library {
         }
         let conn = self.conn.lock();
         let mut stmt = conn.prepare_cached(
-            "SELECT key, kind, name, category, logo, number, archive_days FROM items
+            "SELECT key, kind, name, category, logo, number, archive_days, added, rating FROM items
              WHERE kind = 2 AND category = ?1 ORDER BY season, episode, position",
         )?;
-        let rows = stmt.query_map([series_key], |r| {
-            Ok(Hit {
-                key: r.get(0)?,
-                kind: Kind::from_i64(r.get(1)?),
-                name: r.get(2)?,
-                category: r.get(3)?,
-                logo: r.get(4)?,
-                number: r.get(5)?,
-                archive_days: r.get(6)?,
-                group: String::new(),
-            })
-        })?;
+        let rows = stmt.query_map([series_key], db::hit)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 

@@ -845,6 +845,12 @@ class ItemInfo {
   final String country;
   final String tags;
 
+  /// Added by the provider in the last 7 days (Xtream Codes movies and series): the tile's "New".
+  final bool fresh;
+
+  /// The provider's rating, 0–10 (0: none): the tile's star.
+  final double rating;
+
   const ItemInfo({
     required this.key,
     required this.kind,
@@ -858,6 +864,8 @@ class ItemInfo {
     this.year = 0,
     this.country = r"",
     this.tags = r"",
+    this.fresh = false,
+    this.rating = 0.0,
   });
 
   @override
@@ -873,7 +881,9 @@ class ItemInfo {
       title.hashCode ^
       year.hashCode ^
       country.hashCode ^
-      tags.hashCode;
+      tags.hashCode ^
+      fresh.hashCode ^
+      rating.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -891,7 +901,9 @@ class ItemInfo {
           title == other.title &&
           year == other.year &&
           country == other.country &&
-          tags == other.tags;
+          tags == other.tags &&
+          fresh == other.fresh &&
+          rating == other.rating;
 }
 
 enum ItemKind { live, movie, episode, series }

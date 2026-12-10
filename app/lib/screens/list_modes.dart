@@ -395,7 +395,9 @@ class _ItemRowState extends State<ItemRow> with StarPop {
       // Movies and series: the year, quality and country under the clean name (compact keeps one line).
       subtitle: compact || (current == null && next == null)
           ? group ??
-                (compact || item.kind == ItemKind.live || item.badges.isEmpty
+                (compact ||
+                        item.kind == ItemKind.live ||
+                        (item.badges.isEmpty && item.rating == 0)
                     ? null
                     : BadgeLine(item))
           : Column(
@@ -787,6 +789,13 @@ class _ItemCardState extends State<ItemCard> with StarPop {
               top: Tokens.space,
               left: Tokens.space,
               child: WatchedMark(),
+            )
+          // New only to someone who hasn't watched it.
+          else if (item.fresh)
+            const Positioned(
+              top: Tokens.space,
+              left: Tokens.space,
+              child: NewMark(),
             ),
         ],
       );

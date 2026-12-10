@@ -7662,8 +7662,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ItemInfo dco_decode_item_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 12)
-      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
+    if (arr.length != 14)
+      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
     return ItemInfo(
       key: dco_decode_String(arr[0]),
       kind: dco_decode_item_kind(arr[1]),
@@ -7677,6 +7677,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       year: dco_decode_u_32(arr[9]),
       country: dco_decode_String(arr[10]),
       tags: dco_decode_String(arr[11]),
+      fresh: dco_decode_bool(arr[12]),
+      rating: dco_decode_f_64(arr[13]),
     );
   }
 
@@ -9411,6 +9413,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_year = sse_decode_u_32(deserializer);
     var var_country = sse_decode_String(deserializer);
     var var_tags = sse_decode_String(deserializer);
+    var var_fresh = sse_decode_bool(deserializer);
+    var var_rating = sse_decode_f_64(deserializer);
     return ItemInfo(
       key: var_key,
       kind: var_kind,
@@ -9424,6 +9428,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       year: var_year,
       country: var_country,
       tags: var_tags,
+      fresh: var_fresh,
+      rating: var_rating,
     );
   }
 
@@ -11548,6 +11554,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.year, serializer);
     sse_encode_String(self.country, serializer);
     sse_encode_String(self.tags, serializer);
+    sse_encode_bool(self.fresh, serializer);
+    sse_encode_f_64(self.rating, serializer);
   }
 
   @protected

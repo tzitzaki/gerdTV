@@ -283,11 +283,23 @@ pub struct ItemInfo {
     pub country: String,
     #[frb(default = "")]
     pub tags: String,
+    /// Added by the provider in the last 7 days (Xtream Codes movies and series): the tile's "New".
+    #[frb(default = false)]
+    pub fresh: bool,
+    /// The provider's rating, 0–10 (0: none): the tile's star.
+    #[frb(default = 0.0)]
+    pub rating: f64,
 }
+
+/// How long a title counts as new on its tile.
+const FRESH_SECS: i64 = 7 * 24 * 3600;
 
 impl From<gerdtv_core::db::Hit> for ItemInfo {
     fn from(h: gerdtv_core::db::Hit) -> Self {
         let p = gerdtv_core::tracking::name_parts(&h.name);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
         ItemInfo {
             key: h.key,
             kind: from_core(h.kind),
@@ -301,6 +313,8 @@ impl From<gerdtv_core::db::Hit> for ItemInfo {
             year: p.year.unwrap_or(0),
             country: p.country,
             tags: p.tags.join(" "),
+            fresh: h.added.is_some_and(|a| now - a < FRESH_SECS),
+            rating: h.rating.unwrap_or(0.0),
         }
     }
 }

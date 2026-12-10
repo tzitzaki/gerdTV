@@ -854,7 +854,10 @@ pub fn import_m3u(
 }
 
 /// The columns [hit] reads, in its order: `SELECT {HIT_COLS} FROM items i …`.
-pub const HIT_COLS: &str = "i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days";
+pub const HIT_COLS: &str =
+    "i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days, i.added, i.rating";
+/// How many columns [HIT_COLS] has: a query's own columns after them start here.
+pub const HIT_LEN: usize = 9;
 
 /// A [Hit] from a row that starts with [HIT_COLS] (without the group's name).
 pub fn hit(r: &rusqlite::Row) -> Result<Hit> {
@@ -872,6 +875,8 @@ pub fn hit_at(r: &rusqlite::Row, at: usize) -> Result<Hit> {
         number: r.get(at + 5)?,
         archive_days: r.get(at + 6)?,
         group: String::new(),
+        added: r.get(at + 7)?,
+        rating: r.get(at + 8)?,
     })
 }
 
@@ -888,6 +893,10 @@ pub struct Hit {
     pub archive_days: u32,
     /// The group's name, where a list shows it (favourites, continue watching); search leaves it to the app.
     pub group: String,
+    /// Xtream Codes movies and series: when the provider added it (unix seconds) and its rating (0–10); the tiles'
+    /// "New" and rating badges. None elsewhere.
+    pub added: Option<i64>,
+    pub rating: Option<f64>,
 }
 
 /// The words of user input: lower-case runs of letters and digits. Quotes, `-` or `AND` typed by the user are never
@@ -1264,7 +1273,7 @@ pub fn search(
         // No group name here: even a lookup for the 50 rows shown cost a sixth of a short search (bench gate); the
         // app knows the section's groups already (section_search.dart).
         let sql = format!(
-            "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days {from}
+            "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days, i.added, i.rating {from}
              ORDER BY f.key IS NULL, r.updated_at IS NULL, r.updated_at DESC,
                       CASE WHEN ?{num} IS NOT NULL AND i.number = ?{num} THEN 0 ELSE 1 END,
                       i.name NOT LIKE ?{p}, i.position
@@ -1487,7 +1496,7 @@ pub fn set_listed(conn: &Connection, list: UserList, key: &str, on: bool) -> Res
 /// are left out.
 pub fn listed(conn: &Connection, list: UserList, kinds: &[Kind], sort: Sort) -> Result<Vec<Hit>> {
     let mut st = conn.prepare_cached(&format!(
-        "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days, coalesce(c.name, '')
+        "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days, i.added, i.rating, coalesce(c.name, '')
          FROM {} f JOIN items i ON i.key = f.key
          LEFT JOIN categories c ON c.kind = i.kind AND c.id = i.category
          WHERE (?1 >> i.kind) & 1 {} ORDER BY i.kind, {}",
@@ -1497,7 +1506,7 @@ pub fn listed(conn: &Connection, list: UserList, kinds: &[Kind], sort: Sort) -> 
     ))?;
     let rows = st.query_map([kind_mask(kinds)], |r| {
         Ok(Hit {
-            group: r.get(7)?,
+            group: r.get(HIT_LEN)?,
             ..hit(r)?
         })
     })?;
@@ -1591,7 +1600,7 @@ pub fn watched_keys(conn: &Connection) -> Result<Vec<String>> {
 /// the name before "S01E02" has to match too. None: the last one, or not a numbered episode.
 pub fn next_episode(conn: &Connection, key: &str) -> Result<Option<Hit>> {
     let mut st = conn.prepare_cached(
-        "SELECT e.key, e.kind, e.name, e.category, e.logo, e.number, e.archive_days, cur.name
+        "SELECT e.key, e.kind, e.name, e.category, e.logo, e.number, e.archive_days, e.added, e.rating, cur.name
          FROM items cur JOIN items e ON e.kind = 2 AND e.category = cur.category
          WHERE cur.key = ?1 AND cur.kind = 2 AND (e.season, e.episode) > (cur.season, cur.episode)
          ORDER BY e.season, e.episode, e.position",
@@ -1599,7 +1608,7 @@ pub fn next_episode(conn: &Connection, key: &str) -> Result<Option<Hit>> {
     let mut rows = st.query([key])?;
     while let Some(r) = rows.next()? {
         let hit = hit(r)?;
-        let current: String = r.get(7)?;
+        let current: String = r.get(HIT_LEN)?;
         if hit.category.starts_with("series:") || show_of(&hit.name) == show_of(&current) {
             return Ok(Some(hit));
         }
@@ -1627,7 +1636,7 @@ pub fn continue_watching(
     limit: usize,
 ) -> Result<Vec<(Hit, u32, u32)>> {
     let mut st = conn.prepare_cached(&format!(
-        "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days, coalesce(c.name, ''),
+        "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days, i.added, i.rating, coalesce(c.name, ''),
                 p.position, p.duration
          FROM resume p JOIN items i ON i.key = p.key
          LEFT JOIN categories c ON c.kind = i.kind AND c.id = i.category
@@ -1637,11 +1646,11 @@ pub fn continue_watching(
     let rows = st.query_map(params![kind_mask(kinds), limit as i64], |r| {
         Ok((
             Hit {
-                group: r.get(7)?,
+                group: r.get(HIT_LEN)?,
                 ..hit(r)?
             },
-            r.get(8)?,
-            r.get(9)?,
+            r.get(HIT_LEN + 1)?,
+            r.get(HIT_LEN + 2)?,
         ))
     })?;
     rows.collect()
@@ -1659,7 +1668,7 @@ pub fn touch_recent(conn: &Connection, key: &str) -> Result<()> {
 /// The live channels played last, newest first (hidden groups left out), for the Android TV home screen.
 pub fn recent_channels(conn: &Connection, limit: usize) -> Result<Vec<Hit>> {
     let mut st = conn.prepare_cached(&format!(
-        "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days
+        "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days, i.added, i.rating
          FROM recents r JOIN items i ON i.key = r.key
          WHERE i.kind = 0 {} ORDER BY r.updated_at DESC, r.rowid DESC LIMIT ?1",
         visible_and(conn, "i")?
@@ -1763,7 +1772,9 @@ pub fn watch_week(conn: &Connection, today: i64, top: usize) -> Result<Week> {
         visible_and(conn, "i")?
     ))?;
     let channels = st
-        .query_map(params![today, top as i64], |r| Ok((hit(r)?, r.get(7)?)))?
+        .query_map(params![today, top as i64], |r| {
+            Ok((hit(r)?, r.get(HIT_LEN)?))
+        })?
         .collect::<Result<_>>()?;
     Ok((days, channels))
 }
@@ -1772,7 +1783,7 @@ pub fn watch_week(conn: &Connection, today: i64, top: usize) -> Result<Week> {
 /// TV rows' "Recently added". Items without a date (M3U) never show.
 pub fn recently_added(conn: &Connection, kind: Kind, limit: usize) -> Result<Vec<Hit>> {
     let mut st = conn.prepare_cached(&format!(
-        "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days
+        "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days, i.added, i.rating
          FROM items i WHERE i.kind = ?1 AND i.added IS NOT NULL {}
          ORDER BY i.added DESC, i.position LIMIT ?2",
         visible_and(conn, "i")?

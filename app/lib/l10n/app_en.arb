@@ -815,6 +815,7 @@
   "themeSystem": "System",
   "themeTinted": "Tinted surfaces",
   "themeTintedHint": "Backgrounds take on a hint of the accent colour.",
+  "tileNew": "New",
   "timeshift": "Pause and rewind live TV",
   "timeshiftMinutes": "{minutes} min",
   "@timeshiftMinutes": {

@@ -7,6 +7,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/gen/app_localizations.dart';
 import '../src/rust/api/library.dart';
 
 extension ItemNames on ItemInfo {
@@ -31,7 +32,8 @@ extension GroupHitNames on GroupHit {
   String get label => title.isEmpty ? name : title;
 }
 
-/// The badges as one quiet line ("2020 · HEVC · CH") under a tile's or row's name; nothing when there are none.
+/// The rating (a star and one decimal), then the badges, as one quiet line ("★ 7.4 · 2020 · HEVC · CH") under a
+/// tile's or row's name; nothing when there are none. A page shows the rating in its facts instead.
 class BadgeLine extends StatelessWidget {
   const BadgeLine(this.item, {super.key, this.color, this.align});
   final ItemInfo item;
@@ -40,7 +42,10 @@ class BadgeLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final b = item.badges;
+    final b = [
+      if (item.rating > 0) '★ ${item.rating.toStringAsFixed(1)}',
+      ...item.badges,
+    ];
     if (b.isEmpty) return const SizedBox.shrink();
     return Text(
       b.join(' · '),
@@ -67,6 +72,28 @@ class Pill extends StatelessWidget {
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text(text, style: theme.textTheme.labelSmall),
+    );
+  }
+}
+
+/// "New" on a poster: added by the provider in the last 7 days (ItemInfo.fresh), on the accent so it reads as news.
+class NewMark extends StatelessWidget {
+  const NewMark({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: scheme.primary,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        AppLocalizations.of(context).tileNew,
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: scheme.onPrimary),
+      ),
     );
   }
 }
