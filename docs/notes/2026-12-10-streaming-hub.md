@@ -8,6 +8,7 @@ spotlight hero), then A1–A7, B1–B4, C1–C6, D2–D4 (D1 dropped by the owne
 - 14:38 Idea 3 (collection marker) started; done 14:41.
 - Ideas 1–4 done; A1 clean names, A2 tile badges, A3 rows on phone and desktop done (15:06).
 - 15:08 A4 content countries + country headers done 15:11; A5 genres (provider groups of one clean name) done 15:14.
+- 15:15 A6 series page done 15:19; A7 polish done 15:21; B1 trending + Discover done 15:27.
 
 ## Decisions
 - Collection row: the current film stays in the row, dimmed under "You're here", without tap or focus.
@@ -18,4 +19,4 @@ spotlight hero), then A1–A7, B1–B4, C1–C6, D2–D4 (D1 dropped by the owne
 - None.
 
 ## Next step
-- A6 series page (season tabs, TMDB stills and plots, progress per episode, Continue S2 E5).
+- B2 unified search (channels, programmes, movies, series, episodes, TMDB people, Premiumize).
