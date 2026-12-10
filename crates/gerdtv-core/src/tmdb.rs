@@ -180,18 +180,34 @@ impl Tmdb {
     /// A person's films and series (TMDB's combined credits, as actor and crew), cached like a page's answer under
     /// `person:<id>`; a person TMDB doesn't know is an empty answer.
     pub async fn person(&self, conn: &crate::db::Db, id: u64) -> Result<Value> {
-        let key = format!("person:{id}");
-        if let Some(v) = cached(conn, &key)? {
+        self.cached_get(
+            conn,
+            &format!("person:{id}"),
+            &format!("person/{id}/combined_credits"),
+        )
+        .await
+    }
+
+    /// A film collection (a franchise's films, `parts`), cached under `collection:<id>`.
+    pub async fn collection(&self, conn: &crate::db::Db, id: u64) -> Result<Value> {
+        self.cached_get(
+            conn,
+            &format!("collection:{id}"),
+            &format!("collection/{id}"),
+        )
+        .await
+    }
+
+    /// `path`'s answer from the cache under `key` while fresh, else asked and kept; TMDB's 404 is kept as `{}`.
+    async fn cached_get(&self, conn: &crate::db::Db, key: &str, path: &str) -> Result<Value> {
+        if let Some(v) = cached(conn, key)? {
             return Ok(v);
         }
-        let v = match self
-            .get(&format!("person/{id}/combined_credits"), &[])
-            .await
-        {
+        let v = match self.get(path, &[]).await {
             Err(TmdbError::Http(404)) => Value::Object(Default::default()),
             r => r?,
         };
-        store(conn, &key, &v)?;
+        store(conn, key, &v)?;
         Ok(v)
     }
 }
@@ -318,6 +334,24 @@ pub fn recommendations(v: &Value, series: bool) -> Vec<TitleRef> {
         .flatten()
         .map(|r| title_ref(r, series))
         .collect()
+}
+
+/// The collection a cached movie answer belongs to: (TMDB's collection id, its name).
+pub fn collection_of(v: &Value) -> Option<(u64, String)> {
+    let c = &v["belongs_to_collection"];
+    Some((c["id"].as_u64()?, c["name"].as_str()?.to_string()))
+}
+
+/// A collection's films in release order (undated last).
+pub fn collection_parts(v: &Value) -> Vec<TitleRef> {
+    let mut parts: Vec<TitleRef> = v["parts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| title_ref(r, false))
+        .collect();
+    parts.sort_by_key(|p| p.year.unwrap_or(u32::MAX));
+    parts
 }
 
 /// A person's films and series from their combined credits, newest first (undated last); as actor and as crew,

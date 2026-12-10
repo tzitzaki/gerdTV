@@ -3,14 +3,15 @@
 // trailer's HTML carries the id and mutes only the preview. The web view itself is a device check.
 // Extended: the preview plays once and reports playing/ended; its controls show the sound toggle while it plays and
 // Replay once it ended, and the sound choice is kept on this device (an app setting, not synced). My list's button
-// puts the title on the list and off again; TMDB's people are chips that open their page with their titles.
+// puts the title on the list and off again; TMDB's people are chips that open their page with their titles; a
+// collection's other films show under its name once the details loaded, and nothing without a TMDB key.
 // Extended: "More like this" shows the catalogue's recommendations once the details loaded, and nothing without any;
 // a star toggled on one of them shows at once.
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/screens/browse_screen.dart'
-    show PersonScreen, SimilarRow;
+    show CollectionRow, PersonScreen, SimilarRow;
 import 'package:gerdtv/screens/details_screen.dart';
 import 'package:gerdtv/screens/list_modes.dart' show ItemCard;
 import 'package:gerdtv/screens/trailer.dart';
@@ -72,6 +73,18 @@ class _Library implements Library {
 
   @override
   List<String> watchedKeys() => const [];
+
+  /// The page's collection: the other film, for movie:1 only.
+  @override
+  Future<CollectionInfo?> collection({
+    required String key,
+    required String tmdbKey,
+  }) async {
+    expect(detailsDone, isTrue);
+    return key == 'movie:1'
+        ? const CollectionInfo(name: 'The Film Series', items: [movie2])
+        : null;
+  }
 
   /// Person 7's titles: the other film.
   @override
@@ -250,6 +263,40 @@ void main() {
     expect(find.text('Another film'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final tmdb in ['k', null]) {
+    testWidgets(
+      'the collection row ${tmdb == null ? 'needs a TMDB key' : 'shows the other films'}',
+      (tester) async {
+        final lib = _Library(details());
+        final session = Session(appDir: 'unused-by-the-fake')
+          ..library = lib
+          ..tmdbKey = tmdb;
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            home: MovieScreen(
+              session: session,
+              movie: movie,
+              onPlay: () async {},
+              below: (d) =>
+                  CollectionRow(session: session, item: movie, after: d),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(
+          find.text('The Film Series'),
+          tmdb == null ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.text('Another film'),
+          tmdb == null ? findsNothing : findsOneWidget,
+        );
+      },
+    );
+  }
 
   for (final (name, like) in [
     ('with recommendations in the catalogue', [movie2]),

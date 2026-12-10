@@ -188,6 +188,12 @@ pub struct ItemDetails {
     pub people: Vec<PersonInfo>,
 }
 
+/// A movie's collection (TMDB): its name and its other films that the catalogue has, oldest first.
+pub struct CollectionInfo {
+    pub name: String,
+    pub items: Vec<ItemInfo>,
+}
+
 /// Someone on a page: TMDB's person id, the name, and the role (the job for directors, else the character).
 pub struct PersonInfo {
     pub id: i64,
@@ -674,6 +680,24 @@ impl Library {
                 })
                 .collect(),
         })
+    }
+
+    /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
+    pub async fn collection(
+        &self,
+        key: String,
+        tmdb_key: String,
+    ) -> Result<Option<CollectionInfo>, String> {
+        let t = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+        Ok(self
+            .0
+            .collection(&key, &t)
+            .await
+            .map_err(err)?
+            .map(|(name, items)| CollectionInfo {
+                name,
+                items: items.into_iter().map(Into::into).collect(),
+            }))
     }
 
     /// A person's page: their films and series that the catalogue has, newest first (TMDB's credits, cached 30

@@ -1340,6 +1340,30 @@ impl Library {
         Ok(in_catalogue(&conn, refs, key, limit)?)
     }
 
+    /// The collection a movie belongs to (TMDB's `belongs_to_collection` in the answer `details` cached): its name
+    /// and its other films that the catalogue has, in release order. None without a cached answer or a collection,
+    /// or when the catalogue has no other part.
+    pub async fn collection(
+        &self,
+        key: &str,
+        tmdb: &tmdb::Tmdb,
+    ) -> Result<Option<(String, Vec<Hit>)>> {
+        let data: Option<String> = self
+            .conn
+            .lock()
+            .query_row("SELECT data FROM tmdb WHERE key = ?1", [key], |r| r.get(0))
+            .optional()?;
+        let Some((id, name)) = data
+            .and_then(|d| serde_json::from_str(&d).ok())
+            .and_then(|v| tmdb::collection_of(&v))
+        else {
+            return Ok(None);
+        };
+        let v = tmdb.collection(&self.conn, id).await?;
+        let parts = in_catalogue(&self.conn.lock(), tmdb::collection_parts(&v), key, 40)?;
+        Ok((!parts.is_empty()).then_some((name, parts)))
+    }
+
     /// A person's page (a name on a movie's or series' page): their films and series that the catalogue has, newest
     /// first, at most `limit`. Asks TMDB once per 30 days per person (tmdb::Tmdb::person).
     pub async fn person(&self, id: u64, tmdb: &tmdb::Tmdb, limit: usize) -> Result<Vec<Hit>> {
@@ -2221,7 +2245,7 @@ mod tests {
             ["DE - Die Reise nach München (2019) 4K", "Größe und Straße"]
         );
         assert_eq!(lib.similar(&me, 1).unwrap().len(), 1);
-        // A person's page matches their credits the same way (in_catalogue), newest first, the page's item included.
+        // A person's page and a collection match their titles the same way (in_catalogue), the page's item included.
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -2231,6 +2255,23 @@ mod tests {
             let t = tmdb::Tmdb::new(&mock.base(), gerdtv_testkit::mock_tmdb::KEY);
             let hits = lib.person(500, &t, 40).await.unwrap();
             assert_eq!(lib.person(500, &t, 1).await.unwrap().len(), 1);
+            // A collection: its other films that the catalogue has, oldest first; none for a movie without one.
+            let reise = key("DE - Die Reise nach München (2019) 4K");
+            lib.conn
+                .lock()
+                .execute(
+                    "INSERT INTO tmdb (key, data, fetched_at) VALUES (?1, ?2, 0)",
+                    params![
+                        reise,
+                        r#"{"id":1001,"belongs_to_collection":{"id":3001,"name":"Reihe"}}"#
+                    ],
+                )
+                .unwrap();
+            let (name, parts) = lib.collection(&reise, &t).await.unwrap().unwrap();
+            assert_eq!(name, "Reihe");
+            let parts: Vec<String> = parts.into_iter().map(|h| h.name).collect();
+            assert_eq!(parts, ["Die Reise nach München (1972)"]);
+            assert!(lib.collection(&me, &t).await.unwrap().is_none());
             hits.into_iter().map(|h| h.name).collect()
         });
         assert_eq!(

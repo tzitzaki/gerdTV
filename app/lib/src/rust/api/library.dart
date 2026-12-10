@@ -118,6 +118,12 @@ abstract class Library implements RustOpaqueInterface {
   /// Notes recordings that ended by themselves; how many still run.
   int checkRecordings();
 
+  /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
+  Future<CollectionInfo?> collection({
+    required String key,
+    required String tmdbKey,
+  });
+
   /// The continue-watching row of a section: started, unfinished items, last watched first.
   Future<List<ResumeItem>> continueWatching({
     required List<ItemKind> kinds,
@@ -509,6 +515,25 @@ class ChannelRef {
           runtimeType == other.runtimeType &&
           id == other.id &&
           name == other.name;
+}
+
+/// A movie's collection (TMDB): its name and its other films that the catalogue has, oldest first.
+class CollectionInfo {
+  final String name;
+  final List<ItemInfo> items;
+
+  const CollectionInfo({required this.name, required this.items});
+
+  @override
+  int get hashCode => name.hashCode ^ items.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CollectionInfo &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          items == other.items;
 }
 
 /// A profile folded into another of the same account ([fold_duplicates]).

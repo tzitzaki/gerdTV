@@ -58,8 +58,14 @@ void openItem(
           movie: item,
           onPlay: play,
           playOn: PlayOnButton(session: session, item: item),
-          below: (details) =>
+          // The film's collection first (the closest relatives), then More like this.
+          below: (details) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CollectionRow(session: session, item: item, after: details),
               SimilarRow(session: session, item: item, after: details),
+            ],
+          ),
         ),
       ),
     );
@@ -995,7 +1001,7 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
 /// "More like this" on a movie's or series' page: TMDB's recommendations that the catalogue has, as poster tiles
 /// (Home's row look), asked once [after] (the page's details load, which caches TMDB's answer) is done. Nothing
 /// shows without a TMDB key, before TMDB answered, or when none of them is in the catalogue.
-class SimilarRow extends StatefulWidget {
+class SimilarRow extends StatelessWidget {
   const SimilarRow({
     super.key,
     required this.session,
@@ -1007,13 +1013,59 @@ class SimilarRow extends StatefulWidget {
   final Future<Object?> after;
 
   @override
-  State<SimilarRow> createState() => _SimilarRowState();
+  Widget build(BuildContext context) => _TitlesRow(
+    key: const Key('details.similar'),
+    session: session,
+    load: (l10n) => after
+        .then((_) => session.library!.similar(key: item.key))
+        .then((items) => (l10n.moreLikeThis, items)),
+  );
 }
 
-class _SimilarRowState extends State<SimilarRow> {
-  late final Future<List<ItemInfo>> _similar = widget.after
-      .then((_) => widget.session.library!.similar(key: widget.item.key))
-      .catchError((Object _) => const <ItemInfo>[]);
+/// A movie's collection on its page (TMDB's franchise, e.g. every film of a series of films): its other films that
+/// the catalogue has, oldest first, under the collection's name; asked once [after] the page's details (TMDB's
+/// answer names the collection). Nothing without a TMDB key, a collection, or another part in the catalogue.
+class CollectionRow extends StatelessWidget {
+  const CollectionRow({
+    super.key,
+    required this.session,
+    required this.item,
+    required this.after,
+  });
+  final Session session;
+  final ItemInfo item;
+  final Future<Object?> after;
+
+  @override
+  Widget build(BuildContext context) => _TitlesRow(
+    key: const Key('details.collection'),
+    session: session,
+    load: (_) async {
+      await after;
+      final key = session.tmdbKey;
+      if (key == null) return null;
+      final c = await session.library!.collection(key: item.key, tmdbKey: key);
+      return c == null ? null : (c.name, c.items);
+    },
+  );
+}
+
+/// A labelled row of poster tiles on a page ([SimilarRow], [CollectionRow]), loaded once; nothing while loading, on
+/// an error or when empty.
+class _TitlesRow extends StatefulWidget {
+  const _TitlesRow({super.key, required this.session, required this.load});
+  final Session session;
+  final Future<(String, List<ItemInfo>)?> Function(AppLocalizations l10n) load;
+
+  @override
+  State<_TitlesRow> createState() => _TitlesRowState();
+}
+
+class _TitlesRowState extends State<_TitlesRow> {
+  // In build (context's localizations), once: `late final` runs it on first use only.
+  late final Future<(String, List<ItemInfo>)?> _row = widget
+      .load(AppLocalizations.of(context))
+      .catchError((Object _) => null);
   // The tiles' focus feeds Home's header there; this page has none.
   final _spot = ValueNotifier<ItemInfo?>(null);
 
@@ -1024,28 +1076,28 @@ class _SimilarRowState extends State<SimilarRow> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<ItemInfo>>(
-    future: _similar,
-    builder: (context, snap) {
-      final items = snap.data ?? const [];
-      if (items.isEmpty) return const SizedBox.shrink();
-      return Column(
-        key: const Key('details.similar'),
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          RowLabel(AppLocalizations.of(context).moreLikeThis),
-          // Stars follow a favourite toggled on a tile (held OK, the menu).
-          ValueListenableBuilder<int>(
-            valueListenable: widget.session.favouritesChanged,
-            builder: (context, _, _) => spotRow(poster: true, [
-              for (final it in items)
-                spotCard(context, widget.session, _spot, it, poster: true),
-            ]),
-          ),
-        ],
+  Widget build(BuildContext context) =>
+      FutureBuilder<(String, List<ItemInfo>)?>(
+        future: _row,
+        builder: (context, snap) {
+          final (label, items) = snap.data ?? ('', const <ItemInfo>[]);
+          if (items.isEmpty) return const SizedBox.shrink();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              RowLabel(label),
+              // Stars follow a favourite toggled on a tile (held OK, the menu).
+              ValueListenableBuilder<int>(
+                valueListenable: widget.session.favouritesChanged,
+                builder: (context, _, _) => spotRow(poster: true, [
+                  for (final it in items)
+                    spotCard(context, widget.session, _spot, it, poster: true),
+                ]),
+              ),
+            ],
+          );
+        },
       );
-    },
-  );
 }
 
 /// A person's page (a name on a movie's or series' page, DetailsInfo): their films and series that the catalogue

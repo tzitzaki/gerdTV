@@ -198,6 +198,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CastDeviceInfo dco_decode_box_autoadd_cast_device_info(dynamic raw);
 
   @protected
+  CollectionInfo dco_decode_box_autoadd_collection_info(dynamic raw);
+
+  @protected
   DeviceInfo dco_decode_box_autoadd_device_info(dynamic raw);
 
   @protected
@@ -268,6 +271,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ChannelRef dco_decode_channel_ref(dynamic raw);
+
+  @protected
+  CollectionInfo dco_decode_collection_info(dynamic raw);
 
   @protected
   CommandKind dco_decode_command_kind(dynamic raw);
@@ -467,6 +473,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BufferPreset? dco_decode_opt_box_autoadd_buffer_preset(dynamic raw);
+
+  @protected
+  CollectionInfo? dco_decode_opt_box_autoadd_collection_info(dynamic raw);
 
   @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
@@ -797,6 +806,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  CollectionInfo sse_decode_box_autoadd_collection_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   DeviceInfo sse_decode_box_autoadd_device_info(SseDeserializer deserializer);
 
   @protected
@@ -875,6 +889,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ChannelRef sse_decode_channel_ref(SseDeserializer deserializer);
+
+  @protected
+  CollectionInfo sse_decode_collection_info(SseDeserializer deserializer);
 
   @protected
   CommandKind sse_decode_command_kind(SseDeserializer deserializer);
@@ -1110,6 +1127,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BufferPreset? sse_decode_opt_box_autoadd_buffer_preset(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CollectionInfo? sse_decode_opt_box_autoadd_collection_info(
     SseDeserializer deserializer,
   );
 
@@ -1492,6 +1514,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_collection_info(
+    CollectionInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_device_info(
     DeviceInfo self,
     SseSerializer serializer,
@@ -1610,6 +1638,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_channel_ref(ChannelRef self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_collection_info(
+    CollectionInfo self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_command_kind(CommandKind self, SseSerializer serializer);
@@ -1908,6 +1942,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_buffer_preset(
     BufferPreset? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_collection_info(
+    CollectionInfo? self,
     SseSerializer serializer,
   );
 
