@@ -6,9 +6,9 @@ Movies, hero on every form factor, an A–Z rail, service logos from TMDB, finis
 ## Steps
 1. 00:37 Core: genre column, faceted group ids, genre/decade/letter queries, finished series marks. Done 00:45.
 2. 00:41 Core: service logos (TMDB's watch/providers/tv list). Done 00:45.
-3. App: library page per group, All titles with the A–Z rail.
-4. App: start page (service shelf, rows newest first, hero everywhere), finished badge.
-5. Docs, l10n, device checks.
+3. 00:45 App: library page per group, All titles with the A–Z rail. Done 00:57.
+4. 00:45 App: start page (Libraries, rows newest first, hero everywhere), finished mark. Done 00:57.
+5. 00:57 Docs and l10n (DEVICE_CHECKS is full at 90 lines: the device check goes to HANDOVER). Done 00:59.
 6. Tests: widget tests, screen walk, just ready, PR, wrap-up and release.
 
 ## Decisions
