@@ -188,10 +188,23 @@ pub struct ItemDetails {
     pub people: Vec<PersonInfo>,
 }
 
-/// A movie's collection (TMDB): its name and its other films that the catalogue has, oldest first.
+/// A movie's collection (TMDB): its name and its films that the catalogue has, oldest first, this one included.
 pub struct CollectionInfo {
     pub name: String,
     pub items: Vec<ItemInfo>,
+}
+
+/// Where to watch a title (JustWatch's data through TMDB): TMDB's watch page and the services.
+pub struct WatchInfo {
+    pub link: String,
+    pub services: Vec<WatchService>,
+}
+
+/// A streaming service: its name, logo URL and `kind` ("stream", "rent" or "buy").
+pub struct WatchService {
+    pub name: String,
+    pub logo: String,
+    pub kind: String,
 }
 
 /// Someone on a page: TMDB's person id, the name, and the role (the job for directors, else the character).
@@ -697,6 +710,26 @@ impl Library {
             .map(|(name, items)| CollectionInfo {
                 name,
                 items: items.into_iter().map(Into::into).collect(),
+            }))
+    }
+
+    /// Where to watch a movie or series in `region` (the device's country, "DE"), asked after its details (they cache
+    /// TMDB's answer); None without one. JustWatch's data: the page credits it.
+    pub fn watch(&self, key: String, region: String) -> Result<Option<WatchInfo>, String> {
+        Ok(self
+            .0
+            .watch(&key, &region)
+            .map_err(err)?
+            .map(|(link, services)| WatchInfo {
+                link,
+                services: services
+                    .into_iter()
+                    .map(|s| WatchService {
+                        name: s.name,
+                        logo: s.logo,
+                        kind: s.kind,
+                    })
+                    .collect(),
             }))
     }
 

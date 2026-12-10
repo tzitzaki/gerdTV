@@ -5,14 +5,15 @@
 // Replay once it ended, and the sound choice is kept on this device (an app setting, not synced). My list's button
 // puts the title on the list and off again; TMDB's people are chips that open their page with their titles; a
 // collection's films show under its name once the details loaded (this one marked "You're here", out of reach),
-// and nothing without a TMDB key.
+// and nothing without a TMDB key; where to watch shows its services above it the same way, a logo opening the
+// watch page, with JustWatch credited.
 // Extended: "More like this" shows the catalogue's recommendations once the details loaded, and nothing without any;
 // a star toggled on one of them shows at once.
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/screens/browse_screen.dart'
-    show CollectionRow, PersonScreen, SimilarRow;
+    show CollectionRow, PersonScreen, SimilarRow, WatchRow;
 import 'package:gerdtv/screens/details_screen.dart';
 import 'package:gerdtv/screens/list_modes.dart' show ItemCard;
 import 'package:gerdtv/screens/trailer.dart';
@@ -84,6 +85,21 @@ class _Library implements Library {
     expect(detailsDone, isTrue);
     return key == 'movie:1'
         ? const CollectionInfo(name: 'The Film Series', items: [movie, movie2])
+        : null;
+  }
+
+  /// Where to watch movie:1: one service to stream (any region: the test's locale decides nothing here).
+  @override
+  Future<WatchInfo?> watch({
+    required String key,
+    required String region,
+  }) async {
+    expect(detailsDone, isTrue);
+    return key == 'movie:1'
+        ? const WatchInfo(
+            link: 'https://example.invalid/watch',
+            services: [WatchService(name: 'Flix', logo: '', kind: 'stream')],
+          )
         : null;
   }
 
@@ -267,7 +283,7 @@ void main() {
 
   for (final tmdb in ['k', null]) {
     testWidgets(
-      'the collection row ${tmdb == null ? 'needs a TMDB key' : 'shows the other films'}',
+      'where to watch and the collection row ${tmdb == null ? 'need a TMDB key' : 'show'}',
       (tester) async {
         final lib = _Library(details());
         final session = Session(appDir: 'unused-by-the-fake')
@@ -280,8 +296,12 @@ void main() {
               session: session,
               movie: movie,
               onPlay: () async {},
-              below: (d) =>
+              below: (d) => Column(
+                children: [
+                  WatchRow(session: session, item: movie, after: d),
                   CollectionRow(session: session, item: movie, after: d),
+                ],
+              ),
             ),
           ),
         );
@@ -297,6 +317,14 @@ void main() {
         );
         expect(
           find.byKey(const Key('details.here')),
+          tmdb == null ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.byTooltip('Flix'),
+          tmdb == null ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.text('Streaming data by JustWatch'),
           tmdb == null ? findsNothing : findsOneWidget,
         );
       },

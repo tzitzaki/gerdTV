@@ -258,6 +258,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   UpdateInfo dco_decode_box_autoadd_update_info(dynamic raw);
 
   @protected
+  WatchInfo dco_decode_box_autoadd_watch_info(dynamic raw);
+
+  @protected
   BufferChoice dco_decode_buffer_choice(dynamic raw);
 
   @protected
@@ -431,6 +434,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SubtitleInfo> dco_decode_list_subtitle_info(dynamic raw);
 
   @protected
+  List<WatchService> dco_decode_list_watch_service(dynamic raw);
+
+  @protected
   List<WatchdogCommand> dco_decode_list_watchdog_command(dynamic raw);
 
   @protected
@@ -520,6 +526,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UpdateInfo? dco_decode_opt_box_autoadd_update_info(dynamic raw);
+
+  @protected
+  WatchInfo? dco_decode_opt_box_autoadd_watch_info(dynamic raw);
 
   @protected
   List<String>? dco_decode_opt_list_String(dynamic raw);
@@ -637,6 +646,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt dco_decode_usize(dynamic raw);
+
+  @protected
+  WatchInfo dco_decode_watch_info(dynamic raw);
+
+  @protected
+  WatchService dco_decode_watch_service(dynamic raw);
 
   @protected
   WatchWeek dco_decode_watch_week(dynamic raw);
@@ -876,6 +891,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   UpdateInfo sse_decode_box_autoadd_update_info(SseDeserializer deserializer);
 
   @protected
+  WatchInfo sse_decode_box_autoadd_watch_info(SseDeserializer deserializer);
+
+  @protected
   BufferChoice sse_decode_buffer_choice(SseDeserializer deserializer);
 
   @protected
@@ -1075,6 +1093,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<WatchService> sse_decode_list_watch_service(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<WatchdogCommand> sse_decode_list_watchdog_command(
     SseDeserializer deserializer,
   );
@@ -1190,6 +1213,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UpdateInfo? sse_decode_opt_box_autoadd_update_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  WatchInfo? sse_decode_opt_box_autoadd_watch_info(
     SseDeserializer deserializer,
   );
 
@@ -1317,6 +1345,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt sse_decode_usize(SseDeserializer deserializer);
+
+  @protected
+  WatchInfo sse_decode_watch_info(SseDeserializer deserializer);
+
+  @protected
+  WatchService sse_decode_watch_service(SseDeserializer deserializer);
 
   @protected
   WatchWeek sse_decode_watch_week(SseDeserializer deserializer);
@@ -1622,6 +1656,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_watch_info(
+    WatchInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_buffer_choice(BufferChoice self, SseSerializer serializer);
 
   @protected
@@ -1880,6 +1920,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_watch_service(
+    List<WatchService> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_watchdog_command(
     List<WatchdogCommand> self,
     SseSerializer serializer,
@@ -2024,6 +2070,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_watch_info(
+    WatchInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
 
   @protected
@@ -2157,6 +2209,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_watch_info(WatchInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_watch_service(WatchService self, SseSerializer serializer);
 
   @protected
   void sse_encode_watch_week(WatchWeek self, SseSerializer serializer);

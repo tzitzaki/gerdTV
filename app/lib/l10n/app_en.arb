@@ -937,6 +937,11 @@
       }
     }
   },
+  "watchBuy": "Buy",
+  "watchJustWatch": "Streaming data by JustWatch",
+  "watchRent": "Rent",
+  "watchStream": "Stream",
+  "watchWhere": "Where to watch",
   "watchedLabel": "Watched",
   "watchedMark": "Mark as watched",
   "watchedUnmark": "Mark as not watched",

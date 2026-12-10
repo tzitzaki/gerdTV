@@ -1340,6 +1340,19 @@ impl Library {
         Ok(in_catalogue(&conn, refs, key, limit)?)
     }
 
+    /// Where to watch a movie or series in `region` (tmdb::watch_providers) from the answer `details` cached: TMDB's
+    /// watch page and the services. None before the page asked TMDB, without a key, or when the region lists none.
+    pub fn watch(&self, key: &str, region: &str) -> Result<Option<(String, Vec<tmdb::Service>)>> {
+        let data: Option<String> = self
+            .conn
+            .lock()
+            .query_row("SELECT data FROM tmdb WHERE key = ?1", [key], |r| r.get(0))
+            .optional()?;
+        Ok(data
+            .and_then(|d| serde_json::from_str(&d).ok())
+            .and_then(|v| tmdb::watch_providers(&v, region)))
+    }
+
     /// The collection a movie belongs to (TMDB's `belongs_to_collection` in the answer `details` cached): its name
     /// and its films that the catalogue has, in release order, this one included (the page marks it "You're here").
     /// None without a cached answer or a collection, or when the catalogue has no other part.
@@ -2281,6 +2294,21 @@ mod tests {
                 ["Die Reise nach München (1972)", "DE - Die Reise nach München (2019) 4K"]
             );
             assert!(lib.collection(&me, &t).await.unwrap().is_none());
+            // Where to watch reads the same cached answer: the region's services, none elsewhere or uncached.
+            lib.conn
+                .lock()
+                .execute(
+                    "UPDATE tmdb SET data = ?2 WHERE key = ?1",
+                    params![
+                        reise,
+                        r#"{"id":1001,"watch/providers":{"results":{"DE":{"link":"l","flatrate":[{"provider_name":"Netflix"}]}}}}"#
+                    ],
+                )
+                .unwrap();
+            let (link, services) = lib.watch(&reise, "DE").unwrap().unwrap();
+            assert_eq!((link.as_str(), services[0].name.as_str()), ("l", "Netflix"));
+            assert!(lib.watch(&reise, "AT").unwrap().is_none());
+            assert!(lib.watch(&me, "DE").unwrap().is_none());
             hits.into_iter().map(|h| h.name).collect()
         });
         assert_eq!(

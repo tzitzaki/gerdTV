@@ -21,6 +21,10 @@ pub const BASE: &str = "https://api.themoviedb.org";
 const IMAGES: &str = "https://image.tmdb.org/t/p/w1280";
 /// How long a lookup (hit or miss) is kept.
 pub const KEEP_SECS: i64 = 30 * 24 * 3600;
+/// Where to watch (JustWatch's data through TMDB), appended to a page's answer under this key.
+const WATCH: &str = "watch/providers";
+/// Streaming services' logos (TMDB's smallest square size that stays sharp at 48 px on a phone).
+const LOGOS: &str = "https://image.tmdb.org/t/p/w92";
 
 #[derive(Debug, thiserror::Error)]
 pub enum TmdbError {
@@ -148,10 +152,12 @@ impl Tmdb {
 
     /// The page's facts from TMDB, from the cache when it is fresh. A miss is an empty [Details].
     pub async fn details(&self, conn: &crate::db::Db, w: &Wanted<'_>) -> Result<Details> {
-        // A hit cached before the answer carried recommendations is asked again, once (a miss, `{}`, stays).
+        // A hit cached before the answer carried recommendations and where to watch is asked again, once (a miss,
+        // `{}`, stays).
         let cached = cached(conn, w.key)?.filter(|v| {
-            v.as_object()
-                .is_some_and(|o| o.is_empty() || o.contains_key("recommendations"))
+            v.as_object().is_some_and(|o| {
+                o.is_empty() || (o.contains_key("recommendations") && o.contains_key(WATCH))
+            })
         });
         let data = match cached {
             Some(d) => d,
@@ -163,7 +169,7 @@ impl Tmdb {
                             &format!("{kind}/{id}"),
                             &[(
                                 "append_to_response",
-                                "credits,videos,recommendations".into(),
+                                format!("credits,videos,recommendations,{WATCH}"),
                             )],
                         )
                         .await?
@@ -339,6 +345,54 @@ pub fn recommendations(v: &Value, series: bool) -> Vec<TitleRef> {
         .collect()
 }
 
+/// A streaming service offering a title in one way (`kind`: "stream" for a subscription, free or with ads, "rent"
+/// or "buy").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Service {
+    pub name: String,
+    pub logo: String,
+    pub kind: String,
+}
+
+/// Where to watch a title in `region` (ISO 3166-1, "DE") from a cached answer: TMDB's watch page (JustWatch's data,
+/// which must be credited where it shows) and the services, streaming first, each by TMDB's priority, each service
+/// once per kind. None when the region lists nothing.
+pub fn watch_providers(v: &Value, region: &str) -> Option<(String, Vec<Service>)> {
+    let r = &v[WATCH]["results"][region.to_uppercase()];
+    let link = r["link"].as_str()?.to_string();
+    let mut out: Vec<Service> = Vec::new();
+    for (kinds, kind) in [
+        (&["flatrate", "free", "ads"][..], "stream"),
+        (&["rent"][..], "rent"),
+        (&["buy"][..], "buy"),
+    ] {
+        let mut these: Vec<(i64, Service)> = kinds
+            .iter()
+            .flat_map(|k| r[*k].as_array().into_iter().flatten())
+            .filter_map(|p| {
+                Some((
+                    p["display_priority"].as_i64().unwrap_or(i64::MAX),
+                    Service {
+                        name: p["provider_name"].as_str()?.to_string(),
+                        logo: p["logo_path"]
+                            .as_str()
+                            .map(|l| format!("{LOGOS}{l}"))
+                            .unwrap_or_default(),
+                        kind: kind.to_string(),
+                    },
+                ))
+            })
+            .collect();
+        these.sort_by_key(|(prio, _)| *prio);
+        for (_, s) in these {
+            if !out.iter().any(|o| o.kind == s.kind && o.name == s.name) {
+                out.push(s);
+            }
+        }
+    }
+    (!out.is_empty()).then_some((link, out))
+}
+
 /// The collection a cached movie answer belongs to: (TMDB's collection id, its name).
 pub fn collection_of(v: &Value) -> Option<(u64, String)> {
     let c = &v["belongs_to_collection"];
@@ -418,7 +472,7 @@ mod tests {
     }
 
     /// New, because nothing owns TMDB matching: only an unambiguous hit counts, the panel's id wins, a series isn't
-    /// a film, and the cleaned title is searched.
+    /// a film, and the cleaned title is searched. Extended: where to watch comes with the answer.
     #[tokio::test]
     async fn matches_only_what_is_unambiguous() {
         let mock = MockTmdb::start().await;
@@ -471,6 +525,30 @@ mod tests {
                 }}));
                 let ids: Vec<u64> = both.people.iter().map(|p| p.id).collect();
                 assert_eq!(ids, [5, 6]);
+                // Where to watch, from the same answer: streaming before rent and buy, by priority, each once; a
+                // region without services is none.
+                let data: String = db
+                    .lock()
+                    .query_row("SELECT data FROM tmdb WHERE key = ?1", [&key], |r| r.get(0))
+                    .unwrap();
+                let v: Value = serde_json::from_str(&data).unwrap();
+                let (link, services) = watch_providers(&v, "de").unwrap();
+                assert!(link.contains("locale=DE"));
+                let got: Vec<(&str, &str)> = services
+                    .iter()
+                    .map(|s| (s.name.as_str(), s.kind.as_str()))
+                    .collect();
+                assert_eq!(
+                    got,
+                    [
+                        ("Netflix", "stream"),
+                        ("ARD Mediathek", "stream"),
+                        ("Apple TV", "rent"),
+                        ("Apple TV", "buy")
+                    ]
+                );
+                assert!(services[0].logo.starts_with(LOGOS));
+                assert!(watch_providers(&v, "US").is_none());
             }
         }
     }

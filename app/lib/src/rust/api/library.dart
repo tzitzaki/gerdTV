@@ -462,6 +462,10 @@ abstract class Library implements RustOpaqueInterface {
     required String query,
   });
 
+  /// Where to watch a movie or series in `region` (the device's country, "DE"), asked after its details (they cache
+  /// TMDB's answer); None without one. JustWatch's data: the page credits it.
+  Future<WatchInfo?> watch({required String key, required String region});
+
   /// "Your week" up to the local `today`, with the five channels watched most.
   Future<WatchWeek> watchWeek({required PlatformInt64 today});
 
@@ -521,7 +525,7 @@ class ChannelRef {
           name == other.name;
 }
 
-/// A movie's collection (TMDB): its name and its other films that the catalogue has, oldest first.
+/// A movie's collection (TMDB): its name and its films that the catalogue has, oldest first, this one included.
 class CollectionInfo {
   final String name;
   final List<ItemInfo> items;
@@ -1288,6 +1292,50 @@ class SyncSummary {
           categories == other.categories &&
           maxConnections == other.maxConnections &&
           activeConnections == other.activeConnections;
+}
+
+/// Where to watch a title (JustWatch's data through TMDB): TMDB's watch page and the services.
+class WatchInfo {
+  final String link;
+  final List<WatchService> services;
+
+  const WatchInfo({required this.link, required this.services});
+
+  @override
+  int get hashCode => link.hashCode ^ services.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WatchInfo &&
+          runtimeType == other.runtimeType &&
+          link == other.link &&
+          services == other.services;
+}
+
+/// A streaming service: its name, logo URL and `kind` ("stream", "rent" or "buy").
+class WatchService {
+  final String name;
+  final String logo;
+  final String kind;
+
+  const WatchService({
+    required this.name,
+    required this.logo,
+    required this.kind,
+  });
+
+  @override
+  int get hashCode => name.hashCode ^ logo.hashCode ^ kind.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WatchService &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          logo == other.logo &&
+          kind == other.kind;
 }
 
 /// "Your week" (Settings → Playback): seconds watched on each of the last 7 local days, oldest first, and the

@@ -30,6 +30,7 @@ import 'player_screen.dart';
 import 'programme_text.dart';
 import 'section_search.dart';
 import 'title_rows.dart';
+import 'update_settings.dart' show openOrShow;
 
 /// Plays an item, or opens a series' episodes or a movie's page ([page] false: a movie plays at once, as from
 /// Continue watching). [channels]: the live channels around it (Up/Down in the player).
@@ -58,10 +59,11 @@ void openItem(
           movie: item,
           onPlay: play,
           playOn: PlayOnButton(session: session, item: item),
-          // The film's collection first (the closest relatives), then More like this.
+          // Where else it streams, then the film's collection (the closest relatives), then More like this.
           below: (details) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              WatchRow(session: session, item: item, after: details),
               CollectionRow(session: session, item: item, after: details),
               SimilarRow(session: session, item: item, after: details),
             ],
@@ -946,7 +948,10 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
                   details: details.data,
                 ),
               ),
-            // Above the episodes: a long series would push it out of reach below them.
+            // Above the episodes: a long series would push them out of reach below.
+            SliverToBoxAdapter(
+              child: WatchRow(session: session, item: series, after: _details),
+            ),
             SliverToBoxAdapter(
               child: SimilarRow(
                 session: session,
@@ -1019,6 +1024,127 @@ class SimilarRow extends StatelessWidget {
     load: (l10n) => after
         .then((_) => session.library!.similar(key: item.key))
         .then((items) => (l10n.moreLikeThis, items)),
+  );
+}
+
+/// The device's country ("DE") for where to watch: the first system locale that names one; null when none does
+/// (then no row: guessing a country would list services the user can't get).
+String? deviceRegion() {
+  for (final l in ui.PlatformDispatcher.instance.locales) {
+    final c = l.countryCode;
+    if (c != null && c.length == 2) return c;
+  }
+  return null;
+}
+
+/// Where to watch a movie or series (JustWatch's data through TMDB): its streaming services in the device's country
+/// as logos under Stream, Rent and Buy; a tap opens TMDB's watch page, which links on to the service. Asked once
+/// [after] the page's details (they cache TMDB's answer). Nothing without a TMDB key, a country or services.
+/// JustWatch must be credited where its data shows (TMDB's terms): the line under the logos.
+class WatchRow extends StatefulWidget {
+  const WatchRow({
+    super.key,
+    required this.session,
+    required this.item,
+    required this.after,
+  });
+  final Session session;
+  final ItemInfo item;
+  final Future<Object?> after;
+
+  @override
+  State<WatchRow> createState() => _WatchRowState();
+}
+
+class _WatchRowState extends State<WatchRow> {
+  late final Future<WatchInfo?> _watch = () async {
+    await widget.after;
+    final region = deviceRegion();
+    if (widget.session.tmdbKey == null || region == null) return null;
+    return widget.session.library!.watch(key: widget.item.key, region: region);
+  }().catchError((Object _) => null);
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<WatchInfo?>(
+    future: _watch,
+    builder: (context, snap) {
+      final w = snap.data;
+      if (w == null) return const SizedBox.shrink();
+      final l10n = AppLocalizations.of(context);
+      final text = Theme.of(context).textTheme;
+      final kinds = {
+        'stream': l10n.watchStream,
+        'rent': l10n.watchRent,
+        'buy': l10n.watchBuy,
+      };
+      return Column(
+        key: const Key('details.watch'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          RowLabel(l10n.watchWhere),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
+            child: Wrap(
+              spacing: Tokens.space * 3,
+              runSpacing: Tokens.space,
+              children: [
+                for (final MapEntry(key: kind, value: label) in kinds.entries)
+                  if (w.services.any((s) => s.kind == kind))
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: Tokens.space / 2,
+                          ),
+                          child: Text(label, style: text.labelLarge),
+                        ),
+                        Wrap(
+                          spacing: Tokens.space,
+                          children: [
+                            for (final s in w.services.where(
+                              (s) => s.kind == kind,
+                            ))
+                              _service(context, s, w.link),
+                          ],
+                        ),
+                      ],
+                    ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              Tokens.space * 2,
+              Tokens.space,
+              Tokens.space * 2,
+              0,
+            ),
+            child: Text(l10n.watchJustWatch, style: text.bodySmall),
+          ),
+        ],
+      );
+    },
+  );
+
+  // A service's logo as a button (the remote reaches it), its name as the tooltip and for screen readers.
+  Widget _service(BuildContext context, WatchService s, String link) => Tooltip(
+    message: s.name,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(Tokens.radius),
+      onTap: () => openOrShow(context, link),
+      child: Semantics(
+        button: true,
+        label: s.name,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(Tokens.radius),
+          child: SizedBox.square(
+            dimension: 48,
+            child: Logo(url: s.logo, size: 48, icon: Icons.live_tv),
+          ),
+        ),
+      ),
+    ),
   );
 }
 

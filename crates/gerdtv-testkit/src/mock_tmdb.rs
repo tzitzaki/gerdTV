@@ -202,6 +202,21 @@ fn answer(req: &Request) -> (u16, Value) {
                     .collect();
                 v["recommendations"] = json!({"page": 1, "results": others});
             }
+            // Where to watch in Germany only: a subscription listed twice (flatrate and ads) and out of priority
+            // order, a free one, and one service to rent and buy.
+            if req
+                .param("append_to_response")
+                .is_some_and(|a| http::decode(a).contains("watch/providers"))
+            {
+                let p = |name: &str, prio: u32| json!({"provider_name": name, "logo_path": format!("/{prio}.jpg"), "provider_id": prio, "display_priority": prio});
+                v["watch/providers"] = json!({"results": {"DE": {
+                    "link": format!("https://www.themoviedb.org/movie/{}/watch?locale=DE", c.0),
+                    "flatrate": [p("ARD Mediathek", 5), p("Netflix", 1)],
+                    "ads": [p("Netflix", 1)],
+                    "rent": [p("Apple TV", 3)],
+                    "buy": [p("Apple TV", 3)],
+                }}});
+            }
             (200, v)
         }
         ["person", id @ ("500" | "900"), "combined_credits"] => {
