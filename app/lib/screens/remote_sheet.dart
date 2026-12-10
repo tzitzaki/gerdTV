@@ -184,6 +184,9 @@ class RemoteSheet extends StatefulWidget {
   static const pollEvery = Duration(seconds: 3);
   static const afterPress = Duration(milliseconds: 700);
 
+  /// Typed text goes to the target after this pause, not per letter (each would start a search there).
+  static const typingPause = Duration(milliseconds: 400);
+
   @override
   State<RemoteSheet> createState() => _RemoteSheetState();
 }
@@ -193,7 +196,7 @@ class _RemoteSheetState extends State<RemoteSheet> {
       widget.device ?? widget.session.devices.reachable.value.keys.firstOrNull;
   RemoteStatus? _status;
   bool _failed = false;
-  Timer? _tick, _after;
+  Timer? _tick, _after, _typing;
   int _ticks = 0;
 
   PeerInfo? get _peer => widget.session.devices.remotePeers
@@ -219,6 +222,7 @@ class _RemoteSheetState extends State<RemoteSheet> {
   void dispose() {
     _tick?.cancel();
     _after?.cancel();
+    _typing?.cancel();
     super.dispose();
   }
 
@@ -398,6 +402,25 @@ class _RemoteSheetState extends State<RemoteSheet> {
               ),
               gap,
             ]),
+            const SizedBox(height: Tokens.space),
+            // Typing on the phone instead of the TV's on-screen keyboard: the target's search page opens with the
+            // text and follows each pause in typing (services/remote.dart "search").
+            TextField(
+              key: const Key('remote.type'),
+              enabled: peer != null,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.keyboard),
+                labelText: l10n.remoteType,
+              ),
+              onChanged: (q) {
+                _typing?.cancel();
+                _typing = Timer(
+                  RemoteSheet.typingPause,
+                  () => unawaited(_send({'c': 'search', 'q': q})),
+                );
+              },
+            ),
           ],
         ),
       ),

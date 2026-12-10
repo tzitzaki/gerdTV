@@ -221,6 +221,10 @@ class Session extends ChangeNotifier {
   /// command. Set while the player screen is open.
   bool Function(String command)? playerRemote;
 
+  /// The open search page's field, as a remote's "search" command types into it (null: no search page open, the
+  /// command opens one). Set while SearchAllScreen is open.
+  void Function(String query)? typeSearch;
+
   /// New versions: checked by itself, fetched in the background (services/updater.dart).
   final updater = Updater();
 

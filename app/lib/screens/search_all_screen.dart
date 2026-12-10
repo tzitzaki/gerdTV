@@ -28,8 +28,11 @@ import 'programme_sheet.dart';
 import 'premiumize_screen.dart' show playPremiumize;
 
 class SearchAllScreen extends StatefulWidget {
-  const SearchAllScreen({super.key, required this.session});
+  const SearchAllScreen({super.key, required this.session, this.query = ''});
   final Session session;
+
+  /// The text to start with (a phone's remote typed it).
+  final String query;
 
   /// Results per kind (the page shows the best few of each; a section's own search lists all).
   static const perKind = 8;
@@ -51,7 +54,24 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
   List<MediathekFilm> _films = const [];
 
   @override
+  void initState() {
+    super.initState();
+    // A paired phone's remote types here while the page is open (services/remote.dart "search").
+    session.typeSearch = _typed;
+    if (widget.query.isNotEmpty) _typed(widget.query);
+  }
+
+  void _typed(String q) {
+    _field.value = TextEditingValue(
+      text: q,
+      selection: TextSelection.collapsed(offset: q.length),
+    );
+    _changed(q);
+  }
+
+  @override
   void dispose() {
+    if (session.typeSearch == _typed) session.typeSearch = null;
     _pause?.cancel();
     _field.dispose();
     super.dispose();

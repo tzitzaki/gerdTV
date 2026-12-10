@@ -1,7 +1,7 @@
 // New, because nothing owns search everything: one field lists the catalogue's hits grouped by kind (channels,
 // movies, series, episodes) and the guide's programmes at once, and after a pause TMDB's people (with a key) and the
 // Premiumize cloud's playable files (while linked) and the Mediathek's films; a cleared field empties the page.
-// The Mediathek's own page (the same service, browsed) is checked here too.
+// The Mediathek's own page (the same service, browsed) is checked here too, and a phone's remote typing into it.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
@@ -144,6 +144,40 @@ void main() {
     expect(core.people, isNotEmpty);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'a phone\'s remote types: the page opens with the text, then follows it',
+    (tester) async {
+      useFakeCore();
+      final session = Session(appDir: 'unused-by-the-fake')
+        ..library = _Library();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: session.navigatorKey,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: const SizedBox(),
+        ),
+      );
+      await session.remote.handle('{"c":"search","q":"Tat"}');
+      await tester.pumpAndSettle();
+      expect(find.text('Tatort movie:1'), findsOneWidget, reason: 'searched');
+      await session.remote.handle('{"c":"search","q":"Tatort"}');
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(SearchAllScreen),
+        findsOneWidget,
+        reason: 'no second page',
+      );
+      expect(find.text('Tatort'), findsOneWidget, reason: 'the field follows');
+      session.navigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(
+        session.typeSearch,
+        isNull,
+        reason: 'the next one opens a page again',
+      );
+    },
+  );
 
   testWidgets('the Mediathek: newest first, a broadcaster, More, a failure', (
     tester,

@@ -23,13 +23,14 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 
 import '../platform/platform_bridge.dart';
 import '../src/rust/api/library.dart';
 import 'session.dart';
 import '../screens/names.dart';
+import '../screens/search_all_screen.dart';
 
 /// What a target answers: what plays there (empty [title]: nothing), and where it stood when it answered. The remote
 /// moves [pos] on by the time since the answer came while it plays ([at] is the remote's own clock: two devices'
@@ -154,7 +155,8 @@ class RemoteTarget {
 
   /// Runs a remote's command (JSON; an unknown or unreadable one is ignored, e.g. from a newer gerdTV):
   /// toggle, stop, next, prev, back10, fwd10, volUp, volDown, mute, key (up, down, left, right, ok, back),
-  /// play (item: key, pos: seconds), status (only asks).
+  /// play (item: key, pos: seconds), search (q: the text typed on the remote; opens the search page), status (only
+  /// asks).
   Future<void> handle(String raw) async {
     Map<String, Object?> m;
     try {
@@ -193,6 +195,22 @@ class RemoteTarget {
       case 'play':
         final key = m['item'];
         if (key is String) await _play(key, m['pos']);
+      case 'search':
+        final q = m['q'];
+        if (q is! String) return;
+        final type = s.typeSearch;
+        if (type != null) {
+          type(q);
+        } else {
+          // No search page open: one opens on top with the text (its field registers itself as typeSearch).
+          unawaited(
+            s.navigatorKey.currentState?.push(
+              MaterialPageRoute<void>(
+                builder: (_) => SearchAllScreen(session: s, query: q),
+              ),
+            ),
+          );
+        }
     }
   }
 
