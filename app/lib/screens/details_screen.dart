@@ -75,20 +75,25 @@ class _DetailsBackdropState extends State<DetailsBackdrop> {
   bool _playing = false; // YouTube said it plays: the sound toggle shows
   bool _ended = false; // it ended (or the app was hidden): the backdrop again, with Replay
   bool _refused = false;
-  int _run =
-      0; // a new web view per Replay (an ended one shows YouTube's end screen)
+  // A new web view per start or Replay (an ended one shows YouTube's end screen).
+  int _run = 0;
 
-  /// The sound for this page: the device's choice, but muted while a stream plays in the now-playing bar (two
-  /// sounds at once); the toggle still unmutes it then.
-  late bool _sound =
+  /// The sound for this run: the device's choice, but muted while a stream plays in the now-playing bar (two
+  /// sounds at once); the toggle still unmutes it then. Read again at each start ([_start]): a stream may have
+  /// started under the player meanwhile.
+  bool _sound = false;
+  bool get _soundDefault =>
       !widget.quiet &&
       widget.session.trailerSound.value &&
       widget.session.nowPlaying.value == null;
 
-  // A trailer with sound must not go on behind the lock screen or another app.
+  // A trailer with sound must not go on behind the lock screen or another app; nor start there (a pending timer).
   late final _lifecycle = AppLifecycleListener(
     onHide: () {
-      if (_preview) _stop(ended: true);
+      if (_preview || _timer?.isActive == true) {
+        _timer?.cancel();
+        _stop(ended: true);
+      }
     },
   );
 
@@ -115,9 +120,16 @@ class _DetailsBackdropState extends State<DetailsBackdrop> {
     }
     if (_ended) return; // only Replay starts it again
     _timer ??= Timer(trailerPreviewDelay, () {
-      if (mounted) setState(() => _preview = true);
+      if (mounted) _start();
     });
   }
+
+  void _start() => setState(() {
+    _sound = _soundDefault;
+    _ended = false;
+    _run++;
+    _preview = true;
+  });
 
   void _stop({required bool ended}) => setState(() {
     _preview = false;
@@ -127,7 +139,9 @@ class _DetailsBackdropState extends State<DetailsBackdrop> {
     if (!ended) _timer = null;
   });
 
-  void _event(String e) {
+  /// The page's messages; a late one from a run Replay replaced (still fading out) is ignored.
+  void _event(int run, String e) {
+    if (!mounted || run != _run) return;
     if (e == 'playing') {
       setState(() => _playing = true);
     } else if (e == 'ended') {
@@ -150,6 +164,7 @@ class _DetailsBackdropState extends State<DetailsBackdrop> {
     final backdrop = widget.details?.backdrop ?? '';
     final surface = Theme.of(context).colorScheme.surface;
     final still = MediaQuery.disableAnimationsOf(context);
+    final run = _run;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -173,7 +188,7 @@ class _DetailsBackdropState extends State<DetailsBackdrop> {
                     id: widget.details!.trailer,
                     muted: true,
                     sound: _sound,
-                    onEvent: _event,
+                    onEvent: (e) => _event(run, e),
                   ),
                 )
               : const SizedBox.shrink(),
@@ -196,17 +211,14 @@ class _DetailsBackdropState extends State<DetailsBackdrop> {
             bottom: Tokens.space,
             child: TrailerControls(
               playing: _preview && _playing,
-              ended: _ended && !_refused,
+              // Reduced motion shows no trailer, so nothing to replay.
+              ended: _ended && !_refused && !still,
               sound: _sound,
               onSound: (on) {
                 setState(() => _sound = on);
                 unawaited(widget.session.setTrailerSound(on));
               },
-              onReplay: () => setState(() {
-                _ended = false;
-                _run++;
-                _preview = true;
-              }),
+              onReplay: _start,
             ),
           ),
       ],

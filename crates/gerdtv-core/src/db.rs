@@ -1711,13 +1711,14 @@ fn unseen_sql(kind: Kind) -> String {
 /// left (hidden groups left out).
 pub fn spotlight(conn: &Connection, day: i64) -> Result<Option<Hit>> {
     let mut st = conn.prepare(&format!(
-        "SELECT {HIT_COLS} FROM (SELECT * FROM items WHERE kind IN (1, 3)
-            ORDER BY added IS NULL, added DESC, position LIMIT 40) i
-         WHERE ((i.kind = 1 AND {}) OR (i.kind = 3 AND {})) {}
+        "SELECT {HIT_COLS} FROM (SELECT * FROM items i WHERE i.kind IN (1, 3) {}
+            ORDER BY i.added IS NULL, i.added DESC, i.position LIMIT 40) i
+         WHERE (i.kind = 1 AND {}) OR (i.kind = 3 AND {})
          ORDER BY coalesce(i.rating, 0) DESC, i.position LIMIT 5",
+        // Hidden groups leave before the 40 are counted, so a hidden new group can't empty the banner.
+        visible_and(conn, "i")?,
         unseen_sql(Kind::Movie),
         unseen_sql(Kind::Series),
-        visible_and(conn, "i")?
     ))?;
     let mut picks: Vec<Hit> = st.query_map([], hit)?.collect::<Result<_>>()?;
     if picks.is_empty() {

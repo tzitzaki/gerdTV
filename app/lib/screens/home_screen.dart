@@ -206,7 +206,12 @@ class _HomeScreenState extends State<HomeScreen> {
             trailing: tv ? null : RemoteButton(session: widget.session),
           ),
           // Off the TV a banner; on the TV the first row, before Jump in, so the remote reaches its buttons.
-          Spotlight(session: session),
+          // Keyed by the generation: after a sync (another profile, a first catalogue) it picks again.
+          Spotlight(
+            key: ValueKey(session.generation),
+            session: session,
+            spot: tv ? _spot : null,
+          ),
           RowLabel(l10n.homeJumpIn),
           SizedBox(
             // Smaller off the TV: a phone shows two tiles and a half, so the row reads as swipeable.
@@ -734,8 +739,12 @@ class _FocusTrailerState extends State<_FocusTrailer> {
 /// (core db.rs spotlight, the same all day) with its backdrop and trailer (DetailsBackdrop: sound and Replay), the
 /// facts, Play (movies), More info (its page) and My list. Nothing when there is no candidate.
 class Spotlight extends StatefulWidget {
-  const Spotlight({super.key, required this.session});
+  const Spotlight({super.key, required this.session, this.spot});
   final Session session;
+
+  /// The TV's focused tile (its trailer plays behind the rows, _FocusTrailer): the spotlight's trailer runs only
+  /// while none is focused, so two never play at once; focusing the spotlight's buttons clears it.
+  final ValueNotifier<ItemInfo?>? spot;
 
   @override
   State<Spotlight> createState() => _SpotlightState();
@@ -767,54 +776,68 @@ class _SpotlightState extends State<Spotlight> {
       final text = Theme.of(context).textTheme;
       final facts = details == null ? '' : detailsFacts(details);
       final width = MediaQuery.sizeOf(context).width;
-      return Column(
-        key: const Key('home.spotlight'),
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 16:9 across a phone; on wider screens capped, so the rows stay in sight.
-          SizedBox(
-            height: (width * 9 / 16).clamp(0, 360).toDouble(),
-            child: DetailsBackdrop(
-              session: session,
-              item: item,
-              details: details,
-              // Not under a page or the player.
-              active: ModalRoute.of(context)?.isCurrent ?? true,
-              fallback: Logo.item(item, size: 640, fill: true),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(item.name, style: text.headlineSmall),
-                if (facts.isNotEmpty) Text(facts, style: text.bodyMedium),
-                const SizedBox(height: Tokens.space),
-                ButtonRow(
-                  children: [
-                    WatchlistButton(session: session, item: item),
-                    OutlinedButton.icon(
-                      key: const Key('spotlight.more'),
-                      icon: const Icon(Icons.info_outline),
-                      label: Text(l10n.spotlightMore),
-                      onPressed: () => openItem(context, session, item),
-                    ),
-                    // A series plays from its page (its episodes); a movie at once.
-                    if (item.kind == ItemKind.movie)
-                      FilledButton.icon(
-                        key: const Key('spotlight.play'),
-                        icon: const Icon(Icons.play_arrow),
-                        label: Text(l10n.detailsPlay),
-                        onPressed: () =>
-                            openItem(context, session, item, page: false),
-                      ),
-                  ],
+      // Not under a page or the player, nor while a TV tile plays its own ([focused]).
+      Widget backdrop(ItemInfo? focused) => DetailsBackdrop(
+        session: session,
+        item: item,
+        details: details,
+        active: (ModalRoute.of(context)?.isCurrent ?? true) && focused == null,
+        fallback: Logo.item(item, size: 640, fill: true),
+      );
+      return Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: (on) {
+          if (on) widget.spot?.value = null;
+        },
+        child: Column(
+          key: const Key('home.spotlight'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 16:9 across a phone; on wider screens capped, so the rows stay in sight.
+            SizedBox(
+              height: (width * 9 / 16).clamp(0, 360).toDouble(),
+              child: switch (widget.spot) {
+                null => backdrop(null),
+                final spot => ValueListenableBuilder(
+                  valueListenable: spot,
+                  builder: (context, focused, _) => backdrop(focused),
                 ),
-              ],
+              },
             ),
-          ),
-        ],
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(item.name, style: text.headlineSmall),
+                  if (facts.isNotEmpty) Text(facts, style: text.bodyMedium),
+                  const SizedBox(height: Tokens.space),
+                  ButtonRow(
+                    children: [
+                      WatchlistButton(session: session, item: item),
+                      OutlinedButton.icon(
+                        key: const Key('spotlight.more'),
+                        icon: const Icon(Icons.info_outline),
+                        label: Text(l10n.spotlightMore),
+                        onPressed: () => openItem(context, session, item),
+                      ),
+                      // A series plays from its page (its episodes); a movie at once.
+                      if (item.kind == ItemKind.movie)
+                        FilledButton.icon(
+                          key: const Key('spotlight.play'),
+                          icon: const Icon(Icons.play_arrow),
+                          label: Text(l10n.detailsPlay),
+                          onPressed: () =>
+                              openItem(context, session, item, page: false),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       );
     },
   );

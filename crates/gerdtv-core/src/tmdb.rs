@@ -285,7 +285,7 @@ fn details(v: &Value) -> Details {
         .join(", ");
     // The same people as `director` and `cast`, with their ids: the page's links to their titles.
     let cast = v["credits"]["cast"].as_array().cloned().unwrap_or_default();
-    let people = directors
+    let mut people: Vec<Person> = directors
         .into_iter()
         .map(|c| (c, c["job"].as_str()))
         .chain(cast.iter().take(6).map(|c| (c, c["character"].as_str())))
@@ -297,6 +297,9 @@ fn details(v: &Value) -> Details {
             })
         })
         .collect();
+    // Someone who directs and acts shows once, as director (the chips are keyed by id).
+    let mut seen = std::collections::HashSet::new();
+    people.retain(|p| seen.insert(p.id));
     let trailer = v["videos"]["results"]
         .as_array()
         .into_iter()
@@ -461,6 +464,13 @@ mod tests {
                     }
                 );
                 assert_eq!((d.people[1].id, d.people[1].role.as_str()), (500, "Role 0"));
+                // Someone who directs and acts is one chip (the page keys them by id).
+                let both = details(&serde_json::json!({"credits": {
+                    "crew": [{"id": 5, "name": "Both", "job": "Director"}],
+                    "cast": [{"id": 5, "name": "Both", "character": "Self"}, {"id": 6, "name": "Other"}],
+                }}));
+                let ids: Vec<u64> = both.people.iter().map(|p| p.id).collect();
+                assert_eq!(ids, [5, 6]);
             }
         }
     }

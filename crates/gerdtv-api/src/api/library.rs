@@ -1434,6 +1434,7 @@ impl Library {
     pub fn import_user_data(&self, json: String) -> Result<usize, String> {
         let n = self.0.import_user_data(&json).map_err(|e| e.to_string())?;
         Ok(n.favourites
+            + n.watchlist
             + n.recents
             + n.guide_map
             + n.reminders
