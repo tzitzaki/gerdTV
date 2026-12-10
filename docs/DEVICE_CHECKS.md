@@ -54,7 +54,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - PiP: Home floats a playing channel (not after Stop or paused), a tap returns; lock screen: the card with title, programme, play/pause.
 - Reminders notify about 5 min before (a tap plays); screen off: sound keeps playing 10 min, the gerdTV notification opens the app.
 - Movies, Series: rows, Genres, Rows/Groups; Home: Trending, Because…, New episodes, Coming up, Missed it? (archive), Discover, Search everything.
-- Logo: another logo in Settings → Appearance changes the launcher icon within seconds, gerdTV runs on; a long press offers three items that play.
+- Logo: a new logo (Settings → Appearance) swaps the icon within seconds, gerdTV runs on; a long press offers three items to play; the widget too, with now on.
 - Voice search: the mic in TV's search field opens Google's speech prompt; the spoken words become the search.
 - Swipe: left edge closes a page; fast sideways switches section (not on Guide); player: double-tap seek and every zap tick, right volume, left brightness.
 - Cast, remote: Cast lists the Shield; with gerdTV open there the remote steers it (D-pad, TV volume, typing into its search); Play on… moves a movie over.

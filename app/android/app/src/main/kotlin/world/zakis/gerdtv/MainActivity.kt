@@ -12,6 +12,7 @@ package world.zakis.gerdtv
 //   file_paths.xml); the user confirms there, and allows "install unknown apps" for gerdTV the first time.
 // - Quick actions: setQuickActions(profile, items) sets the launcher icon's shortcuts (ShortcutManager); each opens
 //   its item like a TV home screen entry (takeOpenItem at start, openItem while running).
+// - The home-screen widget: setHomeWidget(profile, rows) hands its rows to HomeWidget.kt; a tap opens like a quick action.
 // - Settings → Your data: saveToDownloads writes the export into the public Downloads folder (MediaStore, Android
 //   10+, no permission needed); older Android gets the app's own Downloads folder and the path is returned.
 // Channel "gerdtv/platform": Dart → setPlaying(Boolean, String title), nowPlaying(…) and
@@ -191,6 +192,12 @@ class MainActivity : FlutterActivity() {
                     "takeOpenItem" -> {
                         result.success(openItem(intent))
                         intent.removeExtra(TvHome.EXTRA_ITEM)
+                    }
+                    "setHomeWidget" -> {
+                        val profile = call.argument<String>("profile") ?: ""
+                        val rows = call.argument<List<Map<String, Any?>>>("rows") ?: emptyList()
+                        HomeWidget.update(this, profile, rows)
+                        result.success(null)
                     }
                     "setQuickActions" -> {
                         val profile = call.argument<String>("profile") ?: ""

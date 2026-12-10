@@ -2,7 +2,8 @@
 // should hold whenever playback stops or changes, a profile opens or groups are hidden, and opens what is picked there.
 // An entry of another profile than the open one opens nothing: its keys mean something else here.
 // On phones and tablets (Android, iOS) the same updates set the app icon's quick actions instead (a long press on the
-// icon): the last channel, the first title of Continue watching and a favourite channel; they open the same way.
+// icon): the last channel, the first title of Continue watching and a favourite channel; they open the same way. On
+// Android the home-screen widget (HomeWidget.kt) gets Continue watching and the favourite channels with now and next.
 
 import 'dart:async';
 
@@ -90,12 +91,16 @@ class TvHome {
     final recent = await lib.recentChannels(limit: 1);
     final resume = await lib.continueWatching(
       kinds: [ItemKind.movie, ItemKind.episode],
-      limit: 1,
+      limit: _widgetResume,
     );
     final favourites = await lib.favourites(
       kinds: [ItemKind.live],
       sort: 'provider',
     );
+    final channels = favourites.take(_widgetChannels).toList();
+    final guide = channels.isEmpty
+        ? const <NowNext>[]
+        : await lib.nowNext(keys: [for (final c in channels) c.key]);
     if (!identical(lib, _session.library)) return;
     final items = <String, Map<String, String>>{};
     void add(ItemInfo? i, String what) {
@@ -114,7 +119,32 @@ class TvHome {
       profile: profile,
       items: items.values.toList(),
     );
+    // The widget redraws every 30 min by itself: with now and next a channel's line stays right for a while.
+    await PlatformBridge.setHomeWidget(
+      profile: profile,
+      rows: [
+        for (final r in resume)
+          {
+            ..._entry(r.item),
+            'subtitle': l10n.continueWatching,
+            'programmes': const <Object>[],
+          },
+        for (final (i, c) in channels.indexed)
+          {
+            ..._entry(c),
+            'subtitle': '',
+            'programmes': [
+              for (final p in [guide[i].now, guide[i].next])
+                if (p != null)
+                  {'title': p.title, 'start': p.start, 'stop': p.stop},
+            ],
+          },
+      ],
+    );
   }
+
+  /// The widget's rows: two of Continue watching, then four favourite channels (HomeWidget.kt has six lines).
+  static const _widgetResume = 2, _widgetChannels = 4;
 
   static Map<String, Object?> _entry(ItemInfo i) => {
     'key': i.key,
