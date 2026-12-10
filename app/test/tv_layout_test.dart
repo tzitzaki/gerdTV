@@ -624,6 +624,7 @@ void main() {
         'home.jump.series',
         'home.surprise',
         'home.discover',
+        'home.mediathek',
       ]) {
         await tester.dragUntilVisible(
           find.byKey(Key(key)),

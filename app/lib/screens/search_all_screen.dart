@@ -1,7 +1,7 @@
 // Search everything (Home's Jump in, first): one field across the whole profile, grouped by kind: channels, what's
-// on now and next in the guide, movies, series, episodes, people (TMDB, with a key) and the Premiumize cloud (while
-// linked). The catalogue and the guide answer per keystroke from the core (db.rs `search`, epg.rs programme search);
-// TMDB and Premiumize are network calls, so they wait for a pause in typing (400 ms) and at least 3 letters.
+// on now and next in the guide, movies, series, episodes, people (TMDB, with a key), the Premiumize cloud (while
+// linked) and the Mediathek's films. The catalogue and the guide answer per keystroke from the core (db.rs `search`, epg.rs programme search);
+// TMDB, Premiumize and the Mediathek are network calls, so they wait for a pause in typing (400 ms) and at least 3 letters.
 // Each result opens as it would in its section: an item its page or the player, a programme its sheet, a person
 // their page, a cloud file the player.
 //
@@ -16,11 +16,13 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
+import '../src/rust/api/mediathek.dart';
 import '../src/rust/api/premiumize.dart';
 import '../theme.dart';
 import 'browse_screen.dart' show PersonScreen, openItem;
 import 'home_screen.dart' show RowLabel;
 import 'item_tile.dart';
+import 'mediathek_screen.dart' show FilmTile, playFilm;
 import 'names.dart';
 import 'programme_sheet.dart';
 import 'premiumize_screen.dart' show playPremiumize;
@@ -46,6 +48,7 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
   List<ProgrammeHit> _programmes = const [];
   List<PersonInfo> _people = const [];
   List<PmEntry> _cloud = const [];
+  List<MediathekFilm> _films = const [];
 
   @override
   void dispose() {
@@ -63,6 +66,7 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
         _programmes = const [];
         _people = const [];
         _cloud = const [];
+        _films = const [];
       });
       return;
     }
@@ -106,6 +110,7 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
       setState(() {
         _people = const [];
         _cloud = const [];
+        _films = const [];
       });
       return;
     }
@@ -121,6 +126,11 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
       pm == null
           ? Future.value(const <PmEntry>[])
           : pmSearch(token: pm, q: q).catchError((Object _) => <PmEntry>[]),
+      mediathekSearch(
+        query: q,
+        offset: 0,
+        size: SearchAllScreen.perKind,
+      ).catchError((Object _) => <MediathekFilm>[]),
     ]);
     if (!mounted || seq != _seq) return;
     setState(() {
@@ -129,6 +139,7 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
         for (final e in results[1] as List<PmEntry>)
           if (e.playable) e,
       ];
+      _films = results[2] as List<MediathekFilm>;
     });
   }
 
@@ -148,7 +159,8 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
         _items.isEmpty &&
         _programmes.isEmpty &&
         _people.isEmpty &&
-        _cloud.isEmpty;
+        _cloud.isEmpty &&
+        _films.isEmpty;
     return Scaffold(
       appBar: AppBar(
         title: TextField(
@@ -227,6 +239,14 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
                       leading: const Icon(Icons.cloud_outlined),
                       title: Text(e.name, maxLines: 2),
                       onTap: () => playPremiumize(context, session, e),
+                    ),
+                ],
+                if (_films.isNotEmpty) ...[
+                  RowLabel(l10n.mediathek),
+                  for (final f in _films)
+                    FilmTile(
+                      film: f,
+                      onTap: () => playFilm(context, session, f),
                     ),
                 ],
               ],

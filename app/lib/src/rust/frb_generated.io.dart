@@ -8,6 +8,7 @@ import 'api/diag.dart';
 import 'api/hls.dart';
 import 'api/library.dart';
 import 'api/logos.dart';
+import 'api/mediathek.dart';
 import 'api/pairing.dart';
 import 'api/playback.dart';
 import 'api/premiumize.dart';
@@ -405,6 +406,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MappedChannel> dco_decode_list_mapped_channel(dynamic raw);
 
   @protected
+  List<MediathekFilm> dco_decode_list_mediathek_film(dynamic raw);
+
+  @protected
   List<MpvOption> dco_decode_list_mpv_option(dynamic raw);
 
   @protected
@@ -486,6 +490,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MappedChannel dco_decode_mapped_channel(dynamic raw);
+
+  @protected
+  MediathekFilm dco_decode_mediathek_film(dynamic raw);
 
   @protected
   MpvOption dco_decode_mpv_option(dynamic raw);
@@ -1091,6 +1098,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<MediathekFilm> sse_decode_list_mediathek_film(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<MpvOption> sse_decode_list_mpv_option(SseDeserializer deserializer);
 
   @protected
@@ -1194,6 +1206,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MappedChannel sse_decode_mapped_channel(SseDeserializer deserializer);
+
+  @protected
+  MediathekFilm sse_decode_mediathek_film(SseDeserializer deserializer);
 
   @protected
   MpvOption sse_decode_mpv_option(SseDeserializer deserializer);
@@ -1942,6 +1957,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_mediathek_film(
+    List<MediathekFilm> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_mpv_option(
     List<MpvOption> self,
     SseSerializer serializer,
@@ -2084,6 +2105,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_mapped_channel(MappedChannel self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mediathek_film(MediathekFilm self, SseSerializer serializer);
 
   @protected
   void sse_encode_mpv_option(MpvOption self, SseSerializer serializer);

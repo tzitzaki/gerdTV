@@ -1,12 +1,15 @@
 // New, because nothing owns search everything: one field lists the catalogue's hits grouped by kind (channels,
 // movies, series, episodes) and the guide's programmes at once, and after a pause TMDB's people (with a key) and the
-// Premiumize cloud's playable files (while linked); a cleared field empties the page.
+// Premiumize cloud's playable files (while linked) and the Mediathek's films; a cleared field empties the page.
+// The Mediathek's own page (the same service, browsed) is checked here too.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
+import 'package:gerdtv/screens/mediathek_screen.dart';
 import 'package:gerdtv/screens/search_all_screen.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
+import 'package:gerdtv/src/rust/api/mediathek.dart';
 import 'package:gerdtv/src/rust/api/premiumize.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -20,6 +23,18 @@ ItemInfo item(String key, ItemKind kind) => ItemInfo(
   logo: '',
   archiveDays: 0,
   group: '',
+);
+
+MediathekFilm film(int i, String channel) => MediathekFilm(
+  id: 'f$i',
+  channel: channel,
+  topic: 'Tatort',
+  title: 'Tatort film $i',
+  description: 'About it.',
+  timestamp: 1700000000,
+  duration: 5400,
+  url: 'https://cdn.example.invalid/$i.mp4',
+  website: '',
 );
 
 class _Library extends Fake implements Library {
@@ -94,7 +109,8 @@ void main() {
           playable: false,
           link: '',
         ),
-      ];
+      ]
+      ..films = [film(1, 'ARD')];
     // Tall enough for every group at once.
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
@@ -121,10 +137,63 @@ void main() {
     expect(find.text('Tatort Kommissar'), findsOneWidget);
     expect(find.text('Tatort.mkv'), findsOneWidget);
     expect(find.text('Tatort.txt'), findsNothing, reason: 'nothing to play');
+    expect(find.text('Tatort film 1'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('searchAll.field')), '');
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Tatort Kommissar'), findsNothing);
     expect(core.people, isNotEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the Mediathek: newest first, a broadcaster, More, a failure', (
+    tester,
+  ) async {
+    final core = useFakeCore()
+      ..films = [
+        for (var i = 0; i < MediathekScreen.page; i++) film(i, 'ARD'),
+        film(99, 'ZDF'),
+      ];
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: MediathekScreen(session: Session(appDir: 'unused-by-the-fake')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Opened: the newest films, no query, a full page so More follows.
+    expect(core.mediathekCalls.last, ('', null, 0));
+    expect(find.text('Tatort film 0'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('mediathek.more')),
+      300,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('mediathek.films')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.ensureVisible(find.byKey(const Key('mediathek.more')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('mediathek.more')));
+    await tester.pumpAndSettle();
+    expect(core.mediathekCalls.last, ('', null, MediathekScreen.page));
+    expect(find.byKey(const Key('mediathek.more')), findsNothing);
+    // A broadcaster narrows it; typing searches after a pause, within it.
+    await tester.tap(find.byKey(const Key('mediathek.channel.ZDF')));
+    await tester.pumpAndSettle();
+    expect(find.text('Tatort film 99'), findsOneWidget);
+    expect(find.text('Tatort film 0'), findsNothing);
+    await tester.enterText(find.byKey(const Key('mediathek.field')), 'krimi');
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(core.mediathekCalls.last, ('krimi', 'ZDF', 0));
+    // Down: the error and Retry, which asks again.
+    core.mediathekDown = true;
+    await tester.tap(find.byKey(const Key('mediathek.channel.all')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('HTTP 503'), findsOneWidget);
+    core.mediathekDown = false;
+    await tester.tap(find.byKey(const Key('empty.action')));
+    await tester.pumpAndSettle();
+    expect(find.text('Tatort film 0'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

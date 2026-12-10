@@ -66,7 +66,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Text fields (Settings → Streaming → ⋮ → Add a provider, Settings' search): the arrows leave them; the keyboard opens only on OK; Next goes on.
 - Own engine: Player engine gerdTV, restart; HD channels play smoothly; the D-pad lifts tiles and reaches the sort button.
 - Install and remote: dark start (no white flash), sharp text (no grid or colour fringes), the wide logo banner on Home; D-pad reaches every field.
-- Movies and Home: a title focused 1 s plays its trailer muted behind the rows, still smooth; the spotlight's buttons; OK opens the page.
+- Movies and Home: a title focused 1 s plays its trailer muted behind the rows, smoothly; the spotlight's buttons; Mediathek: a ZDF film plays.
 - Live TV: a channel plays 30 min with picture, sound and a responsive remote, hardware decoded; About → Diagnostics log saves to Downloads.
 - Playing on: Back keeps a channel playing, the menu's Now playing returns; Home button stops it; Start with the last channel plays it at launch.
 - Settings: Right or OK enters every category (Playback too); a setting is one row with its value, OK opens its choices; a ring marks the focused row.

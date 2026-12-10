@@ -44,7 +44,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1652537868;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1614494416;
 
 // Section: executor
 
@@ -7721,6 +7721,51 @@ fn wire__crate__api__logos__logo_file_impl(
         },
     )
 }
+fn wire__crate__api__mediathek__mediathek_search_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "mediathek_search",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_query = <String>::sse_decode(&mut deserializer);
+            let api_channel = <Option<String>>::sse_decode(&mut deserializer);
+            let api_offset = <u32>::sse_decode(&mut deserializer);
+            let api_size = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::mediathek::mediathek_search(
+                            api_query,
+                            api_channel,
+                            api_offset,
+                            api_size,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__pairing__pair_connect_code_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -9764,6 +9809,20 @@ impl SseDecode for Vec<crate::api::library::MappedChannel> {
     }
 }
 
+impl SseDecode for Vec<crate::api::mediathek::MediathekFilm> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::mediathek::MediathekFilm>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::playback::MpvOption> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -10121,6 +10180,32 @@ impl SseDecode for crate::api::library::MappedChannel {
             id: var_id,
             name: var_name,
             guide: var_guide,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mediathek::MediathekFilm {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <String>::sse_decode(deserializer);
+        let mut var_channel = <String>::sse_decode(deserializer);
+        let mut var_topic = <String>::sse_decode(deserializer);
+        let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_description = <String>::sse_decode(deserializer);
+        let mut var_timestamp = <i64>::sse_decode(deserializer);
+        let mut var_duration = <u32>::sse_decode(deserializer);
+        let mut var_url = <String>::sse_decode(deserializer);
+        let mut var_website = <String>::sse_decode(deserializer);
+        return crate::api::mediathek::MediathekFilm {
+            id: var_id,
+            channel: var_channel,
+            topic: var_topic,
+            title: var_title,
+            description: var_description,
+            timestamp: var_timestamp,
+            duration: var_duration,
+            url: var_url,
+            website: var_website,
         };
     }
 }
@@ -11355,31 +11440,34 @@ fn pde_ffi_dispatcher_primary_impl(
         150 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
         152 => wire__crate__api__library__list_profiles_impl(port, ptr, rust_vec_len, data_len),
         153 => wire__crate__api__logos__logo_file_impl(port, ptr, rust_vec_len, data_len),
-        154 => wire__crate__api__pairing__pair_connect_code_impl(port, ptr, rust_vec_len, data_len),
-        155 => wire__crate__api__pairing__pair_connect_peer_impl(port, ptr, rust_vec_len, data_len),
-        156 => wire__crate__api__pairing__pair_discover_impl(port, ptr, rust_vec_len, data_len),
-        162 => wire__crate__api__pairing__pair_remote_impl(port, ptr, rust_vec_len, data_len),
-        165 => wire__crate__api__premiumize__pm_check_impl(port, ptr, rust_vec_len, data_len),
-        166 => wire__crate__api__premiumize__pm_device_poll_impl(port, ptr, rust_vec_len, data_len),
-        167 => {
+        154 => {
+            wire__crate__api__mediathek__mediathek_search_impl(port, ptr, rust_vec_len, data_len)
+        }
+        155 => wire__crate__api__pairing__pair_connect_code_impl(port, ptr, rust_vec_len, data_len),
+        156 => wire__crate__api__pairing__pair_connect_peer_impl(port, ptr, rust_vec_len, data_len),
+        157 => wire__crate__api__pairing__pair_discover_impl(port, ptr, rust_vec_len, data_len),
+        163 => wire__crate__api__pairing__pair_remote_impl(port, ptr, rust_vec_len, data_len),
+        166 => wire__crate__api__premiumize__pm_check_impl(port, ptr, rust_vec_len, data_len),
+        167 => wire__crate__api__premiumize__pm_device_poll_impl(port, ptr, rust_vec_len, data_len),
+        168 => {
             wire__crate__api__premiumize__pm_device_start_impl(port, ptr, rust_vec_len, data_len)
         }
-        168 => wire__crate__api__premiumize__pm_folder_impl(port, ptr, rust_vec_len, data_len),
-        169 => wire__crate__api__premiumize__pm_search_impl(port, ptr, rust_vec_len, data_len),
-        170 => wire__crate__api__premiumize__pm_transfers_impl(port, ptr, rust_vec_len, data_len),
-        172 => wire__crate__api__library__save_profile_impl(port, ptr, rust_vec_len, data_len),
-        175 => wire__crate__api__tracking__simkl_history_impl(port, ptr, rust_vec_len, data_len),
-        176 => wire__crate__api__subtitles__subs_download_impl(port, ptr, rust_vec_len, data_len),
-        177 => wire__crate__api__subtitles__subs_login_impl(port, ptr, rust_vec_len, data_len),
-        178 => wire__crate__api__subtitles__subs_search_impl(port, ptr, rust_vec_len, data_len),
-        179 => wire__crate__api__library__tmdb_people_impl(port, ptr, rust_vec_len, data_len),
-        180 => {
+        169 => wire__crate__api__premiumize__pm_folder_impl(port, ptr, rust_vec_len, data_len),
+        170 => wire__crate__api__premiumize__pm_search_impl(port, ptr, rust_vec_len, data_len),
+        171 => wire__crate__api__premiumize__pm_transfers_impl(port, ptr, rust_vec_len, data_len),
+        173 => wire__crate__api__library__save_profile_impl(port, ptr, rust_vec_len, data_len),
+        176 => wire__crate__api__tracking__simkl_history_impl(port, ptr, rust_vec_len, data_len),
+        177 => wire__crate__api__subtitles__subs_download_impl(port, ptr, rust_vec_len, data_len),
+        178 => wire__crate__api__subtitles__subs_login_impl(port, ptr, rust_vec_len, data_len),
+        179 => wire__crate__api__subtitles__subs_search_impl(port, ptr, rust_vec_len, data_len),
+        180 => wire__crate__api__library__tmdb_people_impl(port, ptr, rust_vec_len, data_len),
+        181 => {
             wire__crate__api__tracking__track_device_poll_impl(port, ptr, rust_vec_len, data_len)
         }
-        181 => {
+        182 => {
             wire__crate__api__tracking__track_device_start_impl(port, ptr, rust_vec_len, data_len)
         }
-        182 => wire__crate__api__tracking__track_scrobble_impl(port, ptr, rust_vec_len, data_len),
+        183 => wire__crate__api__tracking__track_scrobble_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -11470,16 +11558,16 @@ fn pde_ffi_dispatcher_sync_impl(
         139 => wire__crate__api__diag__diag_beat_impl(ptr, rust_vec_len, data_len),
         146 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
         151 => wire__crate__api__logos__init_logo_cache_impl(ptr, rust_vec_len, data_len),
-        157 => wire__crate__api__pairing__pair_link_text_impl(ptr, rust_vec_len, data_len),
-        158 => wire__crate__api__pairing__pair_local_ip_impl(ptr, rust_vec_len, data_len),
-        159 => wire__crate__api__pairing__pair_new_device_id_impl(ptr, rust_vec_len, data_len),
-        160 => wire__crate__api__pairing__pair_parse_link_impl(ptr, rust_vec_len, data_len),
-        161 => wire__crate__api__pairing__pair_qr_impl(ptr, rust_vec_len, data_len),
-        163 => wire__crate__api__playback__parse_buffer_impl(ptr, rust_vec_len, data_len),
-        164 => wire__crate__api__update__phone_file_impl(ptr, rust_vec_len, data_len),
-        171 => wire__crate__api__update__release_page_impl(ptr, rust_vec_len, data_len),
-        173 => wire__crate__api__library__set_app_setting_impl(ptr, rust_vec_len, data_len),
-        174 => wire__crate__api__library__set_pluto_boot_url_impl(ptr, rust_vec_len, data_len),
+        158 => wire__crate__api__pairing__pair_link_text_impl(ptr, rust_vec_len, data_len),
+        159 => wire__crate__api__pairing__pair_local_ip_impl(ptr, rust_vec_len, data_len),
+        160 => wire__crate__api__pairing__pair_new_device_id_impl(ptr, rust_vec_len, data_len),
+        161 => wire__crate__api__pairing__pair_parse_link_impl(ptr, rust_vec_len, data_len),
+        162 => wire__crate__api__pairing__pair_qr_impl(ptr, rust_vec_len, data_len),
+        164 => wire__crate__api__playback__parse_buffer_impl(ptr, rust_vec_len, data_len),
+        165 => wire__crate__api__update__phone_file_impl(ptr, rust_vec_len, data_len),
+        172 => wire__crate__api__update__release_page_impl(ptr, rust_vec_len, data_len),
+        174 => wire__crate__api__library__set_app_setting_impl(ptr, rust_vec_len, data_len),
+        175 => wire__crate__api__library__set_pluto_boot_url_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -12250,6 +12338,34 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::library::MappedChannel>
     for crate::api::library::MappedChannel
 {
     fn into_into_dart(self) -> crate::api::library::MappedChannel {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::mediathek::MediathekFilm {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.channel.into_into_dart().into_dart(),
+            self.topic.into_into_dart().into_dart(),
+            self.title.into_into_dart().into_dart(),
+            self.description.into_into_dart().into_dart(),
+            self.timestamp.into_into_dart().into_dart(),
+            self.duration.into_into_dart().into_dart(),
+            self.url.into_into_dart().into_dart(),
+            self.website.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::mediathek::MediathekFilm
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::mediathek::MediathekFilm>
+    for crate::api::mediathek::MediathekFilm
+{
+    fn into_into_dart(self) -> crate::api::mediathek::MediathekFilm {
         self
     }
 }
@@ -13809,6 +13925,16 @@ impl SseEncode for Vec<crate::api::library::MappedChannel> {
     }
 }
 
+impl SseEncode for Vec<crate::api::mediathek::MediathekFilm> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::mediathek::MediathekFilm>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::playback::MpvOption> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -14078,6 +14204,21 @@ impl SseEncode for crate::api::library::MappedChannel {
         <String>::sse_encode(self.id, serializer);
         <String>::sse_encode(self.name, serializer);
         <String>::sse_encode(self.guide, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mediathek::MediathekFilm {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.id, serializer);
+        <String>::sse_encode(self.channel, serializer);
+        <String>::sse_encode(self.topic, serializer);
+        <String>::sse_encode(self.title, serializer);
+        <String>::sse_encode(self.description, serializer);
+        <i64>::sse_encode(self.timestamp, serializer);
+        <u32>::sse_encode(self.duration, serializer);
+        <String>::sse_encode(self.url, serializer);
+        <String>::sse_encode(self.website, serializer);
     }
 }
 

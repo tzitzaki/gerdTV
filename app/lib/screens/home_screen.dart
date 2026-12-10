@@ -28,6 +28,7 @@ import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'browse_screen.dart' show openItem, tmdbLanguage;
 import 'discover_screen.dart';
+import 'mediathek_screen.dart' show MediathekScreen;
 import 'search_all_screen.dart';
 import 'details_screen.dart'
     show DetailsBackdrop, WatchlistButton, detailsFacts;
@@ -309,6 +310,18 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                   )),
+                // The public broadcasters' films (MediathekView's list).
+                _JumpTile((
+                  icon: Icons.live_tv_outlined,
+                  label: l10n.mediathek,
+                  key: const Key('home.mediathek'),
+                  section: Section.home,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => MediathekScreen(session: session),
+                    ),
+                  ),
+                )),
               ],
             ),
           ),
