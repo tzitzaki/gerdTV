@@ -731,6 +731,14 @@ impl Library {
         }
         // Groups that are new since the last sync, of a country the user switched off, stay out too.
         self.hide_countries()?;
+        // The followed series' episodes again (Xtream Codes fetches them per series): "New episodes" sees what came.
+        if self.xc.is_some() {
+            for series in self.followed_series(20)? {
+                if let Err(e) = self.episodes(&series).await {
+                    tracing::warn!("new episodes of {series}: {e}");
+                }
+            }
+        }
         epg::rebuild_matches(&mut self.conn.lock(), now())?;
         Ok(r)
     }
@@ -1568,6 +1576,125 @@ impl Library {
         let v = tmdb.collection(&self.conn, id).await?;
         let parts = in_catalogue(&self.conn.lock(), tmdb::collection_parts(&v), "", 40)?;
         Ok(parts.iter().any(|p| p.key != key).then_some((name, parts)))
+    }
+
+    /// The series the user follows: one with an episode watched or started, the most recent first, at most `limit`.
+    fn followed_series(&self, limit: usize) -> Result<Vec<String>> {
+        let conn = self.conn.lock();
+        let mut st = conn.prepare_cached(
+            "SELECT i.category FROM (SELECT key, updated_at t FROM watched WHERE watched = 1
+                                     UNION ALL SELECT key, updated_at FROM resume) w
+             JOIN items i ON i.key = w.key AND i.kind = 2
+             JOIN items s ON s.key = i.category AND s.kind = 3
+             GROUP BY i.category ORDER BY max(w.t) DESC LIMIT ?1",
+        )?;
+        let rows = st.query_map([limit as i64], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Home's "New episodes": per followed series, the episode after the furthest one watched, when the provider
+    /// added it after that one was watched and it isn't watched or started yet (those are in Continue watching).
+    /// Needs the episodes' dates: Xtream Codes only; [Library::sync] fetches the followed series' episodes again.
+    pub fn new_episodes(&self, limit: usize) -> Result<Vec<Hit>> {
+        let mut out = Vec::new();
+        for series in self.followed_series(20)? {
+            let conn = self.conn.lock();
+            let last: Option<(String, i64)> = conn
+                .query_row(
+                    "SELECT i.key, w.updated_at FROM watched w JOIN items i ON i.key = w.key
+                     WHERE w.watched = 1 AND i.kind = 2 AND i.category = ?1
+                     ORDER BY i.season DESC, i.episode DESC LIMIT 1",
+                    [&series],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let Some((key, seen_at)) = last else { continue };
+            let Some(next) = db::next_episode(&conn, &key)? else {
+                continue;
+            };
+            let fresh: bool = conn.query_row(
+                "SELECT ?2 < coalesce(added, 0)
+                    AND NOT EXISTS (SELECT 1 FROM watched WHERE key = ?1 AND watched = 1)
+                    AND NOT EXISTS (SELECT 1 FROM resume WHERE key = ?1)
+                 FROM items WHERE key = ?1",
+                params![next.key, seen_at],
+                |r| r.get(0),
+            )?;
+            if fresh {
+                out.push(next);
+            }
+            if out.len() == limit {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    /// Home's "Coming up": the followed series whose next episode TMDB dates (its `next_episode_to_air`, asked once
+    /// a day per series): the series, the air date ("2026-12-14"), season and number. Only series whose page
+    /// matched TMDB before (its cached answer names the id); one TMDB can't answer is left out.
+    pub async fn coming_up(&self, tmdb: &tmdb::Tmdb) -> Result<Vec<(Hit, String, u32, u32)>> {
+        let mut out = Vec::new();
+        for series in self.followed_series(20)? {
+            let id: Option<i64> = self
+                .conn
+                .lock()
+                .query_row(
+                    "SELECT json_extract(data, '$.id') FROM tmdb WHERE key = ?1",
+                    [&series],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten();
+            let (Some(id), Some(hit)) = (id, self.item(&series)?) else {
+                continue;
+            };
+            let Ok(v) = tmdb.tv(&self.conn, id as u64).await else {
+                continue;
+            };
+            let n = &v["next_episode_to_air"];
+            if let Some(date) = n["air_date"].as_str().filter(|d| !d.is_empty()) {
+                let num = |k: &str| n[k].as_u64().unwrap_or(0) as u32;
+                out.push((
+                    hit,
+                    date.to_string(),
+                    num("season_number"),
+                    num("episode_number"),
+                ));
+            }
+        }
+        out.sort_by(|a, b| a.1.cmp(&b.1));
+        Ok(out)
+    }
+
+    /// Home's "Because you watched X": the movie or series watched to the end last (an episode counts for its
+    /// series), and TMDB's recommendations for it that the catalogue has (its page's answer, asked now when it was
+    /// never opened). None when nothing was finished or nothing matches.
+    pub async fn because(
+        &self,
+        tmdb: &tmdb::Tmdb,
+        limit: usize,
+    ) -> Result<Option<(Hit, Vec<Hit>)>> {
+        let last: Option<String> = self
+            .conn
+            .lock()
+            .query_row(
+                "SELECT CASE i.kind WHEN 2 THEN i.category ELSE i.key END
+                 FROM watched w JOIN items i ON i.key = w.key
+                 WHERE w.watched = 1 AND (i.kind = 1 OR (i.kind = 2 AND i.category LIKE 'series:%'))
+                 ORDER BY w.updated_at DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(title) = last.map(|k| self.item(&k)).transpose()?.flatten() else {
+            return Ok(None);
+        };
+        if let Err(e) = self.details(&title.key, Some(tmdb)).await {
+            tracing::warn!("because you watched: {e}");
+        }
+        let similar = self.similar(&title.key, limit)?;
+        Ok((!similar.is_empty()).then_some((title, similar)))
     }
 
     /// Home's "Trending this week": TMDB's trending films and series that the catalogue has, TMDB's order (hidden
@@ -2586,7 +2713,7 @@ mod tests {
 
     /// New, because nothing owns "More like this": TMDB's recommendations become the catalogue's items by cleaned
     /// title and year (the first twin, not the item itself, hidden groups left out); nothing without a cached answer.
-    /// Extended: trending and Discover match TMDB's lists the same way.
+    /// Extended: trending, Discover and "Because you watched" match TMDB's lists the same way.
     #[test]
     fn similar_finds_recommendations_in_the_catalogue() {
         let dir = tempdir("similar");
@@ -2731,6 +2858,12 @@ mod tests {
             assert_eq!(lib.tmdb_genres(&t, false, "de-DE").await.unwrap()[1], (18, "Drama".to_string()));
             let (_, services) = lib.watch_by_id(&t, false, elsewhere.id, "DE").await.unwrap().unwrap();
             assert_eq!(services[0].name, "Netflix");
+            // Because you watched: the film watched last and its recommendations the catalogue has.
+            assert!(lib.because(&t, 12).await.unwrap().is_none(), "nothing finished");
+            lib.set_watched(&me, true).unwrap();
+            let (title, recs) = lib.because(&t, 12).await.unwrap().unwrap();
+            assert_eq!(title.name, "Planet Wissen (2011)");
+            assert!(!recs.is_empty());
             hits.into_iter().map(|h| h.name).collect()
         });
         assert_eq!(
@@ -3360,6 +3493,62 @@ mod tests {
             e.facts
                 .still
                 .starts_with("https://image.tmdb.org/t/p/w300/s2001")
+        );
+
+        // Home's personal rows. New episodes: a followed series' next episode once the provider added it after the
+        // last one was watched (not before), and Coming up: TMDB's next air date of a followed series it knows.
+        let shows: Vec<String> = lib
+            .conn
+            .lock()
+            .prepare("SELECT key FROM items WHERE kind = 3")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let mut two = None;
+        for show in shows {
+            let eps = lib.episodes(&show).await.unwrap();
+            if eps.len() >= 2 {
+                two = Some((show, eps));
+                break;
+            }
+        }
+        let (show, eps2) = two.expect("a series with two episodes");
+        lib.set_watched(&eps2[0].key, true).unwrap();
+        let seen_at = |t: i64| {
+            lib.conn
+                .lock()
+                .execute(
+                    "UPDATE watched SET updated_at = ?2 WHERE key = ?1",
+                    params![eps2[0].key, t],
+                )
+                .unwrap()
+        };
+        seen_at(0);
+        let new: Vec<String> = lib
+            .new_episodes(10)
+            .unwrap()
+            .into_iter()
+            .map(|h| h.key)
+            .collect();
+        assert_eq!(new, [eps2[1].key.clone()]);
+        seen_at(4_000_000_000);
+        assert!(
+            lib.new_episodes(10).unwrap().is_empty(),
+            "there before the last watch"
+        );
+        lib.conn
+            .lock()
+            .execute(
+                "INSERT INTO tmdb (key, data, fetched_at) VALUES (?1, '{\"id\": 2002}', ?2)",
+                params![show, now()],
+            )
+            .unwrap();
+        let up = lib.coming_up(&t).await.unwrap();
+        assert!(
+            up.iter()
+                .any(|(h, date, s, n)| h.key == show && date == "2099-01-15" && (*s, *n) == (3, 1))
         );
 
         // Cache-first: reopening without network shows the catalogue at once.

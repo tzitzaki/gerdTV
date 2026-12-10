@@ -53,7 +53,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Own engine: Player engine gerdTV, restart; a channel and a movie play smoothly (MediaCodec), and the picture-in-picture still works.
 - PiP: Home floats a playing channel (not after Stop or paused), a tap returns; lock screen: the card with title, programme, play/pause.
 - Reminders notify about 5 min before (a tap plays); screen off: sound keeps playing 10 min, the gerdTV notification opens the app.
-- Movies, Series: rows, Genres chips, Rows/Groups switch; Home: Trending, Discover (where a title streams), Search everything (people, cloud files).
+- Movies, Series: rows, Genres, Rows/Groups; Home: Trending, Because you watched, New episodes, Coming up dates, Discover, Search everything.
 - Logo: another logo in Settings → Appearance changes the launcher icon within seconds, gerdTV runs on; a long press offers three items that play.
 - Voice search: the mic in TV's search field opens Google's speech prompt; the spoken words become the search.
 - Swipe: left edge closes a page; fast sideways switches section (not on Guide); player: double-tap seek and every zap tick, right volume, left brightness.

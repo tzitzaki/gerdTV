@@ -410,6 +410,20 @@ pub struct DiscoverTitle {
     pub item: Option<ItemInfo>,
 }
 
+/// A followed series' next episode as TMDB dates it: the series, the air date ("2026-12-14"), season and number.
+pub struct ComingUp {
+    pub item: ItemInfo,
+    pub air_date: String,
+    pub season: u32,
+    pub number: u32,
+}
+
+/// "Because you watched X": X and the titles like it.
+pub struct BecauseRow {
+    pub title: ItemInfo,
+    pub items: Vec<ItemInfo>,
+}
+
 /// One of TMDB's genres (Discover's chips).
 pub struct TmdbGenre {
     pub id: u32,
@@ -846,6 +860,55 @@ impl Library {
     }
 
     /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
+    /// Home's "New episodes": per followed series the next episode, when the provider added it after the last one
+    /// was watched.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn new_episodes(&self, limit: u32) -> Result<Vec<ItemInfo>, String> {
+        Ok(self
+            .0
+            .new_episodes(limit as usize)
+            .map_err(err)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// Home's "Coming up": followed series with TMDB's date of their next episode, soonest first.
+    pub async fn coming_up(&self, tmdb_key: String) -> Result<Vec<ComingUp>, String> {
+        let t = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+        Ok(self
+            .0
+            .coming_up(&t)
+            .await
+            .map_err(err)?
+            .into_iter()
+            .map(|(hit, air_date, season, number)| ComingUp {
+                item: hit.into(),
+                air_date,
+                season,
+                number,
+            })
+            .collect())
+    }
+
+    /// Home's "Because you watched X": the title finished last and its recommendations the catalogue has.
+    pub async fn because(
+        &self,
+        tmdb_key: String,
+        limit: u32,
+    ) -> Result<Option<BecauseRow>, String> {
+        let t = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+        Ok(self
+            .0
+            .because(&t, limit as usize)
+            .await
+            .map_err(err)?
+            .map(|(title, items)| BecauseRow {
+                title: title.into(),
+                items: items.into_iter().map(Into::into).collect(),
+            }))
+    }
+
     /// Home's "Trending this week": TMDB's trending films and series that the catalogue has.
     pub async fn trending(
         &self,

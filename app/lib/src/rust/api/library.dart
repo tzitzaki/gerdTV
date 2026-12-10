@@ -95,6 +95,9 @@ abstract class Library implements RustOpaqueInterface {
   /// Every non-empty group of a kind with whether the user hid it (Settings → Hidden groups).
   Future<List<GroupVisibility>> allGroups({required ItemKind kind});
 
+  /// Home's "Because you watched X": the title finished last and its recommendations the catalogue has.
+  Future<BecauseRow?> because({required String tmdbKey, required int limit});
+
   /// The item's last measured video bitrate (bit/s, 0 = unknown).
   BigInt bitrate({required String key});
 
@@ -131,6 +134,9 @@ abstract class Library implements RustOpaqueInterface {
     required String key,
     required String tmdbKey,
   });
+
+  /// Home's "Coming up": followed series with TMDB's date of their next episode, soonest first.
+  Future<List<ComingUp>> comingUp({required String tmdbKey});
 
   /// The continue-watching row of a section: started, unfinished items, last watched first.
   Future<List<ResumeItem>> continueWatching({
@@ -233,6 +239,11 @@ abstract class Library implements RustOpaqueInterface {
 
   /// The channels mapped by hand, with their guide channel's name.
   Future<List<MappedChannel>> mappedChannels();
+
+  /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
+  /// Home's "New episodes": per followed series the next episode, when the provider added it after the last one
+  /// was watched.
+  List<ItemInfo> newEpisodes({required int limit});
 
   /// The episode after this one in its series; None after the last.
   Future<ItemInfo?> nextEpisode({required String key});
@@ -495,7 +506,6 @@ abstract class Library implements RustOpaqueInterface {
   /// What Trakt and Simkl get told for a movie or episode (None: nothing to track).
   Future<TrackItem?> trackItem({required String key});
 
-  /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
   /// Home's "Trending this week": TMDB's trending films and series that the catalogue has.
   Future<List<ItemInfo>> trending({
     required String tmdbKey,
@@ -537,6 +547,25 @@ abstract class Library implements RustOpaqueInterface {
 
   /// Every key on My list (the pages' My list buttons, the items' menus).
   List<String> watchlistKeys();
+}
+
+/// "Because you watched X": X and the titles like it.
+class BecauseRow {
+  final ItemInfo title;
+  final List<ItemInfo> items;
+
+  const BecauseRow({required this.title, required this.items});
+
+  @override
+  int get hashCode => title.hashCode ^ items.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BecauseRow &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          items == other.items;
 }
 
 class CategoryInfo {
@@ -613,6 +642,35 @@ class CollectionInfo {
           runtimeType == other.runtimeType &&
           name == other.name &&
           items == other.items;
+}
+
+/// A followed series' next episode as TMDB dates it: the series, the air date ("2026-12-14"), season and number.
+class ComingUp {
+  final ItemInfo item;
+  final String airDate;
+  final int season;
+  final int number;
+
+  const ComingUp({
+    required this.item,
+    required this.airDate,
+    required this.season,
+    required this.number,
+  });
+
+  @override
+  int get hashCode =>
+      item.hashCode ^ airDate.hashCode ^ season.hashCode ^ number.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ComingUp &&
+          runtimeType == other.runtimeType &&
+          item == other.item &&
+          airDate == other.airDate &&
+          season == other.season &&
+          number == other.number;
 }
 
 /// A country the provider's groups name, with its number of groups and whether the user switched it off.

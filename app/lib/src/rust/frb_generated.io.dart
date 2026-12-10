@@ -183,6 +183,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AppliedProfileInfo dco_decode_applied_profile_info(dynamic raw);
 
   @protected
+  BecauseRow dco_decode_because_row(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
 
   @protected
@@ -190,6 +193,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AppliedProfileInfo dco_decode_box_autoadd_applied_profile_info(dynamic raw);
+
+  @protected
+  BecauseRow dco_decode_box_autoadd_because_row(dynamic raw);
 
   @protected
   BufferPreset dco_decode_box_autoadd_buffer_preset(dynamic raw);
@@ -279,6 +285,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CollectionInfo dco_decode_collection_info(dynamic raw);
 
   @protected
+  ComingUp dco_decode_coming_up(dynamic raw);
+
+  @protected
   CommandKind dco_decode_command_kind(dynamic raw);
 
   @protected
@@ -349,6 +358,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ChannelRef> dco_decode_list_channel_ref(dynamic raw);
+
+  @protected
+  List<ComingUp> dco_decode_list_coming_up(dynamic raw);
 
   @protected
   List<CountryInfo> dco_decode_list_country_info(dynamic raw);
@@ -497,6 +509,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AppliedProfileInfo? dco_decode_opt_box_autoadd_applied_profile_info(
     dynamic raw,
   );
+
+  @protected
+  BecauseRow? dco_decode_opt_box_autoadd_because_row(dynamic raw);
 
   @protected
   BufferPreset? dco_decode_opt_box_autoadd_buffer_preset(dynamic raw);
@@ -824,6 +839,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BecauseRow sse_decode_because_row(SseDeserializer deserializer);
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
@@ -833,6 +851,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AppliedProfileInfo sse_decode_box_autoadd_applied_profile_info(
     SseDeserializer deserializer,
   );
+
+  @protected
+  BecauseRow sse_decode_box_autoadd_because_row(SseDeserializer deserializer);
 
   @protected
   BufferPreset sse_decode_box_autoadd_buffer_preset(
@@ -936,6 +957,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CollectionInfo sse_decode_collection_info(SseDeserializer deserializer);
 
   @protected
+  ComingUp sse_decode_coming_up(SseDeserializer deserializer);
+
+  @protected
   CommandKind sse_decode_command_kind(SseDeserializer deserializer);
 
   @protected
@@ -1010,6 +1034,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ChannelRef> sse_decode_list_channel_ref(SseDeserializer deserializer);
+
+  @protected
+  List<ComingUp> sse_decode_list_coming_up(SseDeserializer deserializer);
 
   @protected
   List<CountryInfo> sse_decode_list_country_info(SseDeserializer deserializer);
@@ -1192,6 +1219,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AppliedProfileInfo? sse_decode_opt_box_autoadd_applied_profile_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BecauseRow? sse_decode_opt_box_autoadd_because_row(
     SseDeserializer deserializer,
   );
 
@@ -1571,6 +1603,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_because_row(BecauseRow self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
@@ -1582,6 +1617,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_applied_profile_info(
     AppliedProfileInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_because_row(
+    BecauseRow self,
     SseSerializer serializer,
   );
 
@@ -1736,6 +1777,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_coming_up(ComingUp self, SseSerializer serializer);
+
+  @protected
   void sse_encode_command_kind(CommandKind self, SseSerializer serializer);
 
   @protected
@@ -1821,6 +1865,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     List<ChannelRef> self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_coming_up(List<ComingUp> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_country_info(
@@ -2065,6 +2112,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_applied_profile_info(
     AppliedProfileInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_because_row(
+    BecauseRow? self,
     SseSerializer serializer,
   );
 

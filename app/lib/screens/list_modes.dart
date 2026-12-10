@@ -659,10 +659,14 @@ class ItemCard extends StatefulWidget {
     this.onHold,
     this.onMenu,
     this.autofocus = false,
+    this.caption,
   });
   final ItemInfo item;
   final NowNext? nowNext;
   final bool large;
+
+  /// One more line under the name (Home's Coming up: "S3 E1 · Thu, 15 Jan").
+  final String? caption;
   final bool favourite;
   final bool watched;
 
@@ -727,6 +731,14 @@ class _ItemCardState extends State<ItemCard> with StarPop {
       ),
       // What the clean name left out (year, quality, country) on movies and series.
       if (poster) BadgeLine(item, color: soft, align: TextAlign.center),
+      if (widget.caption case final c?)
+        Text(
+          c,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: text.bodySmall?.copyWith(color: soft),
+        ),
       if (widget.highlight != null && item.group.isNotEmpty)
         Text(
           item.group,

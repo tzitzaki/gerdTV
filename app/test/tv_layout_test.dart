@@ -161,6 +161,38 @@ class _Library extends Fake implements Library {
     required int limit,
   }) async => [_item('movie:7', ItemKind.movie)];
 
+  // Home's personal rows: new episodes of followed series (none unless a test sets them: the row would push the
+  // TV's first rows down), more like a finished film, and an air date ahead (plus one already past, which Home
+  // leaves out).
+  List<ItemInfo> fresh = const [];
+  @override
+  List<ItemInfo> newEpisodes({required int limit}) => fresh;
+
+  @override
+  Future<BecauseRow?> because({
+    required String tmdbKey,
+    required int limit,
+  }) async => BecauseRow(
+    title: _item('movie:1', ItemKind.movie),
+    items: [_item('movie:8', ItemKind.movie)],
+  );
+
+  @override
+  Future<List<ComingUp>> comingUp({required String tmdbKey}) async => [
+    ComingUp(
+      item: _item('series:3', ItemKind.series),
+      airDate: '2001-01-01',
+      season: 1,
+      number: 9,
+    ),
+    ComingUp(
+      item: _item('series:2', ItemKind.series),
+      airDate: '2099-01-15',
+      season: 3,
+      number: 1,
+    ),
+  ];
+
   // Movies: one genre across two countries' groups (the core's genres), for the chips above the group rows.
   @override
   Future<List<CategoryInfo>> genres({required ItemKind kind}) async => [
@@ -548,12 +580,6 @@ void main() {
     ) async {
       final session = await pump(tester, tv: false, size: size, tmdb: 'k');
       expect(find.byType(HomeScreen), findsOneWidget);
-      // With a TMDB key: this week's trending titles the catalogue has (and Discover ends Jump in, below).
-      expect(
-        find.byKey(const Key('home.trending'), skipOffstage: false),
-        findsOneWidget,
-      );
-
       final lib = session.library! as _Library;
       // No spotlight without a candidate.
       expect(find.byKey(const Key('home.spotlight')), findsNothing);
@@ -605,11 +631,40 @@ void main() {
           const Offset(-150, 0),
         );
       }
-      await tester.dragUntilVisible(
-        find.byKey(const Key('home.added')),
-        find.byKey(const Key('home')),
-        const Offset(0, -300),
-      );
+      // Down the rows: new episodes (after a sync found some), "Because you watched" named after the title,
+      // trending (with a TMDB key), only the air date ahead, and Recently added last.
+      lib.fresh = [_item('episode:5', ItemKind.episode)];
+      session.generation++;
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      session.notifyListeners();
+      await tester.pumpAndSettle();
+      for (final key in [
+        'home.newEpisodes',
+        'home.because',
+        'home.trending',
+        'home.comingUp',
+        'home.added',
+      ]) {
+        await tester.dragUntilVisible(
+          find.byKey(Key(key)),
+          find.byKey(const Key('home')),
+          const Offset(0, -300),
+        );
+        if (key == 'home.because') {
+          expect(find.text('Because you watched Item movie:1'), findsOneWidget);
+        }
+        if (key == 'home.comingUp') {
+          await tester.pumpAndSettle();
+          expect(
+            find.textContaining('S3 E1 · ', skipOffstage: false),
+            findsOneWidget,
+          );
+          expect(
+            find.textContaining('S1 E9', skipOffstage: false),
+            findsNothing,
+          );
+        }
+      }
       expect(find.byType(SpotBackdrop), findsNothing);
       // A sync, a guide refresh or another profile (a new generation): the rows load again.
       final calls = lib.onNowCalls;

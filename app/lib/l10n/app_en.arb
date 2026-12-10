@@ -337,6 +337,15 @@
   "hiddenGroups": "Hidden groups",
   "hiddenGroupsHint": "Groups you tick disappear from the lists, search and the guide",
   "homeAfternoon": "Good afternoon",
+  "homeBecause": "Because you watched {title}",
+  "@homeBecause": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "homeComingUp": "Coming up",
   "homeEmpty": "Hold OK on a channel, movie or series to make it a favourite: it shows up here.",
   "homeEvening": "Good evening",
   "homeFavouriteChannels": "Favourite channels",
@@ -347,6 +356,7 @@
   },
   "homeJumpIn": "Jump in",
   "homeMorning": "Good morning",
+  "homeNewEpisodes": "New episodes",
   "homeNight": "Good night",
   "homeRecent": "Recently watched",
   "homeSportOnNow": "Sport on now",

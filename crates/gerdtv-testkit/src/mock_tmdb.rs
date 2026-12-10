@@ -246,6 +246,9 @@ fn answer(req: &Request) -> (u16, Value) {
             v["videos"] = json!({"results": [{"site": "YouTube", "type": "Trailer", "key": format!("yt{}", c.0)}]});
             if series {
                 v["number_of_seasons"] = json!(2);
+                // Far ahead, so "Coming up" always lists it.
+                v["next_episode_to_air"] = json!({"air_date": "2099-01-15", "season_number": 3,
+                                                  "episode_number": 1, "name": "Neu"});
             }
             if matches!(c.0, 1001 | 1002) {
                 v["belongs_to_collection"] =

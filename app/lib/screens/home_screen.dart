@@ -19,6 +19,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
@@ -76,6 +77,15 @@ typedef _Rows = ({
   List<OnNow> sport,
   List<OnNow> tonight,
   List<ItemInfo> added,
+  List<ItemInfo> newEpisodes,
+});
+
+/// Home's TMDB rows (with the user's key): trending in the catalogue, "Because you watched" and the next air dates
+/// of followed series.
+typedef _TmdbRows = ({
+  List<ItemInfo> trending,
+  BecauseRow? because,
+  List<ComingUp> coming,
 });
 
 /// The evening's start in German TV (the main programmes begin at 20:15), today in local time.
@@ -97,15 +107,32 @@ class _HomeScreenState extends State<HomeScreen> {
   ]);
   late Future<_Rows> _rows = _load();
 
-  /// Trending this week in the catalogue (TMDB, with the user's key): apart from the rows, so a slow TMDB never
-  /// holds them back; asked again after a sync (TMDB's list itself is cached a day).
-  late Future<List<ItemInfo>> _trending = _loadTrending();
-  Future<List<ItemInfo>> _loadTrending() async {
+  /// The TMDB rows: apart from the others, so a slow TMDB never holds them back; asked again after a sync (TMDB's
+  /// answers are cached a day). Each failure only empties its own row.
+  late Future<_TmdbRows> _tmdb = _loadTmdb();
+  Future<_TmdbRows> _loadTmdb() async {
     final key = session.tmdbKey;
-    if (key == null) return const [];
-    return session.library!
-        .trending(tmdbKey: key, language: tmdbLanguage(context), limit: 20)
-        .catchError((Object _) => <ItemInfo>[]);
+    if (key == null) {
+      return (trending: <ItemInfo>[], because: null, coming: <ComingUp>[]);
+    }
+    final lib = session.library!;
+    final (trending, because, coming) = await (
+      lib
+          .trending(tmdbKey: key, language: tmdbLanguage(context), limit: 20)
+          .catchError((Object _) => <ItemInfo>[]),
+      lib.because(tmdbKey: key, limit: 20).catchError((Object _) => null),
+      lib.comingUp(tmdbKey: key).catchError((Object _) => <ComingUp>[]),
+    ).wait;
+    // Only what still lies ahead (TMDB's next episode can be yesterday's until its cache day ends).
+    final today = DateUtils.dateOnly(DateTime.now());
+    return (
+      trending: trending,
+      because: because,
+      coming: [
+        for (final c in coming)
+          if (!(DateTime.tryParse(c.airDate)?.isBefore(today) ?? true)) c,
+      ],
+    );
   }
 
   /// The catalogue or guide changed (a sync, a guide refresh, another profile): the rows, the on-now ones above all,
@@ -115,7 +142,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (session.generation == _generation || session.library == null) return;
     _generation = session.generation;
     _reload();
-    _trending = _loadTrending();
+    _tmdb = _loadTmdb();
   }
 
   // A block, not an arrow: setState must not get the Future back (an assertion when favourites or playback changed).
@@ -191,6 +218,7 @@ class _HomeScreenState extends State<HomeScreen> {
       sport: results[5] as List<OnNow>,
       tonight: results[6] as List<OnNow>,
       added: [...results[7] as List<ItemInfo>, ...results[8] as List<ItemInfo>],
+      newEpisodes: lib.newEpisodes(limit: 20),
     );
   }
 
@@ -303,6 +331,26 @@ class _HomeScreenState extends State<HomeScreen> {
               ]),
             ]);
           }
+          // New episodes of the series the user follows (arrived since they last watched one).
+          if (rows.newEpisodes.isNotEmpty) {
+            children.addAll([
+              RowLabel(
+                l10n.homeNewEpisodes,
+                key: const Key('home.newEpisodes'),
+              ),
+              spotRow(poster: true, [
+                for (final e in rows.newEpisodes)
+                  spotCard(
+                    context,
+                    session,
+                    _spot,
+                    e,
+                    poster: true,
+                    page: false,
+                  ),
+              ]),
+            ]);
+          }
           // My list: what the user saved to watch later, right after what they're in the middle of.
           if (rows.watchlist.isNotEmpty) {
             children.addAll([
@@ -365,24 +413,48 @@ class _HomeScreenState extends State<HomeScreen> {
               ]),
             ]);
           }
-          // What everyone watches this week, among the catalogue's titles.
+          // TMDB's rows: what everyone watches this week, more like the last finished title, and air dates ahead.
           children.add(
-            FutureBuilder<List<ItemInfo>>(
-              future: _trending,
+            FutureBuilder<_TmdbRows>(
+              future: _tmdb,
               builder: (context, snap) {
-                final list = snap.data ?? const <ItemInfo>[];
-                if (list.isEmpty) return const SizedBox.shrink();
+                final t = snap.data;
+                if (t == null) return const SizedBox.shrink();
+                final locale = Localizations.localeOf(context).toString();
+                Widget row(String label, String key, List<Widget> cards) =>
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        RowLabel(label, key: Key(key)),
+                        spotRow(poster: true, cards),
+                      ],
+                    );
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    RowLabel(
-                      l10n.homeTrending,
-                      key: const Key('home.trending'),
-                    ),
-                    spotRow(poster: true, [
-                      for (final t in list)
-                        spotCard(context, session, _spot, t, poster: true),
-                    ]),
+                    if (t.because case final b? when b.items.isNotEmpty)
+                      row(l10n.homeBecause(b.title.name), 'home.because', [
+                        for (final i in b.items)
+                          spotCard(context, session, _spot, i, poster: true),
+                      ]),
+                    if (t.trending.isNotEmpty)
+                      row(l10n.homeTrending, 'home.trending', [
+                        for (final i in t.trending)
+                          spotCard(context, session, _spot, i, poster: true),
+                      ]),
+                    if (t.coming.isNotEmpty)
+                      row(l10n.homeComingUp, 'home.comingUp', [
+                        for (final c in t.coming)
+                          spotCard(
+                            context,
+                            session,
+                            _spot,
+                            c.item,
+                            poster: true,
+                            caption:
+                                'S${c.season} E${c.number} · ${DateFormat.MMMEd(locale).format(DateTime.parse(c.airDate))}',
+                          ),
+                      ]),
                   ],
                 );
               },
@@ -494,6 +566,7 @@ Widget spotCard(
   NowNext? nowNext,
   double? progress,
   VoidCallback? onTap,
+  String? caption,
 }) {
   final open =
       onTap ??
@@ -517,6 +590,7 @@ Widget spotCard(
     watched: session.watched.contains(item.key),
     onHold: hold,
     onMenu: hold,
+    caption: caption,
   );
   return Focus(
     canRequestFocus: false,

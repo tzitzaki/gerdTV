@@ -240,6 +240,18 @@ impl Tmdb {
             .collect())
     }
 
+    /// A series as TMDB knows it today (for its `next_episode_to_air`), cached for a day under `tv:<id>`.
+    pub async fn tv(&self, conn: &crate::db::Db, id: u64) -> Result<Value> {
+        self.fresh_get(
+            conn,
+            &format!("tv:{id}"),
+            &format!("tv/{id}"),
+            &[],
+            LIST_SECS,
+        )
+        .await
+    }
+
     /// This week's trending films and series (TMDB's `trending/all/week`, people left out by the callers), titles in
     /// `language` ("de-DE"), cached for a day.
     pub async fn trending(&self, conn: &crate::db::Db, language: &str) -> Result<Value> {
