@@ -272,7 +272,17 @@ class _Library extends Fake implements Library {
     hits: offset > 0
         ? const []
         : [
-            _item('movie:9', ItemKind.movie),
+            // A provider name with its clean title: a hit given its group's name keeps the clean title.
+            const ItemInfo(
+              key: 'movie:9',
+              kind: ItemKind.movie,
+              name: 'AT | Clean Film (2011) HEVC',
+              title: 'Clean Film',
+              category: 'g',
+              logo: '',
+              archiveDays: 0,
+              group: '',
+            ),
             for (var i = 100; i < 160; i++) _item('movie:$i', ItemKind.movie),
           ],
     counts: const [],
@@ -448,6 +458,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('search.movies')), 'film');
     await tester.pumpAndSettle();
     expect(rows, findsNothing);
+    expect(find.text('Clean Film'), findsOneWidget);
     await tester.binding.handlePopRoute(); // the remote's Back: to the menu
     await tester.pumpAndSettle();
     expect(focusIn(find.byKey(const Key('tv.menu'))), isTrue);

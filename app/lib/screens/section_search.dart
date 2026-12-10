@@ -345,6 +345,13 @@ class _SectionSearchState extends State<SectionSearch> {
       number: h.number,
       archiveDays: h.archiveDays,
       group: name,
+      // Every other field as it came (a field left out here fell back to its default: the clean title was lost).
+      title: h.title,
+      year: h.year,
+      country: h.country,
+      tags: h.tags,
+      fresh: h.fresh,
+      rating: h.rating,
     );
   }
 

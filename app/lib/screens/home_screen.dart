@@ -1154,6 +1154,9 @@ class _JumpTileState extends State<_JumpTile> {
                                 ?.copyWith(
                                   color: Colors.white,
                                   fontWeight: FontWeight.w800,
+                                  // Two lines fit the tile ("Search everything"); at the theme's 1.5 the second
+                                  // was cut off.
+                                  height: 1.1,
                                 ),
                       ),
                     ),
