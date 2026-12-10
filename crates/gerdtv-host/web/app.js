@@ -245,9 +245,9 @@ async function groups(out) {
     const r = el('div', 'row');
     r.tabIndex = 0;
     const t = el('div', 't');
-    t.append(g.list ? starred('n', T[g.list], g.list) : el('div', 'n', g.name));
+    t.append(g.list ? starred('n', T[g.list], g.list) : el('div', 'n', g.title));
     r.append(t, el('div', 'c', String(g.count)));
-    r.onclick = () => go({ type: 'items', title: g.list ? T[g.list] : g.name, category: g.id, list: g.list });
+    r.onclick = () => go({ type: 'items', title: g.list ? T[g.list] : g.title, category: g.id, list: g.list });
     r.onkeydown = (e) => e.key === 'Enter' && r.click();
     rows.append(r);
   }
@@ -291,10 +291,10 @@ function list(hits, shelf) {
     const e = el('div', tiles ? 'tile' : 'row');
     e.tabIndex = 0;
     if (tiles) {
-      e.append(img(h.logo), el('div', 'n', h.name));
+      e.append(img(h.logo), el('div', 'n', h.title));
     } else {
       const t = el('div', 't');
-      t.append(state.lists.favourites.has(h.key) ? starred('n', h.name) : el('div', 'n', h.name));
+      t.append(state.lists.favourites.has(h.key) ? starred('n', h.title) : el('div', 'n', h.title));
       const sub = el('div', 's');
       t.append(sub);
       if (h.key.startsWith('live:')) live.push([h.key, sub]);
@@ -324,7 +324,7 @@ async function nowNext(pairs) {
 
 function open(h) {
   if (h.key.startsWith('live:') || h.key.startsWith('episode:') || h.position) return play(h, h.position || 0);
-  go({ type: 'details', title: h.name, item: h });
+  go({ type: 'details', title: h.title, item: h });
 }
 
 async function details(out, view) {
@@ -333,7 +333,7 @@ async function details(out, view) {
   const box = el('div', 'details');
   box.append(img(h.logo, 'poster'));
   const info = el('div', 'info');
-  info.append(el('h2', '', h.name));
+  info.append(el('h2', '', h.title));
   const meta = el('p', 'meta', [d.release, d.genre, d.duration ? `${Math.round(d.duration / 60)} min` : ''].filter(Boolean).join(' · '));
   if (d.rating) meta.append(meta.textContent ? ' · ' : '', icon('star', 'mark'), ` ${d.rating}`);
   info.append(meta);
@@ -404,13 +404,13 @@ async function play(h, from) {
   playing = { item: h, plain: false, from };
   $('player').hidden = false;
   $('error').hidden = true;
-  $('now').textContent = h.name;
+  $('now').textContent = h.title;
   $('next').textContent = '';
   setStar($('fav'), state.lists.favourites.has(h.key));
   await start();
   if (h.key.startsWith('live:')) {
     const [x] = await api(`/api/nownext?keys=${encodeURIComponent(h.key)}`).catch(() => [{}]);
-    if (x && x.now) $('now').textContent = `${h.name} · ${time(x.now.start)} ${x.now.title}`;
+    if (x && x.now) $('now').textContent = `${h.title} · ${time(x.now.start)} ${x.now.title}`;
     if (x && x.next) $('next').textContent = `${T.next} ${time(x.next.start)} ${x.next.title}`;
   } else {
     clearInterval(saveTimer);

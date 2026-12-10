@@ -911,8 +911,10 @@ fn kind(s: &str) -> Option<Kind> {
     })
 }
 
+/// An item for the page: `title` is the clean name it shows (tracking::name_parts, as the app's lists).
 fn hit(h: &gerdtv_core::db::Hit) -> Value {
-    json!({"key": h.key, "name": h.name, "logo": h.logo, "number": h.number, "group": h.group})
+    let title = gerdtv_core::tracking::name_parts(&h.name).title;
+    json!({"key": h.key, "name": h.name, "title": title, "logo": h.logo, "number": h.number, "group": h.group})
 }
 
 fn programme(p: &Option<gerdtv_core::epg::Programme>) -> Value {
@@ -1015,7 +1017,8 @@ async fn api(
                 }
             }
             for c in lib.categories(k, Sort::Provider).map_err(e)? {
-                out.push(json!({"id": c.id, "name": c.name, "count": c.count}));
+                let title = gerdtv_core::tracking::group_parts(&c.name).0;
+                out.push(json!({"id": c.id, "name": c.name, "title": title, "count": c.count}));
             }
             Response::json(Value::Array(out))
         }
