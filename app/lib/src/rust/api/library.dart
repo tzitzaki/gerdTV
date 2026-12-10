@@ -167,6 +167,10 @@ abstract class Library implements RustOpaqueInterface {
     required int limit,
   });
 
+  /// A section's genres: clean group names that several of its groups share, each as one group across them
+  /// (`items` lists it); above Movies' and Series' rows.
+  Future<List<CategoryInfo>> genres({required ItemKind kind});
+
   /// Seconds since the oldest successful import (None: never); the app refreshes when it is over 12 h.
   Future<bool> guideDue();
 

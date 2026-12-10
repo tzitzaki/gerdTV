@@ -67,6 +67,7 @@ class _TitleRowsState extends State<TitleRows> {
           ),
           lib.recentlyAdded(kind: kind, limit: TitleRows.perRow),
           for (final p in PinnedList.values) p.load(lib, kind, sort),
+          lib.genres(kind: kind),
         ]),
         builder: (context, snap) {
           final data = snap.data;
@@ -82,6 +83,7 @@ class _TitleRowsState extends State<TitleRows> {
             for (final (i, p) in PinnedList.values.indexed)
               (p, data[3 + i] as List<ItemInfo>),
           ];
+          final genres = data.last as List<CategoryInfo>;
           if (groups.isEmpty && lists.every((l) => l.$2.isEmpty)) {
             return EmptyState(
               session.syncing ? l10n.syncing : l10n.browseEmpty,
@@ -124,6 +126,38 @@ class _TitleRowsState extends State<TitleRows> {
                 for (final t in added)
                   spotCard(context, session, _spot, t, poster: true),
               ]),
+            ],
+            // Genres: the groups' names that several countries share, each one list across them (core genres).
+            if (genres.isNotEmpty) ...[
+              RowLabel(l10n.genres),
+              SizedBox(
+                height: 48,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Tokens.space * 2,
+                  ),
+                  children: [
+                    for (final g in genres)
+                      Padding(
+                        padding: const EdgeInsets.only(right: Tokens.space),
+                        child: ActionChip(
+                          key: Key('genre.${g.name}'),
+                          label: Text(g.label),
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => ItemsScreen(
+                                session: session,
+                                kind: kind,
+                                group: g,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ],
           ];
           return Stack(

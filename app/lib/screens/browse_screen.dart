@@ -107,6 +107,9 @@ String groupsViewSetting(ItemKind kind) => 'groups_view_${kind.name}';
 ListSort groupSort(Session session, ItemKind kind) =>
     parseSort(session.library!.setting(key: sortSetting(kind, groups: true)));
 
+/// A genre (the core's `genres`): one group across the provider's groups of the same clean name.
+bool isGenre(String category) => category.startsWith('genre:');
+
 /// Provider order under country headers: groups without a country first, then each country's groups together, the
 /// countries in the order they first appear (a provider that mixes "DE | Sport" between AT groups still reads as two
 /// blocks); within a block the provider's order stays. Unchanged when the groups name fewer than two countries.
@@ -852,8 +855,10 @@ class _ItemsScreenState extends State<ItemsScreen> {
           section: sectionOf(widget.kind),
           controller: _search,
           focus: _searchFocus,
-          // The pinned lists and own groups span several groups: their search covers the section.
-          group: widget.pinned != null || _own ? null : widget.group,
+          // The pinned lists, own groups and genres span several groups: their search covers the section.
+          group: widget.pinned != null || _own || isGenre(widget.group.id)
+              ? null
+              : widget.group,
           child: list,
         ),
       ),

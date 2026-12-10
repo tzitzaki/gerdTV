@@ -153,6 +153,13 @@ class _Library extends Fake implements Library {
     ],
   ];
 
+  // Movies: one genre across two countries' groups (the core's genres), for the chips above the group rows.
+  @override
+  Future<List<CategoryInfo>> genres({required ItemKind kind}) async => [
+    if (kind == ItemKind.movie)
+      const CategoryInfo(id: 'genre:Drama', name: 'Drama', count: 2),
+  ];
+
   @override
   Future<List<ItemInfo>> items({
     required ItemKind kind,
@@ -608,6 +615,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('rows.movie')), findsOneWidget);
       expect(find.byType(SpotHeader), findsNothing);
+      // A genre chip opens one list across the groups it spans.
+      await tester.tap(find.byKey(const Key('genre.Drama')));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AppBar, 'Drama'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('browse.groups')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('rows.movie')), findsNothing);

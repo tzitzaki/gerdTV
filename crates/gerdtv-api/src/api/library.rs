@@ -1078,6 +1078,18 @@ impl Library {
             .map_err(err)
     }
 
+    /// A section's genres: clean group names that several of its groups share, each as one group across them
+    /// (`items` lists it); above Movies' and Series' rows.
+    pub fn genres(&self, kind: ItemKind) -> Result<Vec<CategoryInfo>, String> {
+        Ok(self
+            .0
+            .genres(to_core(kind))
+            .map_err(err)?
+            .into_iter()
+            .map(|c| CategoryInfo::new(c.id, c.name, c.count as u32))
+            .collect())
+    }
+
     /// The countries the groups name, A–Z (Settings → Content countries).
     #[flutter_rust_bridge::frb(sync)]
     pub fn countries(&self) -> Result<Vec<CountryInfo>, String> {

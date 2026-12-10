@@ -963,6 +963,49 @@ impl Library {
     }
 
     /// One page of a category's items in `sort` order (provider order by default).
+    /// The genres of a section: a clean group name ("VOD AT | Drama" and "VOD DE | Drama": Drama) that at least two
+    /// of its shown groups share, as one group across them (id [GENRE] + the name; [Library::items] lists it), in
+    /// the order the provider first names them. Providers sort films by country and genre this way; a group of its own
+    /// ("Netflix") stays a group.
+    pub fn genres(&self, kind: Kind) -> Result<Vec<Category>> {
+        let mut out: Vec<(Category, usize)> = Vec::new();
+        for (c, hidden) in self.all_categories(kind, Sort::Provider)? {
+            if hidden {
+                continue;
+            }
+            let (title, _) = crate::tracking::group_parts(&c.name);
+            match out.iter_mut().find(|(g, _)| g.name == title) {
+                Some((g, n)) => {
+                    g.count += c.count;
+                    *n += 1;
+                }
+                None => out.push((
+                    Category {
+                        id: format!("{GENRE}{title}"),
+                        name: title,
+                        count: c.count,
+                    },
+                    1,
+                )),
+            }
+        }
+        Ok(out
+            .into_iter()
+            .filter(|(_, n)| *n > 1)
+            .map(|(g, _)| g)
+            .collect())
+    }
+
+    /// The shown provider groups of `kind` a genre ([Library::genres]) spans.
+    fn genre_groups(&self, kind: Kind, genre: &str) -> Result<Vec<String>> {
+        Ok(self
+            .all_categories(kind, Sort::Provider)?
+            .into_iter()
+            .filter(|(c, hidden)| !hidden && crate::tracking::group_parts(&c.name).0 == genre)
+            .map(|(c, _)| c.id)
+            .collect())
+    }
+
     pub fn items(
         &self,
         kind: Kind,
@@ -971,6 +1014,20 @@ impl Library {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Hit>> {
+        if let Some(genre) = category.strip_prefix(GENRE) {
+            let ids = serde_json::json!(self.genre_groups(kind, genre)?).to_string();
+            let conn = self.conn.lock();
+            let mut stmt = conn.prepare_cached(&format!(
+                "SELECT key, kind, name, category, logo, number, archive_days, added, rating FROM items
+                 WHERE kind = ?1 AND category IN (SELECT value FROM json_each(?2)) ORDER BY {} LIMIT ?3 OFFSET ?4",
+                sort.items_sql("")
+            ))?;
+            let rows = stmt.query_map(
+                params![kind as i64, ids, limit as i64, offset as i64],
+                db::hit,
+            )?;
+            return Ok(rows.collect::<rusqlite::Result<_>>()?);
+        }
         let conn = self.conn.lock();
         if category.starts_with(groups::CUSTOM) {
             return Ok(groups::items(&conn, category, sort, limit, offset)?);
@@ -1616,6 +1673,8 @@ pub const SETTING_XC_OFFSET: &str = "xc_time_offset";
 /// last sync read them, so Settings can show them before the next one.
 pub const SETTING_ACCOUNT_EXPIRES: &str = "account_expires";
 pub const SETTING_ACCOUNT_LIMIT: &str = "account_limit";
+/// A genre's group id prefix ([Library::genres]): "genre:Drama".
+pub const GENRE: &str = "genre:";
 /// The content countries the user switched off, comma-separated ([Library::set_country_hidden]).
 pub const SETTING_HIDDEN_COUNTRIES: &str = "hidden_countries";
 /// Simkl: its activity time of the last import (passed back as `date_from`) and when it was last asked.
@@ -2329,6 +2388,53 @@ mod tests {
             shown(Kind::Movie),
             ["VOD AT | Drama", "VOD AT | Krimi", "Kids"]
         );
+    }
+
+    /// New, because nothing owns genres: a clean group name that several shown groups share becomes one group across
+    /// them (a lone name and a hidden group don't count), listed in the section's sort.
+    #[test]
+    fn genres_span_the_groups_of_one_name() {
+        let dir = tempdir("genres");
+        std::fs::create_dir_all(&dir).unwrap();
+        let list = dir.join("list.m3u");
+        let films = [
+            ("VOD AT | Drama", "B Film"),
+            ("Netflix", "C Film"),
+            ("VOD DE | Drama", "A Film"),
+            ("VOD CH | Drama", "D Film"),
+        ];
+        let mut m3u = String::from("#EXTM3U\n");
+        for (i, (group, name)) in films.iter().enumerate() {
+            m3u += &format!(
+                "#EXTINF:-1 group-title=\"{group}\",{name}\nhttp://example.invalid/movie/u/p/{i}.mkv\n"
+            );
+        }
+        std::fs::write(&list, m3u).unwrap();
+        let p = save_profile(&dir, profile(SourceKind::M3uFile, list.to_str().unwrap())).unwrap();
+        let lib = Library::open(&dir, &p.id, vec![]).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(lib.sync())
+            .unwrap();
+        lib.set_group_hidden(Kind::Movie, "VOD CH | Drama", true)
+            .unwrap();
+        let genres = lib.genres(Kind::Movie).unwrap();
+        assert_eq!(
+            genres
+                .iter()
+                .map(|g| (g.id.as_str(), g.name.as_str(), g.count))
+                .collect::<Vec<_>>(),
+            [("genre:Drama", "Drama", 2)]
+        );
+        let names: Vec<String> = lib
+            .items(Kind::Movie, &genres[0].id, Sort::NameAsc, 10, 0)
+            .unwrap()
+            .into_iter()
+            .map(|h| h.name)
+            .collect();
+        assert_eq!(names, ["A Film", "B Film"]);
     }
 
     /// New, because nothing owns "More like this": TMDB's recommendations become the catalogue's items by cleaned
