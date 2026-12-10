@@ -202,6 +202,8 @@
   "moveDown": "Nach unten",
   "moveTop": "Ganz nach oben",
   "moveUp": "Nach oben",
+  "multiview": "Mehrfachansicht",
+  "multiviewEmpty": "Noch keine freien Sender: Sie kommen mit dem nächsten Abgleich",
   "mute": "Ton aus",
   "navGuide": "Programm",
   "navHome": "Start",

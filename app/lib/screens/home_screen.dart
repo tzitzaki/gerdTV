@@ -29,6 +29,7 @@ import '../theme.dart';
 import 'browse_screen.dart' show openItem, tmdbLanguage;
 import 'discover_screen.dart';
 import 'mediathek_screen.dart' show MediathekScreen;
+import 'multiview_screen.dart' show MultiviewScreen;
 import 'search_all_screen.dart';
 import 'details_screen.dart'
     show DetailsBackdrop, WatchlistButton, detailsFacts;
@@ -313,6 +314,18 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                   )),
+                // Four free channels at once (one plays, the others show what runs).
+                _JumpTile((
+                  icon: Icons.grid_view,
+                  label: l10n.multiview,
+                  key: const Key('home.multiview'),
+                  section: Section.home,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => MultiviewScreen(session: session),
+                    ),
+                  ),
+                )),
                 // The public broadcasters' films (MediathekView's list).
                 _JumpTile((
                   icon: Icons.live_tv_outlined,

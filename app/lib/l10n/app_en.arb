@@ -409,6 +409,8 @@
   "moveDown": "Move down",
   "moveTop": "Move to the top",
   "moveUp": "Move up",
+  "multiview": "Multiview",
+  "multiviewEmpty": "No free channels yet: they come with the next sync",
   "mute": "Mute",
   "navGuide": "Guide",
   "navHome": "Home",
