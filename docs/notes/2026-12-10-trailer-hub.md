@@ -1,0 +1,13 @@
+# Trailer controls and media hub
+
+Task start 11:36. Plan: trailer mute/replay (remembered sound per device), My list, cast & crew pages, collections, Home spotlight.
+
+## Progress
+- 11:36 Step 1 (trailer controls) started.
+
+## Decisions
+- The trailer sound choice is per device (app setting, not synced); the mute toggle is the setting.
+- A trailer starts muted while a stream plays in the now-playing bar.
+
+## Open questions
+- None.

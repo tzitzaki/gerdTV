@@ -44,7 +44,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Logo: left of the search field; another in Appearance changes it, iOS's alert and the home icon; a long press there offers three items that play.
 - Your data: Export opens the share sheet and "Save to Files" works; Import picks that file and reports the entries taken.
 - iPad: the floating window works over split view; live rewinds 20 min (timeshift 30 min in Settings → Playback) and Live returns.
-- Trailer: a movie's page plays its trailer muted after 2 s; Trailer plays it with sound (if not, note YouTube's error number).
+- Trailer: muted after 2 s; its sound button unmutes it (the next page's too); Replay at its end; Trailer plays full screen (else note YouTube's error).
 - Swipe: left edge closes a page; fast sideways switches section (not on Guide); player: double-tap seek ticks, right half volume, left brightness.
 - Cast: the local network prompt comes once, then Cast to a device lists devices (Bonjour); casting a movie works.
 

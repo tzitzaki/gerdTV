@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'item_tile.dart' show WatchedButton;
@@ -38,16 +39,19 @@ String detailsFacts(ItemDetails d) {
   ].join(' · ');
 }
 
-/// The page's top: the backdrop, and the muted trailer over it once [trailerPreviewDelay] passed (where the app
-/// plays trailers, the trailer exists, motion isn't reduced and [active]: not while another page covers this one).
+/// The page's top: the backdrop, and the trailer over it once [trailerPreviewDelay] passed (where the app plays
+/// trailers, the trailer exists, motion isn't reduced and [active]: not while another page covers this one). It
+/// plays once with TrailerControls (sound, then Replay), and stops when the app goes to the background.
 class DetailsBackdrop extends StatefulWidget {
   const DetailsBackdrop({
     super.key,
+    required this.session,
     required this.item,
     required this.details,
     required this.active,
     required this.fallback,
   });
+  final Session session;
   final ItemInfo item;
   final ItemDetails? details;
   final bool active;
@@ -61,8 +65,25 @@ class DetailsBackdrop extends StatefulWidget {
 
 class _DetailsBackdropState extends State<DetailsBackdrop> {
   Timer? _timer;
-  bool _preview = false;
+  bool _preview = false; // the web view is there
+  bool _playing = false; // YouTube said it plays: the sound toggle shows
+  bool _ended = false; // it ended (or the app was hidden): the backdrop again, with Replay
   bool _refused = false;
+  int _run =
+      0; // a new web view per Replay (an ended one shows YouTube's end screen)
+
+  /// The sound for this page: the device's choice, but muted while a stream plays in the now-playing bar (two
+  /// sounds at once); the toggle still unmutes it then.
+  late bool _sound =
+      widget.session.trailerSound.value &&
+      widget.session.nowPlaying.value == null;
+
+  // A trailer with sound must not go on behind the lock screen or another app.
+  late final _lifecycle = AppLifecycleListener(
+    onHide: () {
+      if (_preview) _stop(ended: true);
+    },
+  );
 
   @override
   void didUpdateWidget(DetailsBackdrop old) {
@@ -73,6 +94,7 @@ class _DetailsBackdropState extends State<DetailsBackdrop> {
   @override
   void initState() {
     super.initState();
+    _lifecycle;
     _schedule();
   }
 
@@ -81,17 +103,38 @@ class _DetailsBackdropState extends State<DetailsBackdrop> {
     if (!widget.active || trailer.isEmpty || _refused || !trailersInApp) {
       _timer?.cancel();
       _timer = null;
-      if (_preview) setState(() => _preview = false);
+      if (_preview) _stop(ended: false);
       return;
     }
+    if (_ended) return; // only Replay starts it again
     _timer ??= Timer(trailerPreviewDelay, () {
       if (mounted) setState(() => _preview = true);
     });
   }
 
+  void _stop({required bool ended}) => setState(() {
+    _preview = false;
+    _playing = false;
+    _ended = ended;
+    if (!ended)
+      _timer = null; // covered by another page: it starts again on return
+  });
+
+  void _event(String e) {
+    if (e == 'playing') {
+      setState(() => _playing = true);
+    } else if (e == 'ended') {
+      _stop(ended: true);
+    } else if (e.startsWith('error')) {
+      _refused = true;
+      _stop(ended: false);
+    }
+  }
+
   @override
   void dispose() {
     _timer?.cancel();
+    _lifecycle.dispose();
     super.dispose();
   }
 
@@ -112,19 +155,22 @@ class _DetailsBackdropState extends State<DetailsBackdrop> {
           )
         else
           widget.fallback,
-        if (_preview && !still)
-          // Muted and without controls: a picture, so it takes no taps (the Trailer button plays it properly).
-          IgnorePointer(
-            child: TrailerView(
-              key: const Key('details.preview'),
-              id: widget.details!.trailer,
-              muted: true,
-              onError: (_) => setState(() {
-                _refused = true;
-                _preview = false;
-              }),
-            ),
-          ),
+        // Without controls of its own: a picture, so it takes no taps (TrailerControls and the Trailer button do).
+        AnimatedSwitcher(
+          duration: Tokens.motion * 2,
+          child: _preview && !still
+              ? IgnorePointer(
+                  key: ValueKey(_run),
+                  child: TrailerView(
+                    key: const Key('details.preview'),
+                    id: widget.details!.trailer,
+                    muted: true,
+                    sound: _sound,
+                    onEvent: _event,
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
         // The page's colour rises from the bottom, so the title below reads on any picture.
         IgnorePointer(
           child: DecoratedBox(
@@ -135,6 +181,24 @@ class _DetailsBackdropState extends State<DetailsBackdrop> {
                 colors: [surface.withValues(alpha: 0), surface],
               ),
             ),
+          ),
+        ),
+        Positioned(
+          right: Tokens.space * 2,
+          bottom: Tokens.space,
+          child: TrailerControls(
+            playing: _preview && _playing,
+            ended: _ended && !_refused,
+            sound: _sound,
+            onSound: (on) {
+              setState(() => _sound = on);
+              unawaited(widget.session.setTrailerSound(on));
+            },
+            onReplay: () => setState(() {
+              _ended = false;
+              _run++;
+              _preview = true;
+            }),
           ),
         ),
       ],
@@ -237,16 +301,13 @@ class DetailsInfo extends StatelessWidget {
 class MovieScreen extends StatefulWidget {
   const MovieScreen({
     super.key,
-    required this.library,
+    required this.session,
     required this.movie,
     required this.onPlay,
-    this.isWatched,
-    this.onWatched,
-    this.tmdbKey,
     this.below,
     this.playOn,
   });
-  final Library library;
+  final Session session;
 
   /// Beside Play (DetailsInfo.playOn).
   final Widget? playOn;
@@ -254,25 +315,20 @@ class MovieScreen extends StatefulWidget {
   /// What follows the details (the "More like this" row, browse_screen.dart), given the details' load: TMDB's
   /// answer is cached by then.
   final Widget Function(Future<ItemDetails?> details)? below;
-
-  /// The user's TMDB key: TMDB fills what the panel leaves empty.
-  final String? tmdbKey;
   final ItemInfo movie;
 
   /// Opens the player (the caller's route, so the player keeps its usual way in).
   final Future<void> Function() onPlay;
-
-  /// The watched check mark (null: none): read when drawn, toggled by [onWatched].
-  final bool Function()? isWatched;
-  final VoidCallback? onWatched;
 
   @override
   State<MovieScreen> createState() => _MovieScreenState();
 }
 
 class _MovieScreenState extends State<MovieScreen> {
-  late final Future<ItemDetails?> _details = widget.library
-      .details(key: widget.movie.key, tmdbKey: widget.tmdbKey)
+  Session get session => widget.session;
+  // TMDB (with the user's key) fills what the panel leaves empty.
+  late final Future<ItemDetails?> _details = session.library!
+      .details(key: widget.movie.key, tmdbKey: session.tmdbKey)
       .then<ItemDetails?>((d) => d)
       .catchError((Object _) => null); // no details: title and Play still work
   @override
@@ -289,6 +345,7 @@ class _MovieScreenState extends State<MovieScreen> {
               expandedHeight: 320,
               flexibleSpace: FlexibleSpaceBar(
                 background: DetailsBackdrop(
+                  session: session,
                   item: widget.movie,
                   details: snap.data,
                   active: onTop,
@@ -302,10 +359,9 @@ class _MovieScreenState extends State<MovieScreen> {
                 details: snap.data,
                 onPlay: widget.onPlay,
                 playOn: widget.playOn,
-                watched: widget.isWatched?.call() ?? false,
-                onWatched: widget.onWatched == null
-                    ? null
-                    : () => setState(widget.onWatched!),
+                watched: session.watched.contains(widget.movie.key),
+                onWatched: () =>
+                    setState(() => session.toggleWatched(widget.movie)),
               ),
             ),
             if (widget.below case final below?)

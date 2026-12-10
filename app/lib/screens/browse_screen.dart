@@ -54,12 +54,9 @@ void openItem(
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => MovieScreen(
-          library: session.library!,
+          session: session,
           movie: item,
           onPlay: play,
-          isWatched: () => session.watched.contains(item.key),
-          onWatched: () => session.toggleWatched(item),
-          tmdbKey: session.tmdbKey,
           playOn: PlayOnButton(session: session, item: item),
           below: (details) =>
               SimilarRow(session: session, item: item, after: details),
@@ -876,6 +873,7 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
               title: Text(series.name),
               flexibleSpace: FlexibleSpaceBar(
                 background: DetailsBackdrop(
+                  session: session,
                   item: series,
                   details: details.data,
                   active: onTop,

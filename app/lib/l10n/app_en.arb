@@ -839,7 +839,10 @@
   },
   "trackOwnAppHint": "Trakt needs your own Trakt app (no secret ships with gerdTV): on trakt.tv under Settings → Your API Apps → New Application, with the redirect URI urn:ietf:wg:oauth:2.0:oob; enter its client ID and secret here.",
   "trailer": "Trailer",
+  "trailerMute": "Mute trailer",
   "trailerOnYouTube": "Watch on YouTube",
+  "trailerReplay": "Replay trailer",
+  "trailerUnmute": "Unmute trailer",
   "trayKeep": "Keep in the tray when closed",
   "@trayKeep": {
     "description": "Linux setting: closing the window keeps gerdTV running in the system tray."

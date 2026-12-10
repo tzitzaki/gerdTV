@@ -1,6 +1,8 @@
 // New, because nothing owned the movie page: the facts line keeps what the panel knows in order, the page shows the
 // details with Play and Trailer, and a panel without details (M3U, an error) still leaves title and Play. The
 // trailer's HTML carries the id and mutes only the preview. The web view itself is a device check.
+// Extended: the preview plays once and reports playing/ended; its controls show the sound toggle while it plays and
+// Replay once it ended, and the sound choice is kept on this device (an app setting, not synced).
 // Extended: "More like this" shows the catalogue's recommendations once the details loaded, and nothing without any;
 // a star toggled on one of them shows at once.
 import 'package:flutter/foundation.dart';
@@ -113,11 +115,48 @@ void main() {
       contains("videoId: 'abcDEF12_-x'"),
     );
     expect(trailerHtml('abcDEF12_-x', muted: true), contains('mute: 1'));
+    // Once, then the backdrop again with Replay: no loop.
+    expect(trailerHtml('abcDEF12_-x', muted: true), isNot(contains('loop')));
+    expect(
+      trailerHtml('abcDEF12_-x', muted: true),
+      contains("Trailer.postMessage('ended')"),
+    );
     expect(trailerHtml('abcDEF12_-x', muted: false), contains('mute: 0'));
     expect(
       trailerUrl('abcDEF12_-x'),
       'https://www.youtube.com/watch?v=abcDEF12_-x',
     );
+  });
+
+  testWidgets('trailer controls: sound while it plays, Replay once ended', (
+    tester,
+  ) async {
+    final session = Session(appDir: 'unused-by-the-fake');
+    Future<void> show({required bool playing, required bool ended}) =>
+        tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            home: ValueListenableBuilder(
+              valueListenable: session.trailerSound,
+              builder: (context, sound, _) => TrailerControls(
+                playing: playing,
+                ended: ended,
+                sound: sound,
+                onSound: session.setTrailerSound,
+                onReplay: () {},
+              ),
+            ),
+          ),
+        );
+    await show(playing: true, ended: false);
+    expect(find.byKey(const Key('trailer.replay')), findsNothing);
+    await tester.tap(find.byKey(const Key('trailer.sound')));
+    await tester.pump();
+    expect(session.trailerSound.value, isTrue);
+    expect(useFakeCore().appSettings[Session.settingTrailerSound], 'true');
+    await show(playing: false, ended: true);
+    expect(find.byKey(const Key('trailer.sound')), findsNothing);
+    expect(find.byKey(const Key('trailer.replay')), findsOneWidget);
   });
 
   for (final (name, answer, plot, trailer) in [
@@ -135,11 +174,13 @@ void main() {
       debugDefaultTargetPlatformOverride = TargetPlatform.linux;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       var played = 0;
+      final session = Session(appDir: 'unused-by-the-fake')
+        ..library = _Library(answer);
       await tester.pumpWidget(
         MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           home: MovieScreen(
-            library: _Library(answer),
+            session: session,
             movie: movie,
             onPlay: () async => played++,
           ),
@@ -174,7 +215,7 @@ void main() {
         MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           home: MovieScreen(
-            library: lib,
+            session: session,
             movie: movie,
             onPlay: () async {},
             below: (d) => SimilarRow(session: session, item: movie, after: d),

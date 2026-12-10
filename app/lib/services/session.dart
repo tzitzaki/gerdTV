@@ -533,6 +533,17 @@ class Session extends ChangeNotifier {
     setAppSetting(dir: dir, key: settingSearchBottom, value: '$searchBottom');
   }
 
+  /// Trailers on a page or Home's spotlight start with sound (trailer.dart TrailerControls): off until the user
+  /// unmutes one, then on until they mute one again, as in the streaming apps. This device only, not synced: one
+  /// device may sit in a living room, another on a train. The trailers' mute button is its only switch.
+  final trailerSound = ValueNotifier(false);
+  static const settingTrailerSound = 'trailer_sound';
+
+  Future<void> setTrailerSound(bool on) async {
+    trailerSound.value = on;
+    setAppSetting(dir: await _dir(), key: settingTrailerSound, value: '$on');
+  }
+
   /// macOS: whether closing keeps gerdTV in the menu bar (Settings → Playback; app-wide).
   bool menuBar = true;
 
@@ -599,7 +610,7 @@ class Session extends ChangeNotifier {
   }
 
   /// Reads the app-wide look from app.json: the logo, the theme, the banner's translucency, the menu bar mode (and this
-  /// device's one-hand use, which doesn't travel). At
+  /// device's one-hand use and trailer sound, which don't travel). At
   /// the start, and again after a sync brought newer ones (they travel, core library.rs SYNCED_APP_SETTINGS).
   void _loadLook(String dir) {
     logo = parseAppLogo(appSetting(dir: dir, key: settingAppLogo));
@@ -618,6 +629,8 @@ class Session extends ChangeNotifier {
       leftHand: appSetting(dir: dir, key: settingLeftHand) == 'true',
       searchBottom: appSetting(dir: dir, key: settingSearchBottom) == 'true',
     );
+    trailerSound.value =
+        appSetting(dir: dir, key: settingTrailerSound) == 'true';
   }
 
   /// Opens the first profile whose secrets are readable; otherwise asks for setup.
