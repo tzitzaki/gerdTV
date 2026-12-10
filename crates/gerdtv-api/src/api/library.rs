@@ -525,10 +525,16 @@ pub struct ProgrammeInfo {
     pub episode: String,
     /// The guide's picture URL (`<icon src>`), empty when it has none.
     pub icon: String,
+    /// Film or sport by its category (epg::genre_of; the guide's colours and filter), None for anything else.
+    pub genre: Option<ProgrammeGenre>,
 }
 
 impl From<gerdtv_core::epg::Programme> for ProgrammeInfo {
     fn from(p: gerdtv_core::epg::Programme) -> Self {
+        let genre = gerdtv_core::epg::genre_of(&p.category).map(|g| match g {
+            gerdtv_core::epg::Genre::Film => ProgrammeGenre::Film,
+            gerdtv_core::epg::Genre::Sport => ProgrammeGenre::Sport,
+        });
         ProgrammeInfo {
             id: p.id,
             channel: p.channel,
@@ -538,6 +544,7 @@ impl From<gerdtv_core::epg::Programme> for ProgrammeInfo {
             sub_title: p.sub_title,
             desc: p.desc,
             category: p.category,
+            genre,
             episode: p.episode,
             icon: p.icon,
         }

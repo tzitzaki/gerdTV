@@ -10956,6 +10956,7 @@ impl SseDecode for crate::api::library::ProgrammeInfo {
         let mut var_category = <String>::sse_decode(deserializer);
         let mut var_episode = <String>::sse_decode(deserializer);
         let mut var_icon = <String>::sse_decode(deserializer);
+        let mut var_genre = <Option<crate::api::library::ProgrammeGenre>>::sse_decode(deserializer);
         return crate::api::library::ProgrammeInfo {
             id: var_id,
             channel: var_channel,
@@ -10967,6 +10968,7 @@ impl SseDecode for crate::api::library::ProgrammeInfo {
             category: var_category,
             episode: var_episode,
             icon: var_icon,
+            genre: var_genre,
         };
     }
 }
@@ -12992,6 +12994,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::library::ProgrammeInfo {
             self.category.into_into_dart().into_dart(),
             self.episode.into_into_dart().into_dart(),
             self.icon.into_into_dart().into_dart(),
+            self.genre.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -14983,6 +14986,7 @@ impl SseEncode for crate::api::library::ProgrammeInfo {
         <String>::sse_encode(self.category, serializer);
         <String>::sse_encode(self.episode, serializer);
         <String>::sse_encode(self.icon, serializer);
+        <Option<crate::api::library::ProgrammeGenre>>::sse_encode(self.genre, serializer);
     }
 }
 

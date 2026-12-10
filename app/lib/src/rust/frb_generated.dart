@@ -9292,8 +9292,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ProgrammeInfo dco_decode_programme_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 10)
-      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
     return ProgrammeInfo(
       id: dco_decode_i_64(arr[0]),
       channel: dco_decode_String(arr[1]),
@@ -9305,6 +9305,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       category: dco_decode_String(arr[7]),
       episode: dco_decode_String(arr[8]),
       icon: dco_decode_String(arr[9]),
+      genre: dco_decode_opt_box_autoadd_programme_genre(arr[10]),
     );
   }
 
@@ -11714,6 +11715,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_category = sse_decode_String(deserializer);
     var var_episode = sse_decode_String(deserializer);
     var var_icon = sse_decode_String(deserializer);
+    var var_genre = sse_decode_opt_box_autoadd_programme_genre(deserializer);
     return ProgrammeInfo(
       id: var_id,
       channel: var_channel,
@@ -11725,6 +11727,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       category: var_category,
       episode: var_episode,
       icon: var_icon,
+      genre: var_genre,
     );
   }
 
@@ -13948,6 +13951,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.category, serializer);
     sse_encode_String(self.episode, serializer);
     sse_encode_String(self.icon, serializer);
+    sse_encode_opt_box_autoadd_programme_genre(self.genre, serializer);
   }
 
   @protected

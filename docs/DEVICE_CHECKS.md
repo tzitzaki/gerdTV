@@ -15,7 +15,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Catch-up: a past programme on a catch-up channel starts at its first minute (not an hour early or late), and seeking works.
 - Guide: Settings → Guide: sources show matched channels; community guides come as chip sections; open-epg loads; suggestions map; Stop beside pause.
 - Live (also Apple's player, Settings → Playback): zap, Space then −1:00 and Live, seek bar; Apple's: the top bar's picture-in-picture floats it.
-- Guide grid: ruler under the controls; names stay aligned sideways; one line per row; light + violet: running cells and the now line read well.
+- Guide grid: ruler under the controls; names aligned; light + violet: running cells read well; film and sport stripes; ⋮ Only films dims the rest.
 - Lists: a group shows logos, now with progress and next; the toggle cycles four modes; after a restart logos appear at once, even offline.
 - Updates: on an older release the bar under the app appears within a minute; quitting gerdTV installs it (the next start is new), or Install and restart.
 - Sandbox off: after updating from a sandboxed release, profiles, favourites and the login are still there without entering anything again.

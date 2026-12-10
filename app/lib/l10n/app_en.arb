@@ -241,6 +241,7 @@
   "groupNew": "New group",
   "groupRemove": "Remove from this group",
   "guideAddUrl": "Extra XMLTV URL",
+  "guideAllGenres": "All programmes",
   "guideCommunity": "Community guides",
   "guideCommunityAdd": "Add a community guide",
   "guideCommunityCount": "{count, plural, =1{1 guide} other{{count} guides}}",
@@ -263,6 +264,7 @@
       }
     }
   },
+  "guideFilms": "Only films",
   "guideFindHint": "Search guide channels",
   "guideMapped": "Mapped by hand",
   "guideMappedNone": "No channel is mapped by hand.",
@@ -309,6 +311,7 @@
       }
     }
   },
+  "guideSport": "Only sport",
   "guideUnmatched": "Channels without guide",
   "guideUnmatchedNone": "Every channel has a guide.",
   "guideUrlHint": "https://… (.xml or .xml.gz)",

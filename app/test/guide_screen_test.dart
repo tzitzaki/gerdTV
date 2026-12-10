@@ -6,7 +6,8 @@
 // player's guide overlay (TV) opens on the playing channel's running programme with its details above the grid, and
 // the groups are one step Left; extended: Surprise me beside the groups' sort opens its pick or says there is none;
 // extended: the details show the guide's picture of the programme only for a fetchable (http) one;
-// extended: one text line per row (cells and channel names).
+// extended: one text line per row (cells and channel names); extended: a film carries its genre's stripe, and the
+// ⋮'s genre filter dims what isn't of it, and its Tonight goes back to the favourites.
 import 'dart:async';
 
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -322,6 +323,7 @@ void main() {
               category: '',
               episode: '',
               icon: '',
+              genre: ProgrammeGenre.film,
             ),
           ],
         ),
@@ -358,6 +360,21 @@ void main() {
       reason: 'the programme begins left of the view',
     );
     expect(tester.getRect(title).left, greaterThanOrEqualTo(viewLeft));
+    // A film: its stripe; only sport: the film dims; all again: it doesn't.
+    expect(find.byKey(const Key('guide.stripe.1')), findsOneWidget);
+    double opacity() => tester
+        .widget<Opacity>(
+          find.ancestor(of: cell, matching: find.byType(Opacity)).first,
+        )
+        .opacity;
+    expect(opacity(), 1);
+    for (final (genre, want) in [('sport', 0.35), ('all', 1.0)]) {
+      await tester.tap(find.byKey(const Key('guide.more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('guide.genre.$genre')));
+      await tester.pumpAndSettle();
+      expect(opacity(), want, reason: genre);
+    }
     // One line per row (owner decision): the cell and the channel's name are one text line plus padding high, not the
     // old 64 px rows with a mostly empty second line.
     final line = tester.getSize(title).height;
@@ -471,6 +488,17 @@ void main() {
       isNull,
       reason: 'no group chip: Favourites spans groups',
     );
+    // Another group, then the ⋮'s Tonight: back on the favourites.
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Group').last);
+    await tester.pumpAndSettle();
+    expect(value()?.name, 'Group');
+    await tester.tap(find.byKey(const Key('guide.more')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('guide.tonight')));
+    await tester.pumpAndSettle();
+    expect(value()?.name, 'Favourites');
     // Unstarred, a channel leaves at once; the last one takes the group with it.
     session.toggleFavourite(channel('live:2'));
     await tester.pumpAndSettle();

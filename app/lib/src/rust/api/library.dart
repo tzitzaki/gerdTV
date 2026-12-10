@@ -1341,6 +1341,9 @@ class ProgrammeInfo {
   /// The guide's picture URL (`<icon src>`), empty when it has none.
   final String icon;
 
+  /// Film or sport by its category (epg::genre_of; the guide's colours and filter), None for anything else.
+  final ProgrammeGenre? genre;
+
   const ProgrammeInfo({
     required this.id,
     required this.channel,
@@ -1352,6 +1355,7 @@ class ProgrammeInfo {
     required this.category,
     required this.episode,
     required this.icon,
+    this.genre,
   });
 
   @override
@@ -1365,7 +1369,8 @@ class ProgrammeInfo {
       desc.hashCode ^
       category.hashCode ^
       episode.hashCode ^
-      icon.hashCode;
+      icon.hashCode ^
+      genre.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1381,7 +1386,8 @@ class ProgrammeInfo {
           desc == other.desc &&
           category == other.category &&
           episode == other.episode &&
-          icon == other.icon;
+          icon == other.icon &&
+          genre == other.genre;
 }
 
 /// Which programmes a search lists (core `epg::When`): running, still to come, or ended.
