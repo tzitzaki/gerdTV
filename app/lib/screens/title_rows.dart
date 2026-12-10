@@ -88,8 +88,11 @@ class _TitleRowsState extends State<TitleRows> {
             );
           }
           // The fixed rows first, then one per group (built as they come into view).
+          // The focused title big over its picture is the remote's guide on a TV; a touch screen or mouse has no
+          // focus to show, so the rows start at once there.
+          final tv = TvScope.of(context);
           final fixed = <Widget>[
-            SpotHeader(spot: _spot, greet: false),
+            if (tv) SpotHeader(spot: _spot, greet: false),
             if (resume.isNotEmpty) ...[
               RowLabel(l10n.continueWatching),
               spotRow(poster: true, [
@@ -125,9 +128,10 @@ class _TitleRowsState extends State<TitleRows> {
           ];
           return Stack(
             children: [
-              Positioned.fill(
-                child: SpotBackdrop(spot: _spot, session: session),
-              ),
+              if (tv)
+                Positioned.fill(
+                  child: SpotBackdrop(spot: _spot, session: session),
+                ),
               ListView.builder(
                 key: Key('rows.${kind.name}'),
                 padding: const EdgeInsets.only(bottom: Tokens.space * 4),

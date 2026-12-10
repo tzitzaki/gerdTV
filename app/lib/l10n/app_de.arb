@@ -24,6 +24,8 @@
   "autoplayNextHint": "Nach einer Folge, mit einem Countdown zum Abbrechen.",
   "back": "Zurück",
   "browseEmpty": "Hier ist noch nichts. Vielleicht läuft die erste Aktualisierung noch; siehe Einstellungen.",
+  "browseGroups": "Gruppen",
+  "browseRows": "Reihen",
   "bufferBalanced": "Ausgewogen (ca. 8 s)",
   "bufferCustom": "Eigener Wert",
   "bufferFastZap": "Schnell umschalten (ca. 2 s)",

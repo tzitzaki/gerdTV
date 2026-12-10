@@ -272,6 +272,18 @@ class _ShellState extends State<Shell> {
     });
   }
 
+  /// Movies and Series: the group list instead of the rows (remembered per section; rows by default).
+  bool _groupsView(ItemKind kind) =>
+      widget.session.library?.setting(key: groupsViewSetting(kind)) == 'groups';
+
+  void _showGroups(ItemKind kind, bool groups) {
+    widget.session.library?.setSetting(
+      key: groupsViewSetting(kind),
+      value: groups ? 'groups' : 'rows',
+    );
+    setState(() {});
+  }
+
   void _showGuide(bool guide) {
     widget.session.library?.setSetting(
       key: tvViewSetting,
@@ -326,12 +338,45 @@ class _ShellState extends State<Shell> {
           ];
     final all = [
       if (_page == ShellPage.tv) _tvView(),
+      // The TV always shows rows: there is nothing to switch.
+      if (!_tv && sortKind != null && sortKind != ItemKind.live)
+        _rowsView(sortKind),
       ...lists,
       if (!_tv) RemoteButton(session: widget.session),
     ];
     return all.isEmpty
         ? null
         : Row(mainAxisSize: MainAxisSize.min, children: all);
+  }
+
+  /// Movies and Series: rows of posters or the list of groups.
+  Widget _rowsView(ItemKind kind) {
+    final l10n = AppLocalizations.of(context);
+    return SegmentedButton<bool>(
+      showSelectedIcon: false,
+      segments: [
+        ButtonSegment(
+          value: false,
+          tooltip: l10n.browseRows,
+          icon: Icon(
+            Icons.view_carousel_outlined,
+            key: const Key('browse.rows'),
+            semanticLabel: l10n.browseRows,
+          ),
+        ),
+        ButtonSegment(
+          value: true,
+          tooltip: l10n.browseGroups,
+          icon: Icon(
+            Icons.view_list,
+            key: const Key('browse.groups'),
+            semanticLabel: l10n.browseGroups,
+          ),
+        ),
+      ],
+      selected: {_groupsView(kind)},
+      onSelectionChanged: (v) => _showGroups(kind, v.single),
+    );
   }
 
   /// TV: the channel lists or the guide.
@@ -531,6 +576,7 @@ class _ShellState extends State<Shell> {
         session: s,
         kind: kind,
         entry: kind == ItemKind.live && _tv ? _entry : null,
+        rows: !_groupsView(kind),
       ),
       sortKind: kind,
     );

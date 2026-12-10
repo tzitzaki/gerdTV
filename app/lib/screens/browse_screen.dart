@@ -83,9 +83,14 @@ class BrowseScreen extends StatefulWidget {
     required this.session,
     required this.kind,
     this.entry,
+    this.rows = false,
   });
   final Session session;
   final ItemKind kind;
+
+  /// Movies and series as rows (title_rows.dart) instead of the group list: always on TV, elsewhere the section's
+  /// view toggle (shell.dart, [groupsViewSetting]).
+  final bool rows;
 
   /// The first group's focus (Favourites when there are any): where a remote enters the section (shell.dart).
   final FocusNode? entry;
@@ -93,6 +98,10 @@ class BrowseScreen extends StatefulWidget {
   @override
   State<BrowseScreen> createState() => _BrowseScreenState();
 }
+
+/// Profile setting per section (movies, series): "groups" shows the group list instead of the rows (the default on
+/// every form factor, owner decision A3).
+String groupsViewSetting(ItemKind kind) => 'groups_view_${kind.name}';
 
 /// The groups' order of [kind]'s section (provider order or by name), remembered per section.
 ListSort groupSort(Session session, ItemKind kind) =>
@@ -202,8 +211,8 @@ class _BrowseScreenState extends State<BrowseScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // TV: movies and series as rows of posters (title_rows.dart).
-    if (kind != ItemKind.live && TvScope.of(context)) {
+    // Movies and series as rows of posters (title_rows.dart): on TV always, elsewhere unless the toggle picked groups.
+    if (kind != ItemKind.live && (TvScope.of(context) || widget.rows)) {
       return TitleRows(session: session, kind: kind);
     }
     final l10n = AppLocalizations.of(context);

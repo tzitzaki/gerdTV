@@ -45,6 +45,8 @@
   "autoplayNextHint": "After an episode, with a countdown you can cancel.",
   "back": "Back",
   "browseEmpty": "Nothing here yet. The first update may still be running; check Settings.",
+  "browseGroups": "Groups",
+  "browseRows": "Rows",
   "bufferBalanced": "Balanced (about 8 s)",
   "bufferCustom": "Custom",
   "bufferFastZap": "Fast zap (about 2 s)",

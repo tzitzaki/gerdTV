@@ -8,7 +8,8 @@
 // in from the right on a TV and stays a bottom sheet elsewhere; the spot's cross-fade takes a quick back and forth. Before, the TV had the desktop's layout.
 // Extended: phones and desktop start on Home too, with its rows, Jump in (a hub everywhere: TV, the guide, Movies,
 // Series, Surprise me), My list and Recently added, but without the TV's focused name; the spotlight leads it
-// when there is a pick (its My list button and More info work);
+// when there is a pick (its My list button and More info work); Movies show rows there too, switched to the groups
+// and back by the section's toggle;
 // the guide's on-now rows show where they have something (tonight's only before 20:15), and load again after a sync.
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,11 +40,14 @@ ItemInfo _item(String key, ItemKind kind) => ItemInfo(
 class _Library extends Fake implements Library {
   final favs = <String>{'live:1', 'movie:1'};
 
-  @override
-  String? setting({required String key}) => null;
+  final settings = <String, String>{};
 
   @override
-  void setSetting({required String key, required String value}) {}
+  String? setting({required String key}) => settings[key];
+
+  @override
+  void setSetting({required String key, required String value}) =>
+      settings[key] = value;
 
   @override
   List<String> favouriteKeys() => favs.toList();
@@ -562,6 +566,28 @@ void main() {
       session.notifyListeners();
       await tester.pump();
       expect(lib.onNowCalls, greaterThan(calls));
+      // Movies open as rows here too (A3), without the TV's focused name; the toggle shows the groups instead and
+      // is remembered, and back to the rows.
+      await tester.pumpAndSettle();
+      // The menu's Movies (the rail on desktop, the bar on a phone): Home has scrolled its Jump in away.
+      await tester.tap(
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w is NavigationBar || w is NavigationRail,
+          ),
+          matching: find.text('Movies'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('rows.movie')), findsOneWidget);
+      expect(find.byType(SpotHeader), findsNothing);
+      await tester.tap(find.byKey(const Key('browse.groups')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('rows.movie')), findsNothing);
+      expect(lib.setting(key: groupsViewSetting(ItemKind.movie)), 'groups');
+      await tester.tap(find.byKey(const Key('browse.rows')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('rows.movie')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
