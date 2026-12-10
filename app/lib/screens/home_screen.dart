@@ -13,6 +13,7 @@
 // snap.error); the backdrop not following the focus means a tile without the _Spot wrapper.
 
 import 'dart:async';
+import 'dart:math' show min;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -794,9 +795,12 @@ class _SpotlightState extends State<Spotlight> {
           key: const Key('home.spotlight'),
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 16:9 across a phone; on wider screens capped, so the rows stay in sight.
+            // 16:9 across a phone; on wider or low screens (a TV is 540 high)
+            // capped at 40 % of the height, so Jump in and the rows stay in sight.
             SizedBox(
-              height: (width * 9 / 16).clamp(0, 360).toDouble(),
+              height: (width * 9 / 16)
+                  .clamp(0, min(360, MediaQuery.sizeOf(context).height * 0.4))
+                  .toDouble(),
               child: switch (widget.spot) {
                 null => backdrop(null),
                 final spot => ValueListenableBuilder(
