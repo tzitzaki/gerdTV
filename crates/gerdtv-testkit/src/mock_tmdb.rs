@@ -1,7 +1,11 @@
 //! A mock of the TMDB v3 API, enough for matching and enrichment tests:
 //!   /3/search/movie?query=&year=&language=   /3/search/tv?query=&first_air_date_year=
 //!   /3/movie/<id>?append_to_response=credits,videos,recommendations   /3/tv/<id>   /3/tv/<id>/season/<n>
-//! Recommendations (when asked for) are the catalogue's other entries of the same kind.
+//!   /3/person/<id>/combined_credits   /3/collection/<id>
+//! Recommendations (when asked for) are the catalogue's other entries of the same kind. Every title's credits name
+//! the director (person 900) and twelve actors (persons 500..512); person 500 ("Actor 0") is credited with the whole
+//! catalogue, person 900 with the films only; other people are unknown (404). The two "Die Reise nach München"
+//! films belong to collection 3001, listed newest first (the client sorts by date).
 //! The key is `testkey` (as `api_key=` or `Authorization: Bearer testkey`); others get TMDB's 401 body.
 //! `rate_limit(n)` makes the next n requests answer 429 with `Retry-After: 1`, as TMDB does when hammered.
 //! The catalogue is a small fixed table, written to exercise matching: umlauts, the same title in two years,
@@ -175,10 +179,17 @@ fn answer(req: &Request) -> (u16, Value) {
             let mut v = item(c);
             v["runtime"] = json!(97);
             v["genres"] = json!([{"id": 12, "name": "Abenteuer"}]);
-            v["credits"] = json!({"cast": (0..12).map(|i| json!({"name": format!("Actor {i}"), "character": format!("Role {i}"), "profile_path": format!("/a{i}.jpg")})).collect::<Vec<_>>()});
+            v["credits"] = json!({
+                "cast": (0..12).map(|i| json!({"id": 500 + i, "name": format!("Actor {i}"), "character": format!("Role {i}"), "profile_path": format!("/a{i}.jpg")})).collect::<Vec<_>>(),
+                "crew": [{"id": 900, "name": "Director X", "job": "Director", "department": "Directing"}],
+            });
             v["videos"] = json!({"results": [{"site": "YouTube", "type": "Trailer", "key": format!("yt{}", c.0)}]});
             if series {
                 v["number_of_seasons"] = json!(2);
+            }
+            if matches!(c.0, 1001 | 1002) {
+                v["belongs_to_collection"] =
+                    json!({"id": 3001, "name": "Die Reise nach München – Filmreihe"});
             }
             if req
                 .param("append_to_response")
@@ -192,6 +203,38 @@ fn answer(req: &Request) -> (u16, Value) {
                 v["recommendations"] = json!({"page": 1, "results": others});
             }
             (200, v)
+        }
+        ["person", id @ ("500" | "900"), "combined_credits"] => {
+            let credit = |c: &(u64, &str, &str, u32, bool)| {
+                let mut v = item(c);
+                v["media_type"] = json!(if c.4 { "tv" } else { "movie" });
+                v
+            };
+            let (cast, crew): (Vec<Value>, Vec<Value>) = if *id == "500" {
+                (CATALOGUE.iter().map(credit).collect(), vec![])
+            } else {
+                let films = CATALOGUE.iter().filter(|c| !c.4).map(|c| {
+                    let mut v = credit(c);
+                    v["job"] = json!("Director");
+                    v
+                });
+                (vec![], films.collect())
+            };
+            (
+                200,
+                json!({"id": id.parse::<u64>().unwrap_or(0), "cast": cast, "crew": crew}),
+            )
+        }
+        ["collection", "3001"] => {
+            let parts: Vec<Value> = [1001, 1002]
+                .iter()
+                .filter_map(|id| CATALOGUE.iter().find(|c| c.0 == *id))
+                .map(item)
+                .collect();
+            (
+                200,
+                json!({"id": 3001, "name": "Die Reise nach München – Filmreihe", "parts": parts}),
+            )
         }
         _ => (
             404,

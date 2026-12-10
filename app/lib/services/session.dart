@@ -126,20 +126,27 @@ class Session extends ChangeNotifier {
   /// Bumped after each sync so lists reload.
   int generation = 0;
 
-  /// Bumped when a favourite is added or removed: the stars and the Favourites group rebuild.
-  final favouritesChanged = ValueNotifier<int>(0);
-  Set<String> _favourites = const {};
-  Library? _favouritesOf;
+  /// The favourites: the stars and the Favourites group rebuild on [favouritesChanged].
+  final _favourites = UserListKeys(
+    read: (lib) => lib.favouriteKeys(),
+    write: (lib, key, on) => lib.setFavourite(key: key, favourite: on),
+  );
+  ValueNotifier<int> get favouritesChanged => _favourites.changed;
 
   /// The open profile's favourites (read once per profile, then kept here).
-  Set<String> get favourites {
-    final lib = library;
-    if (lib != null && !identical(lib, _favouritesOf)) {
-      _favouritesOf = lib;
-      _favourites = lib.favouriteKeys().toSet();
-    }
-    return _favourites;
-  }
+  Set<String> get favourites => _favourites.keys(library);
+
+  /// My list (movies and series to watch later): the pages' buttons, Home's row and the My list groups follow
+  /// [watchlistChanged].
+  final _watchlist = UserListKeys(
+    read: (lib) => lib.watchlistKeys(),
+    write: (lib, key, on) => lib.setWatchlist(key: key, listed: on),
+  );
+  ValueNotifier<int> get watchlistChanged => _watchlist.changed;
+  Set<String> get watchlist => _watchlist.keys(library);
+
+  /// A page's My list button, an item's menu: on or off My list.
+  void toggleWatchlist(ItemInfo item) => _watchlist.toggle(library, item.key);
 
   /// Bumped by [groupsChanged] only: an open group reloads its items (a sync leaves it as it is).
   final orderChanged = ValueNotifier<int>(0);
@@ -154,18 +161,7 @@ class Session extends ChangeNotifier {
   }
 
   /// The star, a long press or a long OK: in or out of the favourites.
-  void toggleFavourite(ItemInfo item) {
-    final lib = library;
-    if (lib == null) return;
-    final on = !favourites.contains(item.key);
-    lib.setFavourite(key: item.key, favourite: on);
-    // A light tick on phones, from every place that toggles one (rows, tiles, menus, pages); a no-op elsewhere.
-    HapticFeedback.selectionClick();
-    _favourites = on
-        ? {...favourites, item.key}
-        : ({...favourites}..remove(item.key));
-    favouritesChanged.value++;
-  }
+  void toggleFavourite(ItemInfo item) => _favourites.toggle(library, item.key);
 
   /// Bumped when an item is marked as watched or unmarked: the check marks rebuild.
   final watchedChanged = ValueNotifier<int>(0);
@@ -533,6 +529,17 @@ class Session extends ChangeNotifier {
     setAppSetting(dir: dir, key: settingSearchBottom, value: '$searchBottom');
   }
 
+  /// Trailers on a page or Home's spotlight start with sound (trailer.dart TrailerControls): off until the user
+  /// unmutes one, then on until they mute one again, as in the streaming apps. This device only, not synced: one
+  /// device may sit in a living room, another on a train. The trailers' mute button is its only switch.
+  final trailerSound = ValueNotifier(false);
+  static const settingTrailerSound = 'trailer_sound';
+
+  Future<void> setTrailerSound(bool on) async {
+    trailerSound.value = on;
+    setAppSetting(dir: await _dir(), key: settingTrailerSound, value: '$on');
+  }
+
   /// macOS: whether closing keeps gerdTV in the menu bar (Settings → Playback; app-wide).
   bool menuBar = true;
 
@@ -599,7 +606,7 @@ class Session extends ChangeNotifier {
   }
 
   /// Reads the app-wide look from app.json: the logo, the theme, the banner's translucency, the menu bar mode (and this
-  /// device's one-hand use, which doesn't travel). At
+  /// device's one-hand use and trailer sound, which don't travel). At
   /// the start, and again after a sync brought newer ones (they travel, core library.rs SYNCED_APP_SETTINGS).
   void _loadLook(String dir) {
     logo = parseAppLogo(appSetting(dir: dir, key: settingAppLogo));
@@ -618,6 +625,8 @@ class Session extends ChangeNotifier {
       leftHand: appSetting(dir: dir, key: settingLeftHand) == 'true',
       searchBottom: appSetting(dir: dir, key: settingSearchBottom) == 'true',
     );
+    trailerSound.value =
+        appSetting(dir: dir, key: settingTrailerSound) == 'true';
   }
 
   /// Opens the first profile whose secrets are readable; otherwise asks for setup.
@@ -1864,3 +1873,32 @@ bool get isApple => !kIsWeb && Platform.isIOS;
 /// True on desktop platforms (window-sized layouts, keyboard first).
 bool get isDesktop =>
     !kIsWeb && (Platform.isMacOS || Platform.isLinux || Platform.isWindows);
+
+/// A user list's keys (the favourites, My list; core db.rs UserList): read once per profile, then kept here, so
+/// stars and buttons don't ask the core per row. [changed] bumps on every toggle.
+class UserListKeys {
+  UserListKeys({required this.read, required this.write});
+  final List<String> Function(Library lib) read;
+  final void Function(Library lib, String key, bool on) write;
+  final changed = ValueNotifier<int>(0);
+  Set<String> _keys = const {};
+  Library? _of;
+
+  Set<String> keys(Library? lib) {
+    if (lib != null && !identical(lib, _of)) {
+      _of = lib;
+      _keys = read(lib).toSet();
+    }
+    return _keys;
+  }
+
+  void toggle(Library? lib, String key) {
+    if (lib == null) return;
+    final on = !keys(lib).contains(key);
+    write(lib, key, on);
+    // A light tick on phones, from every place that toggles one (rows, tiles, menus, pages); a no-op elsewhere.
+    HapticFeedback.selectionClick();
+    _keys = on ? {..._keys, key} : ({..._keys}..remove(key));
+    changed.value++;
+  }
+}

@@ -1558,7 +1558,7 @@ mod tests {
                 .map(|(p, h)| (p.title, h.key))
                 .collect()
         };
-        crate::db::set_favourite(&c, "live:3", true).unwrap();
+        crate::db::set_listed(&c, crate::db::UserList::Favourites, "live:3", true).unwrap();
         assert_eq!(
             on(None),
             [("Tagesschau & Wetter".to_string(), "live:3".to_string())]

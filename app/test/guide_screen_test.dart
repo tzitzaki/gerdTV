@@ -51,6 +51,15 @@ class _Library implements Library {
   List<String> favouriteKeys() => favs.toList();
 
   @override
+  List<String> watchlistKeys() => const [];
+
+  @override
+  Future<List<ItemInfo>> watchlist({
+    required List<ItemKind> kinds,
+    required String sort,
+  }) async => const [];
+
+  @override
   void setFavourite({required String key, required bool favourite}) =>
       favourite ? favs.add(key) : favs.remove(key);
 

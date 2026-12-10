@@ -1,5 +1,5 @@
 // Movies and Series on TV (owner decision, as on Netflix): rows instead of a list of groups. On top the focused title
-// big over a blurred picture of it (Home's SpotHeader and SpotBackdrop), then Continue watching, Favourites, Recently
+// big over a blurred picture of it (Home's SpotHeader and SpotBackdrop), then Continue watching, Favourites, My list, Recently
 // added (the provider's dates, across groups), and each
 // group as a row of its first posters ending in a "Show all" tile that opens the whole group (ItemsScreen). Group rows
 // load as they scroll into view. Up/Down move from row to row, Left/Right along one; OK opens, held OK or the menu key
@@ -49,11 +49,12 @@ class _TitleRowsState extends State<TitleRows> {
     final sort =
         lib.setting(key: sortSetting(kind, groups: false)) ??
         ListSort.provider.value;
-    // A sync, a favourite or a stream started or stopped changes the rows (Continue watching, Favourites).
+    // A sync, a favourite, My list or a stream started or stopped changes the rows (Continue watching, the lists).
     return ListenableBuilder(
       listenable: Listenable.merge([
         session,
         session.favouritesChanged,
+        session.watchlistChanged,
         session.nowPlaying,
       ]),
       builder: (context, _) => FutureBuilder(
@@ -63,8 +64,8 @@ class _TitleRowsState extends State<TitleRows> {
             kinds: sectionKinds(sectionOf(kind)),
             limit: TitleRows.perRow,
           ),
-          lib.favourites(kinds: sectionKinds(sectionOf(kind)), sort: sort),
           lib.recentlyAdded(kind: kind, limit: TitleRows.perRow),
+          for (final p in PinnedList.values) p.load(lib, kind, sort),
         ]),
         builder: (context, snap) {
           final data = snap.data;
@@ -75,9 +76,12 @@ class _TitleRowsState extends State<TitleRows> {
           }
           final groups = data[0] as List<CategoryInfo>;
           final resume = data[1] as List<ResumeItem>;
-          final favs = data[2] as List<ItemInfo>;
-          final added = data[3] as List<ItemInfo>;
-          if (groups.isEmpty && favs.isEmpty) {
+          final added = data[2] as List<ItemInfo>;
+          final lists = [
+            for (final (i, p) in PinnedList.values.indexed)
+              (p, data[3 + i] as List<ItemInfo>),
+          ];
+          if (groups.isEmpty && lists.every((l) => l.$2.isEmpty)) {
             return EmptyState(
               session.syncing ? l10n.syncing : l10n.browseEmpty,
             );
@@ -100,13 +104,15 @@ class _TitleRowsState extends State<TitleRows> {
                   ),
               ]),
             ],
-            if (favs.isNotEmpty) ...[
-              RowLabel(l10n.favourites),
-              spotRow(poster: true, [
-                for (final t in favs)
-                  spotCard(context, session, _spot, t, poster: true),
-              ]),
-            ],
+            // Favourites, then My list.
+            for (final (p, items) in lists)
+              if (items.isNotEmpty) ...[
+                RowLabel(p.label(l10n)),
+                spotRow(poster: true, [
+                  for (final t in items)
+                    spotCard(context, session, _spot, t, poster: true),
+                ]),
+              ],
             // Xtream Codes dates its titles; an M3U list has no such row.
             if (added.isNotEmpty) ...[
               RowLabel(l10n.sortAdded),
@@ -118,7 +124,9 @@ class _TitleRowsState extends State<TitleRows> {
           ];
           return Stack(
             children: [
-              Positioned.fill(child: SpotBackdrop(spot: _spot)),
+              Positioned.fill(
+                child: SpotBackdrop(spot: _spot, session: session),
+              ),
               ListView.builder(
                 key: Key('rows.${kind.name}'),
                 padding: const EdgeInsets.only(bottom: Tokens.space * 4),

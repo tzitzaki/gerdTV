@@ -211,6 +211,9 @@ const MIGRATIONS: &[&str] = &[
     // seconds can't merge by "newer wins", so userdata.rs leaves it out. Rows older than WATCH_DAYS go at an open.
     "CREATE TABLE watch_time (day INTEGER NOT NULL, key TEXT NOT NULL, secs INTEGER NOT NULL,
         PRIMARY KEY (day, key));",
+    // 13 → 14: My list, the movies and series the user wants to watch later (UserList::Watchlist). Shaped like
+    // favourites and travelling like them (userdata.rs), removals included.
+    "CREATE TABLE watchlist (key TEXT PRIMARY KEY, updated_at INTEGER NOT NULL);",
 ];
 const SCHEMA_VERSION: i64 = 1 + MIGRATIONS.len() as i64;
 
@@ -1436,21 +1439,42 @@ pub fn record_search(conn: &Connection, section: &str, query: &str) -> Result<()
     Ok(())
 }
 
-/// Marks (`on`) or unmarks an item as a favourite. User data by stable key with `updated_at`: a favourite the provider
-/// drops for a while comes back with the item.
-pub fn set_favourite(conn: &Connection, key: &str, on: bool) -> Result<()> {
+/// The user's own lists of items by stable key: the favourites (a star) and My list (to watch later). Same shape,
+/// same sync (userdata.rs), so one set of functions serves both; the table name is the list's only difference.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UserList {
+    Favourites,
+    Watchlist,
+}
+
+impl UserList {
+    /// Its table, which is also its name in `removed` (userdata.rs take_removal).
+    pub fn table(self) -> &'static str {
+        match self {
+            UserList::Favourites => "favourites",
+            UserList::Watchlist => "watchlist",
+        }
+    }
+}
+
+/// Puts (`on`) an item on a list or takes it off. User data by stable key with `updated_at`: an item the provider
+/// drops for a while comes back on the list with the item.
+pub fn set_listed(conn: &Connection, list: UserList, key: &str, on: bool) -> Result<()> {
+    let tbl = list.table();
     if on {
         conn.execute(
-            "INSERT INTO favourites (key, updated_at) VALUES (?1, ?2)
-             ON CONFLICT (key) DO UPDATE SET updated_at = ?2",
+            &format!(
+                "INSERT INTO {tbl} (key, updated_at) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET updated_at = ?2"
+            ),
             params![key, unix_now()],
         )?;
-        unmark_removed(conn, "favourites", key, "")?;
+        unmark_removed(conn, tbl, key, "")?;
     } else {
         remove_user_row(
             conn,
-            "DELETE FROM favourites WHERE key = ?1",
-            "favourites",
+            &format!("DELETE FROM {tbl} WHERE key = ?1"),
+            tbl,
             key,
             None,
         )?;
@@ -1458,15 +1482,16 @@ pub fn set_favourite(conn: &Connection, key: &str, on: bool) -> Result<()> {
     Ok(())
 }
 
-/// The favourites of `kinds` (empty = all) in the section's item order (provider order by default, so channel numbers
-/// stay in order; zapping follows the list), with their group's name; ones the catalogue doesn't have right now are
-/// left out.
-pub fn favourites(conn: &Connection, kinds: &[Kind], sort: Sort) -> Result<Vec<Hit>> {
+/// A list's items of `kinds` (empty = all) in the section's item order (provider order by default, so channel numbers
+/// stay in order; zapping follows the favourites), with their group's name; ones the catalogue doesn't have right now
+/// are left out.
+pub fn listed(conn: &Connection, list: UserList, kinds: &[Kind], sort: Sort) -> Result<Vec<Hit>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days, coalesce(c.name, '')
-         FROM favourites f JOIN items i ON i.key = f.key
+         FROM {} f JOIN items i ON i.key = f.key
          LEFT JOIN categories c ON c.kind = i.kind AND c.id = i.category
          WHERE (?1 >> i.kind) & 1 {} ORDER BY i.kind, {}",
+        list.table(),
         visible_and(conn, "i")?,
         sort.items_sql("i.")
     ))?;
@@ -1653,16 +1678,9 @@ pub fn surprise(conn: &Connection, kind: Kind) -> Result<Option<Hit>> {
     } else {
         "(abs(random()) % 1000) * (5 + coalesce(nullif(i.rating, 0), 5)) DESC"
     };
-    let unseen = "NOT EXISTS (SELECT 1 FROM watched w WHERE w.key = i.key AND w.watched = 1)
-                  AND NOT EXISTS (SELECT 1 FROM resume r WHERE r.key = i.key)";
     let filter = match kind {
         Kind::Live => String::new(),
-        Kind::Series => format!(
-            "AND NOT EXISTS (SELECT 1 FROM items e WHERE e.kind = 2 AND e.category = i.key AND
-               (e.key IN (SELECT key FROM watched WHERE watched = 1) OR e.key IN (SELECT key FROM resume)))
-             AND {unseen}"
-        ),
-        Kind::Movie | Kind::Episode => format!("AND {unseen}"),
+        _ => format!("AND {}", unseen_sql(kind)),
     };
     conn.prepare(&format!(
         "SELECT {HIT_COLS} FROM items i WHERE i.kind = ?1 {filter} {} ORDER BY {order} LIMIT 1",
@@ -1670,6 +1688,44 @@ pub fn surprise(conn: &Connection, kind: Kind) -> Result<Option<Hit>> {
     ))?
     .query_row([kind as i64], hit)
     .optional()
+}
+
+/// SQL: the movie or series `i` (of `kind`) wasn't watched or started; a series none of whose known episodes was
+/// (only episodes of series opened before are known). Surprise me and Home's spotlight.
+fn unseen_sql(kind: Kind) -> String {
+    let unseen = "NOT EXISTS (SELECT 1 FROM watched w WHERE w.key = i.key AND w.watched = 1)
+                  AND NOT EXISTS (SELECT 1 FROM resume r WHERE r.key = i.key)";
+    match kind {
+        Kind::Series => format!(
+            "NOT EXISTS (SELECT 1 FROM items e WHERE e.kind = 2 AND e.category = i.key AND
+               (e.key IN (SELECT key FROM watched WHERE watched = 1) OR e.key IN (SELECT key FROM resume)))
+             AND {unseen}"
+        ),
+        _ => unseen.to_string(),
+    }
+}
+
+/// Home's spotlight for the local `day` (days since 1970-01-01 of the local date, from the app): among the 40 newest
+/// movies and series (the provider's order without dates), the five best rated the user hasn't watched or started,
+/// one of them per day in turn. The same all day, so the banner doesn't change at every visit. None when nothing is
+/// left (hidden groups left out).
+pub fn spotlight(conn: &Connection, day: i64) -> Result<Option<Hit>> {
+    let mut st = conn.prepare(&format!(
+        "SELECT {HIT_COLS} FROM (SELECT * FROM items i WHERE i.kind IN (1, 3) {}
+            ORDER BY i.added IS NULL, i.added DESC, i.position LIMIT 40) i
+         WHERE (i.kind = 1 AND {}) OR (i.kind = 3 AND {})
+         ORDER BY coalesce(i.rating, 0) DESC, i.position LIMIT 5",
+        // Hidden groups leave before the 40 are counted, so a hidden new group can't empty the banner.
+        visible_and(conn, "i")?,
+        unseen_sql(Kind::Movie),
+        unseen_sql(Kind::Series),
+    ))?;
+    let mut picks: Vec<Hit> = st.query_map([], hit)?.collect::<Result<_>>()?;
+    if picks.is_empty() {
+        return Ok(None);
+    }
+    let i = day.rem_euclid(picks.len() as i64) as usize;
+    Ok(Some(picks.swap_remove(i)))
 }
 
 /// How many days of watch time are kept: "Your week" shows 7, the rest is room for a longer view later.
@@ -1725,9 +1781,9 @@ pub fn recently_added(conn: &Connection, kind: Kind, limit: usize) -> Result<Vec
     rows.collect()
 }
 
-/// Every favourite's key (the lists' stars).
-pub fn favourite_keys(conn: &Connection) -> Result<Vec<String>> {
-    let mut st = conn.prepare_cached("SELECT key FROM favourites")?;
+/// Every key on a list (the stars, the pages' My list buttons).
+pub fn listed_keys(conn: &Connection, list: UserList) -> Result<Vec<String>> {
+    let mut st = conn.prepare_cached(&format!("SELECT key FROM {}", list.table()))?;
     let rows = st.query_map([], |r| r.get(0))?;
     rows.collect()
 }
@@ -2099,14 +2155,14 @@ http://h.example.invalid/live/alice/s3cret/404.ts
             ["beta", "Alpha"],
             "items-only orders keep provider order"
         );
-        set_favourite(&c, "movie:0", true).unwrap();
-        set_favourite(&c, "movie:3", true).unwrap();
+        set_listed(&c, UserList::Favourites, "movie:0", true).unwrap();
+        set_listed(&c, UserList::Favourites, "movie:3", true).unwrap();
         assert_eq!(
-            names(&favourites(&c, &[Kind::Movie], Sort::NameAsc).unwrap()),
+            names(&listed(&c, UserList::Favourites, &[Kind::Movie], Sort::NameAsc).unwrap()),
             [cb, z]
         );
         assert_eq!(
-            names(&favourites(&c, &[Kind::Movie], Sort::Provider).unwrap()),
+            names(&listed(&c, UserList::Favourites, &[Kind::Movie], Sort::Provider).unwrap()),
             [z, cb]
         );
         for (raw, sort) in [
@@ -2120,35 +2176,42 @@ http://h.example.invalid/live/alice/s3cret/404.ts
     }
 
     #[test]
-    fn favourites_survive_a_resync_and_list_in_provider_order() {
-        let mut c = db();
-        set_favourite(&c, "live:102", true).unwrap();
-        set_favourite(&c, "live:101", true).unwrap();
-        set_favourite(&c, "movie:201", true).unwrap();
-        assert_eq!(
-            names(&favourites(&c, &[Kind::Live], Sort::Provider).unwrap()),
-            ["DE | ARD Sportschau HD", "BR München FHD"]
-        );
-        assert_eq!(
-            favourites(&c, &[Kind::Live], Sort::Provider).unwrap()[0].group,
-            "DE | Vollprogramm"
-        );
-        // The provider drops a channel for one sync: it is not listed, but comes back with it.
-        let without = PLAYLIST.replace("#EXTINF:-1 tvg-chno=\"7\" group-title=\"DE | Regional\",BR München FHD\nhttp://h.example.invalid/live/alice/s3cret/102.ts\n", "");
-        import_m3u(&mut c, without.as_bytes(), &["alice", "s3cret"]).unwrap();
-        assert_eq!(
-            favourites(&c, &[Kind::Live], Sort::Provider).unwrap().len(),
-            1
-        );
-        import_m3u(&mut c, PLAYLIST.as_bytes(), &["alice", "s3cret"]).unwrap();
-        assert_eq!(
-            favourites(&c, &[Kind::Live], Sort::Provider).unwrap().len(),
-            2
-        );
-        set_favourite(&c, "live:101", false).unwrap();
-        let mut keys = favourite_keys(&c).unwrap();
-        keys.sort();
-        assert_eq!(keys, ["live:102", "movie:201"]);
+    fn user_lists_survive_a_resync_and_list_in_provider_order() {
+        // The favourites and My list share their functions (UserList): one table of checks for both.
+        for list in [UserList::Favourites, UserList::Watchlist] {
+            let mut c = db();
+            set_listed(&c, list, "live:102", true).unwrap();
+            set_listed(&c, list, "live:101", true).unwrap();
+            set_listed(&c, list, "movie:201", true).unwrap();
+            assert_eq!(
+                names(&listed(&c, list, &[Kind::Live], Sort::Provider).unwrap()),
+                ["DE | ARD Sportschau HD", "BR München FHD"]
+            );
+            assert_eq!(
+                listed(&c, list, &[Kind::Live], Sort::Provider).unwrap()[0].group,
+                "DE | Vollprogramm"
+            );
+            // The provider drops a channel for one sync: it is not listed, but comes back with it.
+            let without = PLAYLIST.replace("#EXTINF:-1 tvg-chno=\"7\" group-title=\"DE | Regional\",BR München FHD\nhttp://h.example.invalid/live/alice/s3cret/102.ts\n", "");
+            import_m3u(&mut c, without.as_bytes(), &["alice", "s3cret"]).unwrap();
+            assert_eq!(
+                listed(&c, list, &[Kind::Live], Sort::Provider)
+                    .unwrap()
+                    .len(),
+                1
+            );
+            import_m3u(&mut c, PLAYLIST.as_bytes(), &["alice", "s3cret"]).unwrap();
+            assert_eq!(
+                listed(&c, list, &[Kind::Live], Sort::Provider)
+                    .unwrap()
+                    .len(),
+                2
+            );
+            set_listed(&c, list, "live:101", false).unwrap();
+            let mut keys = listed_keys(&c, list).unwrap();
+            keys.sort();
+            assert_eq!(keys, ["live:102", "movie:201"], "{list:?}");
+        }
     }
 
     #[test]
@@ -2231,7 +2294,7 @@ http://h.example.invalid/live/alice/s3cret/404.ts
             ..Default::default()
         };
         Sync::add_items(&mut c, Kind::Episode, &[ep]).unwrap();
-        set_favourite(&c, "live:102", true).unwrap();
+        set_listed(&c, UserList::Favourites, "live:102", true).unwrap();
         assert_eq!(search(&c, "maus", &[], None, 10, 0).unwrap().len(), 2);
         for key in ["live:101", "live:102", "movie:201"] {
             touch_recent(&c, key).unwrap();
@@ -2246,8 +2309,17 @@ http://h.example.invalid/live/alice/s3cret/404.ts
         assert_eq!(surprise(&c, Kind::Live).as_deref(), Some("live:102"));
         assert_eq!(surprise(&c, Kind::Movie).as_deref(), Some("movie:201"));
         assert_eq!(surprise(&c, Kind::Series).as_deref(), Some("series:9"));
+        // Home's spotlight: the same unseen titles, one per day in turn.
+        let spot = |day| spotlight(&c, day).unwrap().map(|h| h.key);
+        let days: std::collections::BTreeSet<_> = (0..4).map(spot).collect();
+        assert_eq!(
+            days,
+            [Some("movie:201".to_string()), Some("series:9".to_string())].into()
+        );
+        assert_eq!(spot(7), spot(7), "the same all day");
         set_watched(&c, "movie:201", true).unwrap();
         set_watched(&c, "episode:91", true).unwrap();
+        assert_eq!(spot(0), None, "nothing unseen left");
         assert_eq!(surprise(&c, Kind::Movie), None);
         assert_eq!(surprise(&c, Kind::Series), None, "its episode was watched");
         set_group_hidden(&c, Kind::Live, "DE | Regional", true).unwrap();
@@ -2267,7 +2339,11 @@ http://h.example.invalid/live/alice/s3cret/404.ts
             "the series and its episode"
         );
         assert!(search_counts(&c, "maus").unwrap().is_empty());
-        assert!(favourites(&c, &[], Sort::Provider).unwrap().is_empty());
+        assert!(
+            listed(&c, UserList::Favourites, &[], Sort::Provider)
+                .unwrap()
+                .is_empty()
+        );
         assert!(search_groups(&c, "regional", &[], 5).unwrap().is_empty());
         set_group_hidden(&c, Kind::Live, "DE | Regional", false).unwrap();
         assert_eq!(

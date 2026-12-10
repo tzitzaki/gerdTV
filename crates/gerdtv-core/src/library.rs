@@ -10,7 +10,7 @@
 //! log for "list came back empty"; a profile missing from the list: profiles.json is rewritten atomically
 //! (write to .tmp, rename), so a crash mid-save leaves the previous file.
 
-use crate::db::{self, Hit, ImportStats, Kind, Sort};
+use crate::db::{self, Hit, ImportStats, Kind, Sort, UserList};
 use crate::epg;
 use crate::groups;
 use crate::tmdb;
@@ -93,6 +93,8 @@ pub enum LibraryError {
     Secrets(usize),
     #[error(transparent)]
     Free(#[from] crate::free::FreeError),
+    #[error(transparent)]
+    Tmdb(#[from] tmdb::TmdbError),
 }
 
 pub type Result<T> = std::result::Result<T, LibraryError>;
@@ -927,12 +929,13 @@ impl Library {
         Ok(db::record_search(&self.conn.lock(), section, query)?)
     }
 
-    pub fn set_favourite(&self, key: &str, on: bool) -> Result<()> {
-        Ok(db::set_favourite(&self.conn.lock(), key, on)?)
+    /// The favourites and My list (db::UserList).
+    pub fn set_listed(&self, list: UserList, key: &str, on: bool) -> Result<()> {
+        Ok(db::set_listed(&self.conn.lock(), list, key, on)?)
     }
 
-    pub fn favourites(&self, kinds: &[Kind], sort: Sort) -> Result<Vec<Hit>> {
-        Ok(db::favourites(&self.conn.lock(), kinds, sort)?)
+    pub fn listed(&self, list: UserList, kinds: &[Kind], sort: Sort) -> Result<Vec<Hit>> {
+        Ok(db::listed(&self.conn.lock(), list, kinds, sort)?)
     }
 
     /// Simkl's watched marks and paused positions since the last import (watch_import.rs), at most every 30 minutes
@@ -1192,8 +1195,8 @@ impl Library {
         Ok(db::watch_week(&self.conn.lock(), today, top)?)
     }
 
-    pub fn favourite_keys(&self) -> Result<Vec<String>> {
-        Ok(db::favourite_keys(&self.conn.lock())?)
+    pub fn listed_keys(&self, list: UserList) -> Result<Vec<String>> {
+        Ok(db::listed_keys(&self.conn.lock(), list)?)
     }
 
     pub fn recent_searches(&self, section: &str, limit: usize) -> Result<Vec<String>> {
@@ -1333,19 +1336,40 @@ impl Library {
         let Some(v) = data.and_then(|d| serde_json::from_str(&d).ok()) else {
             return Ok(Vec::new());
         };
-        let mut out: Vec<Hit> = Vec::new();
-        for (title, original, year) in tmdb::recommendations(&v) {
-            if out.len() >= limit {
-                break;
-            }
-            if let Some(h) = db::find_title(&conn, item.kind, &[&title, &original], year)?
-                && h.key != key
-                && !out.iter().any(|o| o.key == h.key)
-            {
-                out.push(h);
-            }
-        }
-        Ok(out)
+        let refs = tmdb::recommendations(&v, item.kind == Kind::Series);
+        Ok(in_catalogue(&conn, refs, key, limit)?)
+    }
+
+    /// The collection a movie belongs to (TMDB's `belongs_to_collection` in the answer `details` cached): its name
+    /// and its other films that the catalogue has, in release order. None without a cached answer or a collection,
+    /// or when the catalogue has no other part.
+    pub async fn collection(
+        &self,
+        key: &str,
+        tmdb: &tmdb::Tmdb,
+    ) -> Result<Option<(String, Vec<Hit>)>> {
+        let data: Option<String> = self
+            .conn
+            .lock()
+            .query_row("SELECT data FROM tmdb WHERE key = ?1", [key], |r| r.get(0))
+            .optional()?;
+        let Some((id, name)) = data
+            .and_then(|d| serde_json::from_str(&d).ok())
+            .and_then(|v| tmdb::collection_of(&v))
+        else {
+            return Ok(None);
+        };
+        let v = tmdb.collection(&self.conn, id).await?;
+        let parts = in_catalogue(&self.conn.lock(), tmdb::collection_parts(&v), key, 40)?;
+        Ok((!parts.is_empty()).then_some((name, parts)))
+    }
+
+    /// A person's page (a name on a movie's or series' page): their films and series that the catalogue has, newest
+    /// first, at most `limit`. Asks TMDB once per 30 days per person (tmdb::Tmdb::person).
+    pub async fn person(&self, id: u64, tmdb: &tmdb::Tmdb, limit: usize) -> Result<Vec<Hit>> {
+        let v = tmdb.person(&self.conn, id).await?;
+        let refs = tmdb::person_titles(&v);
+        Ok(in_catalogue(&self.conn.lock(), refs, "", limit)?)
     }
 
     /// The URL to play an item (live: `.ts` by default, `m3u8` when the watchdog asks; VOD: its container).
@@ -1800,6 +1824,11 @@ impl Library {
         Ok(db::surprise(&self.conn.lock(), kind)?)
     }
 
+    /// Home's spotlight for the local `day` (db::spotlight).
+    pub fn spotlight(&self, day: i64) -> Result<Option<db::Hit>> {
+        Ok(db::spotlight(&self.conn.lock(), day)?)
+    }
+
     pub fn guide_window(
         &self,
         keys: &[String],
@@ -2029,6 +2058,31 @@ impl Library {
     }
 }
 
+/// The catalogue's items for titles TMDB named (recommendations, a person's credits), in their order, each once and
+/// never `skip` (the page's own item), at most `limit`; matched by cleaned title and year (db::find_title), hidden
+/// groups left out.
+fn in_catalogue(
+    conn: &rusqlite::Connection,
+    refs: Vec<tmdb::TitleRef>,
+    skip: &str,
+    limit: usize,
+) -> rusqlite::Result<Vec<Hit>> {
+    let mut out: Vec<Hit> = Vec::new();
+    for r in refs {
+        if out.len() >= limit {
+            break;
+        }
+        let kind = if r.series { Kind::Series } else { Kind::Movie };
+        if let Some(h) = db::find_title(conn, kind, &[&r.title, &r.original], r.year)?
+            && h.key != skip
+            && !out.iter().any(|o| o.key == h.key)
+        {
+            out.push(h);
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2196,6 +2250,44 @@ mod tests {
             ["DE - Die Reise nach München (2019) 4K", "Größe und Straße"]
         );
         assert_eq!(lib.similar(&me, 1).unwrap().len(), 1);
+        // A person's page and a collection match their titles the same way (in_catalogue), the page's item included.
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let names: Vec<String> = rt.block_on(async {
+            let mock = gerdtv_testkit::mock_tmdb::MockTmdb::start().await;
+            let t = tmdb::Tmdb::new(&mock.base(), gerdtv_testkit::mock_tmdb::KEY);
+            let hits = lib.person(500, &t, 40).await.unwrap();
+            assert_eq!(lib.person(500, &t, 1).await.unwrap().len(), 1);
+            // A collection: its other films that the catalogue has, oldest first; none for a movie without one.
+            let reise = key("DE - Die Reise nach München (2019) 4K");
+            lib.conn
+                .lock()
+                .execute(
+                    "INSERT INTO tmdb (key, data, fetched_at) VALUES (?1, ?2, 0)",
+                    params![
+                        reise,
+                        r#"{"id":1001,"belongs_to_collection":{"id":3001,"name":"Reihe"}}"#
+                    ],
+                )
+                .unwrap();
+            let (name, parts) = lib.collection(&reise, &t).await.unwrap().unwrap();
+            assert_eq!(name, "Reihe");
+            let parts: Vec<String> = parts.into_iter().map(|h| h.name).collect();
+            assert_eq!(parts, ["Die Reise nach München (1972)"]);
+            assert!(lib.collection(&me, &t).await.unwrap().is_none());
+            hits.into_iter().map(|h| h.name).collect()
+        });
+        assert_eq!(
+            names,
+            [
+                "DE - Die Reise nach München (2019) 4K",
+                "Planet Wissen (2011)",
+                "Größe und Straße",
+                "Die Reise nach München (1972)"
+            ]
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -2267,13 +2359,14 @@ mod tests {
                 vec!["x".into(), "y".into()]
             };
             let lib = Library::open(&dir, id, opened_with).unwrap();
-            lib.set_favourite(fav, true).unwrap();
+            lib.set_listed(UserList::Favourites, fav, true).unwrap();
         }
         {
-            // pa as version 11 left it: no `removed` table yet (12 adds it), nor `watch_time` (13).
+            // pa as version 11 left it: no `removed` table yet (12 adds it), nor `watch_time` (13) or `watchlist` (14).
             let c = rusqlite::Connection::open(dir.join("profiles/pa.db")).unwrap();
             c.execute_batch(
-                "DROP TABLE removed; DROP TABLE watch_time; UPDATE meta SET value = '11' WHERE key = 'schema'",
+                "DROP TABLE removed; DROP TABLE watch_time; DROP TABLE watchlist;
+                 UPDATE meta SET value = '11' WHERE key = 'schema'",
             )
             .unwrap();
         }

@@ -195,6 +195,18 @@ List<MenuEntry> itemMenu(
         label: l10n.playOn,
         run: () => playOn(context, session, item),
       ),
+    // My list (Session.watchlist): to watch later, synced like the favourites.
+    if (item.kind == ItemKind.movie || item.kind == ItemKind.series)
+      (
+        key: 'watchlist',
+        icon: session.watchlist.contains(item.key)
+            ? Icons.bookmark_remove_outlined
+            : Icons.bookmark_add_outlined,
+        label: session.watchlist.contains(item.key)
+            ? l10n.watchlistRemove
+            : l10n.watchlistAdd,
+        run: () => session.toggleWatchlist(item),
+      ),
     (
       key: 'addToGroup',
       icon: Icons.playlist_add,

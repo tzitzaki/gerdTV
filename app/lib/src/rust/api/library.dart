@@ -12,7 +12,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'playback.dart';
 import 'tracking.dart';
 
-// These functions are ignored because they are not marked as `pub`: `err`, `from_core`, `refs`, `search_for_subtitles`, `to_core`
+// These functions are ignored because they are not marked as `pub`: `err`, `from_core`, `listed`, `refs`, `search_for_subtitles`, `to_core`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`
 
 Future<List<ProfileInfo>> listProfiles({required String dir}) =>
@@ -118,6 +118,12 @@ abstract class Library implements RustOpaqueInterface {
   /// Notes recordings that ended by themselves; how many still run.
   int checkRecordings();
 
+  /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
+  Future<CollectionInfo?> collection({
+    required String key,
+    required String tmdbKey,
+  });
+
   /// The continue-watching row of a section: started, unfinished items, last watched first.
   Future<List<ResumeItem>> continueWatching({
     required List<ItemKind> kinds,
@@ -221,6 +227,13 @@ abstract class Library implements RustOpaqueInterface {
     profileId: profileId,
     secrets: secrets,
   );
+
+  /// A person's page: their films and series that the catalogue has, newest first (TMDB's credits, cached 30
+  /// days; needs the user's TMDB key).
+  Future<List<ItemInfo>> person({
+    required PlatformInt64 id,
+    required String tmdbKey,
+  });
 
   bool preferHls({required String key});
 
@@ -367,6 +380,9 @@ abstract class Library implements RustOpaqueInterface {
   /// Marks a movie or episode as watched or not.
   void setWatched({required String key, required bool watched});
 
+  /// Puts a movie or series on My list or takes it off (a page's My list button, an item's menu).
+  void setWatchlist({required String key, required bool listed});
+
   /// A profile setting (None = never set). Keys: "buffer_preset", "adaptive_buffer", "timeshift_secs".
   String? setting({required String key});
 
@@ -381,6 +397,10 @@ abstract class Library implements RustOpaqueInterface {
     required String token,
     required bool force,
   });
+
+  /// Home's spotlight for the local `day` (days since 1970-01-01 of the local date): an unwatched, well-rated new
+  /// movie or series, the same all day.
+  Future<ItemInfo?> spotlight({required PlatformInt64 day});
 
   /// Apple platforms, live channels: reads the channel's TS into a local HLS for AVPlayer (gerdtv_core::hls) with
   /// `window_secs` of timeshift, at most `max_bytes` on disk under `cache_dir`; returns once the playlist has its
@@ -447,6 +467,15 @@ abstract class Library implements RustOpaqueInterface {
 
   /// Every watched movie's and episode's key, for the lists' check marks.
   List<String> watchedKeys();
+
+  /// My list's items of `kinds` in the section's item `sort` (Home's row, the sections' My list group).
+  Future<List<ItemInfo>> watchlist({
+    required List<ItemKind> kinds,
+    required String sort,
+  });
+
+  /// Every key on My list (the pages' My list buttons, the items' menus).
+  List<String> watchlistKeys();
 }
 
 class CategoryInfo {
@@ -490,6 +519,25 @@ class ChannelRef {
           runtimeType == other.runtimeType &&
           id == other.id &&
           name == other.name;
+}
+
+/// A movie's collection (TMDB): its name and its other films that the catalogue has, oldest first.
+class CollectionInfo {
+  final String name;
+  final List<ItemInfo> items;
+
+  const CollectionInfo({required this.name, required this.items});
+
+  @override
+  int get hashCode => name.hashCode ^ items.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CollectionInfo &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          items == other.items;
 }
 
 /// A profile folded into another of the same account ([fold_duplicates]).
@@ -701,6 +749,9 @@ class ItemDetails {
   /// The trailer's YouTube video id, "" when there is none.
   final String trailer;
 
+  /// Directors and leading cast with TMDB ids (their pages: LibraryApi::person); empty without TMDB.
+  final List<PersonInfo> people;
+
   const ItemDetails({
     required this.plot,
     required this.genre,
@@ -711,6 +762,7 @@ class ItemDetails {
     this.rating,
     required this.backdrop,
     required this.trailer,
+    required this.people,
   });
 
   @override
@@ -723,7 +775,8 @@ class ItemDetails {
       durationSecs.hashCode ^
       rating.hashCode ^
       backdrop.hashCode ^
-      trailer.hashCode;
+      trailer.hashCode ^
+      people.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -738,7 +791,8 @@ class ItemDetails {
           durationSecs == other.durationSecs &&
           rating == other.rating &&
           backdrop == other.backdrop &&
-          trailer == other.trailer;
+          trailer == other.trailer &&
+          people == other.people;
 }
 
 class ItemInfo {
@@ -873,6 +927,27 @@ class OnNow {
           runtimeType == other.runtimeType &&
           programme == other.programme &&
           channel == other.channel;
+}
+
+/// Someone on a page: TMDB's person id, the name, and the role (the job for directors, else the character).
+class PersonInfo {
+  final PlatformInt64 id;
+  final String name;
+  final String role;
+
+  const PersonInfo({required this.id, required this.name, required this.role});
+
+  @override
+  int get hashCode => id.hashCode ^ name.hashCode ^ role.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PersonInfo &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          role == other.role;
 }
 
 /// A profile's non-secret settings (secrets stay in the app's secure storage).
