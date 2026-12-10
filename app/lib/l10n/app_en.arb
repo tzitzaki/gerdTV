@@ -355,6 +355,7 @@
     "description": "Home row: films running now on the channels (from the guide)."
   },
   "homeJumpIn": "Jump in",
+  "homeMissed": "Missed it?",
   "homeMorning": "Good morning",
   "homeNewEpisodes": "New episodes",
   "homeNight": "Good night",

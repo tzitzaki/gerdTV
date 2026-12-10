@@ -1646,6 +1646,20 @@ impl Library {
             .collect())
     }
 
+    /// "Missed it?": films of the last 7 days on channels whose archive still plays them, newest first.
+    pub fn missed(&self, limit: u32) -> Result<Vec<OnNow>, String> {
+        Ok(self
+            .0
+            .missed(limit as usize)
+            .map_err(err)?
+            .into_iter()
+            .map(|(p, h)| OnNow {
+                programme: p.into(),
+                channel: h.into(),
+            })
+            .collect())
+    }
+
     /// "More like this": TMDB's recommendations for a movie or series that the catalogue has (at most 12), from the
     /// answer `details` cached; empty before that or without a TMDB key.
     pub fn similar(&self, key: String) -> Result<Vec<ItemInfo>, String> {

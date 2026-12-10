@@ -832,12 +832,53 @@ fn delete_programmes(conn: &Connection, filter: &str, param: &str) -> rusqlite::
 
 /// Removes programmes that ended before the window (call after imports and once a day).
 pub fn prune(conn: &Connection, now: i64, days_back: i64) -> Result<usize> {
-    let before = now - days_back * 86_400;
+    // Channels with catch-up keep MISSED_DAYS: their archive still plays those programmes ("Missed it?", [missed]).
+    let gone = "stop < ?1 AND (stop < ?2 OR channel NOT IN
+        (SELECT e.channel FROM item_epg e JOIN items i ON i.key = e.item_key WHERE i.archive_days > 0))";
+    let at = [now - days_back * 86_400, now - MISSED_DAYS * 86_400];
     conn.execute(
-        "DELETE FROM programmes_fts WHERE rowid IN (SELECT id FROM programmes WHERE stop < ?1)",
-        [before],
+        &format!(
+            "DELETE FROM programmes_fts WHERE rowid IN (SELECT id FROM programmes WHERE {gone})"
+        ),
+        at,
     )?;
-    conn.execute("DELETE FROM programmes WHERE stop < ?1", [before])
+    conn.execute(&format!("DELETE FROM programmes WHERE {gone}"), at)
+}
+
+/// How many days back "Missed it?" looks, and so how long channels with catch-up keep their past programmes.
+pub const MISSED_DAYS: i64 = 7;
+
+/// "Missed it?" (Home): films that ended within the last [MISSED_DAYS] days on live channels whose archive still
+/// reaches their start (hidden groups left out), the newest first, one per title (repeats and HD/SD twins show
+/// once), at most `limit`. Debugging an empty row: no channel has catch-up (`items.archive_days`), or its guide has
+/// no categories (genre_of).
+pub fn missed(
+    conn: &Connection,
+    now: i64,
+    limit: usize,
+) -> Result<Vec<(Programme, crate::db::Hit)>> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {COLS}, {} FROM items i JOIN item_epg e ON e.item_key = i.key
+         JOIN programmes p ON p.channel = e.channel AND p.stop <= ?1 AND p.stop > ?1 - ?2
+         WHERE i.kind = 0 AND i.archive_days > 0 AND p.start >= ?1 - i.archive_days * 86400 {}
+         ORDER BY p.stop DESC, i.position",
+        crate::db::HIT_COLS,
+        crate::db::visible_and(conn, "i")?
+    ))?;
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    let mut rows = st.query(params![now, MISSED_DAYS * 86_400])?;
+    while let Some(r) = rows.next()? {
+        let p = row(r)?;
+        if genre_of(&p.category) != Some(Genre::Film) || !seen.insert(p.title.to_lowercase()) {
+            continue;
+        }
+        out.push((p, crate::db::hit_at(r, COLS_LEN)?));
+        if out.len() == limit {
+            break;
+        }
+    }
+    Ok(out)
 }
 
 /// Rebuilds which guide channel each live item shows, in this order: the manual mapping; the item's guide id, exactly

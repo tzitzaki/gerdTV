@@ -240,6 +240,9 @@ abstract class Library implements RustOpaqueInterface {
   /// The channels mapped by hand, with their guide channel's name.
   Future<List<MappedChannel>> mappedChannels();
 
+  /// "Missed it?": films of the last 7 days on channels whose archive still plays them, newest first.
+  Future<List<OnNow>> missed({required int limit});
+
   /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
   /// Home's "New episodes": per followed series the next episode, when the provider added it after the last one
   /// was watched.

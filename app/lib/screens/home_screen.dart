@@ -77,6 +77,7 @@ typedef _Rows = ({
   List<OnNow> films,
   List<OnNow> sport,
   List<OnNow> tonight,
+  List<OnNow> missed,
   List<ItemInfo> added,
   List<ItemInfo> newEpisodes,
 });
@@ -199,6 +200,7 @@ class _HomeScreenState extends State<HomeScreen> {
         kinds: const [ItemKind.movie, ItemKind.series],
         sort: ListSort.provider.value,
       ),
+      lib.missed(limit: 20),
     ]);
     final channels = results[1] as List<ItemInfo>;
     final recent = results[2] as List<ItemInfo>;
@@ -218,6 +220,7 @@ class _HomeScreenState extends State<HomeScreen> {
       films: results[4] as List<OnNow>,
       sport: results[5] as List<OnNow>,
       tonight: results[6] as List<OnNow>,
+      missed: results[10] as List<OnNow>,
       added: [...results[7] as List<ItemInfo>, ...results[8] as List<ItemInfo>],
       newEpisodes: lib.newEpisodes(limit: 20),
     );
@@ -394,11 +397,14 @@ class _HomeScreenState extends State<HomeScreen> {
               ]),
             ]);
           }
-          // Films and sport play at a tap; tonight's tiles open the programme (a reminder or a recording from there).
+          // Films and sport play at a tap; tonight's and missed tiles open the programme (a reminder, a recording or the
+          // archive from there).
           for (final (label, list, key, later) in [
             (l10n.homeFilmsOnNow, rows.films, 'home.films', false),
             (l10n.homeSportOnNow, rows.sport, 'home.sport', false),
             (l10n.homeTonight, rows.tonight, 'home.tonight', true),
+            // Films of the last week the channels' archive still plays: the sheet's Watch plays from there.
+            (l10n.homeMissed, rows.missed, 'home.missed', true),
           ]) {
             if (list.isEmpty) continue;
             final channels = [for (final o in list) o.channel];
@@ -498,6 +504,7 @@ class _HomeScreenState extends State<HomeScreen> {
               rows.films.isEmpty &&
               rows.sport.isEmpty &&
               rows.tonight.isEmpty &&
+              rows.missed.isEmpty &&
               rows.titles.isEmpty) {
             children.add(
               Padding(

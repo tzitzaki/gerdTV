@@ -251,6 +251,12 @@ class _Library extends Fake implements Library {
     ];
   }
 
+  /// Missed it?: a film of yesterday that the archive plays (only once a test asks: the row would push the TV's
+  /// first rows down).
+  List<OnNow> missedFilms = const [];
+  @override
+  Future<List<OnNow>> missed({required int limit}) async => missedFilms;
+
   /// A search finds one movie (the TV search's results replace the rows).
   @override
   Future<SearchPage> search({
@@ -639,12 +645,30 @@ void main() {
       // Down the rows: new episodes (after a sync found some), "Because you watched" named after the title,
       // trending (with a TMDB key), only the air date ahead, and Recently added last.
       lib.fresh = [_item('episode:5', ItemKind.episode)];
+      lib.missedFilms = [
+        OnNow(
+          programme: const ProgrammeInfo(
+            id: 2,
+            channel: 'ch',
+            start: 0,
+            stop: 5400,
+            title: 'Missed film',
+            subTitle: '',
+            desc: '',
+            category: 'Spielfilm',
+            episode: '',
+            icon: '',
+          ),
+          channel: _item('live:5', ItemKind.live),
+        ),
+      ];
       session.generation++;
       // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
       session.notifyListeners();
       await tester.pumpAndSettle();
       for (final key in [
         'home.newEpisodes',
+        'home.missed',
         'home.because',
         'home.trending',
         'home.comingUp',
@@ -655,6 +679,9 @@ void main() {
           find.byKey(const Key('home')),
           const Offset(0, -300),
         );
+        if (key == 'home.missed') {
+          expect(find.text('Missed film', skipOffstage: false), findsWidgets);
+        }
         if (key == 'home.because') {
           expect(find.text('Because you watched Item movie:1'), findsOneWidget);
         }

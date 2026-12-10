@@ -2324,6 +2324,11 @@ impl Library {
         Ok(epg::on_at(&self.conn.lock(), at, genre, limit)?)
     }
 
+    /// Films of the last days on channels with catch-up (epg::missed): Home's "Missed it?".
+    pub fn missed(&self, limit: usize) -> Result<Vec<(epg::Programme, db::Hit)>> {
+        Ok(epg::missed(&self.conn.lock(), now(), limit)?)
+    }
+
     /// A random unwatched pick of `kind` leaning to the better rated (db::surprise): "Surprise me".
     pub fn surprise(&self, kind: db::Kind) -> Result<Option<db::Hit>> {
         Ok(db::surprise(&self.conn.lock(), kind)?)
@@ -3571,6 +3576,51 @@ mod tests {
         );
         lib.set_series_rule(&rule(true), false).unwrap();
         assert_eq!(due(&lib), [(false, t + 600)]);
+        // Missed it?: past films the archive still reaches (3 days here), newest first, one per title; the guide keeps
+        // a catch-up channel's past week, other channels' only 2 days.
+        {
+            let c = lib.conn.lock();
+            c.execute(
+                "INSERT OR REPLACE INTO item_epg (item_key, channel) VALUES (?1, 'plain.ch')",
+                [&plain.key],
+            )
+            .unwrap();
+            for (ch, stop, title, category) in [
+                ("rule.ch", t - 600, "Late Film", "Spielfilm"),
+                ("rule.ch", t - 7200, "Late Film", "Spielfilm"), // a repeat
+                ("rule.ch", t - 3600, "News", "Nachrichten"),
+                ("rule.ch", t - 86_400, "Old Film", "Movie / Drama"),
+                ("rule.ch", t - 5 * 86_400, "Too Old", "Spielfilm"), // beyond the archive, kept by the guide
+                ("plain.ch", t - 3600, "No Archive", "Spielfilm"),
+                ("plain.ch", t - 3 * 86_400, "Pruned", "Spielfilm"),
+            ] {
+                c.execute(
+                    "INSERT INTO programmes (channel, start, stop, title, category, source) VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+                    params![ch, stop - 5400, stop, title, category],
+                )
+                .unwrap();
+            }
+            epg::prune(&c, t, 2).unwrap();
+            let left = |title: &str| -> bool {
+                c.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM programmes WHERE title = ?1)",
+                    [title],
+                    |r| r.get(0),
+                )
+                .unwrap()
+            };
+            assert!(left("Too Old") && !left("Pruned"));
+        }
+        let missed: Vec<String> = lib
+            .missed(10)
+            .unwrap()
+            .into_iter()
+            .map(|(p, h)| {
+                assert_eq!(h.key, archive.key);
+                p.title
+            })
+            .collect();
+        assert_eq!(missed, ["Late Film", "Old Film"]);
         // A reminder's channel comes back by key; a key that's gone gives None.
         assert_eq!(lib.item(&archive.key).unwrap().unwrap().name, archive.name);
         assert!(lib.item("live:0").unwrap().is_none());

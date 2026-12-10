@@ -28,7 +28,7 @@ One SQLite database per profile (`profiles/<id>.db`) (FTS5, WAL mode) in the pla
 | `tmdb` | cache: TMDB's answer per movie or series key (`{}` = no match), fetched time; kept 30 days, not exported | `key` |
 | `stream_prefs` | per channel: whether the HLS form worked last (the watchdog's TS ↔ HLS switch), its own buffer preset (empty = the profile's), the last measured video bitrate, `updated_at` | `key` |
 | `epg_channels`, `epg_names` | guide channels (id, first display name, icon, the highest-ranked source listing it, whether a file has programmes for it) and every display name normalised for matching, per channel | `id` / `norm, channel` |
-| `programmes`, `programmes_fts` | guide programmes (channel, start/stop UTC, title, sub-title, description, category, episode, icon, source) with an FTS index over title, sub-title and description; kept 2 days back to 7 ahead | `id` |
+| `programmes`, `programmes_fts` | guide programmes (channel, start/stop UTC, title, sub-title, description, category, episode, icon, source) with an FTS index over title, sub-title and description; kept 2 days back (channels with catch-up 7) to 7 ahead | `id` |
 | `epg_sources` | the provider's built-in guide (its URL is built when needed) and extra XMLTV URLs (credentials templated out), each with last import, status, counts, own time offset, the server's change markers and what the import depended on | `id` |
 | `epg_map` | user data: an item mapped to a guide channel by hand, `updated_at` | `item_key` |
 | `item_epg` | the resolved match per live item (rebuilt after every import and sync) | `item_key` |
