@@ -6,7 +6,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Own engine: Settings → Playback → Player engine gerdTV, restart; a movie plays with picture and sound, hardware decoded.
 - Look: Nunito; posters lift and glow under the pointer; Appearance switches light, accent, black and section colours at once; no-logo channels show initials.
 - Search: in TV lists and guide "tnt 4"-style queries list the channel first, then Live now and Upcoming; Show earlier; the guide's group chip limits it.
-- Home's spotlight and a movie page: the trailer after 2 s, its sound button and Replay; several languages: the subtitles button switches.
+- Spotlight hero (title on the picture), movie page: trailer after 2 s, sound, Replay; several languages: the subtitles button switches.
 - Back: Settings → Streaming → the provider's ⋮ → Edit the provider closes with its back arrow, Esc and the mouse's side button; an open dialog closes first.
 - Keep playing: Esc keeps it in the bottom bar; closing keeps it in the menu bar, its menu lists favourite and recent channels with what's on, a click plays.
 - Buffer: Smooth starts channels later, a bar filling along the bottom ("Buffering x / 30 s", no spinner), then no stutters; shown: "Buffer x / 30 s".

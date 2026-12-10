@@ -776,7 +776,10 @@ class _SpotlightState extends State<Spotlight> {
       final l10n = AppLocalizations.of(context);
       final text = Theme.of(context).textTheme;
       final facts = details == null ? '' : detailsFacts(details);
-      final width = MediaQuery.sizeOf(context).width;
+      final size = MediaQuery.sizeOf(context);
+      final tv = TvScope.of(context);
+      // Wide enough for the buttons beside the trailer's own (bottom right): all of it over the picture.
+      final wide = size.width >= 600;
       // Not under a page or the player, nor while a TV tile plays its own ([focused]).
       Widget backdrop(ItemInfo? focused) => DetailsBackdrop(
         session: session,
@@ -784,6 +787,25 @@ class _SpotlightState extends State<Spotlight> {
         details: details,
         active: (ModalRoute.of(context)?.isCurrent ?? true) && focused == null,
         fallback: Logo.item(item, size: 640, fill: true),
+      );
+      final buttons = ButtonRow(
+        children: [
+          WatchlistButton(session: session, item: item),
+          OutlinedButton.icon(
+            key: const Key('spotlight.more'),
+            icon: const Icon(Icons.info_outline),
+            label: Text(l10n.spotlightMore),
+            onPressed: () => openItem(context, session, item),
+          ),
+          // A series plays from its page (its episodes); a movie at once.
+          if (item.kind == ItemKind.movie)
+            FilledButton.icon(
+              key: const Key('spotlight.play'),
+              icon: const Icon(Icons.play_arrow),
+              label: Text(l10n.detailsPlay),
+              onPressed: () => openItem(context, session, item, page: false),
+            ),
+        ],
       );
       return Focus(
         canRequestFocus: false,
@@ -795,51 +817,71 @@ class _SpotlightState extends State<Spotlight> {
           key: const Key('home.spotlight'),
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 16:9 across a phone; on wider or low screens (a TV is 540 high)
-            // capped at 40 % of the height, so Jump in and the rows stay in sight.
+            // A hero across the content: 16:9 on a phone; on wider screens capped at 55 % of the height (a TV,
+            // 540 high, at 45 %), so Jump in still shows below it. The backdrop's own gradient rises into the
+            // page's colour at the bottom, which is where the title sits, so it reads on any picture.
             SizedBox(
-              height: (width * 9 / 16)
-                  .clamp(0, min(360, MediaQuery.sizeOf(context).height * 0.4))
-                  .toDouble(),
-              child: switch (widget.spot) {
-                null => backdrop(null),
-                final spot => ValueListenableBuilder(
-                  valueListenable: spot,
-                  builder: (context, focused, _) => backdrop(focused),
-                ),
-              },
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              height: min(
+                size.width * 9 / 16,
+                size.height * (tv ? 0.45 : 0.55),
+              ),
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  Text(item.name, style: text.headlineSmall),
-                  if (facts.isNotEmpty) Text(facts, style: text.bodyMedium),
-                  const SizedBox(height: Tokens.space),
-                  ButtonRow(
-                    children: [
-                      WatchlistButton(session: session, item: item),
-                      OutlinedButton.icon(
-                        key: const Key('spotlight.more'),
-                        icon: const Icon(Icons.info_outline),
-                        label: Text(l10n.spotlightMore),
-                        onPressed: () => openItem(context, session, item),
-                      ),
-                      // A series plays from its page (its episodes); a movie at once.
-                      if (item.kind == ItemKind.movie)
-                        FilledButton.icon(
-                          key: const Key('spotlight.play'),
-                          icon: const Icon(Icons.play_arrow),
-                          label: Text(l10n.detailsPlay),
-                          onPressed: () =>
-                              openItem(context, session, item, page: false),
+                  switch (widget.spot) {
+                    null => backdrop(null),
+                    final spot => ValueListenableBuilder(
+                      valueListenable: spot,
+                      builder: (context, focused, _) => backdrop(focused),
+                    ),
+                  },
+                  Positioned(
+                    left: Tokens.space * 2,
+                    // Clear of the trailer's sound and Replay buttons at the bottom right.
+                    right: Tokens.space * 2 + 112,
+                    bottom: Tokens.space,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.name,
+                          style:
+                              (tv || wide
+                                      ? text.headlineMedium
+                                      : text.titleLarge)
+                                  ?.copyWith(fontWeight: FontWeight.w600),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                    ],
+                        if (facts.isNotEmpty)
+                          Text(
+                            facts,
+                            style: text.bodyMedium,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        if (wide) ...[
+                          const SizedBox(height: Tokens.space),
+                          buttons,
+                        ],
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
+            // A phone has no room beside the trailer's buttons: its row goes below the picture.
+            if (!wide)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Tokens.space * 2,
+                  Tokens.space,
+                  Tokens.space * 2,
+                  0,
+                ),
+                child: buttons,
+              ),
           ],
         ),
       );
