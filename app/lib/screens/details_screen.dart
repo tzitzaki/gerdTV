@@ -177,18 +177,22 @@ class _DetailsBackdropState extends State<DetailsBackdrop> {
           )
         else
           widget.fallback,
-        // Without controls of its own: a picture, so it takes no taps (TrailerControls and the Trailer button do).
+        // Without controls of its own: a picture, so it takes no taps and no focus (TrailerControls and the
+        // Trailer button do). The web view is a native view that can take focus on macOS, where a remote's
+        // arrows would otherwise land on it and get stuck.
         AnimatedSwitcher(
           duration: Tokens.motion * 2,
           child: _preview && !still
               ? IgnorePointer(
                   key: ValueKey(_run),
-                  child: TrailerView(
-                    key: const Key('details.preview'),
-                    id: widget.details!.trailer,
-                    muted: true,
-                    sound: _sound,
-                    onEvent: (e) => _event(run, e),
+                  child: ExcludeFocus(
+                    child: TrailerView(
+                      key: const Key('details.preview'),
+                      id: widget.details!.trailer,
+                      muted: true,
+                      sound: _sound,
+                      onEvent: (e) => _event(run, e),
+                    ),
                   ),
                 )
               : const SizedBox.shrink(),
