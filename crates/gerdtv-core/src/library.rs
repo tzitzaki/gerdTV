@@ -1570,6 +1570,80 @@ impl Library {
         Ok(parts.iter().any(|p| p.key != key).then_some((name, parts)))
     }
 
+    /// Home's "Trending this week": TMDB's trending films and series that the catalogue has, TMDB's order (hidden
+    /// groups left out, each title once), at most `limit`.
+    pub async fn trending(
+        &self,
+        tmdb: &tmdb::Tmdb,
+        language: &str,
+        limit: usize,
+    ) -> Result<Vec<Hit>> {
+        let v = tmdb.trending(&self.conn, language).await?;
+        let refs = tmdb::listed(&v, false)
+            .into_iter()
+            .map(|l| l.title)
+            .collect();
+        Ok(in_catalogue(&self.conn.lock(), refs, "", limit)?)
+    }
+
+    /// Discover: TMDB's popular films or [series] of a genre (None: this week's trending of that kind), each with the
+    /// catalogue's title when it has one (hidden groups left out).
+    pub async fn discover(
+        &self,
+        tmdb: &tmdb::Tmdb,
+        series: bool,
+        genre: Option<u32>,
+        language: &str,
+    ) -> Result<Vec<(tmdb::Listed, Option<Hit>)>> {
+        let list = match genre {
+            Some(_) => tmdb::listed(
+                &tmdb.discover(&self.conn, series, genre, language).await?,
+                series,
+            ),
+            None => tmdb::listed(&tmdb.trending(&self.conn, language).await?, series)
+                .into_iter()
+                .filter(|l| l.title.series == series)
+                .collect(),
+        };
+        let conn = self.conn.lock();
+        list.into_iter()
+            .map(|l| {
+                let kind = if series { Kind::Series } else { Kind::Movie };
+                let hit = db::find_title(
+                    &conn,
+                    kind,
+                    &[&l.title.title, &l.title.original],
+                    l.title.year,
+                )?;
+                Ok((l, hit))
+            })
+            .collect()
+    }
+
+    /// TMDB's genres of films or [series] for Discover's chips: (id, name in `language`).
+    pub async fn tmdb_genres(
+        &self,
+        tmdb: &tmdb::Tmdb,
+        series: bool,
+        language: &str,
+    ) -> Result<Vec<(u32, String)>> {
+        Ok(tmdb::genre_list(
+            &tmdb.genres(&self.conn, series, language).await?,
+        ))
+    }
+
+    /// Where a title the catalogue may not have streams in `region`, by its TMDB id (tmdb::watch_providers).
+    pub async fn watch_by_id(
+        &self,
+        tmdb: &tmdb::Tmdb,
+        series: bool,
+        id: u64,
+        region: &str,
+    ) -> Result<Option<(String, Vec<tmdb::Service>)>> {
+        let v = tmdb.providers(&self.conn, series, id).await?;
+        Ok(tmdb::watch_providers(&v, region))
+    }
+
     /// A person's page (a name on a movie's or series' page): their films and series that the catalogue has, newest
     /// first, at most `limit`. Asks TMDB once per 30 days per person (tmdb::Tmdb::person).
     pub async fn person(&self, id: u64, tmdb: &tmdb::Tmdb, limit: usize) -> Result<Vec<Hit>> {
@@ -2512,6 +2586,7 @@ mod tests {
 
     /// New, because nothing owns "More like this": TMDB's recommendations become the catalogue's items by cleaned
     /// title and year (the first twin, not the item itself, hidden groups left out); nothing without a cached answer.
+    /// Extended: trending and Discover match TMDB's lists the same way.
     #[test]
     fn similar_finds_recommendations_in_the_catalogue() {
         let dir = tempdir("similar");
@@ -2627,6 +2702,35 @@ mod tests {
             assert_eq!((link.as_str(), services[0].name.as_str()), ("l", "Netflix"));
             assert!(lib.watch(&reise, "AT").unwrap().is_none());
             assert!(lib.watch(&me, "DE").unwrap().is_none());
+            // Trending (Home's row): this week's titles the catalogue has, in TMDB's order, people and titles from
+            // elsewhere left out; Discover keeps those, with where to watch by TMDB's id, and filters by genre.
+            let trending: Vec<String> = lib
+                .trending(&t, "de-DE", 10)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|h| h.name)
+                .collect();
+            assert_eq!(
+                trending,
+                [
+                    "DE - Die Reise nach München (2019) 4K",
+                    "Die Reise nach München (1972)",
+                    "Größe und Straße",
+                    "Planet Wissen (2011)"
+                ]
+            );
+            let found = lib.discover(&t, false, Some(12), "de-DE").await.unwrap();
+            assert_eq!(found.len(), 5);
+            let (elsewhere, none) = found.last().unwrap();
+            assert_eq!((elsewhere.title.title.as_str(), none), ("Anderswo", &None));
+            assert!(elsewhere.poster.starts_with("https://image.tmdb.org/t/p/w342/"));
+            assert!(found[0].1.is_some(), "the catalogue's title");
+            assert!(lib.discover(&t, false, Some(18), "de-DE").await.unwrap().is_empty());
+            assert_eq!(lib.discover(&t, true, None, "de-DE").await.unwrap().len(), 2, "trending series");
+            assert_eq!(lib.tmdb_genres(&t, false, "de-DE").await.unwrap()[1], (18, "Drama".to_string()));
+            let (_, services) = lib.watch_by_id(&t, false, elsewhere.id, "DE").await.unwrap().unwrap();
+            assert_eq!(services[0].name, "Netflix");
             hits.into_iter().map(|h| h.name).collect()
         });
         assert_eq!(

@@ -12,7 +12,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'playback.dart';
 import 'tracking.dart';
 
-// These functions are ignored because they are not marked as `pub`: `err`, `from_core`, `listed`, `new`, `refs`, `search_for_subtitles`, `to_core`
+// These functions are ignored because they are not marked as `pub`: `err`, `from_core`, `listed`, `new`, `refs`, `search_for_subtitles`, `to_core`, `watch_info`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`
 
 Future<List<ProfileInfo>> listProfiles({required String dir}) =>
@@ -118,7 +118,6 @@ abstract class Library implements RustOpaqueInterface {
   /// Notes recordings that ended by themselves; how many still run.
   int checkRecordings();
 
-  /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
   Future<CollectionInfo?> collection({
     required String key,
     required String tmdbKey,
@@ -144,6 +143,15 @@ abstract class Library implements RustOpaqueInterface {
   /// A movie's or series' details, from the panel when the page opens; with the user's TMDB key also from TMDB,
   /// for what the panel leaves empty.
   Future<ItemDetails> details({required String key, String? tmdbKey});
+
+  /// Discover: TMDB's popular films or series of a genre (None: this week's trending), each with the catalogue's
+  /// title when it has it.
+  Future<List<DiscoverTitle>> discover({
+    required String tmdbKey,
+    required bool series,
+    int? genre,
+    required String language,
+  });
 
   /// A series' page: its episodes with season, number, where each was left and, with a TMDB key, TMDB's name,
   /// plot and still per episode (asked once per season; the series must have matched TMDB on its page first).
@@ -465,11 +473,26 @@ abstract class Library implements RustOpaqueInterface {
   /// Fetches Pluto TV's channels into the catalogue; the app calls it after each sync (keeps the old ones on failure).
   Future<void> syncPluto();
 
+  /// TMDB's genres of films or series (Discover's chips).
+  Future<List<TmdbGenre>> tmdbGenres({
+    required String tmdbKey,
+    required bool series,
+    required String language,
+  });
+
   /// Something started playing: search ranks recently watched items first.
   void touchRecent({required String key});
 
   /// What Trakt and Simkl get told for a movie or episode (None: nothing to track).
   Future<TrackItem?> trackItem({required String key});
+
+  /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
+  /// Home's "Trending this week": TMDB's trending films and series that the catalogue has.
+  Future<List<ItemInfo>> trending({
+    required String tmdbKey,
+    required String language,
+    required int limit,
+  });
 
   /// Live channels without a guide match, in provider order (the mapping screen); an empty query lists all,
   /// otherwise those whose name contains it.
@@ -482,6 +505,14 @@ abstract class Library implements RustOpaqueInterface {
   /// Where to watch a movie or series in `region` (the device's country, "DE"), asked after its details (they cache
   /// TMDB's answer); None without one. JustWatch's data: the page credits it.
   Future<WatchInfo?> watch({required String key, required String region});
+
+  /// Where a Discover title streams in `region`, by its TMDB id.
+  Future<WatchInfo?> watchById({
+    required String tmdbKey,
+    required bool series,
+    required BigInt id,
+    required String region,
+  });
 
   /// "Your week" up to the local `today`, with the five channels watched most.
   Future<WatchWeek> watchWeek({required PlatformInt64 today});
@@ -598,6 +629,55 @@ class CountryInfo {
           code == other.code &&
           groups == other.groups &&
           hidden == other.hidden;
+}
+
+/// A title of TMDB's lists on Discover: TMDB's id, kind, title, year (0: unknown), poster, plot, rating, and the
+/// catalogue's item when it has it.
+class DiscoverTitle {
+  final BigInt id;
+  final bool series;
+  final String title;
+  final int year;
+  final String poster;
+  final String plot;
+  final double? rating;
+  final ItemInfo? item;
+
+  const DiscoverTitle({
+    required this.id,
+    required this.series,
+    required this.title,
+    required this.year,
+    required this.poster,
+    required this.plot,
+    this.rating,
+    this.item,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      series.hashCode ^
+      title.hashCode ^
+      year.hashCode ^
+      poster.hashCode ^
+      plot.hashCode ^
+      rating.hashCode ^
+      item.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DiscoverTitle &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          series == other.series &&
+          title == other.title &&
+          year == other.year &&
+          poster == other.poster &&
+          plot == other.plot &&
+          rating == other.rating &&
+          item == other.item;
 }
 
 /// One episode on a series' page: season and number (0 when the provider names none), where it was left and its
@@ -1439,6 +1519,25 @@ class SyncSummary {
           categories == other.categories &&
           maxConnections == other.maxConnections &&
           activeConnections == other.activeConnections;
+}
+
+/// One of TMDB's genres (Discover's chips).
+class TmdbGenre {
+  final int id;
+  final String name;
+
+  const TmdbGenre({required this.id, required this.name});
+
+  @override
+  int get hashCode => id.hashCode ^ name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TmdbGenre &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name;
 }
 
 /// Where to watch a title (JustWatch's data through TMDB): TMDB's watch page and the services.

@@ -21,6 +21,8 @@ pub const BASE: &str = "https://api.themoviedb.org";
 const IMAGES: &str = "https://image.tmdb.org/t/p/w1280";
 /// How long a lookup (hit or miss) is kept.
 pub const KEEP_SECS: i64 = 30 * 24 * 3600;
+/// Trending and discover lists, and where a title streams, change daily.
+const LIST_SECS: i64 = 24 * 3600;
 /// Where to watch (JustWatch's data through TMDB), appended to a page's answer under this key.
 const WATCH: &str = "watch/providers";
 /// Streaming services' logos (TMDB's smallest square size that stays sharp at 48 px on a phone).
@@ -214,12 +216,98 @@ impl Tmdb {
         .await
     }
 
+    /// This week's trending films and series (TMDB's `trending/all/week`, people left out by the callers), titles in
+    /// `language` ("de-DE"), cached for a day.
+    pub async fn trending(&self, conn: &crate::db::Db, language: &str) -> Result<Value> {
+        self.fresh_get(
+            conn,
+            &format!("trending:{language}"),
+            "trending/all/week",
+            &[("language", language.to_string())],
+            LIST_SECS,
+        )
+        .await
+    }
+
+    /// The most popular films or [series] (TMDB's `discover`), of one genre (TMDB's id) or all, cached for a day.
+    pub async fn discover(
+        &self,
+        conn: &crate::db::Db,
+        series: bool,
+        genre: Option<u32>,
+        language: &str,
+    ) -> Result<Value> {
+        let kind = if series { "tv" } else { "movie" };
+        let mut query = vec![
+            ("language", language.to_string()),
+            ("sort_by", "popularity.desc".to_string()),
+        ];
+        if let Some(g) = genre {
+            query.push(("with_genres", g.to_string()));
+        }
+        let g = genre.map(|g| g.to_string()).unwrap_or_default();
+        self.fresh_get(
+            conn,
+            &format!("discover:{kind}:{g}:{language}"),
+            &format!("discover/{kind}"),
+            &query,
+            LIST_SECS,
+        )
+        .await
+    }
+
+    /// TMDB's genres for films or [series] (`genres`: id and name in `language`), cached like a page.
+    pub async fn genres(
+        &self,
+        conn: &crate::db::Db,
+        series: bool,
+        language: &str,
+    ) -> Result<Value> {
+        let kind = if series { "tv" } else { "movie" };
+        self.fresh_get(
+            conn,
+            &format!("genres:{kind}:{language}"),
+            &format!("genre/{kind}/list"),
+            &[("language", language.to_string())],
+            KEEP_SECS,
+        )
+        .await
+    }
+
+    /// Where to watch a title by its TMDB id (one the catalogue needn't have), cached for a day as `{WATCH: …}`,
+    /// the shape a page's answer has, so [watch_providers] reads both.
+    pub async fn providers(&self, conn: &crate::db::Db, series: bool, id: u64) -> Result<Value> {
+        let kind = if series { "tv" } else { "movie" };
+        let v = self
+            .fresh_get(
+                conn,
+                &format!("watch:{kind}:{id}"),
+                &format!("{kind}/{id}/{WATCH}"),
+                &[],
+                LIST_SECS,
+            )
+            .await?;
+        Ok(serde_json::json!({ WATCH: v }))
+    }
+
     /// `path`'s answer from the cache under `key` while fresh, else asked and kept; TMDB's 404 is kept as `{}`.
     async fn cached_get(&self, conn: &crate::db::Db, key: &str, path: &str) -> Result<Value> {
-        if let Some(v) = cached(conn, key)? {
+        self.fresh_get(conn, key, path, &[], KEEP_SECS).await
+    }
+
+    /// [Self::cached_get] with a query and a shorter freshness for lists that change daily.
+    async fn fresh_get(
+        &self,
+        conn: &crate::db::Db,
+        key: &str,
+        path: &str,
+        query: &[(&str, String)],
+        max_age: i64,
+    ) -> Result<Value> {
+        if let Some(v) = cached_for(conn, key, max_age)? {
             return Ok(v);
         }
-        let v = match self.get(path, &[]).await {
+        let v = match self.get(path, query).await {
             Err(TmdbError::Http(404)) => Value::Object(Default::default()),
             r => r?,
         };
@@ -230,11 +318,16 @@ impl Tmdb {
 
 /// TMDB's cached answer for `key` (an item's key, `person:<id>`), while younger than [KEEP_SECS].
 fn cached(conn: &crate::db::Db, key: &str) -> Result<Option<Value>> {
+    cached_for(conn, key, KEEP_SECS)
+}
+
+/// [cached] for answers that go stale sooner (`max_age` seconds).
+fn cached_for(conn: &crate::db::Db, key: &str, max_age: i64) -> Result<Option<Value>> {
     let data: Option<String> = conn
         .lock()
         .query_row(
             "SELECT data FROM tmdb WHERE key = ?1 AND fetched_at > ?2",
-            params![key, now() - KEEP_SECS],
+            params![key, now() - max_age],
             |r| r.get(0),
         )
         .optional()?;
@@ -376,6 +469,57 @@ fn details(v: &Value) -> Details {
         tmdb_id: v["id"].as_u64(),
         people,
     }
+}
+
+/// A title of a TMDB list (trending, discover) as Discover shows it, whether or not the catalogue has it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listed {
+    pub id: u64,
+    pub title: TitleRef,
+    pub poster: String,
+    pub plot: String,
+    pub rating: Option<f64>,
+}
+
+/// Posters in Discover's grid.
+const POSTERS: &str = "https://image.tmdb.org/t/p/w342";
+
+/// The films and series of a list answer in TMDB's order; `trending/all` names each one's `media_type` (people are
+/// left out), `discover` is of one kind ([series]).
+pub fn listed(v: &Value, series: bool) -> Vec<Listed> {
+    v["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| {
+            let series = match r["media_type"].as_str() {
+                Some("movie") => false,
+                Some("tv") => true,
+                Some(_) => return None,
+                None => series,
+            };
+            Some(Listed {
+                id: r["id"].as_u64()?,
+                title: title_ref(r, series),
+                poster: r["poster_path"]
+                    .as_str()
+                    .map(|p| format!("{POSTERS}{p}"))
+                    .unwrap_or_default(),
+                plot: r["overview"].as_str().unwrap_or_default().to_string(),
+                rating: r["vote_average"].as_f64().filter(|r| *r > 0.0),
+            })
+        })
+        .collect()
+}
+
+/// TMDB's genres in a [Tmdb::genres] answer: (id, name).
+pub fn genre_list(v: &Value) -> Vec<(u32, String)> {
+    v["genres"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|g| Some((g["id"].as_u64()? as u32, g["name"].as_str()?.to_string())))
+        .collect()
 }
 
 /// The recommendations in a cached answer for a movie or a [series], best first (of the same kind).

@@ -1,9 +1,10 @@
 // Home, the first section with a provider (docs/DESIGN.md, form factors; SPEC "Home"): a greeting with the time, then
 // rows: Continue watching, My list, Favourite channels (with what's on), Recently watched channels, Films on now, Sport on
-// now, Tonight at 20:15 (before then; a tile opens the programme), Favourite movies and series. The on-now rows
+// now, Tonight at 20:15 (before then; a tile opens the programme), Trending this week (TMDB, with a key), Favourite
+// movies and series. The on-now rows
 // come from the guide (epg::on_at in the core): without a guide, or one without categories, they stay away. First, on
 // every form factor (owner decision: a hub everywhere), Jump in: TV, the guide, Movies and Series in their section
-// colours, and Surprise me; last, Recently added (the newest movies and series), so Home is never just a sentence. In
+// colours, Surprise me and, with a TMDB key, Discover (discover_screen.dart); last, Recently added (the newest movies and series), so Home is never just a sentence. In
 // the TV layout also the focused item big over a blurred picture of it (touch and the mouse focus nothing).
 // Rows that would be empty don't show; with no personal row at all, a hint says how favourites get here. Down moves from row
 // to row, Left/Right along a row (the focused tile is scrolled into view, revealFocus in main.dart), OK opens or
@@ -24,7 +25,8 @@ import '../l10n/gen/app_localizations.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
-import 'browse_screen.dart' show openItem;
+import 'browse_screen.dart' show openItem, tmdbLanguage;
+import 'discover_screen.dart';
 import 'details_screen.dart'
     show DetailsBackdrop, WatchlistButton, detailsFacts;
 import 'programme_sheet.dart' show showProgrammeSheet;
@@ -94,6 +96,17 @@ class _HomeScreenState extends State<HomeScreen> {
   ]);
   late Future<_Rows> _rows = _load();
 
+  /// Trending this week in the catalogue (TMDB, with the user's key): apart from the rows, so a slow TMDB never
+  /// holds them back; asked again after a sync (TMDB's list itself is cached a day).
+  late Future<List<ItemInfo>> _trending = _loadTrending();
+  Future<List<ItemInfo>> _loadTrending() async {
+    final key = session.tmdbKey;
+    if (key == null) return const [];
+    return session.library!
+        .trending(tmdbKey: key, language: tmdbLanguage(context), limit: 20)
+        .catchError((Object _) => <ItemInfo>[]);
+  }
+
   /// The catalogue or guide changed (a sync, a guide refresh, another profile): the rows, the on-now ones above all,
   /// load again.
   late int _generation; // set in initState: a lazy initialiser would first run in _onSession, after the change
@@ -101,6 +114,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (session.generation == _generation || session.library == null) return;
     _generation = session.generation;
     _reload();
+    _trending = _loadTrending();
   }
 
   // A block, not an arrow: setState must not get the Future back (an assertion when favourites or playback changed).
@@ -240,6 +254,19 @@ class _HomeScreenState extends State<HomeScreen> {
                   section: Section.home,
                   onTap: _surprise,
                 )),
+                // TMDB's trending and popular titles beyond the catalogue (only with a TMDB key).
+                if (session.tmdbKey != null)
+                  _JumpTile((
+                    icon: Icons.explore_outlined,
+                    label: l10n.discover,
+                    key: const Key('home.discover'),
+                    section: Section.home,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => DiscoverScreen(session: session),
+                      ),
+                    ),
+                  )),
               ],
             ),
           ),
@@ -324,6 +351,29 @@ class _HomeScreenState extends State<HomeScreen> {
               ]),
             ]);
           }
+          // What everyone watches this week, among the catalogue's titles.
+          children.add(
+            FutureBuilder<List<ItemInfo>>(
+              future: _trending,
+              builder: (context, snap) {
+                final list = snap.data ?? const <ItemInfo>[];
+                if (list.isEmpty) return const SizedBox.shrink();
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    RowLabel(
+                      l10n.homeTrending,
+                      key: const Key('home.trending'),
+                    ),
+                    spotRow(poster: true, [
+                      for (final t in list)
+                        spotCard(context, session, _spot, t, poster: true),
+                    ]),
+                  ],
+                );
+              },
+            ),
+          );
           if (rows.titles.isNotEmpty) {
             children.addAll([
               RowLabel(l10n.homeFavouriteTitles),

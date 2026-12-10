@@ -202,6 +202,11 @@
   "devicesSyncing": "Syncing…",
   "devicesTitle": "Devices & sync",
   "devicesWaiting": "waiting for the other device…",
+  "discover": "Discover",
+  "discoverEmpty": "TMDB lists nothing here.",
+  "discoverInCatalogue": "In your catalogue",
+  "discoverNotHere": "not in your catalogue",
+  "discoverTrending": "Trending",
   "episodeContinue": "Continue S{season} E{episode}",
   "@episodeContinue": {
     "placeholders": {
@@ -352,6 +357,7 @@
   "@homeTonight": {
     "description": "Home row before 20:15: what starts on the channels at 20:15 (German prime time)."
   },
+  "homeTrending": "Trending this week",
   "lastChannel": "Last channel",
   "linkCodeHint": "Open this address on another device and enter the code:",
   "listModeCompact": "Compact list",

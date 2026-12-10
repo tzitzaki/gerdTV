@@ -361,6 +361,40 @@ pub struct EpisodeInfo {
     pub still: String,
 }
 
+/// Where to watch as the app shows it (a page's or a Discover title's).
+fn watch_info((link, services): (String, Vec<gerdtv_core::tmdb::Service>)) -> WatchInfo {
+    WatchInfo {
+        link,
+        services: services
+            .into_iter()
+            .map(|s| WatchService {
+                name: s.name,
+                logo: s.logo,
+                kind: s.kind,
+            })
+            .collect(),
+    }
+}
+
+/// A title of TMDB's lists on Discover: TMDB's id, kind, title, year (0: unknown), poster, plot, rating, and the
+/// catalogue's item when it has it.
+pub struct DiscoverTitle {
+    pub id: u64,
+    pub series: bool,
+    pub title: String,
+    pub year: u32,
+    pub poster: String,
+    pub plot: String,
+    pub rating: Option<f64>,
+    pub item: Option<ItemInfo>,
+}
+
+/// One of TMDB's genres (Discover's chips).
+pub struct TmdbGenre {
+    pub id: u32,
+    pub name: String,
+}
+
 /// A started movie or episode with where it was left (seconds).
 pub struct ResumeItem {
     pub item: ItemInfo,
@@ -799,6 +833,88 @@ impl Library {
     }
 
     /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
+    /// Home's "Trending this week": TMDB's trending films and series that the catalogue has.
+    pub async fn trending(
+        &self,
+        tmdb_key: String,
+        language: String,
+        limit: u32,
+    ) -> Result<Vec<ItemInfo>, String> {
+        let t = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+        Ok(self
+            .0
+            .trending(&t, &language, limit as usize)
+            .await
+            .map_err(err)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// Discover: TMDB's popular films or series of a genre (None: this week's trending), each with the catalogue's
+    /// title when it has it.
+    pub async fn discover(
+        &self,
+        tmdb_key: String,
+        series: bool,
+        genre: Option<u32>,
+        language: String,
+    ) -> Result<Vec<DiscoverTitle>, String> {
+        let t = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+        Ok(self
+            .0
+            .discover(&t, series, genre, &language)
+            .await
+            .map_err(err)?
+            .into_iter()
+            .map(|(l, hit)| DiscoverTitle {
+                id: l.id,
+                series: l.title.series,
+                title: l.title.title,
+                year: l.title.year.unwrap_or(0),
+                poster: l.poster,
+                plot: l.plot,
+                rating: l.rating,
+                item: hit.map(Into::into),
+            })
+            .collect())
+    }
+
+    /// TMDB's genres of films or series (Discover's chips).
+    pub async fn tmdb_genres(
+        &self,
+        tmdb_key: String,
+        series: bool,
+        language: String,
+    ) -> Result<Vec<TmdbGenre>, String> {
+        let t = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+        Ok(self
+            .0
+            .tmdb_genres(&t, series, &language)
+            .await
+            .map_err(err)?
+            .into_iter()
+            .map(|(id, name)| TmdbGenre { id, name })
+            .collect())
+    }
+
+    /// Where a Discover title streams in `region`, by its TMDB id.
+    pub async fn watch_by_id(
+        &self,
+        tmdb_key: String,
+        series: bool,
+        id: u64,
+        region: String,
+    ) -> Result<Option<WatchInfo>, String> {
+        let t = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+        Ok(self
+            .0
+            .watch_by_id(&t, series, id, &region)
+            .await
+            .map_err(err)?
+            .map(watch_info))
+    }
+
     pub async fn collection(
         &self,
         key: String,
@@ -819,21 +935,7 @@ impl Library {
     /// Where to watch a movie or series in `region` (the device's country, "DE"), asked after its details (they cache
     /// TMDB's answer); None without one. JustWatch's data: the page credits it.
     pub fn watch(&self, key: String, region: String) -> Result<Option<WatchInfo>, String> {
-        Ok(self
-            .0
-            .watch(&key, &region)
-            .map_err(err)?
-            .map(|(link, services)| WatchInfo {
-                link,
-                services: services
-                    .into_iter()
-                    .map(|s| WatchService {
-                        name: s.name,
-                        logo: s.logo,
-                        kind: s.kind,
-                    })
-                    .collect(),
-            }))
+        Ok(self.0.watch(&key, &region).map_err(err)?.map(watch_info))
     }
 
     /// A person's page: their films and series that the catalogue has, newest first (TMDB's credits, cached 30

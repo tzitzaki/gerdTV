@@ -288,6 +288,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DeviceInfo dco_decode_device_info(dynamic raw);
 
   @protected
+  DiscoverTitle dco_decode_discover_title(dynamic raw);
+
+  @protected
   EpisodeInfo dco_decode_episode_info(dynamic raw);
 
   @protected
@@ -349,6 +352,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CountryInfo> dco_decode_list_country_info(dynamic raw);
+
+  @protected
+  List<DiscoverTitle> dco_decode_list_discover_title(dynamic raw);
 
   @protected
   List<EpisodeInfo> dco_decode_list_episode_info(dynamic raw);
@@ -444,6 +450,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SubtitleInfo> dco_decode_list_subtitle_info(dynamic raw);
+
+  @protected
+  List<TmdbGenre> dco_decode_list_tmdb_genre(dynamic raw);
 
   @protected
   List<WatchService> dco_decode_list_watch_service(dynamic raw);
@@ -628,6 +637,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SyncSummary dco_decode_sync_summary(dynamic raw);
+
+  @protected
+  TmdbGenre dco_decode_tmdb_genre(dynamic raw);
 
   @protected
   TrackDeviceCode dco_decode_track_device_code(dynamic raw);
@@ -933,6 +945,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DeviceInfo sse_decode_device_info(SseDeserializer deserializer);
 
   @protected
+  DiscoverTitle sse_decode_discover_title(SseDeserializer deserializer);
+
+  @protected
   EpisodeInfo sse_decode_episode_info(SseDeserializer deserializer);
 
   @protected
@@ -998,6 +1013,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CountryInfo> sse_decode_list_country_info(SseDeserializer deserializer);
+
+  @protected
+  List<DiscoverTitle> sse_decode_list_discover_title(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<EpisodeInfo> sse_decode_list_episode_info(SseDeserializer deserializer);
@@ -1115,6 +1135,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SubtitleInfo> sse_decode_list_subtitle_info(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<TmdbGenre> sse_decode_list_tmdb_genre(SseDeserializer deserializer);
 
   @protected
   List<WatchService> sse_decode_list_watch_service(
@@ -1339,6 +1362,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SyncSummary sse_decode_sync_summary(SseDeserializer deserializer);
+
+  @protected
+  TmdbGenre sse_decode_tmdb_genre(SseDeserializer deserializer);
 
   @protected
   TrackDeviceCode sse_decode_track_device_code(SseDeserializer deserializer);
@@ -1719,6 +1745,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_device_info(DeviceInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_discover_title(DiscoverTitle self, SseSerializer serializer);
+
+  @protected
   void sse_encode_episode_info(EpisodeInfo self, SseSerializer serializer);
 
   @protected
@@ -1796,6 +1825,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_country_info(
     List<CountryInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_discover_title(
+    List<DiscoverTitle> self,
     SseSerializer serializer,
   );
 
@@ -1958,6 +1993,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_subtitle_info(
     List<SubtitleInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_tmdb_genre(
+    List<TmdbGenre> self,
     SseSerializer serializer,
   );
 
@@ -2218,6 +2259,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_sync_summary(SyncSummary self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tmdb_genre(TmdbGenre self, SseSerializer serializer);
 
   @protected
   void sse_encode_track_device_code(

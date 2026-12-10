@@ -1234,65 +1234,76 @@ class _WatchRowState extends State<WatchRow> {
   @override
   Widget build(BuildContext context) => FutureBuilder<WatchInfo?>(
     future: _watch,
-    builder: (context, snap) {
-      final w = snap.data;
-      if (w == null) return const SizedBox.shrink();
-      final l10n = AppLocalizations.of(context);
-      final text = Theme.of(context).textTheme;
-      final kinds = {
-        'stream': l10n.watchStream,
-        'rent': l10n.watchRent,
-        'buy': l10n.watchBuy,
-      };
-      return Column(
-        key: const Key('details.watch'),
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          RowLabel(l10n.watchWhere),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
-            child: Wrap(
-              spacing: Tokens.space * 3,
-              runSpacing: Tokens.space,
-              children: [
-                for (final MapEntry(key: kind, value: label) in kinds.entries)
-                  if (w.services.any((s) => s.kind == kind))
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: Tokens.space / 2,
-                          ),
-                          child: Text(label, style: text.labelLarge),
-                        ),
-                        Wrap(
-                          spacing: Tokens.space,
-                          children: [
-                            for (final s in w.services.where(
-                              (s) => s.kind == kind,
-                            ))
-                              _service(context, s, w.link),
-                          ],
-                        ),
-                      ],
-                    ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              Tokens.space * 2,
-              Tokens.space,
-              Tokens.space * 2,
-              0,
-            ),
-            child: Text(l10n.watchJustWatch, style: text.bodySmall),
-          ),
-        ],
-      );
+    builder: (context, snap) => switch (snap.data) {
+      final w? => WatchServices(watch: w, key: const Key('details.watch')),
+      null => const SizedBox.shrink(),
     },
   );
+}
+
+/// Where to watch, drawn: the services as logos under Stream, Rent and Buy (a tap opens TMDB's watch page, which
+/// links on to the service) and JustWatch's credit line (TMDB's terms). A page's [WatchRow] and Discover's sheet.
+class WatchServices extends StatelessWidget {
+  const WatchServices({super.key, required this.watch});
+  final WatchInfo watch;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = watch;
+    final l10n = AppLocalizations.of(context);
+    final text = Theme.of(context).textTheme;
+    final kinds = {
+      'stream': l10n.watchStream,
+      'rent': l10n.watchRent,
+      'buy': l10n.watchBuy,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        RowLabel(l10n.watchWhere),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
+          child: Wrap(
+            spacing: Tokens.space * 3,
+            runSpacing: Tokens.space,
+            children: [
+              for (final MapEntry(key: kind, value: label) in kinds.entries)
+                if (w.services.any((s) => s.kind == kind))
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: Tokens.space / 2,
+                        ),
+                        child: Text(label, style: text.labelLarge),
+                      ),
+                      Wrap(
+                        spacing: Tokens.space,
+                        children: [
+                          for (final s in w.services.where(
+                            (s) => s.kind == kind,
+                          ))
+                            _service(context, s, w.link),
+                        ],
+                      ),
+                    ],
+                  ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            Tokens.space * 2,
+            Tokens.space,
+            Tokens.space * 2,
+            0,
+          ),
+          child: Text(l10n.watchJustWatch, style: text.bodySmall),
+        ),
+      ],
+    );
+  }
 
   // A service's logo as a button (the remote reaches it), its name as the tooltip and for screen readers.
   Widget _service(BuildContext context, WatchService s, String link) => Tooltip(
@@ -1313,6 +1324,14 @@ class _WatchRowState extends State<WatchRow> {
       ),
     ),
   );
+}
+
+/// The language TMDB's lists are asked in: the app's language with the device's country ("de-DE"), or the language
+/// alone.
+String tmdbLanguage(BuildContext context) {
+  final lang = Localizations.localeOf(context).languageCode;
+  final region = deviceRegion();
+  return region == null ? lang : '$lang-$region';
 }
 
 /// A movie's collection on its page (TMDB's franchise, e.g. every film of a series of films): its other films that

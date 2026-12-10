@@ -153,6 +153,14 @@ class _Library extends Fake implements Library {
     ],
   ];
 
+  // Trending this week in the catalogue (Home's row, with a TMDB key).
+  @override
+  Future<List<ItemInfo>> trending({
+    required String tmdbKey,
+    required String language,
+    required int limit,
+  }) async => [_item('movie:7', ItemKind.movie)];
+
   // Movies: one genre across two countries' groups (the core's genres), for the chips above the group rows.
   @override
   Future<List<CategoryInfo>> genres({required ItemKind kind}) async => [
@@ -246,9 +254,11 @@ void main() {
     bool tv = true,
     Size size = const Size(960, 540),
     ItemInfo? spot,
+    String? tmdb,
   }) async {
     final session = Session(appDir: 'unused-by-the-fake')
       ..library = (_Library()..spot = spot)
+      ..tmdbKey = tmdb
       ..profile = const ProfileInfo(
         id: 'p',
         name: 'Home',
@@ -536,8 +546,14 @@ void main() {
     testWidgets('$form: starts on Home with its rows and Jump in', (
       tester,
     ) async {
-      final session = await pump(tester, tv: false, size: size);
+      final session = await pump(tester, tv: false, size: size, tmdb: 'k');
       expect(find.byType(HomeScreen), findsOneWidget);
+      // With a TMDB key: this week's trending titles the catalogue has (and Discover ends Jump in, below).
+      expect(
+        find.byKey(const Key('home.trending'), skipOffstage: false),
+        findsOneWidget,
+      );
+
       final lib = session.library! as _Library;
       // No spotlight without a candidate.
       expect(find.byKey(const Key('home.spotlight')), findsNothing);
@@ -580,6 +596,7 @@ void main() {
         'home.jump.movies',
         'home.jump.series',
         'home.surprise',
+        'home.discover',
       ]) {
         await tester.dragUntilVisible(
           find.byKey(Key(key)),

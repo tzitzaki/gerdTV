@@ -1,7 +1,8 @@
 //! A mock of the TMDB v3 API, enough for matching and enrichment tests:
 //!   /3/search/movie?query=&year=&language=   /3/search/tv?query=&first_air_date_year=
 //!   /3/movie/<id>?append_to_response=credits,videos,recommendations   /3/tv/<id>   /3/tv/<id>/season/<n>
-//!   /3/person/<id>/combined_credits   /3/collection/<id>
+//!   /3/person/<id>/combined_credits   /3/collection/<id>   /3/trending/all/week   /3/discover/<movie|tv>
+//!   /3/genre/<movie|tv>/list   /3/<movie|tv>/<id>/watch/providers (any id)
 //! Recommendations (when asked for) are the catalogue's other entries of the same kind. Every title's credits name
 //! the director (person 900) and twelve actors (persons 500..512); person 500 ("Actor 0") is credited with the whole
 //! catalogue, person 900 with the films only; other people are unknown (404). The two "Die Reise nach München"
@@ -136,7 +137,57 @@ fn answer(req: &Request) -> (u16, Value) {
                    "backdrop_path": format!("/b{id}.jpg"), "vote_average": 6.8, "genre_ids": [12]})
         }
     };
+    // A title TMDB lists that the catalogue doesn't have (Discover shows it with where to watch).
+    let elsewhere = |series: bool| {
+        let mut v = item(&(4001, "Anderswo", "Elsewhere", 2024, series));
+        v["media_type"] = json!(if series { "tv" } else { "movie" });
+        v
+    };
     match path.as_slice() {
+        // This week: every catalogue title, a person (left out by the client) and one title from elsewhere.
+        ["trending", "all", "week"] => {
+            let mut results: Vec<Value> = CATALOGUE
+                .iter()
+                .map(|c| {
+                    let mut v = item(c);
+                    v["media_type"] = json!(if c.4 { "tv" } else { "movie" });
+                    v
+                })
+                .collect();
+            results.insert(
+                1,
+                json!({"id": 600, "name": "Actor 100", "media_type": "person"}),
+            );
+            results.push(elsewhere(false));
+            (200, json!({"page": 1, "results": results}))
+        }
+        // Popular of a kind, optionally of one genre (films are 12, series 18; another genre lists nothing).
+        ["discover", kind @ ("movie" | "tv")] => {
+            let series = *kind == "tv";
+            let genre = if series { "18" } else { "12" };
+            let results: Vec<Value> = match req.param("with_genres") {
+                Some(g) if g != genre => vec![],
+                _ => CATALOGUE
+                    .iter()
+                    .filter(|c| c.4 == series)
+                    .map(item)
+                    .chain([elsewhere(series)])
+                    .collect(),
+            };
+            (200, json!({"page": 1, "results": results}))
+        }
+        ["genre", "movie" | "tv", "list"] => (
+            200,
+            json!({"genres": [{"id": 12, "name": "Abenteuer"}, {"id": 18, "name": "Drama"}]}),
+        ),
+        // Where any title streams: one service in Germany.
+        ["movie" | "tv", id, "watch", "providers"] => (
+            200,
+            json!({"id": id.parse::<u64>().unwrap_or(0), "results": {"DE": {
+                "link": format!("https://www.themoviedb.org/movie/{id}/watch?locale=DE"),
+                "flatrate": [{"provider_name": "Netflix", "logo_path": "/1.jpg", "provider_id": 1, "display_priority": 1}],
+            }}}),
+        ),
         ["search", kind @ ("movie" | "tv")] => {
             let series = *kind == "tv";
             let results: Vec<Value> = CATALOGUE
