@@ -197,6 +197,9 @@ abstract class Library implements RustOpaqueInterface {
     required int limit,
   });
 
+  /// Takes an item (a series with its episodes) out of Your week, Continue watching and the recent channels.
+  void forgetWatched({required String key});
+
   /// A section's genres: clean group names that several of its groups share, each as one group across them
   /// (`items` lists it); above Movies' and Series' rows.
   Future<List<CategoryInfo>> genres({required ItemKind kind});
@@ -451,14 +454,6 @@ abstract class Library implements RustOpaqueInterface {
   /// answer `details` cached; empty before that or without a TMDB key.
   Future<List<ItemInfo>> similar({required String key});
 
-  /// Simkl's watched marks and paused positions since the last import (at most every 30 min unless `force`).
-  /// `token`: the stored JSON. None: not due or nothing changed.
-  Future<SimklImport?> simklImport({
-    required String clientId,
-    required String token,
-    required bool force,
-  });
-
   /// Home's spotlight for the local `day` (days since 1970-01-01 of the local date): an unwatched, well-rated new
   /// movie or series, the same all day.
   Future<ItemInfo?> spotlight({required PlatformInt64 day});
@@ -549,7 +544,17 @@ abstract class Library implements RustOpaqueInterface {
     required String region,
   });
 
-  /// "Your week" up to the local `today`, with the five channels watched most.
+  /// The service's ("simkl" or "trakt") watched marks and paused positions since the last import (at most every
+  /// 30 min unless `force`). `token`: the stored JSON. None: not due or nothing changed.
+  Future<WatchImport?> watchImport({
+    required String service,
+    required String clientId,
+    required String clientSecret,
+    required String token,
+    required bool force,
+  });
+
+  /// "Your week" up to the local `today`, with the five channels and the five titles watched most.
   Future<WatchWeek> watchWeek({required PlatformInt64 today});
 
   /// Every watched movie's and episode's key, for the lists' check marks.
@@ -1603,35 +1608,6 @@ class SeriesRuleRow {
           channel == other.channel;
 }
 
-/// What a Simkl import took; `token` is set when it had to be refreshed (store it).
-class SimklImport {
-  final int watched;
-  final int positions;
-  final int waiting;
-  final String? token;
-
-  const SimklImport({
-    required this.watched,
-    required this.positions,
-    required this.waiting,
-    this.token,
-  });
-
-  @override
-  int get hashCode =>
-      watched.hashCode ^ positions.hashCode ^ waiting.hashCode ^ token.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is SimklImport &&
-          runtimeType == other.runtimeType &&
-          watched == other.watched &&
-          positions == other.positions &&
-          waiting == other.waiting &&
-          token == other.token;
-}
-
 enum SourceKind {
   xtream,
   m3UUrl,
@@ -1695,6 +1671,35 @@ class TmdbGenre {
           name == other.name;
 }
 
+/// What a Simkl or Trakt import took; `token` is set when it had to be refreshed (store it).
+class WatchImport {
+  final int watched;
+  final int positions;
+  final int waiting;
+  final String? token;
+
+  const WatchImport({
+    required this.watched,
+    required this.positions,
+    required this.waiting,
+    this.token,
+  });
+
+  @override
+  int get hashCode =>
+      watched.hashCode ^ positions.hashCode ^ waiting.hashCode ^ token.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WatchImport &&
+          runtimeType == other.runtimeType &&
+          watched == other.watched &&
+          positions == other.positions &&
+          waiting == other.waiting &&
+          token == other.token;
+}
+
 /// Where to watch a title (JustWatch's data through TMDB): TMDB's watch page and the services.
 class WatchInfo {
   final String link;
@@ -1745,10 +1750,17 @@ class WatchWeek {
   final Int64List days;
   final List<WatchedChannel> channels;
 
-  const WatchWeek({required this.days, required this.channels});
+  /// Movies, and series with their episodes summed.
+  final List<WatchedChannel> titles;
+
+  const WatchWeek({
+    required this.days,
+    required this.channels,
+    required this.titles,
+  });
 
   @override
-  int get hashCode => days.hashCode ^ channels.hashCode;
+  int get hashCode => days.hashCode ^ channels.hashCode ^ titles.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1756,7 +1768,8 @@ class WatchWeek {
       other is WatchWeek &&
           runtimeType == other.runtimeType &&
           days == other.days &&
-          channels == other.channels;
+          channels == other.channels &&
+          titles == other.titles;
 }
 
 class WatchedChannel {

@@ -6,7 +6,8 @@
 // can be extracted, and a shared id could be suspended for everyone): each user links their own app per service
 // (Trakt: client id and secret; Simkl: client id only, its device login needs no secret), typed in Settings and kept
 // in the device's secure storage like the tokens.
-// From Simkl, watched marks and paused positions also come in (importSimkl), and marks made by hand go out (history).
+// From both, watched marks and paused positions also come in (importWatched); marks made by hand go out to Simkl
+// (history).
 // Debugging: a failed scrobble only prints "tracking: <service> <action>: <reason>" to the debug log; playback
 // never waits for it.
 
@@ -108,24 +109,29 @@ class Tracking extends ChangeNotifier {
     _profile = null;
   }
 
-  /// Simkl's watched marks and paused positions (core: watch_import.rs): after each sync, at most every 30 min
-  /// (Simkl's rule), or at once with [force] (the settings button). Returns what it took, null when Simkl isn't
-  /// linked, wasn't due or had nothing new. Never throws: a failure is in the debug log.
-  Future<SimklImport?> importSimkl(Library lib, {bool force = false}) async {
-    final s = services.firstWhere((s) => s.id == 'simkl');
+  /// [s]'s watched marks and paused positions (core: watch_import.rs): after each sync, at most every 30 min
+  /// (Simkl's rule, kept for Trakt), or at once with [force] (the settings button). Returns what it took, null when
+  /// [s] isn't linked, wasn't due or had nothing new. Never throws: a failure is in the debug log.
+  Future<WatchImport?> importWatched(
+    Library lib,
+    TrackService s, {
+    bool force = false,
+  }) async {
     final token = tokens[s.id];
     final c = client(s);
     if (token == null || c == null) return null;
     try {
-      final n = await lib.simklImport(
+      final n = await lib.watchImport(
+        service: s.id,
         clientId: c.$1,
+        clientSecret: c.$2,
         token: token,
         force: force,
       );
       if (n?.token case final fresh?) await link(s, fresh);
       return n;
     } catch (e) {
-      debugPrint('tracking: simkl import: $e');
+      debugPrint('tracking: ${s.id} import: $e');
       return null;
     }
   }

@@ -77,6 +77,16 @@ impl MockTracking {
         s.sync.insert("/sync/playback".into(), playback);
     }
 
+    /// Trakt's sync answers: last activities' `all`, the watched movies and shows (whole lists) and the playbacks.
+    pub fn set_trakt_sync(&self, all: &str, movies: Value, shows: Value, playback: Value) {
+        let mut s = self.state.lock().unwrap();
+        s.sync
+            .insert("/sync/last_activities".into(), json!({ "all": all }));
+        s.sync.insert("/sync/watched/movies".into(), movies);
+        s.sync.insert("/sync/watched/shows".into(), shows);
+        s.sync.insert("/sync/playback".into(), playback);
+    }
+
     /// The sync calls seen, in order.
     pub fn calls(&self) -> Vec<String> {
         self.state.lock().unwrap().calls.clone()

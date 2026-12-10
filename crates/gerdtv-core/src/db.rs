@@ -1755,11 +1755,12 @@ pub fn add_watch_time(conn: &Connection, day: i64, key: &str, secs: i64) -> Resu
     Ok(())
 }
 
-/// Seconds per day (7, oldest first) and the top channels with their seconds (watch_week).
-pub type Week = (Vec<i64>, Vec<(Hit, i64)>);
+/// Seconds per day (7, oldest first), the top channels and the top titles with their seconds (watch_week).
+pub type Week = (Vec<i64>, Vec<(Hit, i64)>, Vec<(Hit, i64)>);
 
 /// "Your week": seconds watched on each of the 7 local days up to `today` (oldest first, a gone item still counts),
-/// and the channels watched most in them (hidden groups left out), with their seconds.
+/// and the channels and the titles (movies, and series with their episodes summed) watched most in them (hidden
+/// groups left out), with their seconds.
 pub fn watch_week(conn: &Connection, today: i64, top: usize) -> Result<Week> {
     let mut days = vec![0; 7];
     let mut st = conn.prepare_cached(
@@ -1770,18 +1771,45 @@ pub fn watch_week(conn: &Connection, today: i64, top: usize) -> Result<Week> {
         let day: i64 = r.get(0)?;
         days[(day - today + 6) as usize] = r.get(1)?;
     }
+    // `e` is what played, `i` what it counts for: an episode's series (its category is the series' key).
     let mut st = conn.prepare_cached(&format!(
-        "SELECT {HIT_COLS}, sum(w.secs) FROM watch_time w JOIN items i ON i.key = w.key
-         WHERE w.day > ?1 - 7 AND w.day <= ?1 AND i.kind = 0 {}
+        "SELECT {HIT_COLS}, sum(w.secs) FROM watch_time w JOIN items e ON e.key = w.key
+         JOIN items i ON i.key = CASE WHEN e.kind = 2 THEN e.category ELSE e.key END
+         WHERE w.day > ?1 - 7 AND w.day <= ?1 AND (e.kind = 0) = ?3 {}
          GROUP BY i.key ORDER BY sum(w.secs) DESC, i.position LIMIT ?2",
         visible_and(conn, "i")?
     ))?;
-    let channels = st
-        .query_map(params![today, top as i64], |r| {
+    let mut top_of = |live: bool| -> Result<Vec<(Hit, i64)>> {
+        st.query_map(params![today, top as i64, live], |r| {
             Ok((hit(r)?, r.get(HIT_LEN)?))
         })?
-        .collect::<Result<_>>()?;
-    Ok((days, channels))
+        .collect()
+    };
+    Ok((days, top_of(true)?, top_of(false)?))
+}
+
+/// Removes an item from what was watched (Your week's "Remove from history"): its watch time, its place in Continue
+/// watching and in the recent channels; a series' with all its episodes'. The watched marks stay (they are a choice,
+/// not history). Continue watching and recents remember the removal for the sync.
+pub fn forget_watched(conn: &Connection, key: &str) -> Result<()> {
+    let mut keys = vec![key.to_string()];
+    let mut st = conn.prepare_cached("SELECT key FROM items WHERE kind = 2 AND category = ?1")?;
+    for k in st.query_map([key], |r| r.get::<_, String>(0))? {
+        keys.push(k?);
+    }
+    for k in &keys {
+        conn.execute("DELETE FROM watch_time WHERE key = ?1", [k])?;
+        for tbl in ["resume", "recents"] {
+            remove_user_row(
+                conn,
+                &format!("DELETE FROM {tbl} WHERE key = ?1"),
+                tbl,
+                k,
+                None,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// A section's newest titles by the provider's date added, across groups (hidden ones left out), for the Android
@@ -2439,26 +2467,53 @@ http://h.example.invalid/live/alice/s3cret/404.ts
 
     /// A version-1 database on disk gets the new column, a backup copy, and keeps its rows.
     /// "Your week": the app's ticks add up per day and item; the week is the 7 days up to today, oldest first; the
-    /// top list has channels only, hidden groups left out, most watched first.
+    /// top channels and top titles (a series sums its episodes) each most watched first, hidden groups left out.
+    /// Remove from history takes a series with its episodes out of the week and Continue watching.
     #[test]
-    fn watch_time_adds_up_per_day_with_the_top_channels() {
+    fn watch_time_adds_up_per_day_with_the_top_channels_and_titles() {
         let c = db();
+        c.execute_batch(
+            "INSERT INTO items (key, kind, name, category, position, seen) VALUES
+                ('series:9', 3, 'Show', 's', 90, 1), ('episode:91', 2, 'Show E1', 'series:9', 91, 1),
+                ('episode:92', 2, 'Show E2', 'series:9', 92, 1);",
+        )
+        .unwrap();
         let today = 20_000;
         for (day, key, secs) in [
             (today, "live:101", 10),
             (today, "live:101", 10),
             (today, "live:102", 30),
             (today - 6, "movie:201", 600),
+            (today - 1, "episode:91", 400),
+            (today - 1, "episode:92", 400),
             (today - 7, "live:101", 999), // a day before the week
         ] {
             add_watch_time(&c, day, key, secs).unwrap();
         }
-        let (days, top) = watch_week(&c, today, 5).unwrap();
-        assert_eq!(days, [600, 0, 0, 0, 0, 0, 50]);
-        let top: Vec<_> = top.iter().map(|(h, s)| (h.key.as_str(), *s)).collect();
-        assert_eq!(top, [("live:102", 30), ("live:101", 20)]);
+        let (days, top, titles) = watch_week(&c, today, 5).unwrap();
+        assert_eq!(days, [600, 0, 0, 0, 0, 800, 50]);
+        let keys = |t: &[(Hit, i64)]| -> Vec<(String, i64)> {
+            t.iter().map(|(h, s)| (h.key.clone(), *s)).collect()
+        };
+        assert_eq!(
+            keys(&top),
+            [("live:102".into(), 30), ("live:101".into(), 20)]
+        );
+        assert_eq!(
+            keys(&titles),
+            [("series:9".into(), 800), ("movie:201".into(), 600)]
+        );
+        save_progress(&c, "episode:92", 600, 2400).unwrap();
+        forget_watched(&c, "series:9").unwrap();
+        let (days, _, titles) = watch_week(&c, today, 5).unwrap();
+        assert_eq!(days[5], 0);
+        assert_eq!(keys(&titles), [("movie:201".into(), 600)]);
+        let resumed: i64 = c
+            .query_row("SELECT count(*) FROM resume", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(resumed, 0, "out of Continue watching too");
         set_group_hidden(&c, Kind::Live, "DE | Regional", true).unwrap();
-        let (_, top) = watch_week(&c, today, 5).unwrap();
+        let (_, top, _) = watch_week(&c, today, 5).unwrap();
         assert_eq!(top.len(), 1, "the hidden group's channel is left out");
     }
 

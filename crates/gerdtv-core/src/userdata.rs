@@ -27,6 +27,8 @@ const DERIVED_SETTINGS: &[&str] = &[
     "account_limit",
     "simkl_since",
     "simkl_checked",
+    "trakt_since",
+    "trakt_checked",
 ];
 
 #[derive(Debug, Serialize, Deserialize)]

@@ -1090,30 +1090,36 @@ impl Library {
         Ok(db::listed(&self.conn.lock(), list, kinds, sort)?)
     }
 
-    /// Simkl's watched marks and paused positions since the last import (watch_import.rs), at most every 30 minutes
-    /// (Simkl's polling rule for apps; `force` for the user's button). None: not due, or nothing changed there.
-    pub async fn simkl_import(
+    /// The service's (Simkl's or Trakt's) watched marks and paused positions since the last import (watch_import.rs),
+    /// at most every 30 minutes (Simkl's polling rule for apps, kept for Trakt too; `force` for the user's button).
+    /// None: not due, or nothing changed there. Each service keeps its own times (`<service>_since`, `_checked`).
+    pub async fn watch_import(
         &self,
         c: &crate::tracking::Client,
         t: &crate::tracking::Token,
         force: bool,
     ) -> Result<Option<crate::watch_import::Imported>> {
+        let id = match c.service {
+            crate::tracking::Service::Simkl => "simkl",
+            crate::tracking::Service::Trakt => "trakt",
+        };
+        let (since_key, checked_key) = (format!("{id}_since"), format!("{id}_checked"));
         let last: i64 = self
-            .setting(SETTING_SIMKL_CHECKED)?
+            .setting(&checked_key)?
             .and_then(|s| s.parse().ok())
             .unwrap_or(0);
         if !force && now() - last < 1800 {
             return Ok(None);
         }
-        let since = self.setting(SETTING_SIMKL_SINCE)?.unwrap_or_default();
-        let changes = crate::tracking::simkl_changes(c, t, &since).await?;
-        self.set_setting(SETTING_SIMKL_CHECKED, &now().to_string())?;
+        let since = self.setting(&since_key)?.unwrap_or_default();
+        let changes = crate::tracking::changes(c, t, &since).await?;
+        self.set_setting(&checked_key, &now().to_string())?;
         let Some(changes) = changes else {
             return Ok(None);
         };
         let n = crate::watch_import::apply(&mut self.conn.lock(), &changes)?;
         // Saved only after everything applied: a failure fetches the same slice again next time (Simkl's advice).
-        self.set_setting(SETTING_SIMKL_SINCE, &changes.all)?;
+        self.set_setting(&since_key, &changes.all)?;
         Ok(Some(n))
     }
 
@@ -1340,6 +1346,11 @@ impl Library {
     /// Adds watched seconds (db::add_watch_time; the app's tick while something plays).
     pub fn add_watch_time(&self, day: i64, key: &str, secs: i64) -> Result<()> {
         Ok(db::add_watch_time(&self.conn.lock(), day, key, secs)?)
+    }
+
+    /// Your week's "Remove from history" (db::forget_watched).
+    pub fn forget_watched(&self, key: &str) -> Result<()> {
+        Ok(db::forget_watched(&self.conn.lock(), key)?)
     }
 
     /// "Your week" (db::watch_week).
@@ -2023,9 +2034,6 @@ pub struct Episode {
 pub const GENRE: &str = "genre:";
 /// The content countries the user switched off, comma-separated ([Library::set_country_hidden]).
 pub const SETTING_HIDDEN_COUNTRIES: &str = "hidden_countries";
-/// Simkl: its activity time of the last import (passed back as `date_from`) and when it was last asked.
-pub const SETTING_SIMKL_SINCE: &str = "simkl_since";
-pub const SETTING_SIMKL_CHECKED: &str = "simkl_checked";
 
 /// One guide source as Settings → Guide shows it.
 #[derive(Debug, Clone, PartialEq)]

@@ -635,6 +635,7 @@ void main() {
         'home.surprise',
         'home.discover',
         'home.multiview',
+        'home.week',
         'home.mediathek',
       ]) {
         await tester.dragUntilVisible(

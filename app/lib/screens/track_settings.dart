@@ -104,26 +104,28 @@ class _TrackSettingsState extends State<TrackSettings> {
           child: Text(l10n.premiumizeUnlink),
         ),
       );
-      if (s.id != 'simkl') return linked;
-      // Simkl: its watched marks also come here (after each update, or now).
+      // Its watched marks and paused positions also come here (after each update, or now).
       return Column(
         children: [
           linked,
           ListTile(
-            key: const Key('track.simkl.import'),
+            key: Key('track.${s.id}.import'),
             leading: const Icon(Icons.download_outlined),
-            title: Text(l10n.simklImport),
-            subtitle: Text(_imported ?? l10n.simklImportHint),
+            title: Text(l10n.trackImport(s.label)),
+            subtitle: Text(_imported ?? l10n.trackImportHint(s.label)),
             enabled: !_busy,
             onTap: () async {
               setState(() => _busy = true);
-              final n = await widget.session.importSimkl(force: true);
+              final n = await widget.session.importWatched(
+                only: s,
+                force: true,
+              );
               if (!mounted) return;
               setState(() {
                 _busy = false;
                 _imported = n == null
-                    ? l10n.simklImportNothing
-                    : l10n.simklImported(n.watched + n.waiting, n.positions);
+                    ? l10n.trackImportNothing(s.label)
+                    : l10n.trackImported(n.watched + n.waiting, n.positions);
               });
             },
           ),

@@ -27,11 +27,15 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support/fake_core.dart';
 
-/// Your week's answer, and the day it was asked for.
+/// Your week's answer, the day it was asked for, and what was removed from history (gone from the next answer).
 class _WeekLibrary extends Fake implements Library {
   _WeekLibrary(this.days);
   final List<int> days;
   int? asked;
+  final forgotten = <String>[];
+
+  @override
+  void forgetWatched({required String key}) => forgotten.add(key);
 
   @override
   Future<WatchWeek> watchWeek({required int today}) async {
@@ -51,6 +55,21 @@ class _WeekLibrary extends Fake implements Library {
               group: '',
             ),
             secs: 5400,
+          ),
+      ],
+      titles: [
+        if (days.any((d) => d > 0) && !forgotten.contains('movie:1'))
+          const WatchedChannel(
+            item: ItemInfo(
+              key: 'movie:1',
+              kind: ItemKind.movie,
+              name: 'A Film',
+              category: 'g',
+              logo: '',
+              archiveDays: 0,
+              group: '',
+            ),
+            secs: 1800,
           ),
       ],
     );
@@ -159,7 +178,7 @@ void main() {
     ('with watch time', [0, 600, 0, 3600, 1800, 0, 1200]),
     ('without', [0, 0, 0, 0, 0, 0, 0]),
   ]) {
-    testWidgets('Your week $name', (tester) async {
+    testWidgets('Your week $name, and Remove from history', (tester) async {
       final lib = _WeekLibrary(days);
       await tester.pumpWidget(
         MaterialApp(
@@ -184,6 +203,14 @@ void main() {
       expect(height(0), 2, reason: 'an empty day still shows');
       expect(find.text('Channel One'), findsOneWidget);
       expect(find.text('1 h 30 min'), findsOneWidget);
+      // Removed from history: asked again, and gone.
+      expect(find.text('A Film'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('week.menu.movie:1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('week.forget.movie:1')));
+      await tester.pumpAndSettle();
+      expect(lib.forgotten, ['movie:1']);
+      expect(find.text('A Film'), findsNothing);
     });
   }
 

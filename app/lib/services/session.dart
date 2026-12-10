@@ -188,12 +188,21 @@ class Session extends ChangeNotifier {
     unawaited(tracking.history(lib, item.key, on));
   }
 
-  /// Simkl's news, then the check marks and continue watching follow.
-  Future<SimklImport?> importSimkl({bool force = false}) async {
+  /// A tracking service's news (each linked one without [only]), then the check marks and continue watching follow.
+  /// Returns what [only] (or the last service) took.
+  Future<WatchImport?> importWatched({
+    TrackService? only,
+    bool force = false,
+  }) async {
     final lib = library;
     if (lib == null) return null;
-    final n = await tracking.importSimkl(lib, force: force);
-    if (n != null && identical(lib, library)) {
+    WatchImport? n;
+    var any = false;
+    for (final s in only == null ? tracking.services : [only]) {
+      n = await tracking.importWatched(lib, s, force: force);
+      any |= n != null;
+    }
+    if (any && identical(lib, library)) {
       _reloadWatched();
       favouritesChanged.value++; // continue watching reloads with it
     }
@@ -1031,7 +1040,7 @@ class Session extends ChangeNotifier {
     }
     await _syncPluto(lib);
     await refreshGuide();
-    await importSimkl();
+    await importWatched();
   }
 
   /// Pluto TV's channels (free TV, gerdtv_core::free), after a provider sync: never failing it (Pluto unreachable keeps

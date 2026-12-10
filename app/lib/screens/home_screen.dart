@@ -31,6 +31,7 @@ import 'discover_screen.dart';
 import 'mediathek_screen.dart' show MediathekScreen;
 import 'multiview_screen.dart' show MultiviewScreen;
 import 'search_all_screen.dart';
+import 'settings_screen.dart' show YourWeek;
 import 'details_screen.dart'
     show DetailsBackdrop, WatchlistButton, detailsFacts;
 import 'programme_sheet.dart' show showProgrammeSheet;
@@ -323,6 +324,26 @@ class _HomeScreenState extends State<HomeScreen> {
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => MultiviewScreen(session: session),
+                    ),
+                  ),
+                )),
+                // Your week: watch time, the channels and titles watched most, and Remove from history.
+                _JumpTile((
+                  icon: Icons.insights_outlined,
+                  label: l10n.yourWeek,
+                  key: const Key('home.week'),
+                  section: Section.home,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (context) => Scaffold(
+                        appBar: AppBar(title: Text(l10n.yourWeek)),
+                        body: SingleChildScrollView(
+                          child: YourWeek(
+                            library: session.library!,
+                            onForgot: () => session.favouritesChanged.value++,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 )),

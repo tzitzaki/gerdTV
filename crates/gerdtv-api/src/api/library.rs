@@ -271,8 +271,8 @@ pub struct RecordingInfo {
     pub bytes: u64,
 }
 
-/// What a Simkl import took; `token` is set when it had to be refreshed (store it).
-pub struct SimklImport {
+/// What a Simkl or Trakt import took; `token` is set when it had to be refreshed (store it).
+pub struct WatchImport {
     pub watched: u32,
     pub positions: u32,
     pub waiting: u32,
@@ -442,6 +442,8 @@ pub struct ResumeItem {
 pub struct WatchWeek {
     pub days: Vec<i64>,
     pub channels: Vec<WatchedChannel>,
+    /// Movies, and series with their episodes summed.
+    pub titles: Vec<WatchedChannel>,
 }
 
 pub struct WatchedChannel {
@@ -743,20 +745,17 @@ impl Library {
             .collect())
     }
 
-    /// Simkl's watched marks and paused positions since the last import (at most every 30 min unless `force`).
-    /// `token`: the stored JSON. None: not due or nothing changed.
-    pub async fn simkl_import(
+    /// The service's ("simkl" or "trakt") watched marks and paused positions since the last import (at most every
+    /// 30 min unless `force`). `token`: the stored JSON. None: not due or nothing changed.
+    pub async fn watch_import(
         &self,
+        service: String,
         client_id: String,
+        client_secret: String,
         token: String,
         force: bool,
-    ) -> Result<Option<SimklImport>, String> {
-        let c = gerdtv_core::tracking::Client {
-            service: gerdtv_core::tracking::Service::Simkl,
-            base: gerdtv_core::tracking::Service::Simkl.base().to_string(),
-            client_id,
-            client_secret: String::new(),
-        };
+    ) -> Result<Option<WatchImport>, String> {
+        let c = crate::api::tracking::client(&service, client_id, client_secret)?;
         let mut t = gerdtv_core::tracking::Token::from_json(&token)
             .ok_or("the stored token can't be read: link again")?;
         let fresh = gerdtv_core::tracking::refresh(&c, &t).await.map_err(err)?;
@@ -765,10 +764,10 @@ impl Library {
         }
         Ok(self
             .0
-            .simkl_import(&c, &t, force)
+            .watch_import(&c, &t, force)
             .await
             .map_err(err)?
-            .map(|n| SimklImport {
+            .map(|n| WatchImport {
                 watched: n.watched as u32,
                 positions: n.positions as u32,
                 waiting: n.waiting as u32,
@@ -1277,19 +1276,28 @@ impl Library {
         self.0.add_watch_time(day, &key, secs).map_err(err)
     }
 
-    /// "Your week" up to the local `today`, with the five channels watched most.
+    /// "Your week" up to the local `today`, with the five channels and the five titles watched most.
     pub fn watch_week(&self, today: i64) -> Result<WatchWeek, String> {
-        let (days, top) = self.0.watch_week(today, 5).map_err(err)?;
-        Ok(WatchWeek {
-            days,
-            channels: top
-                .into_iter()
+        let (days, channels, titles) = self.0.watch_week(today, 5).map_err(err)?;
+        let watched = |top: Vec<(gerdtv_core::db::Hit, i64)>| {
+            top.into_iter()
                 .map(|(h, secs)| WatchedChannel {
                     item: h.into(),
                     secs,
                 })
-                .collect(),
+                .collect()
+        };
+        Ok(WatchWeek {
+            days,
+            channels: watched(channels),
+            titles: watched(titles),
         })
+    }
+
+    /// Takes an item (a series with its episodes) out of Your week, Continue watching and the recent channels.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn forget_watched(&self, key: String) -> Result<(), String> {
+        self.0.forget_watched(&key).map_err(err)
     }
 
     /// A section's newest titles by the provider's date added (the Android TV rows' "Recently added").

@@ -5,7 +5,11 @@
 use gerdtv_core::tracking as core;
 
 /// "trakt" or "simkl".
-fn client(service: &str, client_id: String, client_secret: String) -> Result<core::Client, String> {
+pub(crate) fn client(
+    service: &str,
+    client_id: String,
+    client_secret: String,
+) -> Result<core::Client, String> {
     let service = match service {
         "trakt" => core::Service::Trakt,
         "simkl" => core::Service::Simkl,

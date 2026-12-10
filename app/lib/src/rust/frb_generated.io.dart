@@ -247,9 +247,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SeriesRuleInfo dco_decode_box_autoadd_series_rule_info(dynamic raw);
 
   @protected
-  SimklImport dco_decode_box_autoadd_simkl_import(dynamic raw);
-
-  @protected
   SubsLogin dco_decode_box_autoadd_subs_login(dynamic raw);
 
   @protected
@@ -266,6 +263,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UpdateInfo dco_decode_box_autoadd_update_info(dynamic raw);
+
+  @protected
+  WatchImport dco_decode_box_autoadd_watch_import(dynamic raw);
 
   @protected
   WatchInfo dco_decode_box_autoadd_watch_info(dynamic raw);
@@ -559,9 +559,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProgrammeInfo? dco_decode_opt_box_autoadd_programme_info(dynamic raw);
 
   @protected
-  SimklImport? dco_decode_opt_box_autoadd_simkl_import(dynamic raw);
-
-  @protected
   SubsLogin? dco_decode_opt_box_autoadd_subs_login(dynamic raw);
 
   @protected
@@ -578,6 +575,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UpdateInfo? dco_decode_opt_box_autoadd_update_info(dynamic raw);
+
+  @protected
+  WatchImport? dco_decode_opt_box_autoadd_watch_import(dynamic raw);
 
   @protected
   WatchInfo? dco_decode_opt_box_autoadd_watch_info(dynamic raw);
@@ -664,9 +664,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SeriesRuleRow dco_decode_series_rule_row(dynamic raw);
 
   @protected
-  SimklImport dco_decode_simkl_import(dynamic raw);
-
-  @protected
   SourceKind dco_decode_source_kind(dynamic raw);
 
   @protected
@@ -710,6 +707,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt dco_decode_usize(dynamic raw);
+
+  @protected
+  WatchImport dco_decode_watch_import(dynamic raw);
 
   @protected
   WatchInfo dco_decode_watch_info(dynamic raw);
@@ -945,9 +945,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  SimklImport sse_decode_box_autoadd_simkl_import(SseDeserializer deserializer);
-
-  @protected
   SubsLogin sse_decode_box_autoadd_subs_login(SseDeserializer deserializer);
 
   @protected
@@ -964,6 +961,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UpdateInfo sse_decode_box_autoadd_update_info(SseDeserializer deserializer);
+
+  @protected
+  WatchImport sse_decode_box_autoadd_watch_import(SseDeserializer deserializer);
 
   @protected
   WatchInfo sse_decode_box_autoadd_watch_info(SseDeserializer deserializer);
@@ -1313,11 +1313,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  SimklImport? sse_decode_opt_box_autoadd_simkl_import(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   SubsLogin? sse_decode_opt_box_autoadd_subs_login(
     SseDeserializer deserializer,
   );
@@ -1338,6 +1333,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UpdateInfo? sse_decode_opt_box_autoadd_update_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  WatchImport? sse_decode_opt_box_autoadd_watch_import(
     SseDeserializer deserializer,
   );
 
@@ -1436,9 +1436,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SeriesRuleRow sse_decode_series_rule_row(SseDeserializer deserializer);
 
   @protected
-  SimklImport sse_decode_simkl_import(SseDeserializer deserializer);
-
-  @protected
   SourceKind sse_decode_source_kind(SseDeserializer deserializer);
 
   @protected
@@ -1482,6 +1479,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt sse_decode_usize(SseDeserializer deserializer);
+
+  @protected
+  WatchImport sse_decode_watch_import(SseDeserializer deserializer);
 
   @protected
   WatchInfo sse_decode_watch_info(SseDeserializer deserializer);
@@ -1775,12 +1775,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_simkl_import(
-    SimklImport self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_subs_login(
     SubsLogin self,
     SseSerializer serializer,
@@ -1804,6 +1798,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_update_info(
     UpdateInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_watch_import(
+    WatchImport self,
     SseSerializer serializer,
   );
 
@@ -2252,12 +2252,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_simkl_import(
-    SimklImport? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_subs_login(
     SubsLogin? self,
     SseSerializer serializer,
@@ -2281,6 +2275,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_update_info(
     UpdateInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_watch_import(
+    WatchImport? self,
     SseSerializer serializer,
   );
 
@@ -2390,9 +2390,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_series_rule_row(SeriesRuleRow self, SseSerializer serializer);
 
   @protected
-  void sse_encode_simkl_import(SimklImport self, SseSerializer serializer);
-
-  @protected
   void sse_encode_source_kind(SourceKind self, SseSerializer serializer);
 
   @protected
@@ -2439,6 +2436,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_watch_import(WatchImport self, SseSerializer serializer);
 
   @protected
   void sse_encode_watch_info(WatchInfo self, SseSerializer serializer);
