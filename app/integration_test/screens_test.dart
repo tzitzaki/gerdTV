@@ -475,26 +475,45 @@ void main() {
   });
   tearDownAll(() => dir.delete(recursive: true));
 
+  // The window at this form factor's size, English texts whatever the machine's language (the finders use them),
+  // and the app on the shared session.
+  Future<void> openApp(WidgetTester tester, String form, Size size) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.localesTestValue = [const Locale('en')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: _boundary,
+        child: GerdTvApp(session: session, tv: form == 'tv'),
+      ),
+    );
+  }
+
+  // A section from the menu: on TV by the menu entry's key (closed, the menu shows only icons).
+  Future<void> section(WidgetTester tester, String form, String label) async {
+    await tapReady(
+      tester,
+      form == 'tv'
+          ? find.byKey(Key('tv.menu.${label.toLowerCase()}'))
+          : find.text(label),
+    );
+    await settle(tester);
+  }
+
+  // Two tests per form factor, each well inside the 5 minutes: TV's D-pad walk over every screen in one test came to
+  // about 4.5 minutes locally and passed 5 on CI's slower runner. The second goes on with the account the first
+  // signed in (and its guide), so it runs only after it.
   for (final MapEntry(key: form, value: size) in formFactors.entries) {
     testWidgets('every screen on $form', (tester) async {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      // English texts, whatever the machine's language (the finders below use them).
-      tester.platformDispatcher.localesTestValue = [const Locale('en')];
-      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
       await tester.runAsync(() async {
         if (session.state == SessionState.ready) await session.removeProfile();
         await session.start();
       });
       final guideBefore =
           session.guideGeneration; // this size's account imports its own guide
-      await tester.pumpWidget(
-        RepaintBoundary(
-          key: _boundary,
-          child: GerdTvApp(session: session, tv: form == 'tv'),
-        ),
-      );
+      await openApp(tester, form, size);
       await waitFor(tester, find.text('Welcome to gerdTV'));
       await waitFor(tester, find.byKey(const Key('devices.code')));
       await checkScreen(tester, form, 'welcome', size);
@@ -515,16 +534,6 @@ void main() {
       );
       expect(added, isNull);
       final rail = size.width >= 720;
-      // A section from the menu: on TV by the menu entry's key (closed, the menu shows only icons).
-      Future<void> section(String label) async {
-        await tapReady(
-          tester,
-          form == 'tv'
-              ? find.byKey(Key('tv.menu.${label.toLowerCase()}'))
-              : find.text(label),
-        );
-        await settle(tester);
-      }
 
       // Every form factor starts on Home: on TV with its menu along the left edge and Jump in, elsewhere beside the
       // rail or above the bottom bar.
@@ -541,7 +550,7 @@ void main() {
       // The spotlight: one of the mock panel's unwatched titles, with its buttons (its trailer is a device check).
       await waitFor(tester, find.byKey(const Key('home.spotlight')));
       await checkScreen(tester, form, 'home', size);
-      await section('TV');
+      await section(tester, form, 'TV');
       await waitFor(tester, find.byType(ListTile));
       await checkScreen(tester, form, 'live', size);
       // The logo: at the rail's top, or where there is no rail, left of the section's search field.
@@ -645,18 +654,18 @@ void main() {
         ('Movies', 'movies'),
         ('Series', 'series'),
       ]) {
-        await section(label);
+        await section(tester, form, label);
         await checkScreen(tester, form, name, size);
       }
 
       // Search in Live TV: channels from every group, matching groups, programmes below (the guide imported above).
       // Movies: tiles with each one's group.
-      await section('TV');
+      await section(tester, form, 'TV');
       await tester.enterText(find.byKey(const Key('search.live')), 'sport');
       await waitFor(tester, find.byType(ItemRow).hitTestable());
       await checkScreen(tester, form, 'search', size);
       await tester.tap(find.byKey(const Key('search.clear')));
-      await section('Movies');
+      await section(tester, form, 'Movies');
       // Rows of posters, one per group (title_rows.dart), on every form factor (A3).
       await waitFor(tester, find.byKey(const Key('rows.movie')));
       await waitFor(tester, find.byType(ItemCard));
@@ -690,7 +699,7 @@ void main() {
       await tester.tap(find.byKey(const Key('search.clear')));
 
       // The guide grid (the guide imported above) and a programme's sheet: TV's guide switch, on every form factor.
-      await section('TV');
+      await section(tester, form, 'TV');
       await tapReady(tester, find.byKey(const Key('tv.guide')));
       await settle(tester);
       final cell = find.byWidgetPredicate(
@@ -711,8 +720,17 @@ void main() {
       await checkScreen(tester, form, 'search-guide', size);
       await tester.tap(find.byKey(const Key('search.clear')));
       await settle(tester);
+    });
 
-      await section('Settings');
+    testWidgets('every settings screen on $form', (tester) async {
+      expect(
+        session.state,
+        SessionState.ready,
+        reason: 'needs the account the screens test signed in',
+      );
+      await openApp(tester, form, size);
+      await waitFor(tester, find.byKey(const Key('home.spotlight')));
+      await section(tester, form, 'Settings');
       await checkScreen(tester, form, 'settings', size);
       // Each category (wide: beside the list; phone: its own page), then a search across all of them.
       final wide = size.width >= Tokens.wideLayout;
@@ -832,7 +850,7 @@ void main() {
         );
         session.navigatorKey.currentState!.popUntil((r) => r.isFirst);
         await settle(tester);
-        await section('TV');
+        await section(tester, form, 'TV');
         await tapReady(tester, find.byKey(const Key('tv.list')));
         await settle(tester);
         await checkScreen(tester, form, 'light-live', size);
@@ -841,7 +859,7 @@ void main() {
         await checkScreen(tester, form, 'light-group', size);
         await tester.pageBack();
         await settle(tester);
-        await section('Settings');
+        await section(tester, form, 'Settings');
         await tapReady(
           tester,
           find.byKey(const Key('settings.cat.appearance')),
