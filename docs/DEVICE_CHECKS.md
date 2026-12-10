@@ -33,7 +33,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Pair by webcam: Settings → Devices → Scan a code with the camera asks for the camera once; the TV's QR opens the confirmation; closing the window cancels.
 
 ## iPhone and iPad
-- Web player: the link's QR opens the page in Safari away from home (or type its 6-digit code there); channels play; Add to Home Screen opens it full screen.
+- Web player: the QR (or the 6-digit code) opens it in Safari away from home; channels play; My list as in the app; Add to Home Screen: full screen.
 - Welcome (fresh install): the host's code opens TV, Movies and Series at once; a logo that came by sync switches the icon only at the front.
 - Own engine: Player engine gerdTV, restart; a movie plays with picture and sound, also in PiP.
 - Setup: the login connects and the catalogue appears; after closing and reopening the app it is still logged in.
