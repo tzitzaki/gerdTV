@@ -87,6 +87,9 @@ class _TitleRowsState extends State<TitleRows> {
           if (groups.isEmpty && lists.every((l) => l.$2.isEmpty)) {
             return EmptyState(
               session.syncing ? l10n.syncing : l10n.browseEmpty,
+              action: session.syncing
+                  ? null
+                  : (l10n.settingsSyncNow, session.sync),
             );
           }
           // The fixed rows first, then one per group (built as they come into view).

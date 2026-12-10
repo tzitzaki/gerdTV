@@ -248,6 +248,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
               return EmptyState(
                 l10n.syncFailed('${snap.error}'),
                 icon: Icons.cloud_off,
+                action: (l10n.retry, session.sync),
               );
             }
             // In provider order the groups stand under country headers (byCountry); sorted by name, each keeps its
@@ -265,6 +266,9 @@ class _BrowseScreenState extends State<BrowseScreen> {
             if (list.isEmpty) {
               return EmptyState(
                 session.syncing ? l10n.syncing : l10n.browseEmpty,
+                action: session.syncing
+                    ? null
+                    : (l10n.settingsSyncNow, session.sync),
               );
             }
             // The favourites of this section come first, as a group of their own (when there are any; owner
@@ -1036,124 +1040,128 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
             // The season shown: the one picked, else the one Continue points into, else the first.
             final season =
                 _season ?? next?.$1.season ?? seasons.firstOrNull ?? 0;
-            return CustomScrollView(
-              slivers: [
-                SliverAppBar(
-                  pinned: true,
-                  expandedHeight: 280,
-                  title: Text(series.label),
-                  flexibleSpace: FlexibleSpaceBar(
-                    background: DetailsBackdrop(
-                      session: session,
-                      item: series,
-                      details: details.data,
-                      active: onTop,
-                      fallback: _Backdrop(item: series),
-                    ),
-                  ),
-                ),
-                if (next case (final e, final going))
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        Tokens.space * 2,
-                        Tokens.space * 2,
-                        Tokens.space * 2,
-                        0,
-                      ),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: FilledButton.icon(
-                          key: const Key('series.continue'),
-                          icon: const Icon(Icons.play_arrow),
-                          label: Text(
-                            going
-                                ? l10n.episodeContinue(e.season, e.number)
-                                : l10n.episodePlay(e.season, e.number),
-                          ),
-                          onPressed: () => openItem(context, session, e.item),
-                        ),
+            return PosterTint(
+              url: series.logo,
+              child: CustomScrollView(
+                slivers: [
+                  SliverAppBar(
+                    pinned: true,
+                    expandedHeight: 280,
+                    title: Text(series.label),
+                    flexibleSpace: FlexibleSpaceBar(
+                      background: DetailsBackdrop(
+                        session: session,
+                        item: series,
+                        details: details.data,
+                        active: onTop,
+                        fallback: _Backdrop(item: series),
                       ),
                     ),
                   ),
-                if (details.data != null)
-                  SliverToBoxAdapter(
-                    child: DetailsInfo(
-                      session: session,
-                      item: series,
-                      details: details.data,
-                    ),
-                  ),
-                // Above the episodes: a long series would push them out of reach below.
-                SliverToBoxAdapter(
-                  child: WatchRow(
-                    session: session,
-                    item: series,
-                    after: _details,
-                  ),
-                ),
-                SliverToBoxAdapter(
-                  child: SimilarRow(
-                    session: session,
-                    item: series,
-                    after: _details,
-                  ),
-                ),
-                if (seasons.length > 1)
-                  SliverToBoxAdapter(
-                    child: SizedBox(
-                      height: 56,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: Tokens.space * 2,
-                          vertical: Tokens.space,
+                  if (next case (final e, final going))
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          Tokens.space * 2,
+                          Tokens.space * 2,
+                          Tokens.space * 2,
+                          0,
                         ),
-                        children: [
-                          for (final n in seasons)
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                right: Tokens.space,
-                              ),
-                              child: ChoiceChip(
-                                key: Key('season.$n'),
-                                label: Text(l10n.seasonN(n)),
-                                selected: n == season,
-                                onSelected: (_) => setState(() => _season = n),
-                              ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: FilledButton.icon(
+                            key: const Key('series.continue'),
+                            icon: const Icon(Icons.play_arrow),
+                            label: Text(
+                              going
+                                  ? l10n.episodeContinue(e.season, e.number)
+                                  : l10n.episodePlay(e.season, e.number),
                             ),
-                        ],
+                            onPressed: () => openItem(context, session, e.item),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                if (_error != null)
-                  SliverFillRemaining(
-                    child: EmptyState(
-                      l10n.syncFailed('$_error'),
-                      icon: Icons.cloud_off,
+                  if (details.data != null)
+                    SliverToBoxAdapter(
+                      child: DetailsInfo(
+                        session: session,
+                        item: series,
+                        details: details.data,
+                      ),
                     ),
-                  )
-                else if (eps == null)
-                  SliverList.builder(
-                    itemCount: 6,
-                    itemBuilder: (_, _) => const SkeletonRow(),
-                  )
-                else if (eps.isEmpty)
-                  SliverFillRemaining(child: EmptyState(l10n.episodesEmpty))
-                else
-                  SliverList.list(
-                    children: [
-                      for (final e in eps)
-                        if (seasons.length < 2 || e.season == season)
-                          EpisodeTile(
-                            episode: e,
-                            onTap: () => openItem(context, session, e.item),
-                            watched: session.watched.contains(e.item.key),
-                            onWatched: () => session.toggleWatched(e.item),
-                          ),
-                    ],
+                  // Above the episodes: a long series would push them out of reach below.
+                  SliverToBoxAdapter(
+                    child: WatchRow(
+                      session: session,
+                      item: series,
+                      after: _details,
+                    ),
                   ),
-              ],
+                  SliverToBoxAdapter(
+                    child: SimilarRow(
+                      session: session,
+                      item: series,
+                      after: _details,
+                    ),
+                  ),
+                  if (seasons.length > 1)
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        height: 56,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: Tokens.space * 2,
+                            vertical: Tokens.space,
+                          ),
+                          children: [
+                            for (final n in seasons)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  right: Tokens.space,
+                                ),
+                                child: ChoiceChip(
+                                  key: Key('season.$n'),
+                                  label: Text(l10n.seasonN(n)),
+                                  selected: n == season,
+                                  onSelected: (_) =>
+                                      setState(() => _season = n),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (_error != null)
+                    SliverFillRemaining(
+                      child: EmptyState(
+                        l10n.syncFailed('$_error'),
+                        icon: Icons.cloud_off,
+                      ),
+                    )
+                  else if (eps == null)
+                    SliverList.builder(
+                      itemCount: 6,
+                      itemBuilder: (_, _) => const SkeletonRow(),
+                    )
+                  else if (eps.isEmpty)
+                    SliverFillRemaining(child: EmptyState(l10n.episodesEmpty))
+                  else
+                    SliverList.list(
+                      children: [
+                        for (final e in eps)
+                          if (seasons.length < 2 || e.season == season)
+                            EpisodeTile(
+                              episode: e,
+                              onTap: () => openItem(context, session, e.item),
+                              watched: session.watched.contains(e.item.key),
+                              onWatched: () => session.toggleWatched(e.item),
+                            ),
+                      ],
+                    ),
+                ],
+              ),
             );
           },
         ),

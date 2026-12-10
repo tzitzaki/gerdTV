@@ -19,6 +19,7 @@ import '../src/rust/api/premiumize.dart';
 import '../theme.dart';
 import 'player_screen.dart';
 import 'link_dialog.dart';
+import 'list_modes.dart' show SkeletonRow;
 
 /// "1.4 GB", "820 MB" (metric, as the rest of the app).
 String sizeLabel(int bytes) => bytes >= 1000000000
@@ -89,14 +90,19 @@ class _PremiumizeScreenState extends State<PremiumizeScreen> {
         future: _entries,
         builder: (context, snap) {
           if (snap.hasError) {
-            return Center(child: Text(l10n.syncFailed('${snap.error}')));
+            return EmptyState(
+              l10n.syncFailed('${snap.error}'),
+              icon: Icons.cloud_off,
+            );
           }
           final entries = snap.data;
           if (entries == null) {
-            return const Center(child: CircularProgressIndicator());
+            return ListView(
+              children: [for (var i = 0; i < 6; i++) const SkeletonRow()],
+            );
           }
           if (entries.isEmpty) {
-            return Center(child: Text(l10n.premiumizeEmpty));
+            return EmptyState(l10n.premiumizeEmpty, icon: Icons.cloud_outlined);
           }
           return ListView.builder(
             itemCount: entries.length,
@@ -150,13 +156,20 @@ class _TransfersScreen extends StatelessWidget {
         future: pmTransfers(token: session.premiumizeToken ?? ''),
         builder: (context, snap) {
           if (snap.hasError) {
-            return Center(child: Text(l10n.syncFailed('${snap.error}')));
+            return EmptyState(
+              l10n.syncFailed('${snap.error}'),
+              icon: Icons.cloud_off,
+            );
           }
           final list = snap.data;
           if (list == null) {
-            return const Center(child: CircularProgressIndicator());
+            return ListView(
+              children: [for (var i = 0; i < 6; i++) const SkeletonRow()],
+            );
           }
-          if (list.isEmpty) return Center(child: Text(l10n.premiumizeEmpty));
+          if (list.isEmpty) {
+            return EmptyState(l10n.premiumizeEmpty, icon: Icons.cloud_outlined);
+          }
           return ListView(
             children: [
               for (final t in list)

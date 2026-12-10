@@ -1894,7 +1894,11 @@ class _HiddenGroupsScreenState extends State<HiddenGroupsScreen> {
                 builder: (context, snap) {
                   final groups = snap.data;
                   if (groups == null) {
-                    return const Center(child: CircularProgressIndicator());
+                    return ListView(
+                      children: [
+                        for (var i = 0; i < 8; i++) const SkeletonRow(),
+                      ],
+                    );
                   }
                   return ListView(
                     children: [

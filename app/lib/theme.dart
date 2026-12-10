@@ -227,9 +227,13 @@ class EmptyState extends StatelessWidget {
     this.text, {
     super.key,
     this.icon = Icons.auto_awesome_outlined,
+    this.action,
   });
   final String text;
   final IconData icon;
+
+  /// The one thing to do next (label, what it does): a button under the text, focused on a TV by the remote.
+  final (String, VoidCallback)? action;
 
   @override
   Widget build(BuildContext context) {
@@ -252,6 +256,14 @@ class EmptyState extends StatelessWidget {
             ),
             const SizedBox(height: Tokens.space),
             Text(text, textAlign: TextAlign.center),
+            if (action case (final label, final onPressed)) ...[
+              const SizedBox(height: Tokens.space * 2),
+              FilledButton.tonal(
+                key: const Key('empty.action'),
+                onPressed: onPressed,
+                child: Text(label),
+              ),
+            ],
           ],
         ),
       ),

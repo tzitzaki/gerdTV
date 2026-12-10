@@ -274,5 +274,17 @@ void main() {
       tester.widget<Icon>(find.byType(Icon)).color,
       SectionPreset.ocean.gradients[Section.movies]!.first,
     );
+    // Its one action (Update now, Retry) is a button under the text.
+    var pressed = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: EmptyState(
+          'Nothing here',
+          action: ('Update now', () => pressed++),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('empty.action')));
+    expect(pressed, 1);
   });
 }
