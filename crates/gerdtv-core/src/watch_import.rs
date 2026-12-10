@@ -117,7 +117,10 @@ pub fn apply(conn: &mut Connection, changes: &Changes) -> Result<Imported> {
     };
     for seen in &changes.seen {
         match target(&seen.watching)? {
-            Some(Target::Item(key)) => n.watched += mark(&tx, &key, seen.at)?,
+            Some(Target::Item(key)) => {
+                n.watched += mark(&tx, &key, seen.at)?;
+                crate::db::refresh_finished_of(&tx, &key)?; // the last episode finishes its series
+            }
             Some(Target::Waiting(s, season, number)) => {
                 n.waiting += tx.execute(
                     "INSERT INTO waiting_watched (series, season, episode, updated_at) VALUES (?1, ?2, ?3, ?4)

@@ -653,6 +653,9 @@ pub fn service_logo(v: &Value, group: &str) -> Option<String> {
         else {
             continue;
         };
+        if logo.is_empty() {
+            continue; // a service without a picture: its group shows the name instead
+        }
         let have = squash(name);
         let exact = have == want;
         let suffixed = have

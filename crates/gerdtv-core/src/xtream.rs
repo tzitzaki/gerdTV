@@ -623,7 +623,7 @@ mod tests {
             series_added > 0 && series_rated == 0,
             "series: last_modified, rating \"0\""
         );
-        // Series carry the list's genres, normalised to "A, B"; movies none (the panel's movie list has no genre).
+        // Series carry the list's genres, normalised to "A, B" (each once); movies none (the panel's movie list has no genre).
         let genres: Vec<String> = conn
             .prepare("SELECT DISTINCT genre FROM items WHERE kind IN (1, 3) ORDER BY genre")
             .unwrap()

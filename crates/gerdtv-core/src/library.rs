@@ -1135,8 +1135,9 @@ impl Library {
                 Some(c) if c.is_alphabetic() => c.to_uppercase().collect(),
                 _ => "#".to_string(),
             };
-            // Signs and digits all fall under one "#", which starts where the first of them does.
-            if out.last().is_none_or(|(prev, _)| *prev != letter) {
+            // Signs and digits all fall under one "#", which starts where the first of them does (signs sorting
+            // after "z" are reached by scrolling on from Z).
+            if !out.iter().any(|(prev, _)| *prev == letter) {
                 out.push((letter, before));
             }
             before += n;
@@ -2161,9 +2162,10 @@ pub const GENRE: &str = "genre:";
 
 /// A provider group narrowed to one genre or decade (the library page's rows and the All titles chips), passed
 /// around as a group id so every list that takes a group (ItemsScreen, paging, sort) takes it too:
-/// `facet:genre:<Genre>:<group id>` or `facet:decade:<1990>:<group id>`. The group id comes last because M3U ids are
-/// the playlist's group names and may hold colons.
+/// `facet:genre␟<Genre>␟<group id>` or `facet:decade␟<1990>␟<group id>`, split by [FACET_SEP] (ASCII's unit
+/// separator), which neither a genre nor an M3U group name (the playlist's text) holds, unlike a colon.
 pub const FACET: &str = "facet:";
+pub const FACET_SEP: char = '\u{1f}';
 
 #[derive(Debug, PartialEq)]
 pub enum Facet<'a> {
@@ -2172,9 +2174,9 @@ pub enum Facet<'a> {
     Decade(u32),
 }
 
-/// WHERE terms for a facet: ?5 a genre ('' = any; matched as a whole item of the ", " list, so "Drama" doesn't
-/// match "Docudrama"), ?6 a decade's first year (0 = any).
-const FACET_SQL: &str = "(?5 = '' OR (', ' || genre || ',') LIKE '%, ' || ?5 || ',%')
+/// WHERE terms for a facet: ?5 a genre ('' = any; found as a whole item of the ", " list, so "Drama" doesn't
+/// match "Docudrama"; instr, not LIKE: exact case, no wildcards), ?6 a decade's first year (0 = any).
+const FACET_SQL: &str = "(?5 = '' OR instr(', ' || genre || ',', ', ' || ?5 || ',') > 0)
      AND (?6 = 0 OR (year >= ?6 AND year < ?6 + 10))";
 
 impl<'a> Facet<'a> {
@@ -2183,7 +2185,7 @@ impl<'a> Facet<'a> {
         let Some(rest) = id.strip_prefix(FACET) else {
             return (Facet::All, id);
         };
-        let mut parts = rest.splitn(3, ':');
+        let mut parts = rest.splitn(3, FACET_SEP);
         match (parts.next(), parts.next(), parts.next()) {
             (Some("genre"), Some(g), Some(c)) => (Facet::Genre(g), c),
             (Some("decade"), Some(d), Some(c)) => match d.parse() {
@@ -3044,10 +3046,16 @@ mod tests {
                 .map(|h| h.name)
                 .collect()
         };
-        assert_eq!(names("facet:genre:Drama:Netflix", 0), ["Alpha", "Beta"]);
-        assert_eq!(names("facet:genre:Drama:Netflix", 2), ["Gamma"]);
-        assert_eq!(names("facet:decade:1990:Netflix", 0), ["Alpha", "Ärger"]);
-        assert!(names("facet:genre:Western:Netflix", 0).is_empty());
+        let genre = |g: &str| format!("facet:genre\u{1f}{g}\u{1f}Netflix");
+        assert_eq!(names(&genre("Drama"), 0), ["Alpha", "Beta"]);
+        assert_eq!(names(&genre("Drama"), 2), ["Gamma"]);
+        assert!(names(&genre("drama"), 0).is_empty(), "exact case");
+        assert!(names(&genre("Dr_ma"), 0).is_empty(), "no wildcards");
+        assert_eq!(
+            names("facet:decade\u{1f}1990\u{1f}Netflix", 0),
+            ["Alpha", "Ärger"]
+        );
+        assert!(names(&genre("Western"), 0).is_empty());
         assert_eq!(
             names("facet:nonsense", 0),
             Vec::<String>::new(),
@@ -3064,8 +3072,7 @@ mod tests {
             "Ärger sorts under A"
         );
         assert_eq!(
-            lib.group_letters(Kind::Movie, "facet:genre:Drama:Netflix")
-                .unwrap(),
+            lib.group_letters(Kind::Movie, &genre("Drama")).unwrap(),
             [
                 ("A".to_string(), 0),
                 ("B".to_string(), 1),

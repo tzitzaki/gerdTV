@@ -179,6 +179,12 @@ pub struct CategoryInfo {
     pub country: String,
 }
 
+/// A group narrowed to one genre or decade, as the group id `items` takes (core library.rs FACET).
+fn facet_id(facet: &str, value: &str, category: &str) -> String {
+    let sep = core::FACET_SEP;
+    format!("{}{facet}{sep}{value}{sep}{category}", core::FACET)
+}
+
 /// One letter of the A–Z rail ([Library::group_letters]).
 pub struct LetterInfo {
     pub letter: String,
@@ -1364,7 +1370,7 @@ impl Library {
 
     /// The library page's genre rows: one group's genres with at least `min` titles, most titles first (Xtream
     /// Codes series; movies have none). Each as a group: `id` the faceted group id `items` lists
-    /// (`facet:genre:<name>:<group>`), `name` the genre, `count` its titles.
+    /// (core FACET), `name` the genre, `count` its titles.
     pub fn group_genres(
         &self,
         kind: ItemKind,
@@ -1376,7 +1382,7 @@ impl Library {
             .group_genres(to_core(kind), &category, min as usize)
             .map_err(err)?
             .into_iter()
-            .map(|(g, n)| CategoryInfo::new(format!("facet:genre:{g}:{category}"), g, n as u32))
+            .map(|(g, n)| CategoryInfo::new(facet_id("genre", &g, &category), g, n as u32))
             .collect())
     }
 
@@ -1394,7 +1400,7 @@ impl Library {
             .into_iter()
             .map(|(d, n)| {
                 CategoryInfo::new(
-                    format!("facet:decade:{d}:{category}"),
+                    facet_id("decade", &d.to_string(), &category),
                     d.to_string(),
                     n as u32,
                 )

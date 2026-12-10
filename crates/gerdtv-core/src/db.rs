@@ -1593,6 +1593,11 @@ pub fn save_progress(conn: &Connection, key: &str, position: u32, duration: u32)
 /// series' finished mark ([refresh_finished]).
 pub fn set_watched(conn: &Connection, key: &str, watched: bool) -> Result<()> {
     write_watched(conn, key, watched)?;
+    refresh_finished_of(conn, key)
+}
+
+/// [refresh_finished] for the series of the Xtream Codes episode `key` (anything else: nothing to do).
+pub fn refresh_finished_of(conn: &Connection, key: &str) -> Result<()> {
     let series: Option<String> = conn
         .query_row(
             "SELECT category FROM items WHERE key = ?1 AND kind = 2 AND category LIKE 'series:%'",
@@ -1618,14 +1623,18 @@ fn write_watched(conn: &Connection, key: &str, watched: bool) -> Result<()> {
 /// A series is finished when its last known episode is watched (owner request: finished series stay in the lists
 /// but show it). Stored as a watched mark on the series' own key, so it outlives the episodes (every sync drops
 /// Xtream Codes episodes until the series opens again) and travels with the other marks (userdata.rs). Called when
-/// an episode's mark changes and when a series' episodes arrive; a newer episode makes it unfinished again. Writes
-/// only on a change, and a 0 only over an existing 1, so opening a series leaves no row behind.
+/// an episode's mark changes (by hand, at 95 %, from Simkl or Trakt) and when a series' episodes arrive; a newer
+/// episode makes it unfinished again. The last episode may come in several copies (qualities): any one watched
+/// counts. Writes only on a change, and a 0 only over an existing 1, so opening a series leaves no row behind.
 /// Debugging: a series without the mark although watched to the end: is its last episode in `items`?
 pub fn refresh_finished(conn: &Connection, series: &str) -> Result<()> {
     let last: Option<bool> = conn
         .query_row(
-            "SELECT EXISTS (SELECT 1 FROM watched w WHERE w.key = i.key AND w.watched = 1) FROM items i
-             WHERE i.kind = 2 AND i.category = ?1 ORDER BY i.season DESC, i.episode DESC, i.position DESC LIMIT 1",
+            "SELECT max(EXISTS (SELECT 1 FROM watched w WHERE w.key = i.key AND w.watched = 1)) FROM items i
+             WHERE i.kind = 2 AND i.category = ?1
+               AND (i.season, i.episode) IS (SELECT season, episode FROM items WHERE kind = 2 AND category = ?1
+                                            ORDER BY season DESC, episode DESC LIMIT 1)
+             HAVING count(*) > 0",
             [series],
             |r| r.get(0),
         )
@@ -1647,12 +1656,15 @@ pub fn refresh_finished(conn: &Connection, series: &str) -> Result<()> {
 }
 
 /// The provider's genre text normalised for storage and matching: "Drama,Crime / Mystery" → "Drama, Crime, Mystery".
+/// A genre named twice counts once.
 pub fn genre_text(raw: &str) -> String {
-    raw.split([',', '/'])
-        .map(str::trim)
-        .filter(|g| !g.is_empty())
-        .collect::<Vec<_>>()
-        .join(", ")
+    let mut out: Vec<&str> = Vec::new();
+    for g in raw.split([',', '/']).map(str::trim) {
+        if !g.is_empty() && !out.contains(&g) {
+            out.push(g);
+        }
+    }
+    out.join(", ")
 }
 
 /// Every watched item's key (the lists' check marks).
@@ -2342,12 +2354,14 @@ http://h.example.invalid/live/alice/s3cret/404.ts
         set_watched(&c, "movie:201", false).unwrap();
         assert!(watched_keys(&c).unwrap().is_empty());
         // Extended: a series is finished once its last known episode is watched (by hand or at 95 %); a newer episode
-        // arriving makes it unfinished again, and opening an unwatched series leaves no mark.
+        // arriving makes it unfinished again, and opening an unwatched series leaves no mark. Either copy of the last
+        // episode (another quality) counts.
         c.execute_batch(
             "INSERT INTO items (key, kind, name, category, season, episode, position, seen) VALUES
                 ('series:9', 3, 'Show', 's', NULL, NULL, 90, 1),
                 ('episode:91', 2, 'Show E1', 'series:9', 1, 1, 91, 1),
-                ('episode:92', 2, 'Show E2', 'series:9', 1, 2, 92, 1);",
+                ('episode:92', 2, 'Show E2', 'series:9', 1, 2, 92, 1),
+                ('episode:192', 2, 'Show E2 4K', 'series:9', 1, 2, 192, 1);",
         )
         .unwrap();
         refresh_finished(&c, "series:9").unwrap();
