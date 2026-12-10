@@ -219,6 +219,9 @@ const MIGRATIONS: &[&str] = &[
     // device that records, and the reminders a rule sets travel anyway.
     "CREATE TABLE series_rules (item_key TEXT NOT NULL, title TEXT NOT NULL, record INTEGER NOT NULL,
                                 updated_at INTEGER NOT NULL, PRIMARY KEY (item_key, title, record));",
+    // 15 → 16: a series' genres from the provider's list ("Drama, Crime"; Xtream Codes series only, '' otherwise),
+    // for the library page's genre rows and chips (library.rs group_genres). The next sync fills it.
+    "ALTER TABLE items ADD COLUMN genre TEXT NOT NULL DEFAULT ''",
 ];
 const SCHEMA_VERSION: i64 = 1 + MIGRATIONS.len() as i64;
 
@@ -555,6 +558,8 @@ pub struct NewItem {
     pub added: Option<i64>,
     /// Xtream Codes movies and series: the provider's rating (0–10; a 0 counts as "no rating").
     pub rating: Option<f64>,
+    /// Xtream Codes series: the provider's genres, normalised to "Drama, Crime" ([genre_text]); '' otherwise.
+    pub genre: String,
 }
 
 /// Where the free TV groups start in the categories' order: after any provider's (no provider has a million groups).
@@ -705,16 +710,16 @@ impl Sync {
             let alt = format!("{} {}", clean_name(&it.name), clean_name(&it.alt));
             let rowid: i64 = tx.prepare_cached(
                 "INSERT INTO items (key, kind, name, category, logo, epg_id, number, url, season, episode, year, position, seen, ext,
-                   archive_days, folded, added, rating)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+                   archive_days, folded, added, rating, genre)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
                  ON CONFLICT (key) DO UPDATE SET kind = ?2, name = ?3, category = ?4, logo = ?5, epg_id = ?6,
                    number = ?7, url = ?8, season = ?9, episode = ?10, year = ?11, position = ?12, seen = ?13, ext = ?14,
-                   archive_days = ?15, folded = ?16, added = ?17, rating = ?18
+                   archive_days = ?15, folded = ?16, added = ?17, rating = ?18, genre = ?19
                  RETURNING rowid",
             )?.query_row(
                 params![it.key, kind as i64, it.name, it.category, it.logo, it.epg_id, it.number, it.url, it.season,
                         it.episode, it.year, self.position, self.generation, it.ext, it.archive_days, fold(&alt),
-                        it.added, it.rating],
+                        it.added, it.rating, it.genre],
                 |r| r.get(0),
             )?;
             let fresh = tx.last_insert_rowid() != before && tx.last_insert_rowid() == rowid;
@@ -834,6 +839,7 @@ pub fn import_m3u(
             ext: String::new(),
             added: None, // M3U has no date added and no rating
             rating: None,
+            genre: String::new(),
             // A catchup attribute without catchup-days says nothing about the reach: no catch-up then.
             archive_days: if e.catchup.is_empty() {
                 0
@@ -1583,14 +1589,70 @@ pub fn save_progress(conn: &Connection, key: &str, position: u32, duration: u32)
     Ok(())
 }
 
-/// Marks a movie or episode as watched or not (by hand, or at 95 %).
+/// Marks a movie or episode as watched or not (by hand, or at 95 %). An Xtream Codes episode also updates its
+/// series' finished mark ([refresh_finished]).
 pub fn set_watched(conn: &Connection, key: &str, watched: bool) -> Result<()> {
+    write_watched(conn, key, watched)?;
+    let series: Option<String> = conn
+        .query_row(
+            "SELECT category FROM items WHERE key = ?1 AND kind = 2 AND category LIKE 'series:%'",
+            [key],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match series {
+        Some(s) => refresh_finished(conn, &s),
+        None => Ok(()),
+    }
+}
+
+fn write_watched(conn: &Connection, key: &str, watched: bool) -> Result<()> {
     conn.execute(
         "INSERT INTO watched (key, watched, updated_at) VALUES (?1, ?2, ?3)
          ON CONFLICT (key) DO UPDATE SET watched = ?2, updated_at = ?3",
         params![key, watched, unix_now()],
     )?;
     Ok(())
+}
+
+/// A series is finished when its last known episode is watched (owner request: finished series stay in the lists
+/// but show it). Stored as a watched mark on the series' own key, so it outlives the episodes (every sync drops
+/// Xtream Codes episodes until the series opens again) and travels with the other marks (userdata.rs). Called when
+/// an episode's mark changes and when a series' episodes arrive; a newer episode makes it unfinished again. Writes
+/// only on a change, and a 0 only over an existing 1, so opening a series leaves no row behind.
+/// Debugging: a series without the mark although watched to the end: is its last episode in `items`?
+pub fn refresh_finished(conn: &Connection, series: &str) -> Result<()> {
+    let last: Option<bool> = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM watched w WHERE w.key = i.key AND w.watched = 1) FROM items i
+             WHERE i.kind = 2 AND i.category = ?1 ORDER BY i.season DESC, i.episode DESC, i.position DESC LIMIT 1",
+            [series],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(finished) = last else {
+        return Ok(()); // no episodes known: nothing to judge
+    };
+    let marked: Option<bool> = conn
+        .query_row(
+            "SELECT watched FROM watched WHERE key = ?1",
+            [series],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if finished != marked.unwrap_or(false) {
+        write_watched(conn, series, finished)?;
+    }
+    Ok(())
+}
+
+/// The provider's genre text normalised for storage and matching: "Drama,Crime / Mystery" → "Drama, Crime, Mystery".
+pub fn genre_text(raw: &str) -> String {
+    raw.split([',', '/'])
+        .map(str::trim)
+        .filter(|g| !g.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Every watched item's key (the lists' check marks).
@@ -2279,6 +2341,42 @@ http://h.example.invalid/live/alice/s3cret/404.ts
         assert_eq!(watched_keys(&c).unwrap(), ["movie:201"], "95 % marks it");
         set_watched(&c, "movie:201", false).unwrap();
         assert!(watched_keys(&c).unwrap().is_empty());
+        // Extended: a series is finished once its last known episode is watched (by hand or at 95 %); a newer episode
+        // arriving makes it unfinished again, and opening an unwatched series leaves no mark.
+        c.execute_batch(
+            "INSERT INTO items (key, kind, name, category, season, episode, position, seen) VALUES
+                ('series:9', 3, 'Show', 's', NULL, NULL, 90, 1),
+                ('episode:91', 2, 'Show E1', 'series:9', 1, 1, 91, 1),
+                ('episode:92', 2, 'Show E2', 'series:9', 1, 2, 92, 1);",
+        )
+        .unwrap();
+        refresh_finished(&c, "series:9").unwrap();
+        assert!(
+            watched_keys(&c).unwrap().is_empty(),
+            "nothing watched: no mark"
+        );
+        set_watched(&c, "episode:91", true).unwrap();
+        assert_eq!(
+            watched_keys(&c).unwrap(),
+            ["episode:91"],
+            "not the last one"
+        );
+        save_progress(&c, "episode:92", 2600, 2700).unwrap();
+        let mut keys = watched_keys(&c).unwrap();
+        keys.sort();
+        assert_eq!(keys, ["episode:91", "episode:92", "series:9"]);
+        c.execute_batch(
+            "INSERT INTO items (key, kind, name, category, season, episode, position, seen)
+             VALUES ('episode:101', 2, 'Show S2E1', 'series:9', 2, 1, 93, 1);",
+        )
+        .unwrap();
+        refresh_finished(&c, "series:9").unwrap();
+        assert!(
+            !watched_keys(&c).unwrap().contains(&"series:9".to_string()),
+            "a new season"
+        );
+        c.execute_batch("DELETE FROM watched; DELETE FROM items WHERE category = 'series:9' OR key = 'series:9';")
+            .unwrap();
         save_progress(&c, "episode:301", 900, 2700).unwrap();
         let row = continue_watching(&c, &[Kind::Movie, Kind::Episode], 10).unwrap();
         assert_eq!(

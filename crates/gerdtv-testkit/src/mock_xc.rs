@@ -264,7 +264,9 @@ fn player_api(req: &Request, data: &Data, sw: &Mutex<Switches>) -> Value {
                 .map(|(name, (id, cat))| {
                     json!({
                         "num": id - 500_000, "name": name, "series_id": id, "cover": "", "plot": "",
-                        "cast": "", "genre": "", "releaseDate": "", "rating": "0",
+                        // Panels write genres as TMDB's names, comma- or slash-separated (normalised on sync).
+                        "cast": "", "genre": if id % 2 == 0 { "Drama,Crime" } else { "Comedy / Drama" },
+                        "releaseDate": "", "rating": "0",
                         "last_modified": (1_700_000_000 + id).to_string(),
                         "category_id": cat.to_string(), "tmdb": ""
                     })

@@ -179,6 +179,12 @@ pub struct CategoryInfo {
     pub country: String,
 }
 
+/// One letter of the A–Z rail ([Library::group_letters]).
+pub struct LetterInfo {
+    pub letter: String,
+    pub offset: u32,
+}
+
 impl CategoryInfo {
     fn new(id: String, name: String, count: u32) -> Self {
         let (title, country) = gerdtv_core::tracking::group_parts(&name);
@@ -1354,6 +1360,79 @@ impl Library {
             .into_iter()
             .map(|c| CategoryInfo::new(c.id, c.name, c.count as u32))
             .collect())
+    }
+
+    /// The library page's genre rows: one group's genres with at least `min` titles, most titles first (Xtream
+    /// Codes series; movies have none). Each as a group: `id` the faceted group id `items` lists
+    /// (`facet:genre:<name>:<group>`), `name` the genre, `count` its titles.
+    pub fn group_genres(
+        &self,
+        kind: ItemKind,
+        category: String,
+        min: u32,
+    ) -> Result<Vec<CategoryInfo>, String> {
+        Ok(self
+            .0
+            .group_genres(to_core(kind), &category, min as usize)
+            .map_err(err)?
+            .into_iter()
+            .map(|(g, n)| CategoryInfo::new(format!("facet:genre:{g}:{category}"), g, n as u32))
+            .collect())
+    }
+
+    /// The library page's decade rows (movies): `name` the decade's first year ("1990"), newest first.
+    pub fn group_decades(
+        &self,
+        kind: ItemKind,
+        category: String,
+        min: u32,
+    ) -> Result<Vec<CategoryInfo>, String> {
+        Ok(self
+            .0
+            .group_decades(to_core(kind), &category, min as usize)
+            .map_err(err)?
+            .into_iter()
+            .map(|(d, n)| {
+                CategoryInfo::new(
+                    format!("facet:decade:{d}:{category}"),
+                    d.to_string(),
+                    n as u32,
+                )
+            })
+            .collect())
+    }
+
+    /// The A–Z rail beside a group's titles sorted by name: each first letter ("#" for digits and signs) and the
+    /// offset its titles start at.
+    pub fn group_letters(
+        &self,
+        kind: ItemKind,
+        category: String,
+    ) -> Result<Vec<LetterInfo>, String> {
+        Ok(self
+            .0
+            .group_letters(to_core(kind), &category)
+            .map_err(err)?
+            .into_iter()
+            .map(|(letter, offset)| LetterInfo {
+                letter,
+                offset: offset as u32,
+            })
+            .collect())
+    }
+
+    /// The service tiles' logos: per group name the streaming service's logo URL it is named after, '' for none.
+    pub async fn service_logos(
+        &self,
+        tmdb_key: String,
+        region: String,
+        groups: Vec<String>,
+    ) -> Result<Vec<String>, String> {
+        let t = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+        self.0
+            .service_logos(&t, &region, &groups)
+            .await
+            .map_err(err)
     }
 
     /// The countries the groups name, A–Z (Settings → Content countries).

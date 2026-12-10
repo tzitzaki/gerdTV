@@ -349,6 +349,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   KindCount dco_decode_kind_count(dynamic raw);
 
   @protected
+  LetterInfo dco_decode_letter_info(dynamic raw);
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
@@ -404,6 +407,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<KindCount> dco_decode_list_kind_count(dynamic raw);
+
+  @protected
+  List<LetterInfo> dco_decode_list_letter_info(dynamic raw);
 
   @protected
   List<MappedChannel> dco_decode_list_mapped_channel(dynamic raw);
@@ -1047,6 +1053,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   KindCount sse_decode_kind_count(SseDeserializer deserializer);
 
   @protected
+  LetterInfo sse_decode_letter_info(SseDeserializer deserializer);
+
+  @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
@@ -1114,6 +1123,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<KindCount> sse_decode_list_kind_count(SseDeserializer deserializer);
+
+  @protected
+  List<LetterInfo> sse_decode_list_letter_info(SseDeserializer deserializer);
 
   @protected
   List<MappedChannel> sse_decode_list_mapped_channel(
@@ -1904,6 +1916,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_kind_count(KindCount self, SseSerializer serializer);
 
   @protected
+  void sse_encode_letter_info(LetterInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
@@ -1993,6 +2008,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_kind_count(
     List<KindCount> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_letter_info(
+    List<LetterInfo> self,
     SseSerializer serializer,
   );
 

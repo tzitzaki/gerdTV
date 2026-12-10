@@ -15,7 +15,7 @@ use crate::epg;
 use crate::groups;
 use crate::tmdb;
 use crate::xtream::{self, Account, XcError, Xtream};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, params, types::Null};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -1048,16 +1048,100 @@ impl Library {
         if category.starts_with(groups::CUSTOM) {
             return Ok(groups::items(&conn, category, sort, limit, offset)?);
         }
+        let (facet, category) = Facet::parse(category);
+        let (genre, decade) = facet.sql_params();
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT key, kind, name, category, logo, number, archive_days, added, rating FROM items
-             WHERE kind = ?1 AND category = ?2 ORDER BY {} LIMIT ?3 OFFSET ?4",
+             WHERE kind = ?1 AND category = ?2 AND {FACET_SQL} ORDER BY {} LIMIT ?3 OFFSET ?4",
             sort.items_sql("")
         ))?;
         let rows = stmt.query_map(
-            params![kind as i64, category, limit as i64, offset as i64],
+            params![
+                kind as i64,
+                category,
+                limit as i64,
+                offset as i64,
+                genre,
+                decade
+            ],
             db::hit,
         )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The library page's genre rows: the genres of one provider group's titles (Xtream Codes series name them)
+    /// with at least `min` titles, most titles first (ties by name). Movies and M3U lists have none.
+    pub fn group_genres(
+        &self,
+        kind: Kind,
+        category: &str,
+        min: usize,
+    ) -> Result<Vec<(String, usize)>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare_cached(
+            "SELECT genre FROM items WHERE kind = ?1 AND category = ?2 AND genre != ''",
+        )?;
+        let mut counts: std::collections::HashMap<String, usize> = Default::default();
+        for g in stmt.query_map(params![kind as i64, category], |r| r.get::<_, String>(0))? {
+            for one in g?.split(", ") {
+                *counts.entry(one.to_string()).or_default() += 1;
+            }
+        }
+        let mut out: Vec<_> = counts.into_iter().filter(|(_, n)| *n >= min).collect();
+        out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        Ok(out)
+    }
+
+    /// The library page's decade rows (movies, which carry no genre): decades of one group's titles with at least
+    /// `min` titles, newest first. The year comes from the name ("Title (1994)").
+    pub fn group_decades(
+        &self,
+        kind: Kind,
+        category: &str,
+        min: usize,
+    ) -> Result<Vec<(u32, usize)>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare_cached(
+            "SELECT year / 10 * 10 AS d, count(*) FROM items WHERE kind = ?1 AND category = ?2 AND year IS NOT NULL
+             GROUP BY d HAVING count(*) >= ?3 ORDER BY d DESC",
+        )?;
+        let rows = stmt.query_map(params![kind as i64, category, min as i64], |r| {
+            Ok((r.get(0)?, r.get::<_, i64>(1)? as usize))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The A–Z rail: each first letter of a group's (or facet's) titles sorted by name, with how many titles come
+    /// before it (the offset [Library::items] starts at with [Sort::NameAsc]). `folded` is the cleaned, accent-free,
+    /// lower-case name, so this follows that sort exactly; digits and signs come first as "#".
+    pub fn group_letters(&self, kind: Kind, category: &str) -> Result<Vec<(String, usize)>> {
+        let conn = self.conn.lock();
+        let (facet, category) = Facet::parse(category);
+        let (genre, decade) = facet.sql_params();
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT substr(folded, 1, 1) AS l, count(*) FROM items WHERE kind = ?1 AND category = ?2 AND {FACET_SQL}
+             GROUP BY l ORDER BY l"
+        ))?;
+        // ?3 and ?4 (items' limit and offset) aren't used here; FACET_SQL numbers its own from ?5.
+        let rows = stmt.query_map(
+            params![kind as i64, category, Null, Null, genre, decade],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize)),
+        )?;
+        let mut out: Vec<(String, usize)> = Vec::new();
+        let mut before = 0;
+        for row in rows {
+            let (l, n) = row?;
+            let letter = match l.chars().next() {
+                Some(c) if c.is_alphabetic() => c.to_uppercase().collect(),
+                _ => "#".to_string(),
+            };
+            // Signs and digits all fall under one "#", which starts where the first of them does.
+            if out.last().is_none_or(|(prev, _)| *prev != letter) {
+                out.push((letter, before));
+            }
+            before += n;
+        }
+        Ok(out)
     }
 
     /// One page of a section's search (`kinds`), or of one group's (`category`). The first page also carries the
@@ -1403,6 +1487,8 @@ impl Library {
             let mut conn = self.conn.lock();
             db::Sync::add_items(&mut conn, Kind::Episode, &items)?;
             crate::watch_import::apply_waiting(&conn, series_key)?;
+            // A newer episode makes a finished series unfinished; marks Simkl or Trakt brought may finish it.
+            db::refresh_finished(&conn, series_key)?;
         }
         let conn = self.conn.lock();
         let mut stmt = conn.prepare_cached(
@@ -1806,6 +1892,21 @@ impl Library {
         Ok(tmdb::watch_providers(&v, region))
     }
 
+    /// The start page's service tiles: per group name, the logo of the streaming service it is named after in
+    /// `region` (tmdb::service_logo), '' when none.
+    pub async fn service_logos(
+        &self,
+        tmdb: &tmdb::Tmdb,
+        region: &str,
+        groups: &[String],
+    ) -> Result<Vec<String>> {
+        let v = tmdb.services(&self.conn, region).await?;
+        Ok(groups
+            .iter()
+            .map(|g| tmdb::service_logo(&v, g).unwrap_or_default())
+            .collect())
+    }
+
     /// A person's page (a name on a movie's or series' page): their films and series that the catalogue has, newest
     /// first, at most `limit`. Asks TMDB once per 30 days per person (tmdb::Tmdb::person).
     pub async fn person(&self, id: u64, tmdb: &tmdb::Tmdb, limit: usize) -> Result<Vec<Hit>> {
@@ -2057,6 +2158,50 @@ pub struct Episode {
 
 /// A genre's group id prefix ([Library::genres]): "genre:Drama".
 pub const GENRE: &str = "genre:";
+
+/// A provider group narrowed to one genre or decade (the library page's rows and the All titles chips), passed
+/// around as a group id so every list that takes a group (ItemsScreen, paging, sort) takes it too:
+/// `facet:genre:<Genre>:<group id>` or `facet:decade:<1990>:<group id>`. The group id comes last because M3U ids are
+/// the playlist's group names and may hold colons.
+pub const FACET: &str = "facet:";
+
+#[derive(Debug, PartialEq)]
+pub enum Facet<'a> {
+    All,
+    Genre(&'a str),
+    Decade(u32),
+}
+
+/// WHERE terms for a facet: ?5 a genre ('' = any; matched as a whole item of the ", " list, so "Drama" doesn't
+/// match "Docudrama"), ?6 a decade's first year (0 = any).
+const FACET_SQL: &str = "(?5 = '' OR (', ' || genre || ',') LIKE '%, ' || ?5 || ',%')
+     AND (?6 = 0 OR (year >= ?6 AND year < ?6 + 10))";
+
+impl<'a> Facet<'a> {
+    /// Splits a (maybe faceted) group id into the facet and the plain group id; an unknown form is a plain id.
+    pub fn parse(id: &'a str) -> (Facet<'a>, &'a str) {
+        let Some(rest) = id.strip_prefix(FACET) else {
+            return (Facet::All, id);
+        };
+        let mut parts = rest.splitn(3, ':');
+        match (parts.next(), parts.next(), parts.next()) {
+            (Some("genre"), Some(g), Some(c)) => (Facet::Genre(g), c),
+            (Some("decade"), Some(d), Some(c)) => match d.parse() {
+                Ok(d) => (Facet::Decade(d), c),
+                Err(_) => (Facet::All, id),
+            },
+            _ => (Facet::All, id),
+        }
+    }
+
+    fn sql_params(&self) -> (&'a str, u32) {
+        match *self {
+            Facet::All => ("", 0),
+            Facet::Genre(g) => (g, 0),
+            Facet::Decade(d) => ("", d),
+        }
+    }
+}
 /// The content countries the user switched off, comma-separated ([Library::set_country_hidden]).
 pub const SETTING_HIDDEN_COUNTRIES: &str = "hidden_countries";
 
@@ -2843,6 +2988,92 @@ mod tests {
         assert_eq!(names, ["A Film", "B Film"]);
     }
 
+    /// New, because nothing owns the library page's facets: a group's genre rows (by size, from a minimum), its
+    /// decades, one genre or decade as a group id that lists, sorts and pages like the group, and the A–Z rail's
+    /// letters with the offset each starts at in name order.
+    #[test]
+    fn a_group_narrows_to_genres_decades_and_letters() {
+        let dir = tempdir("facets");
+        std::fs::create_dir_all(&dir).unwrap();
+        let list = dir.join("list.m3u");
+        // (name, genre, year); M3U has neither, so they are set below as an Xtream Codes sync would.
+        let shows = [
+            ("Alpha", "Drama, Crime", 1994),
+            ("Ärger", "Docudrama", 1999),
+            ("Beta", "Drama", 2005),
+            ("Gamma", "Comedy, Drama", 2008),
+            ("24 Hours", "Crime", 2001),
+        ];
+        let mut m3u = String::from("#EXTM3U\n");
+        for (i, (name, _, _)) in shows.iter().enumerate() {
+            m3u += &format!(
+                "#EXTINF:-1 group-title=\"Netflix\",{name}\nhttp://example.invalid/movie/u/p/{i}.mkv\n"
+            );
+        }
+        std::fs::write(&list, m3u).unwrap();
+        let p = save_profile(&dir, profile(SourceKind::M3uFile, list.to_str().unwrap())).unwrap();
+        let lib = Library::open(&dir, &p.id, vec![]).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(lib.sync())
+            .unwrap();
+        for (name, genre, year) in shows {
+            lib.conn
+                .lock()
+                .execute(
+                    "UPDATE items SET genre = ?2, year = ?3 WHERE name = ?1",
+                    params![name, genre, year],
+                )
+                .unwrap();
+        }
+        assert_eq!(
+            lib.group_genres(Kind::Movie, "Netflix", 2).unwrap(),
+            [("Drama".to_string(), 3), ("Crime".to_string(), 2)],
+            "Docudrama is no Drama; Comedy and Docudrama are under the minimum"
+        );
+        assert_eq!(
+            lib.group_decades(Kind::Movie, "Netflix", 2).unwrap(),
+            [(2000, 3), (1990, 2)]
+        );
+        let names = |id: &str, offset| -> Vec<String> {
+            lib.items(Kind::Movie, id, Sort::NameAsc, 2, offset)
+                .unwrap()
+                .into_iter()
+                .map(|h| h.name)
+                .collect()
+        };
+        assert_eq!(names("facet:genre:Drama:Netflix", 0), ["Alpha", "Beta"]);
+        assert_eq!(names("facet:genre:Drama:Netflix", 2), ["Gamma"]);
+        assert_eq!(names("facet:decade:1990:Netflix", 0), ["Alpha", "Ärger"]);
+        assert!(names("facet:genre:Western:Netflix", 0).is_empty());
+        assert_eq!(
+            names("facet:nonsense", 0),
+            Vec::<String>::new(),
+            "a plain (unknown) id"
+        );
+        assert_eq!(
+            lib.group_letters(Kind::Movie, "Netflix").unwrap(),
+            [
+                ("#".to_string(), 0),
+                ("A".to_string(), 1),
+                ("B".to_string(), 3),
+                ("G".to_string(), 4)
+            ],
+            "Ärger sorts under A"
+        );
+        assert_eq!(
+            lib.group_letters(Kind::Movie, "facet:genre:Drama:Netflix")
+                .unwrap(),
+            [
+                ("A".to_string(), 0),
+                ("B".to_string(), 1),
+                ("G".to_string(), 2)
+            ]
+        );
+    }
+
     /// New, because nothing owns "More like this": TMDB's recommendations become the catalogue's items by cleaned
     /// title and year (the first twin, not the item itself, hidden groups left out); nothing without a cached answer.
     /// Extended: trending, Discover and "Because you watched" match TMDB's lists the same way.
@@ -3082,10 +3313,11 @@ mod tests {
         }
         {
             // pa as version 11 left it: no `removed` table yet (12 adds it), nor `watch_time` (13), `watchlist` (14)
-            // or `series_rules` (15).
+            // or `series_rules` (15), nor the items' `genre` (16).
             let c = rusqlite::Connection::open(dir.join("profiles/pa.db")).unwrap();
             c.execute_batch(
                 "DROP TABLE removed; DROP TABLE watch_time; DROP TABLE watchlist; DROP TABLE series_rules;
+                 ALTER TABLE items DROP COLUMN genre;
                  UPDATE meta SET value = '11' WHERE key = 'schema'",
             )
             .unwrap();

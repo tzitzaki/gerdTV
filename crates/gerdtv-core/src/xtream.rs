@@ -289,6 +289,12 @@ impl Xtream {
                     } else {
                         rating(&s["rating"])
                     },
+                    // Only the series list names genres (TMDB's, "Drama, Crime"); movies' come per title.
+                    genre: if kind == Kind::Series {
+                        crate::db::genre_text(&text(&s["genre"]))
+                    } else {
+                        String::new()
+                    },
                     name,
                     ..NewItem::default()
                 })
@@ -617,6 +623,15 @@ mod tests {
             series_added > 0 && series_rated == 0,
             "series: last_modified, rating \"0\""
         );
+        // Series carry the list's genres, normalised to "A, B"; movies none (the panel's movie list has no genre).
+        let genres: Vec<String> = conn
+            .prepare("SELECT DISTINCT genre FROM items WHERE kind IN (1, 3) ORDER BY genre")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(genres, ["", "Comedy, Drama", "Drama, Crime"]);
         for (raw, want) in [
             (serde_json::json!("7.5"), Some(7.5)),
             (serde_json::json!(8), Some(8.0)),

@@ -204,6 +204,29 @@ abstract class Library implements RustOpaqueInterface {
   /// (`items` lists it); above Movies' and Series' rows.
   Future<List<CategoryInfo>> genres({required ItemKind kind});
 
+  /// The library page's decade rows (movies): `name` the decade's first year ("1990"), newest first.
+  Future<List<CategoryInfo>> groupDecades({
+    required ItemKind kind,
+    required String category,
+    required int min,
+  });
+
+  /// The library page's genre rows: one group's genres with at least `min` titles, most titles first (Xtream
+  /// Codes series; movies have none). Each as a group: `id` the faceted group id `items` lists
+  /// (`facet:genre:<name>:<group>`), `name` the genre, `count` its titles.
+  Future<List<CategoryInfo>> groupGenres({
+    required ItemKind kind,
+    required String category,
+    required int min,
+  });
+
+  /// The A–Z rail beside a group's titles sorted by name: each first letter ("#" for digits and signs) and the
+  /// offset its titles start at.
+  Future<List<LetterInfo>> groupLetters({
+    required ItemKind kind,
+    required String category,
+  });
+
   /// Seconds since the oldest successful import (None: never); the app refreshes when it is over 12 h.
   Future<bool> guideDue();
 
@@ -387,6 +410,13 @@ abstract class Library implements RustOpaqueInterface {
 
   /// The series rules with their channels, by title.
   List<SeriesRuleRow> seriesRules();
+
+  /// The service tiles' logos: per group name the streaming service's logo URL it is named after, '' for none.
+  Future<List<String>> serviceLogos({
+    required String tmdbKey,
+    required String region,
+    required List<String> groups,
+  });
 
   void setBitrate({required String key, required BigInt bps});
 
@@ -1183,6 +1213,25 @@ class KindCount {
           runtimeType == other.runtimeType &&
           kind == other.kind &&
           count == other.count;
+}
+
+/// One letter of the A–Z rail ([Library::group_letters]).
+class LetterInfo {
+  final String letter;
+  final int offset;
+
+  const LetterInfo({required this.letter, required this.offset});
+
+  @override
+  int get hashCode => letter.hashCode ^ offset.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LetterInfo &&
+          runtimeType == other.runtimeType &&
+          letter == other.letter &&
+          offset == other.offset;
 }
 
 /// A live channel mapped to a guide channel by hand.

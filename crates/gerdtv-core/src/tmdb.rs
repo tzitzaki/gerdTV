@@ -326,6 +326,20 @@ impl Tmdb {
         Ok(serde_json::json!({ WATCH: v }))
     }
 
+    /// The streaming services TMDB knows for series in `region` (`watch/providers/tv`: names, logos, priority),
+    /// cached 30 days: the start page's service tiles take their logos from it ([service_logo]).
+    pub async fn services(&self, conn: &crate::db::Db, region: &str) -> Result<Value> {
+        let region = region.to_uppercase();
+        self.fresh_get(
+            conn,
+            &format!("services:{region}"),
+            "watch/providers/tv",
+            &[("watch_region", region.clone())],
+            KEEP_SECS,
+        )
+        .await
+    }
+
     /// `path`'s answer from the cache under `key` while fresh, else asked and kept; TMDB's 404 is kept as `{}`.
     async fn cached_get(&self, conn: &crate::db::Db, key: &str, path: &str) -> Result<Value> {
         self.fresh_get(conn, key, path, &[], KEEP_SECS).await
@@ -616,6 +630,48 @@ pub fn watch_providers(v: &Value, region: &str) -> Option<(String, Vec<Service>)
     (!out.is_empty()).then_some((link, out))
 }
 
+/// The logo of the streaming service a provider group is named after, from [Tmdb::services]' answer, or None.
+/// Providers name groups by service in short ("Series: Netflix", "Disney", "HBO", "Apple"), so the group's clean
+/// name (letters and digits only, lower case) must equal a service's, or be its start with only a usual suffix left
+/// ("Disney" → Disney Plus, "Amazon Prime" → Amazon Prime Video, "HBO" → HBO Max, "Apple" → Apple TV Plus). An
+/// exact name wins; among suffix matches TMDB's display priority decides. "Other", "Anime", "Germany": none.
+pub fn service_logo(v: &Value, group: &str) -> Option<String> {
+    const SUFFIXES: [&str; 5] = ["plus", "video", "max", "tvplus", "tv"];
+    let squash = |s: &str| -> String {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let want = squash(&crate::tracking::group_parts(group).0);
+    if want.is_empty() {
+        return None;
+    }
+    let mut best: Option<(bool, i64, String)> = None; // (exact, priority, logo)
+    for p in v["results"].as_array().into_iter().flatten() {
+        let (Some(name), Some(logo)) = (p["provider_name"].as_str(), p["logo_path"].as_str())
+        else {
+            continue;
+        };
+        let have = squash(name);
+        let exact = have == want;
+        let suffixed = have
+            .strip_prefix(want.as_str())
+            .is_some_and(|rest| SUFFIXES.contains(&rest));
+        if !exact && !suffixed {
+            continue;
+        }
+        let prio = p["display_priority"].as_i64().unwrap_or(i64::MAX);
+        if best
+            .as_ref()
+            .is_none_or(|(e, bp, _)| (exact && !*e) || (exact == *e && prio < *bp))
+        {
+            best = Some((exact, prio, format!("{LOGOS}{logo}")));
+        }
+    }
+    best.map(|(_, _, logo)| logo)
+}
+
 /// The collection a cached movie answer belongs to: (TMDB's collection id, its name).
 pub fn collection_of(v: &Value) -> Option<(u64, String)> {
     let c = &v["belongs_to_collection"];
@@ -785,6 +841,39 @@ mod tests {
             }]
         );
         assert!(t.people("nobody").await.unwrap().is_empty());
+    }
+
+    /// New, because nothing owns naming a group's service: short group names find their service's logo, an exact
+    /// name beats a longer one, and groups that aren't services find none.
+    #[test]
+    fn groups_named_after_a_service_get_its_logo() {
+        let v = serde_json::json!({"results": [
+            {"provider_name": "Netflix", "logo_path": "/nf.png", "display_priority": 3},
+            {"provider_name": "Netflix Kids", "logo_path": "/nfk.png", "display_priority": 1},
+            {"provider_name": "Disney Plus", "logo_path": "/dp.png", "display_priority": 2},
+            {"provider_name": "Amazon Prime Video", "logo_path": "/apv.png", "display_priority": 1},
+            {"provider_name": "HBO Max", "logo_path": "/hbo.png", "display_priority": 9},
+            {"provider_name": "Apple TV Plus", "logo_path": "/atv.png", "display_priority": 4},
+            {"provider_name": "Animal Planet", "logo_path": "/ap.png", "display_priority": 5},
+        ]});
+        for (group, logo) in [
+            ("Series: Netflix", Some("/nf.png")),
+            ("Series: Disney", Some("/dp.png")),
+            ("Series: Amazon Prime", Some("/apv.png")),
+            ("HBO", Some("/hbo.png")),
+            ("Series: Apple", Some("/atv.png")),
+            ("Series: Anime", None),
+            ("Series: Other", None),
+            ("Series: Germany", None),
+            ("", None),
+        ] {
+            assert_eq!(
+                service_logo(&v, group),
+                logo.map(|l| format!("{LOGOS}{l}")),
+                "{group}"
+            );
+        }
+        assert_eq!(service_logo(&serde_json::json!({}), "Netflix"), None);
     }
 
     /// A lookup is kept (also a miss); a refused key keeps nothing; one 429 is waited out; an answer from before
