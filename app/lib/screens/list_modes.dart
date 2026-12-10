@@ -765,7 +765,12 @@ class _ItemCardState extends State<ItemCard> with StarPop {
             child: LayoutBuilder(
               builder: (context, c) => Hero(
                 tag: 'poster:${item.key}',
-                child: Logo.item(item, size: c.maxWidth, fill: true),
+                // Watched to the end (a movie, or a series' last known episode, core db.rs refresh_finished): the
+                // poster dims, so what is left to watch stands out (owner request: finished stays listed).
+                child: Opacity(
+                  opacity: widget.watched ? 0.55 : 1,
+                  child: Logo.item(item, size: c.maxWidth, fill: true),
+                ),
               ),
             ),
           ),
@@ -797,10 +802,12 @@ class _ItemCardState extends State<ItemCard> with StarPop {
           ),
           ?star,
           if (widget.watched)
-            const Positioned(
+            Positioned(
               top: Tokens.space,
               left: Tokens.space,
-              child: WatchedMark(),
+              child: item.kind == ItemKind.series
+                  ? const FinishedMark()
+                  : const WatchedMark(),
             )
           // New only to someone who hasn't watched it.
           else if (item.fresh)
@@ -989,6 +996,35 @@ class WatchedMark extends StatelessWidget {
       size: 20,
       color: Colors.white,
       semanticLabel: AppLocalizations.of(context).watchedLabel,
+    ),
+  );
+}
+
+/// A finished series' mark on its poster: the check with "Finished" spelled out, since a series has no single
+/// watched moment (its last known episode was watched; a new one removes the mark).
+class FinishedMark extends StatelessWidget {
+  const FinishedMark({super.key});
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: const Color(0x99000000),
+      borderRadius: BorderRadius.circular(Tokens.radius),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(2, 2, Tokens.space, 2),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.check_circle, size: 20, color: Colors.white),
+          const SizedBox(width: 4),
+          Text(
+            AppLocalizations.of(context).finishedLabel,
+            style: Theme.of(context).textTheme.labelMedium
+                ?.copyWith(color: Colors.white),
+          ),
+        ],
+      ),
     ),
   );
 }

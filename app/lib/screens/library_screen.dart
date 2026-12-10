@@ -1,0 +1,223 @@
+// A provider group's library page (owner decision: a media centre, not a list): what opens when a group of Movies
+// or Series is picked on the rows page (its Libraries tile, its row's name or Show all). A provider that sorts by
+// service ("Series: Netflix", 1,377 titles) gets a page like that service's: the focused or hovered title big over
+// its blurred picture (Home's SpotHeader and SpotBackdrop), then rows inside the group: Newest and Top rated (where
+// the provider dates and rates its titles: Xtream Codes), then one row per genre (series: the provider's list names
+// them) or per decade (movies: their names carry the year), each with Show all; at the end All titles as chips: the
+// whole group A–Z (ItemsScreen with its A–Z rail) and each genre or decade on its own.
+//
+// A genre or decade travels as a group id (core library.rs FACET: `facet:genre:Drama:<group id>`), so ItemsScreen,
+// paging, sorting and the rail take it like any group.
+//
+// Debugging: no genre rows on an Xtream Codes series group: has a sync run since version 16 of the database (genres
+// arrive with the next sync)? Too few rows: a genre needs [LibraryScreen.minTitles] titles.
+
+import 'package:material_ui/material_ui.dart';
+
+import '../l10n/gen/app_localizations.dart';
+import '../services/session.dart';
+import '../src/rust/api/library.dart';
+import '../theme.dart';
+import 'browse_screen.dart';
+import 'home_screen.dart';
+import 'list_modes.dart';
+import 'names.dart';
+import 'title_rows.dart';
+
+/// Opens [group]'s library page.
+void openLibrary(
+  BuildContext context,
+  Session session,
+  ItemKind kind,
+  CategoryInfo group,
+) => Navigator.of(context).push(
+  MaterialPageRoute<void>(
+    builder: (_) => LibraryScreen(session: session, kind: kind, group: group),
+  ),
+);
+
+class LibraryScreen extends StatefulWidget {
+  const LibraryScreen({
+    super.key,
+    required this.session,
+    required this.kind,
+    required this.group,
+  });
+  final Session session;
+  final ItemKind kind;
+  final CategoryInfo group;
+
+  /// Titles a genre or decade needs for a row of its own (fewer: it is only a chip under All titles).
+  static const minTitles = 8;
+
+  /// Genre or decade rows at most; the rest are chips.
+  static const maxRows = 12;
+
+  /// A group smaller than this shows no genre or decade rows: Newest and All titles say it all.
+  static const minForFacets = 40;
+
+  @override
+  State<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends State<LibraryScreen> {
+  Session get session => widget.session;
+  final _spot = ValueNotifier<ItemInfo?>(null);
+
+  /// The group's genres (series) or decades (movies), each as a faceted group, most titles (newest decade) first.
+  late final Future<List<CategoryInfo>> _facets = () async {
+    final lib = session.library!;
+    final facets = widget.kind == ItemKind.series
+        ? await lib.groupGenres(
+            kind: widget.kind,
+            category: widget.group.id,
+            min: LibraryScreen.minTitles,
+          )
+        : await lib.groupDecades(
+            kind: widget.kind,
+            category: widget.group.id,
+            min: LibraryScreen.minTitles,
+          );
+    // The hero starts on the group's newest title, so a touch screen (which focuses nothing) shows one too.
+    final first = await lib.items(
+      kind: widget.kind,
+      category: widget.group.id,
+      sort: _dated ? ListSort.added.value : ListSort.provider.value,
+      limit: 1,
+      offset: 0,
+    );
+    if (mounted && first.isNotEmpty) _spot.value ??= first.first;
+    return facets;
+  }();
+
+  /// Xtream Codes dates and rates its titles; an M3U list has neither, so no Newest or Top rated there.
+  bool get _dated => session.profile?.source == SourceKind.xtream;
+
+  @override
+  void dispose() {
+    _spot.dispose();
+    super.dispose();
+  }
+
+  /// A facet as the group its rows and lists show: "Netflix · Drama", "Netflix · 1990s".
+  CategoryInfo _named(AppLocalizations l10n, CategoryInfo f) => CategoryInfo(
+    id: f.id,
+    name: f.name,
+    count: f.count,
+    title: '${widget.group.label} · ${_facetLabel(l10n, f)}',
+    country: '',
+  );
+
+  String _facetLabel(AppLocalizations l10n, CategoryInfo f) =>
+      widget.kind == ItemKind.series ? f.label : l10n.libraryDecade(f.name);
+
+  void _list(CategoryInfo group, ListSort sort) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => ItemsScreen(
+        session: session,
+        kind: widget.kind,
+        group: group,
+        sort: sort.value,
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final tv = TvScope.of(context);
+    final group = widget.group;
+    // Genre and decade rows: newest first where dated, else the provider's order.
+    final rowSort = _dated ? ListSort.added.value : ListSort.provider.value;
+    return Scaffold(
+      appBar: AppBar(title: Text(group.label)),
+      // Marks, favourites and My list change the tiles; a sync replaces the rows (keyed by generation).
+      body: ListenableBuilder(
+        listenable: Listenable.merge([
+          session.favouritesChanged,
+          session.watchlistChanged,
+          session.watchedChanged,
+        ]),
+        builder: (context, _) => FutureBuilder<List<CategoryInfo>>(
+          future: _facets,
+          builder: (context, snap) {
+            final facets = snap.data;
+            if (facets == null) {
+              return ListView(
+                children: [for (var i = 0; i < 4; i++) const SkeletonRow()],
+              );
+            }
+            final rows = group.count >= LibraryScreen.minForFacets
+                ? facets.take(LibraryScreen.maxRows)
+                : const <CategoryInfo>[];
+            Widget row(CategoryInfo g, String sort, {String? label}) =>
+                GroupRow(
+                  key: ValueKey((session.generation, g.id, sort)),
+                  session: session,
+                  kind: widget.kind,
+                  group: g,
+                  sort: sort,
+                  spot: _spot,
+                  label: label,
+                );
+            final children = <Widget>[
+              SpotHeader(spot: _spot, greet: false),
+              if (_dated) ...[
+                row(group, ListSort.added.value, label: l10n.libraryNewest),
+                row(group, ListSort.rating.value, label: l10n.libraryTopRated),
+              ] else
+                row(group, ListSort.provider.value),
+              for (final f in rows)
+                row(_named(l10n, f), rowSort, label: _facetLabel(l10n, f)),
+              // All titles: the whole group A–Z (with the A–Z rail), and every genre or decade on its own.
+              RowLabel(l10n.libraryAll(group.count)),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Tokens.space * 2,
+                  Tokens.space,
+                  Tokens.space * 2,
+                  Tokens.space * 4,
+                ),
+                child: Wrap(
+                  spacing: Tokens.space,
+                  runSpacing: Tokens.space,
+                  children: [
+                    ActionChip(
+                      key: const Key('library.all'),
+                      avatar: const Icon(Icons.sort_by_alpha),
+                      label: Text(l10n.sortNameAsc),
+                      onPressed: () => _list(group, ListSort.nameAsc),
+                    ),
+                    for (final f in facets)
+                      ActionChip(
+                        key: Key('library.facet.${f.name}'),
+                        label: Text('${_facetLabel(l10n, f)} · ${f.count}'),
+                        onPressed: () =>
+                            _list(_named(l10n, f), ListSort.nameAsc),
+                      ),
+                  ],
+                ),
+              ),
+            ];
+            return Stack(
+              children: [
+                // The muted trailer behind the hero only on a TV (TitleRows: a pointer crossing rows would start
+                // videos elsewhere).
+                Positioned.fill(
+                  child: SpotBackdrop(
+                    spot: _spot,
+                    session: tv ? session : null,
+                  ),
+                ),
+                ListView(
+                  key: Key('library.rows.${group.id}'),
+                  children: children,
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}

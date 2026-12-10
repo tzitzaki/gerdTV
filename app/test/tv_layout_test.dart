@@ -17,6 +17,7 @@ import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/main.dart' show AppFrame;
 import 'package:gerdtv/screens/browse_screen.dart';
 import 'package:gerdtv/screens/home_screen.dart';
+import 'package:gerdtv/screens/list_modes.dart' show ListSort;
 import 'package:gerdtv/screens/names.dart' show Pill;
 import 'package:gerdtv/screens/settings_screen.dart';
 import 'package:gerdtv/screens/shell.dart';
@@ -204,6 +205,9 @@ class _Library extends Fake implements Library {
       const CategoryInfo(id: 'genre:Drama', name: 'Drama', count: 2),
   ];
 
+  /// Each list asked for (group id, sort, offset): the library page's lists and the A–Z rail's jumps.
+  final itemsAsked = <(String, String, int)>[];
+
   @override
   Future<List<ItemInfo>> items({
     required ItemKind kind,
@@ -211,9 +215,39 @@ class _Library extends Fake implements Library {
     required String sort,
     required int limit,
     required int offset,
-  }) async => offset > 0
-      ? const []
-      : [for (var i = 1; i < 4; i++) _item('live:$i', ItemKind.live)];
+  }) async {
+    itemsAsked.add((category, sort, offset));
+    return offset > 0
+        ? const []
+        : [for (var i = 1; i < 4; i++) _item('live:$i', ItemKind.live)];
+  }
+
+  // The library page of a movie group: one decade (no genres: movies), two letters for the rail, and no service
+  // logos (none known: the tiles show the names).
+  final decade = 'facet:decade\u{1f}1990\u{1f}g';
+
+  @override
+  Future<List<CategoryInfo>> groupDecades({
+    required ItemKind kind,
+    required String category,
+    required int min,
+  }) async => [CategoryInfo(id: decade, name: '1990', count: 9)];
+
+  @override
+  Future<List<LetterInfo>> groupLetters({
+    required ItemKind kind,
+    required String category,
+  }) async => const [
+    LetterInfo(letter: 'A', offset: 0),
+    LetterInfo(letter: 'B', offset: 5),
+  ];
+
+  @override
+  Future<List<String>> serviceLogos({
+    required String tmdbKey,
+    required String region,
+    required List<String> groups,
+  }) async => [for (final _ in groups) ''];
 
   @override
   List<String> recentSearches({required String section, required int limit}) =>
@@ -451,7 +485,7 @@ void main() {
     );
     expect(inRows(find.text('Recently added')), findsOneWidget);
     await reach(find.byKey(const Key('item.movie:7')));
-    await reach(find.text('Group'));
+    await reach(find.byKey(const Key('rows.name.g')));
     await reach(find.byKey(const Key('item.live:1')));
     // With a query the results stand in for the rows, and Right from the menu goes into them (it did nothing: the
     // shell looked for the section's first control under the rows' focus node, which the results had replaced).
@@ -750,11 +784,65 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('rows.movie')), findsOneWidget);
-      expect(find.byType(SpotHeader), findsNothing);
+      // The hero on every form factor: the newest title until the pointer or focus picks another.
+      expect(find.byType(SpotHeader), findsOneWidget);
+      // The rows' own scrollable (the hero above pushes the chips down on a phone).
+      final rowsScroll = find
+          .descendant(
+            of: find.byKey(const Key('rows.movie')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
       // A genre chip opens one list across the groups it spans.
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('genre.Drama')),
+        200,
+        scrollable: rowsScroll,
+      );
+      // Built below the view counts as found; ensureVisible brings it into the window.
+      await tester.ensureVisible(find.byKey(const Key('genre.Drama')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('genre.Drama')));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(AppBar, 'Drama'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      // Libraries: a tile per provider group opens its library page: Newest and Top rated (Xtream Codes), and All
+      // titles as chips: A–Z and each decade (movies), which open the list sorted by name with the A–Z rail.
+      final tile = find.byKey(const Key('library.g'));
+      await tester.scrollUntilVisible(tile, 200, scrollable: rowsScroll);
+      await tester.ensureVisible(tile);
+      await tester.pumpAndSettle();
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AppBar, 'Group'), findsOneWidget);
+      expect(find.text('Newest'), findsOneWidget);
+      expect(find.text('Top rated'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('library.facet.1990')),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const Key('library.rows.g')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.ensureVisible(find.byKey(const Key('library.facet.1990')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('library.facet.1990')));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AppBar, 'Group · 1990s'), findsOneWidget);
+      expect(lib.itemsAsked.last, (lib.decade, ListSort.nameAsc.value, 0));
+      await tester.tap(find.byKey(const Key('items.rail.B')));
+      await tester.pumpAndSettle();
+      expect(lib.itemsAsked.last, (
+        lib.decade,
+        ListSort.nameAsc.value,
+        5,
+      ), reason: 'B starts at its offset');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('browse.groups')));

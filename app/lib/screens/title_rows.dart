@@ -1,12 +1,15 @@
-// Movies and Series on TV (owner decision, as on Netflix): rows instead of a list of groups. On top the focused title
-// big over a blurred picture of it (Home's SpotHeader and SpotBackdrop), then Continue watching, Favourites, My list, Recently
-// added (the provider's dates, across groups), and each
-// group as a row of its first posters ending in a "Show all" tile that opens the whole group (ItemsScreen). Group rows
-// load as they scroll into view. Up/Down move from row to row, Left/Right along one; OK opens, held OK or the menu key
-// toggles the favourite (spotCard).
+// Movies and Series (owner decisions, as on Netflix, then a media centre): rows instead of a list of groups. On top
+// the focused or hovered title big over a blurred picture of it (Home's SpotHeader and SpotBackdrop; every form
+// factor, the muted trailer behind it only on a TV), then Continue watching, Favourites, My list, Recently added (the
+// provider's dates, across groups), the Genres chips, Libraries (a big tile per provider group, with the logo of the
+// streaming service it is named after when TMDB knows one), and each group as a row of its first posters (newest
+// first where the provider dates them) ending in "Show all". A tile, a row's name or Show all opens the group's
+// library page (library_screen.dart). Group rows load as they scroll into view. Up/Down move from row to row,
+// Left/Right along one; OK opens, held OK or the menu key toggles the favourite (spotCard).
 //
-// Debugging: a row that stays empty means its library call failed (print snap.error in _GroupRow); a row that never
-// comes into view on Down means the focused tile isn't revealed (revealFocus in main.dart).
+// Debugging: a row that stays empty means its library call failed (print snap.error in GroupRow); a row that never
+// comes into view on Down means the focused tile isn't revealed (revealFocus in main.dart); a tile without its logo:
+// is a TMDB key set, and does the group's clean name match a service (core tmdb.rs service_logo)?
 
 import 'package:material_ui/material_ui.dart';
 
@@ -16,7 +19,10 @@ import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'browse_screen.dart';
 import 'home_screen.dart';
+import 'library_screen.dart';
+import 'group_menus.dart';
 import 'list_modes.dart';
+import 'logo.dart';
 import 'section_search.dart';
 import 'names.dart';
 
@@ -47,9 +53,12 @@ class _TitleRowsState extends State<TitleRows> {
     final l10n = AppLocalizations.of(context);
     final lib = session.library!;
     final kind = widget.kind;
-    final sort =
-        lib.setting(key: sortSetting(kind, groups: false)) ??
-        ListSort.provider.value;
+    // Group rows show the newest first where the provider dates its titles (Xtream Codes); an M3U list keeps the
+    // section's order.
+    final sort = session.profile?.source == SourceKind.xtream
+        ? ListSort.added.value
+        : lib.setting(key: sortSetting(kind, groups: false)) ??
+              ListSort.provider.value;
     // A sync, a favourite, My list or a stream started or stopped changes the rows (Continue watching, the lists).
     return ListenableBuilder(
       listenable: Listenable.merge([
@@ -84,6 +93,17 @@ class _TitleRowsState extends State<TitleRows> {
               (p, data[3 + i] as List<ItemInfo>),
           ];
           final genres = data.last as List<CategoryInfo>;
+          // The libraries: the provider's groups (own groups are the user's lists, not a library).
+          final libraries = [
+            for (final g in groups)
+              if (!isOwnGroup(g.id)) g,
+          ];
+          // The hero starts on the newest title, so a touch screen (which focuses nothing) shows one too.
+          if (_spot.value == null && added.isNotEmpty) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _spot.value ??= added.first;
+            });
+          }
           if (groups.isEmpty && lists.every((l) => l.$2.isEmpty)) {
             return EmptyState(
               session.syncing ? l10n.syncing : l10n.browseEmpty,
@@ -97,7 +117,7 @@ class _TitleRowsState extends State<TitleRows> {
           // focus to show, so the rows start at once there.
           final tv = TvScope.of(context);
           final fixed = <Widget>[
-            if (tv) SpotHeader(spot: _spot, greet: false),
+            SpotHeader(spot: _spot, greet: false),
             if (resume.isNotEmpty) ...[
               RowLabel(l10n.continueWatching),
               spotRow(poster: true, [
@@ -162,20 +182,25 @@ class _TitleRowsState extends State<TitleRows> {
                 ),
               ),
             ],
+            if (libraries.length > 1) ...[
+              RowLabel(l10n.libraryServices),
+              _Libraries(session: session, kind: kind, groups: libraries),
+            ],
           ];
           return Stack(
             children: [
-              if (tv)
-                Positioned.fill(
-                  child: SpotBackdrop(spot: _spot, session: session),
-                ),
+              // The muted trailer behind the hero only on a TV: elsewhere a hover would start videos while the
+              // pointer crosses the rows.
+              Positioned.fill(
+                child: SpotBackdrop(spot: _spot, session: tv ? session : null),
+              ),
               ListView.builder(
                 key: Key('rows.${kind.name}'),
                 padding: const EdgeInsets.only(bottom: Tokens.space * 4),
                 itemCount: fixed.length + groups.length,
                 itemBuilder: (context, i) => i < fixed.length
                     ? fixed[i]
-                    : _GroupRow(
+                    : GroupRow(
                         // Keyed: a reorder or a sync gives each group its own row state.
                         key: ValueKey((
                           session.generation,
@@ -186,6 +211,15 @@ class _TitleRowsState extends State<TitleRows> {
                         group: groups[i - fixed.length],
                         sort: sort,
                         spot: _spot,
+                        // An own group is a plain list; a provider group opens its library page.
+                        onAll: isOwnGroup(groups[i - fixed.length].id)
+                            ? null
+                            : (context) => openLibrary(
+                                context,
+                                session,
+                                kind,
+                                groups[i - fixed.length],
+                              ),
                       ),
               ),
             ],
@@ -196,27 +230,33 @@ class _TitleRowsState extends State<TitleRows> {
   }
 }
 
-/// One group: its name, its first [TitleRows.perRow] posters, and "Show all" when it has more.
-class _GroupRow extends StatefulWidget {
-  const _GroupRow({
+/// One group (or a facet of one, library_screen.dart): its name, its first [TitleRows.perRow] posters in [sort],
+/// and "Show all" when it has more. The name and Show all open [onAll] (default: the group's list, ItemsScreen).
+/// [label] replaces the group's own name (the library page's "Newest", "Top rated").
+class GroupRow extends StatefulWidget {
+  const GroupRow({
     super.key,
     required this.session,
     required this.kind,
     required this.group,
     required this.sort,
     required this.spot,
+    this.label,
+    this.onAll,
   });
   final Session session;
   final ItemKind kind;
   final CategoryInfo group;
   final String sort;
   final ValueNotifier<ItemInfo?> spot;
+  final String? label;
+  final void Function(BuildContext)? onAll;
 
   @override
-  State<_GroupRow> createState() => _GroupRowState();
+  State<GroupRow> createState() => _GroupRowState();
 }
 
-class _GroupRowState extends State<_GroupRow> {
+class _GroupRowState extends State<GroupRow> {
   late final Future<List<ItemInfo>> _items = widget.session.library!.items(
     kind: widget.kind,
     category: widget.group.id,
@@ -225,15 +265,18 @@ class _GroupRowState extends State<_GroupRow> {
     offset: 0,
   );
 
-  void _all() => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => ItemsScreen(
-        session: widget.session,
-        kind: widget.kind,
-        group: widget.group,
-      ),
-    ),
-  );
+  void _all() => widget.onAll != null
+      ? widget.onAll!(context)
+      : Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ItemsScreen(
+              session: widget.session,
+              kind: widget.kind,
+              group: widget.group,
+              sort: widget.sort,
+            ),
+          ),
+        );
 
   @override
   Widget build(BuildContext context) {
@@ -248,7 +291,13 @@ class _GroupRowState extends State<_GroupRow> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            RowLabel(widget.group.label),
+            // The name opens the whole group too (a pointer or a tap; the remote reaches Show all at the row's end).
+            InkWell(
+              key: Key('rows.name.${widget.group.id}'),
+              canRequestFocus: false,
+              onTap: _all,
+              child: RowLabel(widget.label ?? widget.group.label),
+            ),
             spotRow(poster: true, [
               for (final t in items)
                 spotCard(context, widget.session, widget.spot, t, poster: true),
@@ -274,6 +323,174 @@ class _GroupRowState extends State<_GroupRow> {
           ],
         );
       },
+    );
+  }
+}
+
+/// Libraries: one big landscape tile per provider group, the way a media centre lists its libraries: the logo of
+/// the streaming service it is named after (TMDB's, with a key; one call for all, cached 30 days) or its name, over
+/// its three newest posters, and how many titles it holds. A tile opens the group's library page.
+class _Libraries extends StatefulWidget {
+  const _Libraries({
+    required this.session,
+    required this.kind,
+    required this.groups,
+  });
+  final Session session;
+  final ItemKind kind;
+  final List<CategoryInfo> groups;
+
+  @override
+  State<_Libraries> createState() => _LibrariesState();
+}
+
+class _LibrariesState extends State<_Libraries> {
+  late final Future<List<String>> _logos =
+      () async {
+        final key = widget.session.tmdbKey;
+        final region = deviceRegion();
+        if (key == null || region == null) return <String>[];
+        return widget.session.library!.serviceLogos(
+          tmdbKey: key,
+          region: region,
+          groups: [for (final g in widget.groups) g.name],
+        );
+      }().catchError(
+        (Object _) => <String>[],
+      ); // no network or a refused key: names instead
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<String>>(
+    future: _logos,
+    builder: (context, snap) {
+      final logos = snap.data ?? const [];
+      return SizedBox(
+        height: 160,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(
+            horizontal: Tokens.space * 2,
+            vertical: Tokens.space,
+          ),
+          children: [
+            for (final (i, g) in widget.groups.indexed)
+              Padding(
+                padding: const EdgeInsets.only(right: Tokens.space * 1.5),
+                child: LibraryTile(
+                  session: widget.session,
+                  kind: widget.kind,
+                  group: g,
+                  logo: i < logos.length ? logos[i] : '',
+                ),
+              ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+/// One library tile (16:9): a collage of the group's three newest posters under a dark veil, the service's logo or
+/// the group's name on it, and the count. Focus or hover lifts it like a poster.
+class LibraryTile extends StatefulWidget {
+  const LibraryTile({
+    super.key,
+    required this.session,
+    required this.kind,
+    required this.group,
+    required this.logo,
+  });
+  final Session session;
+  final ItemKind kind;
+  final CategoryInfo group;
+  final String logo;
+
+  @override
+  State<LibraryTile> createState() => _LibraryTileState();
+}
+
+class _LibraryTileState extends State<LibraryTile> {
+  late final Future<List<ItemInfo>> _posters = widget.session.library!.items(
+    kind: widget.kind,
+    category: widget.group.id,
+    sort: ListSort.added.value,
+    limit: 3,
+    offset: 0,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return SizedBox(
+      width: 240,
+      child: Card(
+        key: Key('library.${widget.group.id}'),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () =>
+              openLibrary(context, widget.session, widget.kind, widget.group),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              FutureBuilder<List<ItemInfo>>(
+                future: _posters,
+                builder: (context, snap) => Row(
+                  children: [
+                    for (final p in snap.data ?? const <ItemInfo>[])
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, c) =>
+                              Logo.item(p, size: c.maxWidth, fill: true),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const ColoredBox(color: Color(0xB3000000)),
+              Padding(
+                padding: const EdgeInsets.all(Tokens.space * 1.5),
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: Center(
+                        child: widget.logo.isNotEmpty
+                            ? ClipRRect(
+                                borderRadius: BorderRadius.circular(
+                                  Tokens.radius,
+                                ),
+                                child: Logo(
+                                  url: widget.logo,
+                                  size: 64,
+                                  icon: Icons.video_library,
+                                ),
+                              )
+                            : Text(
+                                widget.group.label,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: text.titleLarge?.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                      ),
+                    ),
+                    Text(
+                      widget.logo.isNotEmpty
+                          ? '${widget.group.label} · ${widget.group.count}'
+                          : '${widget.group.count}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.bodySmall?.copyWith(color: Colors.white70),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

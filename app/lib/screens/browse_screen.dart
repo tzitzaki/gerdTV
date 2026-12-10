@@ -110,6 +110,9 @@ ListSort groupSort(Session session, ItemKind kind) =>
 /// A genre (the core's `genres`): one group across the provider's groups of the same clean name.
 bool isGenre(String category) => category.startsWith('genre:');
 
+/// A provider group narrowed to one genre or decade (core library.rs FACET): `facet:genre:Drama:<group id>`.
+bool isFacet(String category) => category.startsWith('facet:');
+
 /// Provider order under country headers: groups without a country first, then each country's groups together, the
 /// countries in the order they first appear (a provider that mixes "DE | Sport" between AT groups still reads as two
 /// blocks); within a block the provider's order stays. Free TV's groups ("free:", no country in their names) stay
@@ -614,10 +617,15 @@ class ItemsScreen extends StatefulWidget {
     required this.group,
     this.pinned,
     this.embedded = false,
+    this.sort,
   });
   final Session session;
   final ItemKind kind;
   final CategoryInfo group;
+
+  /// An order to start in instead of the section's remembered one (a library page's "Newest" row: newest first);
+  /// the sort button still changes and remembers it.
+  final String? sort;
 
   /// TV Live TV's middle pane (BrowseScreen): no page of its own, a header row instead of the app bar, and no
   /// group search (the section's search sits above the panes).
@@ -651,10 +659,44 @@ class _ItemsScreenState extends State<ItemsScreen> {
 
   /// The items' order, remembered per section (the Favourites group and zapping follow it).
   late ListSort _sort = parseSort(
-    widget.session.library!.setting(
-      key: sortSetting(widget.kind, groups: false),
-    ),
+    widget.sort ??
+        widget.session.library!.setting(
+          key: sortSetting(widget.kind, groups: false),
+        ),
   );
+
+  /// The A–Z rail (by name only): each first letter and the offset its titles start at (core group_letters), and
+  /// where the loaded stretch starts. A letter restarts the list there instead of loading everything before it;
+  /// the rail stays to jump back.
+  List<LetterInfo> _letters = const [];
+  int _base = 0;
+
+  bool get _rail =>
+      widget.pinned == null &&
+      !widget.embedded &&
+      !_own &&
+      widget.kind != ItemKind.live &&
+      _sort == ListSort.nameAsc &&
+      _letters.length > 1;
+
+  Future<void> _loadLetters() async {
+    if (widget.kind == ItemKind.live || widget.pinned != null || _own) return;
+    final letters = await widget.session.library!.groupLetters(
+      kind: widget.kind,
+      category: widget.group.id,
+    );
+    if (mounted) setState(() => _letters = letters);
+  }
+
+  void _jump(LetterInfo l) {
+    setState(() {
+      _base = l.offset;
+      _items.clear();
+      _done = false;
+      _loading = false;
+    });
+    _more();
+  }
 
   @override
   void initState() {
@@ -667,6 +709,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
       (_) => _refreshNowNext(),
     );
     _more();
+    _loadLetters();
   }
 
   @override
@@ -697,7 +740,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
       category: widget.group.id,
       sort: sort.value,
       limit: _items.length < page ? page : _items.length,
-      offset: 0,
+      offset: _base,
     );
     if (!mounted || sort != _sort) return;
     setState(() {
@@ -734,7 +777,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
             category: widget.group.id,
             sort: sort.value,
             limit: page,
-            offset: _items.length,
+            offset: _base + _items.length,
           );
     // The order changed while this page loaded: _setSort started over, this page belongs to the old order.
     if (!mounted || sort != _sort) return;
@@ -764,6 +807,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
     );
     setState(() {
       _sort = s;
+      _base = 0;
       _items.clear();
       _done = false;
       _loading = false;
@@ -798,42 +842,49 @@ class _ItemsScreenState extends State<ItemsScreen> {
         widget.session.watchlistChanged,
         widget.session.watchedChanged,
       ]),
-      builder: (context, _) => _withDetails(
+      builder: (context, _) => _withRail(
         context,
-        ItemsView(
-          // Embedded, the focus stays on the groups until OK or Right.
-          autofocusFirst: TvScope.of(context) && !widget.embedded,
-          onFocusItem: _details ? (it) => setState(() => _focused = it) : null,
-          watched: widget.session.watched,
-          mode: _mode,
-          // In Favourites or My list, an item taken off leaves the list at once.
-          items: switch (widget.pinned) {
-            final p? => [
-              for (final i in _items)
-                if (p.keys(widget.session).contains(i.key)) i,
-            ],
-            null => _items,
-          },
-          nowNext: _nowNext,
-          now: DateTime.now(),
-          loading: _loading,
-          onNearEnd: _more,
-          favourites: widget.session.favourites,
-          onFavourite: widget.session.toggleFavourite,
-          menu: (it) => itemMenu(
-            context,
-            widget.session,
-            it,
-            // Moving shows only in the group's own order.
-            group: _own && _sort == ListSort.provider
-                ? (id: widget.group.id, keys: [for (final i in _items) i.key])
+        _withDetails(
+          context,
+          ItemsView(
+            // A letter starts a fresh list (scrolled to its top).
+            key: ValueKey(_base),
+            // Embedded, the focus stays on the groups until OK or Right.
+            autofocusFirst: TvScope.of(context) && !widget.embedded,
+            onFocusItem: _details
+                ? (it) => setState(() => _focused = it)
                 : null,
-          ),
-          onTap: (it) => openItem(
-            context,
-            widget.session,
-            it,
-            channels: widget.kind == ItemKind.live ? List.of(_items) : null,
+            watched: widget.session.watched,
+            mode: _mode,
+            // In Favourites or My list, an item taken off leaves the list at once.
+            items: switch (widget.pinned) {
+              final p? => [
+                for (final i in _items)
+                  if (p.keys(widget.session).contains(i.key)) i,
+              ],
+              null => _items,
+            },
+            nowNext: _nowNext,
+            now: DateTime.now(),
+            loading: _loading,
+            onNearEnd: _more,
+            favourites: widget.session.favourites,
+            onFavourite: widget.session.toggleFavourite,
+            menu: (it) => itemMenu(
+              context,
+              widget.session,
+              it,
+              // Moving shows only in the group's own order.
+              group: _own && _sort == ListSort.provider
+                  ? (id: widget.group.id, keys: [for (final i in _items) i.key])
+                  : null,
+            ),
+            onTap: (it) => openItem(
+              context,
+              widget.session,
+              it,
+              channels: widget.kind == ItemKind.live ? List.of(_items) : null,
+            ),
           ),
         ),
       ),
@@ -870,12 +921,68 @@ class _ItemsScreenState extends State<ItemsScreen> {
           controller: _search,
           focus: _searchFocus,
           // The pinned lists, own groups and genres span several groups: their search covers the section.
-          group: widget.pinned != null || _own || isGenre(widget.group.id)
+          group:
+              widget.pinned != null ||
+                  _own ||
+                  isGenre(widget.group.id) ||
+                  isFacet(widget.group.id)
               ? null
               : widget.group,
           child: list,
         ),
       ),
+    );
+  }
+
+  /// The A–Z rail at the right of the titles sorted by name: a tap, click or OK on a letter jumps there (on a TV
+  /// Right from the last column reaches it); the letter of the shown stretch is marked.
+  Widget _withRail(BuildContext context, Widget list) {
+    if (!_rail) return list;
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final current = _letters.lastWhere(
+      (l) => l.offset <= _base,
+      orElse: () => _letters.first,
+    );
+    return Row(
+      children: [
+        Expanded(child: list),
+        SizedBox(
+          width: 40,
+          child: ListView(
+            key: const Key('items.rail'),
+            padding: const EdgeInsets.symmetric(vertical: Tokens.space),
+            children: [
+              for (final l in _letters)
+                Tooltip(
+                  message: l10n.libraryJump(l.letter),
+                  child: InkWell(
+                    key: Key('items.rail.${l.letter}'),
+                    borderRadius: BorderRadius.circular(Tokens.radius),
+                    onTap: () => _jump(l),
+                    child: SizedBox(
+                      height: 32,
+                      child: Center(
+                        child: Text(
+                          l.letter,
+                          style: Theme.of(context).textTheme.labelLarge
+                              ?.copyWith(
+                                color: identical(l, current)
+                                    ? scheme.primary
+                                    : null,
+                                fontWeight: identical(l, current)
+                                    ? FontWeight.w800
+                                    : null,
+                              ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

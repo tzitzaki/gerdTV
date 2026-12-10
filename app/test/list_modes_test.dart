@@ -244,6 +244,48 @@ void main() {
     },
   );
 
+  /// New, because nothing owns the watched marks on tiles: a finished series says so in words, a watched movie keeps
+  /// its check, and both posters dim; an unwatched one has neither.
+  testWidgets('a finished series says so, watched posters dim', (tester) async {
+    ItemInfo title(String key, ItemKind kind) => ItemInfo(
+      key: key,
+      kind: kind,
+      name: key,
+      category: 'g',
+      logo: '',
+      archiveDays: 0,
+      group: '',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: ItemsView(
+            mode: ListMode.tiles,
+            items: [
+              title('series:1', ItemKind.series),
+              title('movie:1', ItemKind.movie),
+              title('series:2', ItemKind.series),
+            ],
+            nowNext: const {},
+            now: now,
+            onTap: (_) {},
+            watched: const {'series:1', 'movie:1'},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Finder on(String key, Finder f) =>
+        find.descendant(of: find.byKey(Key('item.$key')), matching: f);
+    expect(on('series:1', find.text('Finished')), findsOneWidget);
+    expect(on('movie:1', find.byType(WatchedMark)), findsOneWidget);
+    expect(on('series:2', find.byType(FinishedMark)), findsNothing);
+    double dim(String key) =>
+        tester.widget<Opacity>(on(key, find.byType(Opacity)).first).opacity;
+    expect([dim('series:1'), dim('movie:1'), dim('series:2')], [0.55, 0.55, 1]);
+  });
+
   // Sort: each list offers only the orders that make sense for it, and the menu reports the pick.
   testWidgets('the star pops in only when the item becomes a favourite', (
     tester,

@@ -646,32 +646,36 @@ Widget spotCard(
     onMenu: hold,
     caption: caption,
   );
+  // The focus (remote, keys) or the mouse pointer over it fills the spot (the hero on every form factor).
   return Focus(
     canRequestFocus: false,
     skipTraversal: true,
     onFocusChange: (on) {
       if (on) spot.value = item;
     },
-    child: LongOk(
-      onTap: open,
-      onLong: hold,
-      child: progress == null
-          ? card
-          : Stack(
-              children: [
-                Positioned.fill(child: card),
-                Positioned(
-                  left: Tokens.space,
-                  right: Tokens.space,
-                  bottom: Tokens.space,
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 4,
-                    borderRadius: BorderRadius.circular(2),
+    child: MouseRegion(
+      onEnter: (_) => spot.value = item,
+      child: LongOk(
+        onTap: open,
+        onLong: hold,
+        child: progress == null
+            ? card
+            : Stack(
+                children: [
+                  Positioned.fill(child: card),
+                  Positioned(
+                    left: Tokens.space,
+                    right: Tokens.space,
+                    bottom: Tokens.space,
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 4,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
+      ),
     ),
   );
 }
