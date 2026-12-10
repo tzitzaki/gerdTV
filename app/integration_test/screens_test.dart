@@ -538,6 +538,8 @@ void main() {
         );
         await waitFor(tester, find.byKey(const Key('home.greeting')));
       }
+      // The spotlight: one of the mock panel's unwatched titles, with its buttons (its trailer is a device check).
+      await waitFor(tester, find.byKey(const Key('home.spotlight')));
       await checkScreen(tester, form, 'home', size);
       await section('TV');
       await waitFor(tester, find.byType(ListTile));
@@ -683,6 +685,7 @@ void main() {
       // the Linux build doesn't have: a device check).
       await tapReady(tester, find.byType(ItemCard));
       await waitFor(tester, find.byKey(const Key('details.trailer')));
+      expect(find.byKey(const Key('details.watchlist')), findsOneWidget);
       await checkScreen(tester, form, 'movie-page', size);
       await tester.pageBack();
       await settle(tester);

@@ -24,6 +24,8 @@ import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'browse_screen.dart' show openItem;
+import 'details_screen.dart'
+    show DetailsBackdrop, WatchlistButton, detailsFacts;
 import 'programme_sheet.dart' show showProgrammeSheet;
 import 'list_modes.dart';
 import 'logo.dart';
@@ -203,6 +205,8 @@ class _HomeScreenState extends State<HomeScreen> {
             // The phone as remote (the TV is what it steers): beside the clock, as Home has no search bar.
             trailing: tv ? null : RemoteButton(session: widget.session),
           ),
+          // Off the TV a banner; on the TV the first row, before Jump in, so the remote reaches its buttons.
+          Spotlight(session: session),
           RowLabel(l10n.homeJumpIn),
           SizedBox(
             // Smaller off the TV: a phone shows two tiles and a half, so the row reads as swipeable.
@@ -353,7 +357,10 @@ class _HomeScreenState extends State<HomeScreen> {
         }
         return Stack(
           children: [
-            if (tv) Positioned.fill(child: SpotBackdrop(spot: _spot)),
+            if (tv)
+              Positioned.fill(
+                child: SpotBackdrop(spot: _spot, session: session),
+              ),
             ListView(
               key: const Key('home'),
               padding: const EdgeInsets.only(bottom: Tokens.space * 4),
@@ -610,8 +617,11 @@ Widget spotLayout(
 
 /// The focused item's picture, blurred and faint behind the top of Home; it cross-fades as the focus moves.
 class SpotBackdrop extends StatelessWidget {
-  const SpotBackdrop({super.key, required this.spot});
+  const SpotBackdrop({super.key, required this.spot, this.session});
   final ValueListenable<ItemInfo?> spot;
+
+  /// With it, a movie or series that keeps the focus plays its trailer muted over the blur ([_FocusTrailer]).
+  final Session? session;
 
   @override
   Widget build(BuildContext context) {
@@ -646,6 +656,10 @@ class SpotBackdrop extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (session case final session?
+                        when item.kind == ItemKind.movie ||
+                            item.kind == ItemKind.series)
+                      _FocusTrailer(session: session, item: item),
                     // Fades into the surface toward the rows, so their texts keep their contrast.
                     DecoratedBox(
                       decoration: BoxDecoration(
@@ -663,6 +677,147 @@ class SpotBackdrop extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The TV's focused movie or series, after a second on it: its details (one call, as opening its page would) and
+/// then its backdrop and trailer, muted and without controls (DetailsBackdrop.quiet), behind the rows. A new focus
+/// replaces this widget (SpotBackdrop's AnimatedSwitcher keys by item), which cancels the wait; so moving along a
+/// row asks nothing. Debugging: a Shield that stutters while browsing rows points here (its web view decoding).
+class _FocusTrailer extends StatefulWidget {
+  const _FocusTrailer({required this.session, required this.item});
+  final Session session;
+  final ItemInfo item;
+
+  @override
+  State<_FocusTrailer> createState() => _FocusTrailerState();
+}
+
+class _FocusTrailerState extends State<_FocusTrailer> {
+  ItemDetails? _details;
+  late final Timer _wait = Timer(const Duration(seconds: 1), () async {
+    final d = await widget.session.library
+        ?.details(key: widget.item.key, tmdbKey: widget.session.tmdbKey)
+        .then<ItemDetails?>((d) => d)
+        .catchError((Object _) => null);
+    if (mounted && d != null) setState(() => _details = d);
+  });
+
+  @override
+  void initState() {
+    super.initState();
+    _wait;
+  }
+
+  @override
+  void dispose() {
+    _wait.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _details;
+    if (d == null) return const SizedBox.shrink();
+    return DetailsBackdrop(
+      session: widget.session,
+      item: widget.item,
+      details: d,
+      // Not under a page or the player.
+      active: ModalRoute.of(context)?.isCurrent ?? true,
+      fallback: const SizedBox.shrink(),
+      quiet: true,
+    );
+  }
+}
+
+/// Home's spotlight (owner request: a media hub): one new, well-rated movie or series the user hasn't watched
+/// (core db.rs spotlight, the same all day) with its backdrop and trailer (DetailsBackdrop: sound and Replay), the
+/// facts, Play (movies), More info (its page) and My list. Nothing when there is no candidate.
+class Spotlight extends StatefulWidget {
+  const Spotlight({super.key, required this.session});
+  final Session session;
+
+  @override
+  State<Spotlight> createState() => _SpotlightState();
+}
+
+class _SpotlightState extends State<Spotlight> {
+  Session get session => widget.session;
+  late final Future<(ItemInfo, ItemDetails?)?> _spot = () async {
+    final lib = session.library!;
+    final item = await lib.spotlight(day: localDay(DateTime.now()));
+    if (item == null) return null;
+    final details = await lib
+        .details(key: item.key, tmdbKey: session.tmdbKey)
+        .then<ItemDetails?>((d) => d)
+        .catchError(
+          (Object _) => null,
+        ); // no details: the poster and the buttons still work
+    return (item, details);
+  }().catchError((Object _) => null);
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _spot,
+    builder: (context, snap) {
+      final spot = snap.data;
+      if (spot == null) return const SizedBox.shrink();
+      final (item, details) = spot;
+      final l10n = AppLocalizations.of(context);
+      final text = Theme.of(context).textTheme;
+      final facts = details == null ? '' : detailsFacts(details);
+      final width = MediaQuery.sizeOf(context).width;
+      return Column(
+        key: const Key('home.spotlight'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 16:9 across a phone; on wider screens capped, so the rows stay in sight.
+          SizedBox(
+            height: (width * 9 / 16).clamp(0, 360).toDouble(),
+            child: DetailsBackdrop(
+              session: session,
+              item: item,
+              details: details,
+              // Not under a page or the player.
+              active: ModalRoute.of(context)?.isCurrent ?? true,
+              fallback: Logo.item(item, size: 640, fill: true),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(item.name, style: text.headlineSmall),
+                if (facts.isNotEmpty) Text(facts, style: text.bodyMedium),
+                const SizedBox(height: Tokens.space),
+                ButtonRow(
+                  children: [
+                    WatchlistButton(session: session, item: item),
+                    OutlinedButton.icon(
+                      key: const Key('spotlight.more'),
+                      icon: const Icon(Icons.info_outline),
+                      label: Text(l10n.spotlightMore),
+                      onPressed: () => openItem(context, session, item),
+                    ),
+                    // A series plays from its page (its episodes); a movie at once.
+                    if (item.kind == ItemKind.movie)
+                      FilledButton.icon(
+                        key: const Key('spotlight.play'),
+                        icon: const Icon(Icons.play_arrow),
+                        label: Text(l10n.detailsPlay),
+                        onPressed: () =>
+                            openItem(context, session, item, page: false),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    },
+  );
 }
 
 /// A big, colourful tile for a section, in its gradient (white text reads on every section colour, theme_test.dart);

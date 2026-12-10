@@ -51,11 +51,16 @@ class DetailsBackdrop extends StatefulWidget {
     required this.details,
     required this.active,
     required this.fallback,
+    this.quiet = false,
   });
   final Session session;
   final ItemInfo item;
   final ItemDetails? details;
   final bool active;
+
+  /// Always muted and without controls: a picture behind the TV's rows (home_screen.dart SpotBackdrop), where the
+  /// remote moves along the tiles and couldn't reach buttons.
+  final bool quiet;
 
   /// Shown when the panel has no backdrop (the series page's blurred poster).
   final Widget fallback;
@@ -76,6 +81,7 @@ class _DetailsBackdropState extends State<DetailsBackdrop> {
   /// The sound for this page: the device's choice, but muted while a stream plays in the now-playing bar (two
   /// sounds at once); the toggle still unmutes it then.
   late bool _sound =
+      !widget.quiet &&
       widget.session.trailerSound.value &&
       widget.session.nowPlaying.value == null;
 
@@ -184,24 +190,25 @@ class _DetailsBackdropState extends State<DetailsBackdrop> {
             ),
           ),
         ),
-        Positioned(
-          right: Tokens.space * 2,
-          bottom: Tokens.space,
-          child: TrailerControls(
-            playing: _preview && _playing,
-            ended: _ended && !_refused,
-            sound: _sound,
-            onSound: (on) {
-              setState(() => _sound = on);
-              unawaited(widget.session.setTrailerSound(on));
-            },
-            onReplay: () => setState(() {
-              _ended = false;
-              _run++;
-              _preview = true;
-            }),
+        if (!widget.quiet)
+          Positioned(
+            right: Tokens.space * 2,
+            bottom: Tokens.space,
+            child: TrailerControls(
+              playing: _preview && _playing,
+              ended: _ended && !_refused,
+              sound: _sound,
+              onSound: (on) {
+                setState(() => _sound = on);
+                unawaited(widget.session.setTrailerSound(on));
+              },
+              onReplay: () => setState(() {
+                _ended = false;
+                _run++;
+                _preview = true;
+              }),
+            ),
           ),
-        ),
       ],
     );
   }
@@ -272,21 +279,7 @@ class DetailsInfo extends StatelessWidget {
                   label: Text(l10n.trailer),
                   onPressed: () => playTrailer(context, trailer),
                 ),
-              // My list (Session.watchlist), on movies and series alike.
-              ValueListenableBuilder(
-                valueListenable: session.watchlistChanged,
-                builder: (context, _, _) {
-                  final listed = session.watchlist.contains(item.key);
-                  return IconButton(
-                    key: const Key('details.watchlist'),
-                    tooltip: listed ? l10n.watchlistRemove : l10n.watchlistAdd,
-                    isSelected: listed,
-                    icon: const Icon(Icons.bookmark_add_outlined),
-                    selectedIcon: const Icon(Icons.bookmark_added),
-                    onPressed: () => session.toggleWatchlist(item),
-                  );
-                },
-              ),
+              WatchlistButton(session: session, item: item),
               if (onWatched != null)
                 WatchedButton(
                   item: item,
@@ -333,6 +326,32 @@ class DetailsInfo extends StatelessWidget {
               ],
         ],
       ),
+    );
+  }
+}
+
+/// My list's button (Session.watchlist) on a page and Home's spotlight: a bookmark, filled while on the list.
+class WatchlistButton extends StatelessWidget {
+  const WatchlistButton({super.key, required this.session, required this.item});
+  final Session session;
+  final ItemInfo item;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return ValueListenableBuilder(
+      valueListenable: session.watchlistChanged,
+      builder: (context, _, _) {
+        final listed = session.watchlist.contains(item.key);
+        return IconButton(
+          key: const Key('details.watchlist'),
+          tooltip: listed ? l10n.watchlistRemove : l10n.watchlistAdd,
+          isSelected: listed,
+          icon: const Icon(Icons.bookmark_add_outlined),
+          selectedIcon: const Icon(Icons.bookmark_added),
+          onPressed: () => session.toggleWatchlist(item),
+        );
+      },
     );
   }
 }

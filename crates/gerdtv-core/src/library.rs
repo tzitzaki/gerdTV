@@ -1824,6 +1824,11 @@ impl Library {
         Ok(db::surprise(&self.conn.lock(), kind)?)
     }
 
+    /// Home's spotlight for the local `day` (db::spotlight).
+    pub fn spotlight(&self, day: i64) -> Result<Option<db::Hit>> {
+        Ok(db::spotlight(&self.conn.lock(), day)?)
+    }
+
     pub fn guide_window(
         &self,
         keys: &[String],

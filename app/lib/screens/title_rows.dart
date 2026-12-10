@@ -124,7 +124,9 @@ class _TitleRowsState extends State<TitleRows> {
           ];
           return Stack(
             children: [
-              Positioned.fill(child: SpotBackdrop(spot: _spot)),
+              Positioned.fill(
+                child: SpotBackdrop(spot: _spot, session: session),
+              ),
               ListView.builder(
                 key: Key('rows.${kind.name}'),
                 padding: const EdgeInsets.only(bottom: Tokens.space * 4),

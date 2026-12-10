@@ -7,6 +7,7 @@ Task start 11:36. Plan: trailer mute/replay (remembered sound per device), My li
 - 11:42 Step 2 (My list) started; done 11:49.
 - 11:49 Step 3 (cast & crew) started; done 11:53.
 - 11:53 Step 4 (collections) started; done 11:58.
+- 11:58 Step 5 (Home spotlight) started; unit tests green 12:03, integration running.
 
 ## Decisions
 - The trailer sound choice is per device (app setting, not synced); the mute toggle is the setting.

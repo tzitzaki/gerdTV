@@ -1287,6 +1287,12 @@ impl Library {
         Ok(self.0.surprise(to_core(kind)).map_err(err)?.map(Into::into))
     }
 
+    /// Home's spotlight for the local `day` (days since 1970-01-01 of the local date): an unwatched, well-rated new
+    /// movie or series, the same all day.
+    pub fn spotlight(&self, day: i64) -> Result<Option<ItemInfo>, String> {
+        Ok(self.0.spotlight(day).map_err(err)?.map(Into::into))
+    }
+
     /// Each item key's programmes overlapping `from`..`to` (UTC seconds), in the same order.
     pub fn guide_window(
         &self,

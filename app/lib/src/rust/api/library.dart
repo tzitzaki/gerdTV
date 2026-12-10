@@ -398,6 +398,10 @@ abstract class Library implements RustOpaqueInterface {
     required bool force,
   });
 
+  /// Home's spotlight for the local `day` (days since 1970-01-01 of the local date): an unwatched, well-rated new
+  /// movie or series, the same all day.
+  Future<ItemInfo?> spotlight({required PlatformInt64 day});
+
   /// Apple platforms, live channels: reads the channel's TS into a local HLS for AVPlayer (gerdtv_core::hls) with
   /// `window_secs` of timeshift, at most `max_bytes` on disk under `cache_dir`; returns once the playlist has its
   /// first segments. Fails (with the message to show) when the provider sends HLS already, refuses the stream,

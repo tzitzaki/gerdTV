@@ -1678,16 +1678,9 @@ pub fn surprise(conn: &Connection, kind: Kind) -> Result<Option<Hit>> {
     } else {
         "(abs(random()) % 1000) * (5 + coalesce(nullif(i.rating, 0), 5)) DESC"
     };
-    let unseen = "NOT EXISTS (SELECT 1 FROM watched w WHERE w.key = i.key AND w.watched = 1)
-                  AND NOT EXISTS (SELECT 1 FROM resume r WHERE r.key = i.key)";
     let filter = match kind {
         Kind::Live => String::new(),
-        Kind::Series => format!(
-            "AND NOT EXISTS (SELECT 1 FROM items e WHERE e.kind = 2 AND e.category = i.key AND
-               (e.key IN (SELECT key FROM watched WHERE watched = 1) OR e.key IN (SELECT key FROM resume)))
-             AND {unseen}"
-        ),
-        Kind::Movie | Kind::Episode => format!("AND {unseen}"),
+        _ => format!("AND {}", unseen_sql(kind)),
     };
     conn.prepare(&format!(
         "SELECT {HIT_COLS} FROM items i WHERE i.kind = ?1 {filter} {} ORDER BY {order} LIMIT 1",
@@ -1695,6 +1688,43 @@ pub fn surprise(conn: &Connection, kind: Kind) -> Result<Option<Hit>> {
     ))?
     .query_row([kind as i64], hit)
     .optional()
+}
+
+/// SQL: the movie or series `i` (of `kind`) wasn't watched or started; a series none of whose known episodes was
+/// (only episodes of series opened before are known). Surprise me and Home's spotlight.
+fn unseen_sql(kind: Kind) -> String {
+    let unseen = "NOT EXISTS (SELECT 1 FROM watched w WHERE w.key = i.key AND w.watched = 1)
+                  AND NOT EXISTS (SELECT 1 FROM resume r WHERE r.key = i.key)";
+    match kind {
+        Kind::Series => format!(
+            "NOT EXISTS (SELECT 1 FROM items e WHERE e.kind = 2 AND e.category = i.key AND
+               (e.key IN (SELECT key FROM watched WHERE watched = 1) OR e.key IN (SELECT key FROM resume)))
+             AND {unseen}"
+        ),
+        _ => unseen.to_string(),
+    }
+}
+
+/// Home's spotlight for the local `day` (days since 1970-01-01 of the local date, from the app): among the 40 newest
+/// movies and series (the provider's order without dates), the five best rated the user hasn't watched or started,
+/// one of them per day in turn. The same all day, so the banner doesn't change at every visit. None when nothing is
+/// left (hidden groups left out).
+pub fn spotlight(conn: &Connection, day: i64) -> Result<Option<Hit>> {
+    let mut st = conn.prepare(&format!(
+        "SELECT {HIT_COLS} FROM (SELECT * FROM items WHERE kind IN (1, 3)
+            ORDER BY added IS NULL, added DESC, position LIMIT 40) i
+         WHERE ((i.kind = 1 AND {}) OR (i.kind = 3 AND {})) {}
+         ORDER BY coalesce(i.rating, 0) DESC, i.position LIMIT 5",
+        unseen_sql(Kind::Movie),
+        unseen_sql(Kind::Series),
+        visible_and(conn, "i")?
+    ))?;
+    let mut picks: Vec<Hit> = st.query_map([], hit)?.collect::<Result<_>>()?;
+    if picks.is_empty() {
+        return Ok(None);
+    }
+    let i = day.rem_euclid(picks.len() as i64) as usize;
+    Ok(Some(picks.swap_remove(i)))
 }
 
 /// How many days of watch time are kept: "Your week" shows 7, the rest is room for a longer view later.
@@ -2278,8 +2308,17 @@ http://h.example.invalid/live/alice/s3cret/404.ts
         assert_eq!(surprise(&c, Kind::Live).as_deref(), Some("live:102"));
         assert_eq!(surprise(&c, Kind::Movie).as_deref(), Some("movie:201"));
         assert_eq!(surprise(&c, Kind::Series).as_deref(), Some("series:9"));
+        // Home's spotlight: the same unseen titles, one per day in turn.
+        let spot = |day| spotlight(&c, day).unwrap().map(|h| h.key);
+        let days: std::collections::BTreeSet<_> = (0..4).map(spot).collect();
+        assert_eq!(
+            days,
+            [Some("movie:201".to_string()), Some("series:9".to_string())].into()
+        );
+        assert_eq!(spot(7), spot(7), "the same all day");
         set_watched(&c, "movie:201", true).unwrap();
         set_watched(&c, "episode:91", true).unwrap();
+        assert_eq!(spot(0), None, "nothing unseen left");
         assert_eq!(surprise(&c, Kind::Movie), None);
         assert_eq!(surprise(&c, Kind::Series), None, "its episode was watched");
         set_group_hidden(&c, Kind::Live, "DE | Regional", true).unwrap();
