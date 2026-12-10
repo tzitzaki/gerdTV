@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261209.104: playful look (section colour presets, Nunito, monograms, lively motion), compact everywhere, one-line guide, Home hub, hourly updates.
+- Version 1.261210.105: trailers with a sound toggle (remembered per device) and Replay, My list, cast & crew pages, collections, Home's spotlight.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (Apple's libmpv lookup, the player controls' patches: third_party/README.md); Apple libs from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
@@ -24,7 +24,7 @@
 ## Open work
 - [MAC] AirPlay: on AVPlayer's external playback, restart live with the local HLS on the network address (back to 127.0.0.1 after); needs a video receiver.
 - [DEVICE] Android recordings while gerdTV is closed: try a start by the exact alarm alone (a headless engine) once the notification path is checked.
-- Streaming hub, one session each: TMDB where to watch with Open in Prime and co.; the Mediathek after checking its API terms; unified search and watchlist.
+- Streaming hub, a session each: TMDB where to watch (Open in Prime and co.); the Mediathek after checking its API terms; unified search; web player My list.
 - Trakt: import its watch progress like Simkl's (only scrobbling, now with TMDB ids, is built for Trakt).
 - M3U catch-up when needed.
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
@@ -37,7 +37,7 @@
 - oxicast is pre-1.0, pinned exactly; Cast is checked by hand (no fake receiver); its live fallback serves local HLS on the network address (token, CORS).
 - Recordings and casting each take a provider connection; the account's limit decides what still plays (recordings win after a notice).
 - Deinterlacing switches mpv to copy-back decoding while on: more power use; 1080i smoothness is a device check.
-- TMDB: 18 of 20 movies matched by the panel's id, cached 30 days; trailers play in YouTube's embed with gerdTV's origin (no referrer: error 153).
+- TMDB: 18 of 20 movies matched by the panel's id; answers, people and collections cached 30 days; trailers embed with gerdTV's origin (else error 153).
 - Tracking matches by cleaned title and year unless TMDB's id is known; a name clean_title misses is sent as it is (tracking.rs).
 - Player gestures use media_kit's own: no seek swipe on live channels (timeshift keeps its bar); the volume swipe sets mpv's volume, not the system's.
 - Guide import and catalogue sync: ~5,000-row steps outside the lock; lists may show a half-updated catalogue for seconds, a failed sync keeps its rows.
