@@ -319,15 +319,18 @@ class _BrowseScreenState extends State<BrowseScreen> {
                       : ContinueRow(session: session, kind: kind);
                   // TV: the recordings, once there are any, above the groups; movies and series: continue watching.
                   // (The groups' sort sits beside the search field: GroupSortButton.)
+                  // (Series rules too: their list lives there, the only one on iOS, which doesn't record.)
                   final recordings =
                       kind == ItemKind.live &&
-                      canRecord &&
-                      session.recordings.list().isNotEmpty;
+                      ((canRecord && session.recordings.list().isNotEmpty) ||
+                          (session.library?.seriesRules().isNotEmpty ?? false));
                   final header = recordings
                       ? ListTile(
                           key: const Key('browse.recordings'),
                           leading: const Icon(Icons.video_library_outlined),
-                          title: Text(l10n.recordings),
+                          title: Text(
+                            canRecord ? l10n.recordings : l10n.seriesRules,
+                          ),
                           onTap: () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
                               builder: (_) =>

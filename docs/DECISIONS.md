@@ -95,3 +95,4 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - Genres come from the provider's groups (a clean group name that several shown groups share, e.g. each country's Drama), not TMDB: TMDB has genres only per title, asked when a page opens; TMDB's genre lists belong to Discover.
 - Content countries hide groups through Hidden groups (one switch per country, kept for later syncs); groups without a country always show.
 - The Mediathek searches MediathekView's film list through MediathekViewWeb (one public query API over all broadcasters), not ARD's and ZDF's own APIs, which are partner-only; for personal use, the risk is in HANDOVER.
+- Series rules match a programme title on one channel (not every channel: repeats elsewhere would double up) and stay on their device; they set reminders and recordings through the same paths as by hand.

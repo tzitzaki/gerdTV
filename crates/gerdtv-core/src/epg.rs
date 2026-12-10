@@ -1087,6 +1087,21 @@ pub fn window(
         .collect()
 }
 
+/// A channel's programmes titled `title` (ignoring case) that start between `from` and `to` (series rules).
+pub fn titled(
+    conn: &Connection,
+    key: &str,
+    title: &str,
+    from: i64,
+    to: i64,
+) -> Result<Vec<Programme>> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {COLS} FROM item_epg e JOIN programmes p ON p.channel = e.channel
+         WHERE e.item_key = ?1 AND p.title = ?2 COLLATE NOCASE AND p.start > ?3 AND p.start < ?4 ORDER BY p.start"
+    ))?;
+    st.query_map(params![key, title, from, to], row)?.collect()
+}
+
 pub fn programme(conn: &Connection, id: i64) -> Result<Option<Programme>> {
     conn.query_row(
         &format!("SELECT {COLS} FROM programmes p WHERE p.id = ?1"),

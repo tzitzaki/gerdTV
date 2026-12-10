@@ -161,6 +161,10 @@ class _Library extends Fake implements Library {
     required int limit,
   }) async => [_item('movie:7', ItemKind.movie)];
 
+  // No series rules (TV's recordings entry shows for them too).
+  @override
+  List<SeriesRuleRow> seriesRules() => const [];
+
   // Home's personal rows: new episodes of followed series (none unless a test sets them: the row would push the
   // TV's first rows down), more like a finished film, and an air date ahead (plus one already past, which Home
   // leaves out).

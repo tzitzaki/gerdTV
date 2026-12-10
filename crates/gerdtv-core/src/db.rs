@@ -214,6 +214,11 @@ const MIGRATIONS: &[&str] = &[
     // 13 → 14: My list, the movies and series the user wants to watch later (UserList::Watchlist). Shaped like
     // favourites and travelling like them (userdata.rs), removals included.
     "CREATE TABLE watchlist (key TEXT PRIMARY KEY, updated_at INTEGER NOT NULL);",
+    // 14 → 15: series rules: every programme of a title on a channel gets a reminder or (`record` = 1) a recording
+    // (library.rs series_rule_due). Stays on this device like the recordings: a recording rule belongs to the
+    // device that records, and the reminders a rule sets travel anyway.
+    "CREATE TABLE series_rules (item_key TEXT NOT NULL, title TEXT NOT NULL, record INTEGER NOT NULL,
+                                updated_at INTEGER NOT NULL, PRIMARY KEY (item_key, title, record));",
 ];
 const SCHEMA_VERSION: i64 = 1 + MIGRATIONS.len() as i64;
 

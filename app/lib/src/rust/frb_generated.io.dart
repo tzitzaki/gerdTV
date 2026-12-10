@@ -244,6 +244,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ReminderInfo dco_decode_box_autoadd_reminder_info(dynamic raw);
 
   @protected
+  SeriesRuleInfo dco_decode_box_autoadd_series_rule_info(dynamic raw);
+
+  @protected
   SimklImport dco_decode_box_autoadd_simkl_import(dynamic raw);
 
   @protected
@@ -465,6 +468,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ResumeItem> dco_decode_list_resume_item(dynamic raw);
 
   @protected
+  List<RuleDue> dco_decode_list_rule_due(dynamic raw);
+
+  @protected
+  List<SeriesRuleRow> dco_decode_list_series_rule_row(dynamic raw);
+
+  @protected
   List<SubtitleInfo> dco_decode_list_subtitle_info(dynamic raw);
 
   @protected
@@ -643,7 +652,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ResumeItem dco_decode_resume_item(dynamic raw);
 
   @protected
+  RuleDue dco_decode_rule_due(dynamic raw);
+
+  @protected
   SearchPage dco_decode_search_page(dynamic raw);
+
+  @protected
+  SeriesRuleInfo dco_decode_series_rule_info(dynamic raw);
+
+  @protected
+  SeriesRuleRow dco_decode_series_rule_row(dynamic raw);
 
   @protected
   SimklImport dco_decode_simkl_import(dynamic raw);
@@ -922,6 +940,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SeriesRuleInfo sse_decode_box_autoadd_series_rule_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SimklImport sse_decode_box_autoadd_simkl_import(SseDeserializer deserializer);
 
   @protected
@@ -1171,6 +1194,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ResumeItem> sse_decode_list_resume_item(SseDeserializer deserializer);
 
   @protected
+  List<RuleDue> sse_decode_list_rule_due(SseDeserializer deserializer);
+
+  @protected
+  List<SeriesRuleRow> sse_decode_list_series_rule_row(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SubtitleInfo> sse_decode_list_subtitle_info(
     SseDeserializer deserializer,
   );
@@ -1393,7 +1424,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ResumeItem sse_decode_resume_item(SseDeserializer deserializer);
 
   @protected
+  RuleDue sse_decode_rule_due(SseDeserializer deserializer);
+
+  @protected
   SearchPage sse_decode_search_page(SseDeserializer deserializer);
+
+  @protected
+  SeriesRuleInfo sse_decode_series_rule_info(SseDeserializer deserializer);
+
+  @protected
+  SeriesRuleRow sse_decode_series_rule_row(SseDeserializer deserializer);
 
   @protected
   SimklImport sse_decode_simkl_import(SseDeserializer deserializer);
@@ -1729,6 +1769,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_series_rule_info(
+    SeriesRuleInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_simkl_import(
     SimklImport self,
     SseSerializer serializer,
@@ -2059,6 +2105,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_rule_due(List<RuleDue> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_series_rule_row(
+    List<SeriesRuleRow> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_subtitle_info(
     List<SubtitleInfo> self,
     SseSerializer serializer,
@@ -2320,7 +2375,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_resume_item(ResumeItem self, SseSerializer serializer);
 
   @protected
+  void sse_encode_rule_due(RuleDue self, SseSerializer serializer);
+
+  @protected
   void sse_encode_search_page(SearchPage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_series_rule_info(
+    SeriesRuleInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_series_rule_row(SeriesRuleRow self, SseSerializer serializer);
 
   @protected
   void sse_encode_simkl_import(SimklImport self, SseSerializer serializer);

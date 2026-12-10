@@ -383,6 +383,58 @@ class Session extends ChangeNotifier {
   /// Programme reminders (set by main(); null in tests without notifications).
   Reminders? reminders;
 
+  /// Sets or clears a programme's reminder: stored by the core, notified through [reminders] where there are
+  /// notifications (the programme sheet and the series rules).
+  Future<void> setReminder(ReminderInfo r, String channelName, bool on) async {
+    final lib = library;
+    if (lib == null) return;
+    final n = reminders;
+    if (n != null) {
+      await n.set(lib, r, channelName, on);
+    } else {
+      await lib.setReminder(reminder: r, on_: on); // `on` is a Dart keyword
+    }
+  }
+
+  /// How far ahead the series rules set reminders and plan recordings (the guide reaches about a week).
+  static const seriesRuleHorizon = Duration(days: 8);
+
+  /// Series rules: every programme of a title on a channel gets its reminder or recording, through the same paths
+  /// as by hand. Run at open, after each guide refresh and when a rule is added; what's set already is skipped by the
+  /// core, so running twice is harmless. Debugging: no reminder from a rule means the guide has no programme of
+  /// exactly that title on that channel within the horizon.
+  Future<void> applySeriesRules() async {
+    final lib = library;
+    if (lib == null) return;
+    try {
+      final due = await lib.seriesRuleDue(
+        lead: recordingLead.inSeconds,
+        horizon: seriesRuleHorizon.inSeconds,
+      );
+      for (final d in due) {
+        final channel = d.channel;
+        if (channel == null) continue;
+        final p = d.programme;
+        if (d.rule.record) {
+          if (canRecord) await recordings.plan(channel, p);
+        } else {
+          await setReminder(
+            ReminderInfo(
+              itemKey: channel.key,
+              start: p.start,
+              stop: p.stop,
+              title: p.title,
+            ),
+            channel.label,
+            true,
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('series rules: $e');
+    }
+  }
+
   /// The channels Up/Down switch through in the player: the group (or guide rows) the channel was opened from.
   List<ItemInfo> zapList = const [];
 
@@ -911,6 +963,7 @@ class Session extends ChangeNotifier {
         devices.refresh(),
       ); // a sync from another device now answers with this profile
       if (canRecord) recordings.startTimer();
+      unawaited(applySeriesRules());
       unawaited(
         reminders?.watchLinux(library!),
       ); // Linux shows reminders itself while the app runs
@@ -1011,6 +1064,7 @@ class Session extends ChangeNotifier {
     try {
       await lib.refreshGuide(daysAhead: guideDaysAhead, force: force);
       guideGeneration++;
+      unawaited(applySeriesRules()); // the new guide's programmes of each rule
     } catch (e) {
       debugPrint(
         'guide refresh: $e',

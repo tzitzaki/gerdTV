@@ -79,7 +79,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Logo: picking another logo in Settings → Appearance changes the banner in the launcher row (if not, the banner stays the gTV wordmark).
 - Your data: Export says Downloads/gerdtv-….json; Import opens a file picker that reaches that file (if none opens, note the error shown).
 - Recordings: a recording keeps running with the screen off; its folder: the system picker, or without one a USB drive's gerdTV folder.
-- Recordings while closed: a planned one shows a notification at its start; opening gerdTV from it starts the recording.
+- Recordings while closed: a planned one notifies at its start, opening gerdTV starts it; Record every episode plans the next ones.
 - Cast: Cast to a device lists Chromecast devices (multicast); a channel plays there via the provider or gerdTV's own stream.
 - Refresh rate on: a 50 fps channel switches the TV to 50 Hz (black for a moment), a 24 fps movie to 24 Hz, Stop goes back.
 - Home screen: Play Next shows a movie left part-way and goes when you remove it there; the gerdTV row shows channels; OK plays.

@@ -777,6 +777,18 @@ void main() {
     await tapReady(tester, find.byKey(const Key('programme.remind')));
     await waitFor(tester, find.text('Remind me'));
     expect(await tester.runAsync(lib.reminders), isEmpty);
+    // Every episode: the rule sets this programme's reminder at once (and each later one of the title as the guide
+    // brings it); removed again, with the reminder it set.
+    await tapReady(tester, find.byKey(const Key('programme.rule.remind')));
+    await waitFor(tester, find.text('Reminder set'));
+    final rule = lib.seriesRules().single.rule;
+    expect(
+      (rule.itemKey, rule.title, rule.record),
+      (onChannel.key, upcoming.title, false),
+    );
+    lib.setSeriesRule(rule: rule, on_: false);
+    await tapReady(tester, find.byKey(const Key('programme.remind')));
+    await waitFor(tester, find.text('Remind me'));
     await tester.tapAt(const Offset(10, 10)); // close the sheet
     await tester.pumpAndSettle();
 

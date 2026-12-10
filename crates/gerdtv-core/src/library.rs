@@ -1859,6 +1859,78 @@ impl Library {
         Ok(())
     }
 
+    /// The series rules (the TV section's Every episode list), by channel and title.
+    pub fn series_rules(&self) -> Result<Vec<SeriesRule>> {
+        let conn = self.conn.lock();
+        let mut st = conn.prepare_cached(
+            "SELECT item_key, title, record FROM series_rules ORDER BY title COLLATE NOCASE, item_key, record",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(SeriesRule {
+                item_key: r.get(0)?,
+                title: r.get(1)?,
+                record: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Adds (or with `on` false, removes) a series rule. Removing keeps what it already set (the reminders and
+    /// planned recordings stay, each removable by itself).
+    pub fn set_series_rule(&self, r: &SeriesRule, on: bool) -> Result<()> {
+        let conn = self.conn.lock();
+        if on {
+            conn.execute(
+                "INSERT OR REPLACE INTO series_rules (item_key, title, record, updated_at) VALUES (?1, ?2, ?3, ?4)",
+                params![r.item_key, r.title, r.record, now()],
+            )?;
+        } else {
+            conn.execute(
+                "DELETE FROM series_rules WHERE item_key = ?1 AND title = ?2 AND record = ?3",
+                params![r.item_key, r.title, r.record],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// The rules' programmes starting in the next `horizon` seconds that still need their reminder or recording:
+    /// the app sets them through its usual paths (notifications, alarms, lead and lag). A reminder the user turned
+    /// off stays off (its removal record); a recording counts as planned by its start with the lead (`lead`
+    /// seconds earlier), in any state, so a skipped one isn't planned again.
+    pub fn series_rule_due(
+        &self,
+        lead: i64,
+        horizon: i64,
+    ) -> Result<Vec<(SeriesRule, epg::Programme)>> {
+        let rules = self.series_rules()?;
+        let conn = self.conn.lock();
+        let t = now();
+        let mut out = Vec::new();
+        for rule in rules {
+            for p in epg::titled(&conn, &rule.item_key, &rule.title, t, t + horizon)? {
+                let start = p.start.to_string();
+                let done: bool = if rule.record {
+                    conn.query_row(
+                        "SELECT EXISTS (SELECT 1 FROM recordings WHERE item_key = ?1 AND start = ?2)",
+                        params![rule.item_key, p.start - lead],
+                        |r| r.get(0),
+                    )?
+                } else {
+                    conn.query_row(
+                        "SELECT EXISTS (SELECT 1 FROM reminders WHERE item_key = ?1 AND start = ?2)
+                             OR EXISTS (SELECT 1 FROM removed WHERE tbl = 'reminders' AND k1 = ?1 AND k2 = ?3)",
+                        params![rule.item_key, p.start, start],
+                        |r| r.get(0),
+                    )?
+                };
+                if !done {
+                    out.push((rule.clone(), p));
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Fetches Pluto TV's channels into the catalogue (free.rs); Pluto unreachable keeps the previous ones (logged).
     /// Separate from [sync] so a provider sync never waits for Pluto, and tests of the sync stay off the network.
     pub async fn sync_pluto(&self) -> Result<()> {
@@ -2000,6 +2072,15 @@ pub struct Reminder {
     pub start: i64,
     pub stop: i64,
     pub title: String,
+}
+
+/// A series rule (user data, this device): every programme titled `title` on channel `item_key` gets a reminder,
+/// or with `record` a recording.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeriesRule {
+    pub item_key: String,
+    pub title: String,
+    pub record: bool,
 }
 
 /// One stream_health row.
@@ -2949,10 +3030,11 @@ mod tests {
             lib.set_listed(UserList::Favourites, fav, true).unwrap();
         }
         {
-            // pa as version 11 left it: no `removed` table yet (12 adds it), nor `watch_time` (13) or `watchlist` (14).
+            // pa as version 11 left it: no `removed` table yet (12 adds it), nor `watch_time` (13), `watchlist` (14)
+            // or `series_rules` (15).
             let c = rusqlite::Connection::open(dir.join("profiles/pa.db")).unwrap();
             c.execute_batch(
-                "DROP TABLE removed; DROP TABLE watch_time; DROP TABLE watchlist;
+                "DROP TABLE removed; DROP TABLE watch_time; DROP TABLE watchlist; DROP TABLE series_rules;
                  UPDATE meta SET value = '11' WHERE key = 'schema'",
             )
             .unwrap();
@@ -3442,6 +3524,53 @@ mod tests {
         );
         lib.set_reminder(&r(t + 3600), false).unwrap();
         assert_eq!(lib.reminders().unwrap().len(), 1);
+        // Series rules: every programme of a title on the channel (any case) within the horizon that has no reminder
+        // or recording yet; a reminder turned off stays off, a planned recording (by its start with the lead) counts.
+        {
+            let c = lib.conn.lock();
+            c.execute(
+                "INSERT OR REPLACE INTO item_epg (item_key, channel) VALUES (?1, 'rule.ch')",
+                [&archive.key],
+            )
+            .unwrap();
+            for (start, title) in [
+                (t + 600, "Krimi"),
+                (t + 3600, "KRIMI"),
+                (t + 7200, "Krimi"),
+                (t + 9000, "News"),
+                (t + 30 * 86_400, "Krimi"),
+            ] {
+                c.execute(
+                    "INSERT INTO programmes (channel, start, stop, title, source) VALUES ('rule.ch', ?1, ?2, ?3, 0)",
+                    params![start, start + 1800, title],
+                )
+                .unwrap();
+            }
+        }
+        let rule = |record| SeriesRule {
+            item_key: archive.key.clone(),
+            title: "Krimi".into(),
+            record,
+        };
+        lib.set_series_rule(&rule(false), true).unwrap();
+        lib.set_series_rule(&rule(true), true).unwrap();
+        assert_eq!(lib.series_rules().unwrap().len(), 2);
+        // t + 3600: the reminder removed above; t + 7200: still set from above.
+        lib.schedule_recording(&archive.key, "Krimi", t + 600 - 120, t + 2400)
+            .unwrap();
+        let due = |lib: &Library| -> Vec<(bool, i64)> {
+            lib.series_rule_due(120, 14 * 86_400)
+                .unwrap()
+                .into_iter()
+                .map(|(r, p)| (r.record, p.start))
+                .collect()
+        };
+        assert_eq!(
+            due(&lib),
+            [(false, t + 600), (true, t + 3600), (true, t + 7200)]
+        );
+        lib.set_series_rule(&rule(true), false).unwrap();
+        assert_eq!(due(&lib), [(false, t + 600)]);
         // A reminder's channel comes back by key; a key that's gone gives None.
         assert_eq!(lib.item(&archive.key).unwrap().unwrap().name, archive.name);
         assert!(lib.item("live:0").unwrap().is_none());

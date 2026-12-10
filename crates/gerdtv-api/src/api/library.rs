@@ -581,6 +581,37 @@ pub struct ReminderInfo {
     pub title: String,
 }
 
+/// A series rule: every programme titled `title` on the channel gets a reminder, or with `record` a recording.
+pub struct SeriesRuleInfo {
+    pub item_key: String,
+    pub title: String,
+    pub record: bool,
+}
+
+/// A series rule with its channel (None: gone from the catalogue), for the list.
+pub struct SeriesRuleRow {
+    pub rule: SeriesRuleInfo,
+    pub channel: Option<ItemInfo>,
+}
+
+/// A rule's programme that still needs its reminder or recording, with the channel (None: gone from the
+/// catalogue).
+pub struct RuleDue {
+    pub rule: SeriesRuleInfo,
+    pub channel: Option<ItemInfo>,
+    pub programme: ProgrammeInfo,
+}
+
+impl From<core::SeriesRule> for SeriesRuleInfo {
+    fn from(r: core::SeriesRule) -> Self {
+        SeriesRuleInfo {
+            item_key: r.item_key,
+            title: r.title,
+            record: r.record,
+        }
+    }
+}
+
 /// A channel by id and name: a live item without a guide, or a guide channel to map it to.
 pub struct ChannelRef {
     pub id: String,
@@ -1803,6 +1834,50 @@ impl Library {
             title: reminder.title,
         };
         self.0.set_reminder(&r, on).map_err(err)
+    }
+
+    /// The series rules with their channels, by title.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn series_rules(&self) -> Result<Vec<SeriesRuleRow>, String> {
+        self.0
+            .series_rules()
+            .map_err(err)?
+            .into_iter()
+            .map(|r| {
+                Ok(SeriesRuleRow {
+                    channel: self.0.item(&r.item_key).map_err(err)?.map(Into::into),
+                    rule: r.into(),
+                })
+            })
+            .collect()
+    }
+
+    /// Adds or removes a series rule (what it already set stays).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn set_series_rule(&self, rule: SeriesRuleInfo, on: bool) -> Result<(), String> {
+        let r = core::SeriesRule {
+            item_key: rule.item_key,
+            title: rule.title,
+            record: rule.record,
+        };
+        self.0.set_series_rule(&r, on).map_err(err)
+    }
+
+    /// The rules' programmes in the next `horizon` seconds still without their reminder or recording (a recording
+    /// is found by its start `lead` seconds early); the app sets them.
+    pub fn series_rule_due(&self, lead: i64, horizon: i64) -> Result<Vec<RuleDue>, String> {
+        self.0
+            .series_rule_due(lead, horizon)
+            .map_err(err)?
+            .into_iter()
+            .map(|(r, p)| {
+                Ok(RuleDue {
+                    channel: self.0.item(&r.item_key).map_err(err)?.map(Into::into),
+                    rule: r.into(),
+                    programme: p.into(),
+                })
+            })
+            .collect()
     }
 
     /// Maps a live item to a guide channel by hand (None: back to automatic matching).

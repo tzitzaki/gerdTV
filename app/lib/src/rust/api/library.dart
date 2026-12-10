@@ -13,7 +13,7 @@ import 'playback.dart';
 import 'tracking.dart';
 
 // These functions are ignored because they are not marked as `pub`: `err`, `from_core`, `listed`, `new`, `refs`, `search_for_subtitles`, `to_core`, `watch_info`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 Future<List<ProfileInfo>> listProfiles({required String dir}) =>
     RustLib.instance.api.crateApiLibraryListProfiles(dir: dir);
@@ -372,6 +372,16 @@ abstract class Library implements RustOpaqueInterface {
     String? category,
   });
 
+  /// The rules' programmes in the next `horizon` seconds still without their reminder or recording (a recording
+  /// is found by its start `lead` seconds early); the app sets them.
+  Future<List<RuleDue>> seriesRuleDue({
+    required PlatformInt64 lead,
+    required PlatformInt64 horizon,
+  });
+
+  /// The series rules with their channels, by title.
+  List<SeriesRuleRow> seriesRules();
+
   void setBitrate({required String key, required BigInt bps});
 
   /// Sets the item's own buffer; `preset` None clears it (back to the profile's preset).
@@ -419,6 +429,9 @@ abstract class Library implements RustOpaqueInterface {
   Future<void> setPreferHls({required String key, required bool hls});
 
   Future<void> setReminder({required ReminderInfo reminder, required bool on_});
+
+  /// Adds or removes a series rule (what it already set stays).
+  void setSeriesRule({required SeriesRuleInfo rule, required bool on_});
 
   void setSetting({required String key, required String value});
 
@@ -1481,6 +1494,28 @@ class ResumeItem {
           duration == other.duration;
 }
 
+/// A rule's programme that still needs its reminder or recording, with the channel (None: gone from the
+/// catalogue).
+class RuleDue {
+  final SeriesRuleInfo rule;
+  final ItemInfo? channel;
+  final ProgrammeInfo programme;
+
+  const RuleDue({required this.rule, this.channel, required this.programme});
+
+  @override
+  int get hashCode => rule.hashCode ^ channel.hashCode ^ programme.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RuleDue &&
+          runtimeType == other.runtimeType &&
+          rule == other.rule &&
+          channel == other.channel &&
+          programme == other.programme;
+}
+
 /// One page of search results. `seq` echoes the caller's sequence number, so the UI drops answers to keystrokes
 /// that are no longer current (the list never flickers back).
 class SearchPage {
@@ -1513,6 +1548,50 @@ class SearchPage {
           hits == other.hits &&
           counts == other.counts &&
           groups == other.groups;
+}
+
+/// A series rule: every programme titled `title` on the channel gets a reminder, or with `record` a recording.
+class SeriesRuleInfo {
+  final String itemKey;
+  final String title;
+  final bool record;
+
+  const SeriesRuleInfo({
+    required this.itemKey,
+    required this.title,
+    required this.record,
+  });
+
+  @override
+  int get hashCode => itemKey.hashCode ^ title.hashCode ^ record.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SeriesRuleInfo &&
+          runtimeType == other.runtimeType &&
+          itemKey == other.itemKey &&
+          title == other.title &&
+          record == other.record;
+}
+
+/// A series rule with its channel (None: gone from the catalogue), for the list.
+class SeriesRuleRow {
+  final SeriesRuleInfo rule;
+  final ItemInfo? channel;
+
+  const SeriesRuleRow({required this.rule, this.channel});
+
+  @override
+  int get hashCode => rule.hashCode ^ channel.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SeriesRuleRow &&
+          runtimeType == other.runtimeType &&
+          rule == other.rule &&
+          channel == other.channel;
 }
 
 /// What a Simkl import took; `token` is set when it had to be refreshed (store it).

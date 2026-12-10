@@ -612,6 +612,8 @@
   "restartToApply": "Close gerdTV and open it again to apply the change.",
   "restore": "Full size",
   "retry": "Retry",
+  "ruleRecord": "Record every episode",
+  "ruleRemind": "Remind every episode",
   "save": "Save",
   "saved": "Saved",
   "searchAllGroups": "All groups {count}",
@@ -678,6 +680,9 @@
       }
     }
   },
+  "seriesRuleRecord": "Recordings",
+  "seriesRuleRemind": "Reminders",
+  "seriesRules": "Every episode",
   "settingsAbout": "About",
   "settingsAppearance": "Appearance",
   "settingsBuffer": "Buffer",
