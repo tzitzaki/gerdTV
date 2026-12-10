@@ -227,22 +227,12 @@ impl Premiumize {
     /// A folder's content (None: the cloud's root), folders first, then by name as Premiumize sorts them.
     pub async fn folder(&self, id: Option<&str>) -> Result<Vec<Entry>> {
         let query: Vec<(&str, &str)> = id.map(|i| ("id", i)).into_iter().collect();
-        let v = self.get("folder/list", &query).await?;
-        let mut out: Vec<Entry> = v["content"]
-            .as_array()
-            .ok_or(PmError::Parse)?
-            .iter()
-            .map(|e| Entry {
-                id: text(&e["id"]),
-                name: text(&e["name"]),
-                folder: e["type"] == "folder",
-                size: e["size"].as_u64().unwrap_or(0),
-                mime: text(&e["mime_type"]),
-                link: text(&e["link"]),
-            })
-            .collect();
-        out.sort_by_key(|e| !e.folder); // stable: Premiumize's order within each
-        Ok(out)
+        entries(&self.get("folder/list", &query).await?)
+    }
+
+    /// Files and folders anywhere in the cloud whose name matches `q` (`folder/search`), folders first.
+    pub async fn search(&self, q: &str) -> Result<Vec<Entry>> {
+        entries(&self.get("folder/search", &[("q", q)]).await?)
     }
 
     /// The transfers, newest first.
@@ -263,6 +253,25 @@ impl Premiumize {
             })
             .collect())
     }
+}
+
+/// A folder's or a search's entries, folders first (stable: Premiumize's order within each).
+fn entries(v: &Value) -> Result<Vec<Entry>> {
+    let mut out: Vec<Entry> = v["content"]
+        .as_array()
+        .ok_or(PmError::Parse)?
+        .iter()
+        .map(|e| Entry {
+            id: text(&e["id"]),
+            name: text(&e["name"]),
+            folder: e["type"] == "folder",
+            size: e["size"].as_u64().unwrap_or(0),
+            mime: text(&e["mime_type"]),
+            link: text(&e["link"]),
+        })
+        .collect();
+    out.sort_by_key(|e| !e.folder);
+    Ok(out)
 }
 
 /// Whether a cloud file is something to play (video or audio by MIME type, or by extension when that's missing).
@@ -306,6 +315,12 @@ mod tests {
         let films = pm.folder(Some(&root[0].id)).await.unwrap();
         assert_eq!(films[0].name, "A Film (2019).mp4");
         assert!(films[0].link.starts_with("https://"));
+        // A search finds files anywhere in the cloud by name.
+        let found = pm.search("film").await.unwrap();
+        assert_eq!(
+            found.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            ["Films", "A Film (2019).mp4"]
+        );
         let t = pm.transfers().await.unwrap();
         assert_eq!((t[0].status.as_str(), t[0].progress), ("running", 0.42));
         // A wrong key is Premiumize's error, by its message.

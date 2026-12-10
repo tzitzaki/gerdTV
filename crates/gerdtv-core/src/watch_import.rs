@@ -1,4 +1,4 @@
-//! Watched marks and paused positions from Simkl (tracking::simkl_changes) into the profile, by its rules: the
+//! Watched marks and paused positions from Simkl or Trakt (tracking::changes) into the profile, by its rules: the
 //! newer `updated_at` wins, nothing local is deleted (a removal at Simkl isn't mirrored), and a mark or position
 //! older than the local one changes nothing.
 //!
@@ -233,7 +233,7 @@ mod tests {
                                                                   { "number": number + 1 }] }] }]),
             json!([]),
         );
-        let n = lib.simkl_import(&c, &t, true).await.unwrap().unwrap();
+        let n = lib.watch_import(&c, &t, true).await.unwrap().unwrap();
         assert_eq!((n.watched, n.waiting), (1, 1));
         assert!(lib.watched_keys().unwrap().contains(&movie));
         // Opening the series brings its episodes, and the waiting mark onto that one.
@@ -250,8 +250,8 @@ mod tests {
         assert!(episodes.iter().any(|e| e.key == marked));
         assert!(lib.watched_keys().unwrap().contains(&marked));
         // Not due again within 30 minutes; forced, the unchanged activity time fetches nothing more.
-        assert_eq!(lib.simkl_import(&c, &t, false).await.unwrap(), None);
-        assert_eq!(lib.simkl_import(&c, &t, true).await.unwrap(), None);
+        assert_eq!(lib.watch_import(&c, &t, false).await.unwrap(), None);
+        assert_eq!(lib.watch_import(&c, &t, true).await.unwrap(), None);
         let calls = mock.calls();
         assert_eq!(
             calls
@@ -263,7 +263,7 @@ mod tests {
         );
         // A newer activity asks only for what changed since the last one.
         mock.set_sync("2026-05-09T10:00:00Z", json!([]), json!([]), json!([]));
-        lib.simkl_import(&c, &t, true).await.unwrap();
+        lib.watch_import(&c, &t, true).await.unwrap();
         assert!(
             mock.calls()
                 .contains(&"/sync/all-items/movies/completed?2026-05-08T10:00:00Z".to_string())

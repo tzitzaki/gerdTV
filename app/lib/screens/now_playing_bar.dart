@@ -10,6 +10,7 @@ import '../services/session.dart';
 import '../theme.dart';
 import 'logo.dart';
 import 'player_screen.dart';
+import 'names.dart';
 
 /// Opens the player on the running stream (nothing plays or it is open: nothing happens).
 void reopenPlayer(Session session) {
@@ -79,7 +80,7 @@ class NowPlayingBar extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            item.name,
+                            item.label,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),

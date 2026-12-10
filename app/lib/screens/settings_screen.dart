@@ -28,6 +28,7 @@ import 'details_screen.dart' show hoursMinutes;
 import 'guide_settings.dart';
 import 'list_modes.dart';
 import 'logo.dart';
+import 'names.dart' show Pill;
 import 'player_settings.dart';
 import 'player_screen.dart' show bufferReadoutSetting, playerGesturesSetting;
 import 'premiumize_screen.dart';
@@ -642,7 +643,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               section: l10n.yourWeek,
               title: l10n.yourWeek,
               keywords: l10n.settingsKeywordsWeek,
-              build: (_) => YourWeek(library: lib),
+              build: (_) => YourWeek(
+                library: lib,
+                onForgot: () => session.favouritesChanged.value++,
+              ),
             ),
           SettingsEntry(
             id: 'health',
@@ -711,6 +715,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => HiddenGroupsScreen(session: session),
+                  ),
+                ),
+              ),
+            ),
+          if (lib != null)
+            SettingsEntry(
+              id: 'countries',
+              section: l10n.settingsLists,
+              title: l10n.contentCountries,
+              keywords: l10n.settingsKeywordsCountries,
+              build: (context) => ListTile(
+                key: const Key('settings.countries'),
+                title: Text(l10n.contentCountries),
+                subtitle: Text(l10n.contentCountriesHint),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ContentCountriesScreen(session: session),
                   ),
                 ),
               ),
@@ -1310,14 +1332,29 @@ class _CategoryContentState extends State<_CategoryContent> {
   }
 }
 
-/// Settings → Playback → Your week: how long something played on each of the last 7 days (bars, today last) and the
-/// channels watched most, counted on this device while the picture moves (Session._tickWatch), not synced.
-class YourWeek extends StatelessWidget {
-  const YourWeek({super.key, required this.library});
+/// Settings → Playback → Your week (also Home's Your week page): how long something played on each of the last 7
+/// days (bars, today last), and the channels and titles watched most, counted on this device while the picture moves
+/// (Session._tickWatch), not synced. Each one's ⋮ removes it from history (watch time, Continue watching, recents).
+class YourWeek extends StatefulWidget {
+  const YourWeek({super.key, required this.library, this.onForgot});
   final Library library;
+
+  /// After a removal from history: Continue watching elsewhere reloads (Session.favouritesChanged, as an import does).
+  final VoidCallback? onForgot;
 
   /// The tallest bar (the week's longest day).
   static const barHeight = 64.0;
+
+  @override
+  State<YourWeek> createState() => _YourWeekState();
+}
+
+class _YourWeekState extends State<YourWeek> {
+  static const barHeight = YourWeek.barHeight;
+  late Future<WatchWeek> _week = _load();
+
+  Future<WatchWeek> _load() =>
+      widget.library.watchWeek(today: localDay(DateTime.now()));
 
   @override
   Widget build(BuildContext context) {
@@ -1326,8 +1363,36 @@ class YourWeek extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final today = DateTime.now();
+    Widget watched(WatchedChannel c) => ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      leading: Logo.item(c.item, size: 32),
+      title: Text(c.item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(hoursMinutes(c.secs)),
+          PopupMenuButton<void>(
+            key: Key('week.menu.${c.item.key}'),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                key: Key('week.forget.${c.item.key}'),
+                onTap: () {
+                  widget.library.forgetWatched(key: c.item.key);
+                  widget.onForgot?.call();
+                  setState(() {
+                    _week = _load();
+                  });
+                },
+                child: Text(l10n.weekForget),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
     return FutureBuilder<WatchWeek>(
-      future: library.watchWeek(today: localDay(today)),
+      future: _week,
       builder: (context, snap) {
         final week = snap.data;
         // The bridge's 64-bit list holds BigInts on the web build: plain ints here.
@@ -1396,18 +1461,12 @@ class YourWeek extends StatelessWidget {
                     ),
                 ],
               ),
-              for (final c in week.channels)
-                ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: Logo.item(c.item, size: 32),
-                  title: Text(
-                    c.item.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: Text(hoursMinutes(c.secs)),
-                ),
+              for (final c in week.channels) watched(c),
+              if (week.titles.isNotEmpty) ...[
+                const SizedBox(height: Tokens.space),
+                Text(l10n.weekTitles, style: text.titleSmall),
+                for (final c in week.titles) watched(c),
+              ],
               Text(l10n.weekLocal, style: text.bodySmall),
             ],
           ),
@@ -1875,7 +1934,11 @@ class _HiddenGroupsScreenState extends State<HiddenGroupsScreen> {
                 builder: (context, snap) {
                   final groups = snap.data;
                   if (groups == null) {
-                    return const Center(child: CircularProgressIndicator());
+                    return ListView(
+                      children: [
+                        for (var i = 0; i < 8; i++) const SkeletonRow(),
+                      ],
+                    );
                   }
                   return ListView(
                     children: [
@@ -1902,6 +1965,48 @@ class _HiddenGroupsScreenState extends State<HiddenGroupsScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Settings → Lists → Content countries: the countries the provider's groups name ("VOD AT | Drama": AT), each with a
+/// switch; one switched off hides all its groups like Hidden groups does, also the ones later syncs bring (the core's
+/// `set_country_hidden`). Groups without a country always show.
+class ContentCountriesScreen extends StatefulWidget {
+  const ContentCountriesScreen({super.key, required this.session});
+  final Session session;
+
+  @override
+  State<ContentCountriesScreen> createState() => _ContentCountriesScreenState();
+}
+
+class _ContentCountriesScreenState extends State<ContentCountriesScreen> {
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final lib = widget.session.library!;
+    // Re-read on every build (setState after a switch): a provider names a few dozen countries at most.
+    final countries = lib.countries();
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.contentCountries)),
+      body: countries.isEmpty
+          ? Center(child: Text(l10n.contentCountriesNone))
+          : ListView(
+              children: [
+                for (final c in countries)
+                  SwitchListTile(
+                    key: Key('countries.${c.code}'),
+                    secondary: Pill(c.code),
+                    title: Text('${c.groups}'),
+                    value: !c.hidden,
+                    onChanged: (on) {
+                      lib.setCountryHidden(country: c.code, hidden: !on);
+                      widget.session.groupsChanged();
+                      setState(() {});
+                    },
+                  ),
+              ],
+            ),
     );
   }
 }

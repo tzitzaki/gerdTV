@@ -30,6 +30,8 @@ import 'player_screen.dart';
 import 'programme_text.dart';
 import 'section_search.dart';
 import 'title_rows.dart';
+import 'update_settings.dart' show openOrShow;
+import 'names.dart';
 
 /// Plays an item, or opens a series' episodes or a movie's page ([page] false: a movie plays at once, as from
 /// Continue watching). [channels]: the live channels around it (Up/Down in the player).
@@ -58,10 +60,11 @@ void openItem(
           movie: item,
           onPlay: play,
           playOn: PlayOnButton(session: session, item: item),
-          // The film's collection first (the closest relatives), then More like this.
+          // Where else it streams, then the film's collection (the closest relatives), then More like this.
           below: (details) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              WatchRow(session: session, item: item, after: details),
               CollectionRow(session: session, item: item, after: details),
               SimilarRow(session: session, item: item, after: details),
             ],
@@ -80,9 +83,14 @@ class BrowseScreen extends StatefulWidget {
     required this.session,
     required this.kind,
     this.entry,
+    this.rows = false,
   });
   final Session session;
   final ItemKind kind;
+
+  /// Movies and series as rows (title_rows.dart) instead of the group list: always on TV, elsewhere the section's
+  /// view toggle (shell.dart, [groupsViewSetting]).
+  final bool rows;
 
   /// The first group's focus (Favourites when there are any): where a remote enters the section (shell.dart).
   final FocusNode? entry;
@@ -91,9 +99,38 @@ class BrowseScreen extends StatefulWidget {
   State<BrowseScreen> createState() => _BrowseScreenState();
 }
 
+/// Profile setting per section (movies, series): "groups" shows the group list instead of the rows (the default on
+/// every form factor, owner decision A3).
+String groupsViewSetting(ItemKind kind) => 'groups_view_${kind.name}';
+
 /// The groups' order of [kind]'s section (provider order or by name), remembered per section.
 ListSort groupSort(Session session, ItemKind kind) =>
     parseSort(session.library!.setting(key: sortSetting(kind, groups: true)));
+
+/// A genre (the core's `genres`): one group across the provider's groups of the same clean name.
+bool isGenre(String category) => category.startsWith('genre:');
+
+/// Provider order under country headers: groups without a country first, then each country's groups together, the
+/// countries in the order they first appear (a provider that mixes "DE | Sport" between AT groups still reads as two
+/// blocks); within a block the provider's order stays. Free TV's groups ("free:", no country in their names) stay
+/// last, where the catalogue has them, not with the provider's countryless groups. Unchanged when the groups name
+/// fewer than two countries.
+List<CategoryInfo> byCountry(List<CategoryInfo> groups) {
+  final countries = <String>[];
+  for (final g in groups) {
+    if (!countries.contains(g.country)) countries.add(g.country);
+  }
+  if (countries.where((c) => c.isNotEmpty).length < 2) return groups;
+  countries
+    ..remove('')
+    ..insert(0, '');
+  bool free(CategoryInfo g) => g.id.startsWith('free:');
+  return [
+    for (final c in countries)
+      ...groups.where((g) => g.country == c && !free(g)),
+    ...groups.where(free),
+  ];
+}
 
 /// The groups' sort, beside the section's search field (owner decision: no row of its own above the groups). A pick
 /// is stored and every list reloads (Session.groupsChanged), so the BrowseScreen below shows the new order.
@@ -199,8 +236,8 @@ class _BrowseScreenState extends State<BrowseScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // TV: movies and series as rows of posters (title_rows.dart).
-    if (kind != ItemKind.live && TvScope.of(context)) {
+    // Movies and series as rows of posters (title_rows.dart): on TV always, elsewhere unless the toggle picked groups.
+    if (kind != ItemKind.live && (TvScope.of(context) || widget.rows)) {
       return TitleRows(session: session, kind: kind);
     }
     final l10n = AppLocalizations.of(context);
@@ -218,9 +255,16 @@ class _BrowseScreenState extends State<BrowseScreen> {
               return EmptyState(
                 l10n.syncFailed('${snap.error}'),
                 icon: Icons.cloud_off,
+                action: (l10n.retry, session.sync),
               );
             }
-            final list = snap.data;
+            // In provider order the groups stand under country headers (byCountry); sorted by name, each keeps its
+            // country as a pill instead.
+            final headers = sort == ListSort.provider;
+            final list = switch (snap.data) {
+              final d? when headers => byCountry(d),
+              final d => d,
+            };
             if (list == null) {
               return ListView(
                 children: [for (var i = 0; i < 8; i++) const SkeletonRow()],
@@ -229,6 +273,9 @@ class _BrowseScreenState extends State<BrowseScreen> {
             if (list.isEmpty) {
               return EmptyState(
                 session.syncing ? l10n.syncing : l10n.browseEmpty,
+                action: session.syncing
+                    ? null
+                    : (l10n.settingsSyncNow, session.sync),
               );
             }
             // The favourites of this section come first, as a group of their own (when there are any; owner
@@ -279,15 +326,18 @@ class _BrowseScreenState extends State<BrowseScreen> {
                       : ContinueRow(session: session, kind: kind);
                   // TV: the recordings, once there are any, above the groups; movies and series: continue watching.
                   // (The groups' sort sits beside the search field: GroupSortButton.)
+                  // (Series rules too: their list lives there, the only one on iOS, which doesn't record.)
                   final recordings =
                       kind == ItemKind.live &&
-                      canRecord &&
-                      session.recordings.list().isNotEmpty;
+                      ((canRecord && session.recordings.list().isNotEmpty) ||
+                          (session.library?.seriesRules().isNotEmpty ?? false));
                   final header = recordings
                       ? ListTile(
                           key: const Key('browse.recordings'),
                           leading: const Icon(Icons.video_library_outlined),
-                          title: Text(l10n.recordings),
+                          title: Text(
+                            canRecord ? l10n.recordings : l10n.seriesRules,
+                          ),
                           onTap: () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
                               builder: (_) =>
@@ -359,13 +409,22 @@ class _BrowseScreenState extends State<BrowseScreen> {
                             ? Icon(pinnedAt(i)!.icon)
                             : isOwnGroup(all[i].id)
                             ? const Icon(Icons.folder_outlined)
+                            // The country the clean name dropped ("VOD AT | Drama": AT), where no header names it.
+                            : !headers && all[i].country.isNotEmpty
+                            ? Pill(all[i].country)
                             : null,
-                        title: Text(all[i].name),
+                        title: Text(all[i].label),
                         trailing: Text('${all[i].count}'),
                         onTap: panes ? () => _enterChannels(all[i]) : open,
                         onLongPress: menu,
                       );
-                      return menu == null
+                      // A country's first group carries its header (in provider order only; see byCountry).
+                      final country = all[i].country;
+                      final heading =
+                          headers &&
+                          country.isNotEmpty &&
+                          (i == 0 || all[i - 1].country != country);
+                      final entry = menu == null
                           ? tile
                           : LongOk(
                               onTap: panes
@@ -374,6 +433,17 @@ class _BrowseScreenState extends State<BrowseScreen> {
                               onLong: menu,
                               child: tile,
                             );
+                      if (!heading) return entry;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SectionLabel(
+                            country,
+                            key: Key('browse.country.$country'),
+                          ),
+                          entry,
+                        ],
+                      );
                     },
                   );
                   if (!_panes) return groups;
@@ -477,7 +547,7 @@ class ContinueRow extends StatelessWidget {
                               Padding(
                                 padding: const EdgeInsets.all(Tokens.space / 2),
                                 child: Text(
-                                  r.item.name,
+                                  r.item.label,
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   textAlign: TextAlign.center,
@@ -776,7 +846,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
               const SizedBox(width: Tokens.space * 2),
               Expanded(
                 child: Text(
-                  widget.group.name,
+                  widget.group.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.titleMedium,
@@ -790,7 +860,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
       );
     }
     return Scaffold(
-      appBar: AppBar(title: Text(widget.group.name), actions: actions),
+      appBar: AppBar(title: Text(widget.group.label), actions: actions),
       body: TypeToSearch(
         focus: _searchFocus,
         field: _search,
@@ -799,8 +869,10 @@ class _ItemsScreenState extends State<ItemsScreen> {
           section: sectionOf(widget.kind),
           controller: _search,
           focus: _searchFocus,
-          // The pinned lists and own groups span several groups: their search covers the section.
-          group: widget.pinned != null || _own ? null : widget.group,
+          // The pinned lists, own groups and genres span several groups: their search covers the section.
+          group: widget.pinned != null || _own || isGenre(widget.group.id)
+              ? null
+              : widget.group,
           child: list,
         ),
       ),
@@ -902,7 +974,20 @@ class EpisodesScreen extends StatefulWidget {
   State<EpisodesScreen> createState() => _EpisodesScreenState();
 }
 
-/// The series' page: its backdrop (with the muted trailer) and details (details_screen.dart), then the episodes.
+/// Where a series goes on: the started episode (the last one in order, when several), else the one after the last
+/// watched, else the first; null when every episode up to the last is watched. The bool says whether anything was
+/// watched or started ("Continue" rather than "Play").
+(EpisodeInfo, bool)? nextEpisode(List<EpisodeInfo> eps, Set<String> watched) {
+  if (eps.isEmpty) return null;
+  final started = eps.where((e) => e.position > 0).lastOrNull;
+  if (started != null) return (started, true);
+  final last = eps.lastIndexWhere((e) => watched.contains(e.item.key));
+  if (last == -1) return (eps.first, false);
+  return last + 1 < eps.length ? (eps[last + 1], true) : null;
+}
+
+/// The series' page: its backdrop (with the muted trailer) and details (details_screen.dart), the Continue button,
+/// season chips, then the season's episodes with TMDB's stills and plots and how far each got.
 class _EpisodesScreenState extends State<EpisodesScreen> {
   Session get session => widget.session;
   ItemInfo get series => widget.series;
@@ -910,88 +995,185 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
       .details(key: series.key, tmdbKey: session.tmdbKey)
       .then<ItemDetails?>((d) => d)
       .catchError((Object _) => null);
-  late final Future<List<ItemInfo>> _episodes = session.library!.episodes(
-    seriesKey: series.key,
-  );
+
+  /// The episodes: first without TMDB (at once), then again once the page's details matched the series on TMDB
+  /// (its seasons' names, plots and stills), and again when playback starts or stops (where each was left).
+  List<EpisodeInfo>? _eps;
+  Object? _error;
+  int? _season;
+
+  @override
+  void initState() {
+    super.initState();
+    _load(tmdb: false);
+    _details.then((_) => _load(tmdb: true));
+    session.nowPlaying.addListener(_reload);
+  }
+
+  @override
+  void dispose() {
+    session.nowPlaying.removeListener(_reload);
+    super.dispose();
+  }
+
+  void _reload() => _load(tmdb: true);
+
+  Future<void> _load({required bool tmdb}) async {
+    try {
+      final eps = await session.library!.episodeGuide(
+        seriesKey: series.key,
+        tmdbKey: tmdb ? session.tmdbKey : null,
+      );
+      if (mounted) setState(() => _eps = eps);
+    } catch (e) {
+      // A later load that fails keeps the list already shown.
+      if (mounted && _eps == null) setState(() => _error = e);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     // The preview runs only while this page is on top (the player covers it after an episode's tap); ModalRoute.of
     // rebuilds this when that changes.
     final onTop = ModalRoute.of(context)?.isCurrent ?? true;
+    final eps = _eps;
     return Scaffold(
       body: FutureBuilder<ItemDetails?>(
         future: _details,
-        builder: (context, details) => CustomScrollView(
-          slivers: [
-            SliverAppBar(
-              pinned: true,
-              expandedHeight: 280,
-              title: Text(series.name),
-              flexibleSpace: FlexibleSpaceBar(
-                background: DetailsBackdrop(
-                  session: session,
-                  item: series,
-                  details: details.data,
-                  active: onTop,
-                  fallback: _Backdrop(item: series),
-                ),
-              ),
-            ),
-            if (details.data != null)
-              SliverToBoxAdapter(
-                child: DetailsInfo(
-                  session: session,
-                  item: series,
-                  details: details.data,
-                ),
-              ),
-            // Above the episodes: a long series would push it out of reach below them.
-            SliverToBoxAdapter(
-              child: SimilarRow(
-                session: session,
-                item: series,
-                after: _details,
-              ),
-            ),
-            FutureBuilder<List<ItemInfo>>(
-              future: _episodes,
-              builder: (context, snap) {
-                if (snap.hasError) {
-                  return SliverFillRemaining(
-                    child: EmptyState(
-                      l10n.syncFailed('${snap.error}'),
-                      icon: Icons.cloud_off,
-                    ),
-                  );
-                }
-                final eps = snap.data;
-                if (eps == null) {
-                  return SliverList.builder(
-                    itemCount: 6,
-                    itemBuilder: (_, _) => const SkeletonRow(),
-                  );
-                }
-                if (eps.isEmpty) {
-                  return SliverFillRemaining(
-                    child: EmptyState(l10n.episodesEmpty),
-                  );
-                }
-                return SliverList.builder(
-                  itemCount: eps.length,
-                  itemBuilder: (context, i) => ValueListenableBuilder<int>(
-                    valueListenable: session.watchedChanged,
-                    builder: (context, _, _) => ItemTile(
-                      item: eps[i],
-                      onTap: () => openItem(context, session, eps[i]),
-                      watched: session.watched.contains(eps[i].key),
-                      onWatched: () => session.toggleWatched(eps[i]),
+        builder: (context, details) => ValueListenableBuilder<int>(
+          valueListenable: session.watchedChanged,
+          builder: (context, _, _) {
+            final next = eps == null ? null : nextEpisode(eps, session.watched);
+            final seasons = {for (final e in eps ?? const []) e.season}
+                .toList();
+            // The season shown: the one picked, else the one Continue points into, else the first.
+            final season =
+                _season ?? next?.$1.season ?? seasons.firstOrNull ?? 0;
+            return PosterTint(
+              url: series.logo,
+              child: CustomScrollView(
+                slivers: [
+                  SliverAppBar(
+                    pinned: true,
+                    expandedHeight: 280,
+                    title: Text(series.label),
+                    flexibleSpace: FlexibleSpaceBar(
+                      background: DetailsBackdrop(
+                        session: session,
+                        item: series,
+                        details: details.data,
+                        active: onTop,
+                        fallback: _Backdrop(item: series),
+                      ),
                     ),
                   ),
-                );
-              },
-            ),
-          ],
+                  if (next case (final e, final going))
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          Tokens.space * 2,
+                          Tokens.space * 2,
+                          Tokens.space * 2,
+                          0,
+                        ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: FilledButton.icon(
+                            key: const Key('series.continue'),
+                            icon: const Icon(Icons.play_arrow),
+                            label: Text(
+                              going
+                                  ? l10n.episodeContinue(e.season, e.number)
+                                  : l10n.episodePlay(e.season, e.number),
+                            ),
+                            onPressed: () => openItem(context, session, e.item),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (details.data != null)
+                    SliverToBoxAdapter(
+                      child: DetailsInfo(
+                        session: session,
+                        item: series,
+                        details: details.data,
+                      ),
+                    ),
+                  // Above the episodes: a long series would push them out of reach below.
+                  SliverToBoxAdapter(
+                    child: WatchRow(
+                      session: session,
+                      item: series,
+                      after: _details,
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: SimilarRow(
+                      session: session,
+                      item: series,
+                      after: _details,
+                    ),
+                  ),
+                  if (seasons.length > 1)
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        height: 56,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: Tokens.space * 2,
+                            vertical: Tokens.space,
+                          ),
+                          children: [
+                            for (final n in seasons)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  right: Tokens.space,
+                                ),
+                                child: ChoiceChip(
+                                  key: Key('season.$n'),
+                                  label: Text(l10n.seasonN(n)),
+                                  selected: n == season,
+                                  onSelected: (_) =>
+                                      setState(() => _season = n),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (_error != null)
+                    SliverFillRemaining(
+                      child: EmptyState(
+                        l10n.syncFailed('$_error'),
+                        icon: Icons.cloud_off,
+                      ),
+                    )
+                  else if (eps == null)
+                    SliverList.builder(
+                      itemCount: 6,
+                      itemBuilder: (_, _) => const SkeletonRow(),
+                    )
+                  else if (eps.isEmpty)
+                    SliverFillRemaining(child: EmptyState(l10n.episodesEmpty))
+                  else
+                    SliverList.list(
+                      children: [
+                        for (final e in eps)
+                          if (seasons.length < 2 || e.season == season)
+                            EpisodeTile(
+                              episode: e,
+                              onTap: () => openItem(context, session, e.item),
+                              watched: session.watched.contains(e.item.key),
+                              onWatched: () => session.toggleWatched(e.item),
+                            ),
+                      ],
+                    ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );
@@ -1022,6 +1204,146 @@ class SimilarRow extends StatelessWidget {
   );
 }
 
+/// The device's country ("DE") for where to watch: the first system locale that names one; null when none does
+/// (then no row: guessing a country would list services the user can't get).
+String? deviceRegion() {
+  for (final l in ui.PlatformDispatcher.instance.locales) {
+    final c = l.countryCode;
+    if (c != null && c.length == 2) return c;
+  }
+  return null;
+}
+
+/// Where to watch a movie or series (JustWatch's data through TMDB): its streaming services in the device's country
+/// as logos under Stream, Rent and Buy; a tap opens TMDB's watch page, which links on to the service. Asked once
+/// [after] the page's details (they cache TMDB's answer). Nothing without a TMDB key, a country or services.
+/// JustWatch must be credited where its data shows (TMDB's terms): the line under the logos.
+class WatchRow extends StatefulWidget {
+  const WatchRow({
+    super.key,
+    required this.session,
+    required this.item,
+    required this.after,
+  });
+  final Session session;
+  final ItemInfo item;
+  final Future<Object?> after;
+
+  @override
+  State<WatchRow> createState() => _WatchRowState();
+}
+
+class _WatchRowState extends State<WatchRow> {
+  late final Future<WatchInfo?> _watch = () async {
+    await widget.after;
+    final region = deviceRegion();
+    if (widget.session.tmdbKey == null || region == null) return null;
+    return widget.session.library!.watch(key: widget.item.key, region: region);
+  }().catchError((Object _) => null);
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<WatchInfo?>(
+    future: _watch,
+    builder: (context, snap) => switch (snap.data) {
+      final w? => WatchServices(watch: w, key: const Key('details.watch')),
+      null => const SizedBox.shrink(),
+    },
+  );
+}
+
+/// Where to watch, drawn: the services as logos under Stream, Rent and Buy (a tap opens TMDB's watch page, which
+/// links on to the service) and JustWatch's credit line (TMDB's terms). A page's [WatchRow] and Discover's sheet.
+class WatchServices extends StatelessWidget {
+  const WatchServices({super.key, required this.watch});
+  final WatchInfo watch;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = watch;
+    final l10n = AppLocalizations.of(context);
+    final text = Theme.of(context).textTheme;
+    final kinds = {
+      'stream': l10n.watchStream,
+      'rent': l10n.watchRent,
+      'buy': l10n.watchBuy,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        RowLabel(l10n.watchWhere),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
+          child: Wrap(
+            spacing: Tokens.space * 3,
+            runSpacing: Tokens.space,
+            children: [
+              for (final MapEntry(key: kind, value: label) in kinds.entries)
+                if (w.services.any((s) => s.kind == kind))
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: Tokens.space / 2,
+                        ),
+                        child: Text(label, style: text.labelLarge),
+                      ),
+                      Wrap(
+                        spacing: Tokens.space,
+                        children: [
+                          for (final s in w.services.where(
+                            (s) => s.kind == kind,
+                          ))
+                            _service(context, s, w.link),
+                        ],
+                      ),
+                    ],
+                  ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            Tokens.space * 2,
+            Tokens.space,
+            Tokens.space * 2,
+            0,
+          ),
+          child: Text(l10n.watchJustWatch, style: text.bodySmall),
+        ),
+      ],
+    );
+  }
+
+  // A service's logo as a button (the remote reaches it), its name as the tooltip and for screen readers.
+  Widget _service(BuildContext context, WatchService s, String link) => Tooltip(
+    message: s.name,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(Tokens.radius),
+      onTap: () => openOrShow(context, link),
+      child: Semantics(
+        button: true,
+        label: s.name,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(Tokens.radius),
+          child: SizedBox.square(
+            dimension: 48,
+            child: Logo(url: s.logo, size: 48, icon: Icons.live_tv),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The language TMDB's lists are asked in: the app's language with the device's country ("de-DE"), or the language
+/// alone.
+String tmdbLanguage(BuildContext context) {
+  final lang = Localizations.localeOf(context).languageCode;
+  final region = deviceRegion();
+  return region == null ? lang : '$lang-$region';
+}
+
 /// A movie's collection on its page (TMDB's franchise, e.g. every film of a series of films): its other films that
 /// the catalogue has, oldest first, under the collection's name; asked once [after] the page's details (TMDB's
 /// answer names the collection). Nothing without a TMDB key, a collection, or another part in the catalogue.
@@ -1040,6 +1362,7 @@ class CollectionRow extends StatelessWidget {
   Widget build(BuildContext context) => _TitlesRow(
     key: const Key('details.collection'),
     session: session,
+    here: item.key,
     load: (_) async {
       await after;
       final key = session.tmdbKey;
@@ -1051,11 +1374,18 @@ class CollectionRow extends StatelessWidget {
 }
 
 /// A labelled row of poster tiles on a page ([SimilarRow], [CollectionRow]), loaded once; nothing while loading, on
-/// an error or when empty.
+/// an error or when empty. The tile of [here] (the page's own title, a collection's current part) is marked "You're
+/// here" and takes no tap or focus: it would only open the page again.
 class _TitlesRow extends StatefulWidget {
-  const _TitlesRow({super.key, required this.session, required this.load});
+  const _TitlesRow({
+    super.key,
+    required this.session,
+    required this.load,
+    this.here,
+  });
   final Session session;
   final Future<(String, List<ItemInfo>)?> Function(AppLocalizations l10n) load;
+  final String? here;
 
   @override
   State<_TitlesRow> createState() => _TitlesRowState();
@@ -1091,13 +1421,47 @@ class _TitlesRowState extends State<_TitlesRow> {
                 valueListenable: widget.session.favouritesChanged,
                 builder: (context, _, _) => spotRow(poster: true, [
                   for (final it in items)
-                    spotCard(context, widget.session, _spot, it, poster: true),
+                    if (it.key == widget.here)
+                      _here(context, it)
+                    else
+                      spotCard(
+                        context,
+                        widget.session,
+                        _spot,
+                        it,
+                        poster: true,
+                      ),
                 ]),
               ),
             ],
           );
         },
       );
+
+  // The current part: its tile dimmed under a "You're here" chip, out of reach of taps and the remote.
+  Widget _here(BuildContext context, ItemInfo it) => Stack(
+    key: const Key('details.here'),
+    children: [
+      Positioned.fill(
+        child: ExcludeFocus(
+          child: IgnorePointer(
+            child: Opacity(
+              opacity: 0.5,
+              child: spotCard(context, widget.session, _spot, it, poster: true),
+            ),
+          ),
+        ),
+      ),
+      Positioned(
+        left: Tokens.space,
+        top: Tokens.space,
+        child: Chip(
+          label: Text(AppLocalizations.of(context).collectionHere),
+          visualDensity: VisualDensity.compact,
+        ),
+      ),
+    ],
+  );
 }
 
 /// A person's page (a name on a movie's or series' page, DetailsInfo): their films and series that the catalogue

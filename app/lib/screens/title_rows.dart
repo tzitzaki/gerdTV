@@ -18,6 +18,7 @@ import 'browse_screen.dart';
 import 'home_screen.dart';
 import 'list_modes.dart';
 import 'section_search.dart';
+import 'names.dart';
 
 class TitleRows extends StatefulWidget {
   const TitleRows({super.key, required this.session, required this.kind});
@@ -66,6 +67,7 @@ class _TitleRowsState extends State<TitleRows> {
           ),
           lib.recentlyAdded(kind: kind, limit: TitleRows.perRow),
           for (final p in PinnedList.values) p.load(lib, kind, sort),
+          lib.genres(kind: kind),
         ]),
         builder: (context, snap) {
           final data = snap.data;
@@ -81,14 +83,21 @@ class _TitleRowsState extends State<TitleRows> {
             for (final (i, p) in PinnedList.values.indexed)
               (p, data[3 + i] as List<ItemInfo>),
           ];
+          final genres = data.last as List<CategoryInfo>;
           if (groups.isEmpty && lists.every((l) => l.$2.isEmpty)) {
             return EmptyState(
               session.syncing ? l10n.syncing : l10n.browseEmpty,
+              action: session.syncing
+                  ? null
+                  : (l10n.settingsSyncNow, session.sync),
             );
           }
           // The fixed rows first, then one per group (built as they come into view).
+          // The focused title big over its picture is the remote's guide on a TV; a touch screen or mouse has no
+          // focus to show, so the rows start at once there.
+          final tv = TvScope.of(context);
           final fixed = <Widget>[
-            SpotHeader(spot: _spot, greet: false),
+            if (tv) SpotHeader(spot: _spot, greet: false),
             if (resume.isNotEmpty) ...[
               RowLabel(l10n.continueWatching),
               spotRow(poster: true, [
@@ -121,12 +130,45 @@ class _TitleRowsState extends State<TitleRows> {
                   spotCard(context, session, _spot, t, poster: true),
               ]),
             ],
+            // Genres: the groups' names that several countries share, each one list across them (core genres).
+            if (genres.isNotEmpty) ...[
+              RowLabel(l10n.genres),
+              SizedBox(
+                height: 48,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Tokens.space * 2,
+                  ),
+                  children: [
+                    for (final g in genres)
+                      Padding(
+                        padding: const EdgeInsets.only(right: Tokens.space),
+                        child: ActionChip(
+                          key: Key('genre.${g.name}'),
+                          label: Text(g.label),
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => ItemsScreen(
+                                session: session,
+                                kind: kind,
+                                group: g,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ];
           return Stack(
             children: [
-              Positioned.fill(
-                child: SpotBackdrop(spot: _spot, session: session),
-              ),
+              if (tv)
+                Positioned.fill(
+                  child: SpotBackdrop(spot: _spot, session: session),
+                ),
               ListView.builder(
                 key: Key('rows.${kind.name}'),
                 padding: const EdgeInsets.only(bottom: Tokens.space * 4),
@@ -206,7 +248,7 @@ class _GroupRowState extends State<_GroupRow> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            RowLabel(widget.group.name),
+            RowLabel(widget.group.label),
             spotRow(poster: true, [
               for (final t in items)
                 spotCard(context, widget.session, widget.spot, t, poster: true),

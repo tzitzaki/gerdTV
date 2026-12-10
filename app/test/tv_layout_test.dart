@@ -8,7 +8,8 @@
 // in from the right on a TV and stays a bottom sheet elsewhere; the spot's cross-fade takes a quick back and forth. Before, the TV had the desktop's layout.
 // Extended: phones and desktop start on Home too, with its rows, Jump in (a hub everywhere: TV, the guide, Movies,
 // Series, Surprise me), My list and Recently added, but without the TV's focused name; the spotlight leads it
-// when there is a pick (its My list button and More info work);
+// when there is a pick (its My list button and More info work); Movies show rows there too, switched to the groups
+// and back by the section's toggle;
 // the guide's on-now rows show where they have something (tonight's only before 20:15), and load again after a sync.
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +17,7 @@ import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/main.dart' show AppFrame;
 import 'package:gerdtv/screens/browse_screen.dart';
 import 'package:gerdtv/screens/home_screen.dart';
+import 'package:gerdtv/screens/names.dart' show Pill;
 import 'package:gerdtv/screens/settings_screen.dart';
 import 'package:gerdtv/screens/shell.dart';
 import 'package:gerdtv/screens/tv_menu.dart';
@@ -39,11 +41,14 @@ ItemInfo _item(String key, ItemKind kind) => ItemInfo(
 class _Library extends Fake implements Library {
   final favs = <String>{'live:1', 'movie:1'};
 
-  @override
-  String? setting({required String key}) => null;
+  final settings = <String, String>{};
 
   @override
-  void setSetting({required String key, required String value}) {}
+  String? setting({required String key}) => settings[key];
+
+  @override
+  void setSetting({required String key, required String value}) =>
+      settings[key] = value;
 
   @override
   List<String> favouriteKeys() => favs.toList();
@@ -120,7 +125,84 @@ class _Library extends Fake implements Library {
   Future<List<CategoryInfo>> categories({
     required ItemKind kind,
     required String sort,
-  }) async => const [CategoryInfo(id: 'g', name: 'Group', count: 1)];
+  }) async => [
+    const CategoryInfo(id: 'g', name: 'Group', count: 1),
+    // Movies: groups of two countries, the DE one between AT's, for the country headers (byCountry).
+    if (kind == ItemKind.movie) ...const [
+      CategoryInfo(
+        id: 'a1',
+        name: 'VOD AT | Drama',
+        count: 1,
+        title: 'Drama',
+        country: 'AT',
+      ),
+      CategoryInfo(
+        id: 'd1',
+        name: 'VOD DE | Krimi',
+        count: 1,
+        title: 'Krimi',
+        country: 'DE',
+      ),
+      CategoryInfo(
+        id: 'a2',
+        name: 'VOD AT | Kids',
+        count: 1,
+        title: 'Kids',
+        country: 'AT',
+      ),
+    ],
+  ];
+
+  // Trending this week in the catalogue (Home's row, with a TMDB key).
+  @override
+  Future<List<ItemInfo>> trending({
+    required String tmdbKey,
+    required String language,
+    required int limit,
+  }) async => [_item('movie:7', ItemKind.movie)];
+
+  // No series rules (TV's recordings entry shows for them too).
+  @override
+  List<SeriesRuleRow> seriesRules() => const [];
+
+  // Home's personal rows: new episodes of followed series (none unless a test sets them: the row would push the
+  // TV's first rows down), more like a finished film, and an air date ahead (plus one already past, which Home
+  // leaves out).
+  List<ItemInfo> fresh = const [];
+  @override
+  List<ItemInfo> newEpisodes({required int limit}) => fresh;
+
+  @override
+  Future<BecauseRow?> because({
+    required String tmdbKey,
+    required int limit,
+  }) async => BecauseRow(
+    title: _item('movie:1', ItemKind.movie),
+    items: [_item('movie:8', ItemKind.movie)],
+  );
+
+  @override
+  Future<List<ComingUp>> comingUp({required String tmdbKey}) async => [
+    ComingUp(
+      item: _item('series:3', ItemKind.series),
+      airDate: '2001-01-01',
+      season: 1,
+      number: 9,
+    ),
+    ComingUp(
+      item: _item('series:2', ItemKind.series),
+      airDate: '2099-01-15',
+      season: 3,
+      number: 1,
+    ),
+  ];
+
+  // Movies: one genre across two countries' groups (the core's genres), for the chips above the group rows.
+  @override
+  Future<List<CategoryInfo>> genres({required ItemKind kind}) async => [
+    if (kind == ItemKind.movie)
+      const CategoryInfo(id: 'genre:Drama', name: 'Drama', count: 2),
+  ];
 
   @override
   Future<List<ItemInfo>> items({
@@ -169,6 +251,12 @@ class _Library extends Fake implements Library {
     ];
   }
 
+  /// Missed it?: a film of yesterday that the archive plays (only once a test asks: the row would push the TV's
+  /// first rows down).
+  List<OnNow> missedFilms = const [];
+  @override
+  Future<List<OnNow>> missed({required int limit}) async => missedFilms;
+
   /// A search finds one movie (the TV search's results replace the rows).
   @override
   Future<SearchPage> search({
@@ -184,7 +272,17 @@ class _Library extends Fake implements Library {
     hits: offset > 0
         ? const []
         : [
-            _item('movie:9', ItemKind.movie),
+            // A provider name with its clean title: a hit given its group's name keeps the clean title.
+            const ItemInfo(
+              key: 'movie:9',
+              kind: ItemKind.movie,
+              name: 'AT | Clean Film (2011) HEVC',
+              title: 'Clean Film',
+              category: 'g',
+              logo: '',
+              archiveDays: 0,
+              group: '',
+            ),
             for (var i = 100; i < 160; i++) _item('movie:$i', ItemKind.movie),
           ],
     counts: const [],
@@ -208,9 +306,11 @@ void main() {
     bool tv = true,
     Size size = const Size(960, 540),
     ItemInfo? spot,
+    String? tmdb,
   }) async {
     final session = Session(appDir: 'unused-by-the-fake')
       ..library = (_Library()..spot = spot)
+      ..tmdbKey = tmdb
       ..profile = const ProfileInfo(
         id: 'p',
         name: 'Home',
@@ -247,6 +347,24 @@ void main() {
 
   double menuWidth(WidgetTester tester) =>
       tester.getSize(find.byKey(const Key('tv.menu'))).width;
+
+  test('country headers keep free TV after the provider\'s groups', () {
+    CategoryInfo g(String id, String country) =>
+        CategoryInfo(id: id, name: id, count: 1, country: country);
+    expect(
+      [
+        for (final c in byCountry([
+          g('x', ''),
+          g('a', 'AT'),
+          g('free:de', ''),
+          g('d', 'DE'),
+          g('free:pluto', ''),
+        ]))
+          c.id,
+      ],
+      ['x', 'a', 'd', 'free:de', 'free:pluto'],
+    );
+  });
 
   testWidgets('Home first, the menu widens in focus, Right in, Back out', (
     tester,
@@ -340,6 +458,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('search.movies')), 'film');
     await tester.pumpAndSettle();
     expect(rows, findsNothing);
+    expect(find.text('Clean Film'), findsOneWidget);
     await tester.binding.handlePopRoute(); // the remote's Back: to the menu
     await tester.pumpAndSettle();
     expect(focusIn(find.byKey(const Key('tv.menu'))), isTrue);
@@ -498,7 +617,7 @@ void main() {
     testWidgets('$form: starts on Home with its rows and Jump in', (
       tester,
     ) async {
-      final session = await pump(tester, tv: false, size: size);
+      final session = await pump(tester, tv: false, size: size, tmdb: 'k');
       expect(find.byType(HomeScreen), findsOneWidget);
       final lib = session.library! as _Library;
       // No spotlight without a candidate.
@@ -535,25 +654,80 @@ void main() {
       expect(find.byKey(const Key('home.greeting')), findsOneWidget);
       expect(find.text('Favourite channels'), findsOneWidget);
       expect(find.text('Item live:1'), findsOneWidget);
-      // Jump in leads the hub (swiped along on a phone), Recently added closes it.
-      expect(find.byKey(const Key('home.jump.tv')), findsOneWidget);
+      // Jump in leads the hub (swiped along on a phone; Search everything first), Recently added closes it.
+      expect(find.byKey(const Key('home.search')), findsOneWidget);
       for (final key in [
+        'home.jump.tv',
         'home.jump.guide',
         'home.jump.movies',
         'home.jump.series',
         'home.surprise',
+        'home.discover',
+        'home.multiview',
+        'home.week',
+        'home.mediathek',
       ]) {
         await tester.dragUntilVisible(
           find.byKey(Key(key)),
-          find.byKey(const Key('home.jump.tv')),
+          find.byKey(const Key('home.jumps')),
           const Offset(-150, 0),
         );
       }
-      await tester.dragUntilVisible(
-        find.byKey(const Key('home.added')),
-        find.byKey(const Key('home')),
-        const Offset(0, -300),
-      );
+      // Down the rows: new episodes (after a sync found some), "Because you watched" named after the title,
+      // trending (with a TMDB key), only the air date ahead, and Recently added last.
+      lib.fresh = [_item('episode:5', ItemKind.episode)];
+      lib.missedFilms = [
+        OnNow(
+          programme: const ProgrammeInfo(
+            id: 2,
+            channel: 'ch',
+            start: 0,
+            stop: 5400,
+            title: 'Missed film',
+            subTitle: '',
+            desc: '',
+            category: 'Spielfilm',
+            episode: '',
+            icon: '',
+          ),
+          channel: _item('live:5', ItemKind.live),
+        ),
+      ];
+      session.generation++;
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      session.notifyListeners();
+      await tester.pumpAndSettle();
+      for (final key in [
+        'home.newEpisodes',
+        'home.missed',
+        'home.because',
+        'home.trending',
+        'home.comingUp',
+        'home.added',
+      ]) {
+        await tester.dragUntilVisible(
+          find.byKey(Key(key)),
+          find.byKey(const Key('home')),
+          const Offset(0, -300),
+        );
+        if (key == 'home.missed') {
+          expect(find.text('Missed film', skipOffstage: false), findsWidgets);
+        }
+        if (key == 'home.because') {
+          expect(find.text('Because you watched Item movie:1'), findsOneWidget);
+        }
+        if (key == 'home.comingUp') {
+          await tester.pumpAndSettle();
+          expect(
+            find.textContaining('S3 E1 · ', skipOffstage: false),
+            findsOneWidget,
+          );
+          expect(
+            find.textContaining('S1 E9', skipOffstage: false),
+            findsNothing,
+          );
+        }
+      }
       expect(find.byType(SpotBackdrop), findsNothing);
       // A sync, a guide refresh or another profile (a new generation): the rows load again.
       final calls = lib.onNowCalls;
@@ -562,6 +736,40 @@ void main() {
       session.notifyListeners();
       await tester.pump();
       expect(lib.onNowCalls, greaterThan(calls));
+      // Movies open as rows here too (A3), without the TV's focused name; the toggle shows the groups instead and
+      // is remembered, and back to the rows.
+      await tester.pumpAndSettle();
+      // The menu's Movies (the rail on desktop, the bar on a phone): Home has scrolled its Jump in away.
+      await tester.tap(
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w is NavigationBar || w is NavigationRail,
+          ),
+          matching: find.text('Movies'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('rows.movie')), findsOneWidget);
+      expect(find.byType(SpotHeader), findsNothing);
+      // A genre chip opens one list across the groups it spans.
+      await tester.tap(find.byKey(const Key('genre.Drama')));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AppBar, 'Drama'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('browse.groups')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('rows.movie')), findsNothing);
+      expect(lib.setting(key: groupsViewSetting(ItemKind.movie)), 'groups');
+      // In provider order the groups stand under their country's header, each country's groups together.
+      final at = tester.getTopLeft(find.byKey(const Key('browse.country.AT')));
+      final de = tester.getTopLeft(find.byKey(const Key('browse.country.DE')));
+      final kids = tester.getTopLeft(find.text('Kids'));
+      expect(at.dy < kids.dy && kids.dy < de.dy, isTrue);
+      expect(find.byType(Pill), findsNothing);
+      await tester.tap(find.byKey(const Key('browse.rows')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('rows.movie')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

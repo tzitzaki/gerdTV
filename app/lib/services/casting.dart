@@ -16,6 +16,7 @@ import '../platform/platform_bridge.dart';
 import '../src/rust/api/cast.dart';
 import '../src/rust/api/library.dart';
 import 'session.dart';
+import '../screens/names.dart';
 
 /// The app-wide setting that the login notice was shown.
 const settingCastNoted = 'cast_noted';
@@ -71,7 +72,7 @@ class Casting {
     _handle = await lib.castStart(
       device: device,
       key: item.key,
-      title: item.name,
+      title: item.label,
       cacheDir: (await getTemporaryDirectory()).path,
     );
     active.value = (device: device.name, item: item, paused: false);

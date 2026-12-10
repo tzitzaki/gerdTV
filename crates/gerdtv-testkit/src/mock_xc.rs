@@ -296,7 +296,7 @@ fn player_api(req: &Request, data: &Data, sw: &Mutex<Switches>) -> Value {
                     && show == name
                 {
                     seasons.entry(s.to_string()).or_default().push(json!({
-                        "id": e.id.to_string(), "episode_num": ep, "season": s,
+                        "id": e.id.to_string(), "episode_num": ep, "season": s, "added": (1_700_000_000 + e.id).to_string(),
                         "title": e.name, "container_extension": "mp4", "info": {}
                     }));
                 }

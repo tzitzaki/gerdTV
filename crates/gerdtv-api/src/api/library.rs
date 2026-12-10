@@ -165,10 +165,31 @@ pub fn discard_profile(dir: String, id: String) -> Result<(), String> {
     core::discard_profile(&PathBuf::from(dir), &id).map_err(err)
 }
 
+// The struct-level attribute lets frb read the fields' defaults (and strips them for rustc).
+#[flutter_rust_bridge::frb(non_opaque)]
 pub struct CategoryInfo {
     pub id: String,
     pub name: String,
     pub count: u32,
+    /// The name for showing ("VOD AT | Drama" is "Drama", tracking::group_parts) and its country ("AT", else "").
+    /// Defaults so callers in Dart (tests' fakes) may leave them out; empty `title` means show `name`.
+    #[frb(default = "")]
+    pub title: String,
+    #[frb(default = "")]
+    pub country: String,
+}
+
+impl CategoryInfo {
+    fn new(id: String, name: String, count: u32) -> Self {
+        let (title, country) = gerdtv_core::tracking::group_parts(&name);
+        CategoryInfo {
+            id,
+            name,
+            count,
+            title,
+            country,
+        }
+    }
 }
 
 /// A movie's or series' page details (gerdtv_core::xtream::Details); empty strings and None where the panel has
@@ -188,10 +209,23 @@ pub struct ItemDetails {
     pub people: Vec<PersonInfo>,
 }
 
-/// A movie's collection (TMDB): its name and its other films that the catalogue has, oldest first.
+/// A movie's collection (TMDB): its name and its films that the catalogue has, oldest first, this one included.
 pub struct CollectionInfo {
     pub name: String,
     pub items: Vec<ItemInfo>,
+}
+
+/// Where to watch a title (JustWatch's data through TMDB): TMDB's watch page and the services.
+pub struct WatchInfo {
+    pub link: String,
+    pub services: Vec<WatchService>,
+}
+
+/// A streaming service: its name, logo URL and `kind` ("stream", "rent" or "buy").
+pub struct WatchService {
+    pub name: String,
+    pub logo: String,
+    pub kind: String,
 }
 
 /// Someone on a page: TMDB's person id, the name, and the role (the job for directors, else the character).
@@ -199,6 +233,27 @@ pub struct PersonInfo {
     pub id: i64,
     pub name: String,
     pub role: String,
+}
+
+impl From<gerdtv_core::tmdb::Person> for PersonInfo {
+    fn from(p: gerdtv_core::tmdb::Person) -> Self {
+        PersonInfo {
+            id: p.id as i64,
+            name: p.name,
+            role: p.role,
+        }
+    }
+}
+
+/// People by name (TMDB, the search everywhere page): `role` is what they're known for ("Acting").
+pub async fn tmdb_people(tmdb_key: String, query: String) -> Result<Vec<PersonInfo>, String> {
+    let t = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+    Ok(t.people(&query)
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(PersonInfo::from)
+        .collect())
 }
 
 /// One recording; `state`: scheduled, recording, done, refused, failed or skipped.
@@ -216,14 +271,16 @@ pub struct RecordingInfo {
     pub bytes: u64,
 }
 
-/// What a Simkl import took; `token` is set when it had to be refreshed (store it).
-pub struct SimklImport {
+/// What a Simkl or Trakt import took; `token` is set when it had to be refreshed (store it).
+pub struct WatchImport {
     pub watched: u32,
     pub positions: u32,
     pub waiting: u32,
     pub token: Option<String>,
 }
 
+// The struct-level attribute lets frb read the fields' defaults (and strips them for rustc).
+#[flutter_rust_bridge::frb(non_opaque)]
 pub struct ItemInfo {
     pub key: String,
     pub kind: ItemKind,
@@ -235,10 +292,35 @@ pub struct ItemInfo {
     pub archive_days: u32,
     /// The group's name; filled by search only.
     pub group: String,
+    /// The name taken apart for showing (tracking::name_parts): the clean title ("CH | Classic Krimi (2020) HEVC" is
+    /// "Classic Krimi"), the year (0: none), the country prefix ("CH", else "") and the quality tags ("HEVC 4K", by
+    /// spaces). Sorting, search and matching keep using `name`. Defaults so Dart callers (tests' fakes) may leave
+    /// them out; an empty `title` means show `name`.
+    #[frb(default = "")]
+    pub title: String,
+    #[frb(default = 0)]
+    pub year: u32,
+    #[frb(default = "")]
+    pub country: String,
+    #[frb(default = "")]
+    pub tags: String,
+    /// Added by the provider in the last 7 days (Xtream Codes movies and series): the tile's "New".
+    #[frb(default = false)]
+    pub fresh: bool,
+    /// The provider's rating, 0–10 (0: none): the tile's star.
+    #[frb(default = 0.0)]
+    pub rating: f64,
 }
+
+/// How long a title counts as new on its tile.
+const FRESH_SECS: i64 = 7 * 24 * 3600;
 
 impl From<gerdtv_core::db::Hit> for ItemInfo {
     fn from(h: gerdtv_core::db::Hit) -> Self {
+        let p = gerdtv_core::tracking::name_parts(&h.name);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
         ItemInfo {
             key: h.key,
             kind: from_core(h.kind),
@@ -248,6 +330,12 @@ impl From<gerdtv_core::db::Hit> for ItemInfo {
             number: h.number,
             archive_days: h.archive_days,
             group: h.group,
+            title: p.title,
+            year: p.year.unwrap_or(0),
+            country: p.country,
+            tags: p.tags.join(" "),
+            fresh: h.added.is_some_and(|a| now - a < FRESH_SECS),
+            rating: h.rating.unwrap_or(0.0),
         }
     }
 }
@@ -274,6 +362,74 @@ pub struct GroupVisibility {
     pub hidden: bool,
 }
 
+/// A country the provider's groups name, with its number of groups and whether the user switched it off.
+pub struct CountryInfo {
+    pub code: String,
+    pub groups: u32,
+    pub hidden: bool,
+}
+
+/// One episode on a series' page: season and number (0 when the provider names none), where it was left and its
+/// length (seconds, 0 when not started or finished), and TMDB's name, plot and still (empty without).
+pub struct EpisodeInfo {
+    pub item: ItemInfo,
+    pub season: u32,
+    pub number: u32,
+    pub position: u32,
+    pub duration: u32,
+    pub title: String,
+    pub plot: String,
+    pub still: String,
+}
+
+/// Where to watch as the app shows it (a page's or a Discover title's).
+fn watch_info((link, services): (String, Vec<gerdtv_core::tmdb::Service>)) -> WatchInfo {
+    WatchInfo {
+        link,
+        services: services
+            .into_iter()
+            .map(|s| WatchService {
+                name: s.name,
+                logo: s.logo,
+                kind: s.kind,
+            })
+            .collect(),
+    }
+}
+
+/// A title of TMDB's lists on Discover: TMDB's id, kind, title, year (0: unknown), poster, plot, rating, and the
+/// catalogue's item when it has it.
+pub struct DiscoverTitle {
+    pub id: u64,
+    pub series: bool,
+    pub title: String,
+    pub year: u32,
+    pub poster: String,
+    pub plot: String,
+    pub rating: Option<f64>,
+    pub item: Option<ItemInfo>,
+}
+
+/// A followed series' next episode as TMDB dates it: the series, the air date ("2026-12-14"), season and number.
+pub struct ComingUp {
+    pub item: ItemInfo,
+    pub air_date: String,
+    pub season: u32,
+    pub number: u32,
+}
+
+/// "Because you watched X": X and the titles like it.
+pub struct BecauseRow {
+    pub title: ItemInfo,
+    pub items: Vec<ItemInfo>,
+}
+
+/// One of TMDB's genres (Discover's chips).
+pub struct TmdbGenre {
+    pub id: u32,
+    pub name: String,
+}
+
 /// A started movie or episode with where it was left (seconds).
 pub struct ResumeItem {
     pub item: ItemInfo,
@@ -286,6 +442,8 @@ pub struct ResumeItem {
 pub struct WatchWeek {
     pub days: Vec<i64>,
     pub channels: Vec<WatchedChannel>,
+    /// Movies, and series with their episodes summed.
+    pub titles: Vec<WatchedChannel>,
 }
 
 pub struct WatchedChannel {
@@ -294,11 +452,15 @@ pub struct WatchedChannel {
 }
 
 /// A group whose name matches a search (opens like a group in the browse list).
+#[flutter_rust_bridge::frb(non_opaque)]
 pub struct GroupHit {
     pub kind: ItemKind,
     pub id: String,
     pub name: String,
     pub count: u32,
+    /// The name for showing (tracking::group_parts), as CategoryInfo's; empty means show `name`.
+    #[frb(default = "")]
+    pub title: String,
 }
 
 pub struct SyncSummary {
@@ -365,10 +527,16 @@ pub struct ProgrammeInfo {
     pub episode: String,
     /// The guide's picture URL (`<icon src>`), empty when it has none.
     pub icon: String,
+    /// Film or sport by its category (epg::genre_of; the guide's colours and filter), None for anything else.
+    pub genre: Option<ProgrammeGenre>,
 }
 
 impl From<gerdtv_core::epg::Programme> for ProgrammeInfo {
     fn from(p: gerdtv_core::epg::Programme) -> Self {
+        let genre = gerdtv_core::epg::genre_of(&p.category).map(|g| match g {
+            gerdtv_core::epg::Genre::Film => ProgrammeGenre::Film,
+            gerdtv_core::epg::Genre::Sport => ProgrammeGenre::Sport,
+        });
         ProgrammeInfo {
             id: p.id,
             channel: p.channel,
@@ -378,6 +546,7 @@ impl From<gerdtv_core::epg::Programme> for ProgrammeInfo {
             sub_title: p.sub_title,
             desc: p.desc,
             category: p.category,
+            genre,
             episode: p.episode,
             icon: p.icon,
         }
@@ -419,6 +588,37 @@ pub struct ReminderInfo {
     pub start: i64,
     pub stop: i64,
     pub title: String,
+}
+
+/// A series rule: every programme titled `title` on the channel gets a reminder, or with `record` a recording.
+pub struct SeriesRuleInfo {
+    pub item_key: String,
+    pub title: String,
+    pub record: bool,
+}
+
+/// A series rule with its channel (None: gone from the catalogue), for the list.
+pub struct SeriesRuleRow {
+    pub rule: SeriesRuleInfo,
+    pub channel: Option<ItemInfo>,
+}
+
+/// A rule's programme that still needs its reminder or recording, with the channel (None: gone from the
+/// catalogue).
+pub struct RuleDue {
+    pub rule: SeriesRuleInfo,
+    pub channel: Option<ItemInfo>,
+    pub programme: ProgrammeInfo,
+}
+
+impl From<core::SeriesRule> for SeriesRuleInfo {
+    fn from(r: core::SeriesRule) -> Self {
+        SeriesRuleInfo {
+            item_key: r.item_key,
+            title: r.title,
+            record: r.record,
+        }
+    }
 }
 
 /// A channel by id and name: a live item without a guide, or a guide channel to map it to.
@@ -477,11 +677,7 @@ impl Library {
             .categories(to_core(kind), Sort::parse(&sort))
             .map_err(err)?
             .into_iter()
-            .map(|c| CategoryInfo {
-                id: c.id,
-                name: c.name,
-                count: c.count as u32,
-            })
+            .map(|c| CategoryInfo::new(c.id, c.name, c.count as u32))
             .collect())
     }
 
@@ -520,20 +716,46 @@ impl Library {
             .collect())
     }
 
-    /// Simkl's watched marks and paused positions since the last import (at most every 30 min unless `force`).
-    /// `token`: the stored JSON. None: not due or nothing changed.
-    pub async fn simkl_import(
+    /// A series' page: its episodes with season, number, where each was left and, with a TMDB key, TMDB's name,
+    /// plot and still per episode (asked once per season; the series must have matched TMDB on its page first).
+    pub async fn episode_guide(
         &self,
+        series_key: String,
+        tmdb_key: Option<String>,
+    ) -> Result<Vec<EpisodeInfo>, String> {
+        let tmdb = tmdb_key
+            .filter(|k| !k.trim().is_empty())
+            .map(|k| gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &k));
+        Ok(self
+            .0
+            .episode_guide(&series_key, tmdb.as_ref())
+            .await
+            .map_err(err)?
+            .into_iter()
+            .map(|e| EpisodeInfo {
+                item: e.hit.into(),
+                season: e.season,
+                number: e.number,
+                position: e.position,
+                duration: e.duration,
+                title: e.facts.title,
+                plot: e.facts.plot,
+                still: e.facts.still,
+            })
+            .collect())
+    }
+
+    /// The service's ("simkl" or "trakt") watched marks and paused positions since the last import (at most every
+    /// 30 min unless `force`). `token`: the stored JSON. None: not due or nothing changed.
+    pub async fn watch_import(
+        &self,
+        service: String,
         client_id: String,
+        client_secret: String,
         token: String,
         force: bool,
-    ) -> Result<Option<SimklImport>, String> {
-        let c = gerdtv_core::tracking::Client {
-            service: gerdtv_core::tracking::Service::Simkl,
-            base: gerdtv_core::tracking::Service::Simkl.base().to_string(),
-            client_id,
-            client_secret: String::new(),
-        };
+    ) -> Result<Option<WatchImport>, String> {
+        let c = crate::api::tracking::client(&service, client_id, client_secret)?;
         let mut t = gerdtv_core::tracking::Token::from_json(&token)
             .ok_or("the stored token can't be read: link again")?;
         let fresh = gerdtv_core::tracking::refresh(&c, &t).await.map_err(err)?;
@@ -542,10 +764,10 @@ impl Library {
         }
         Ok(self
             .0
-            .simkl_import(&c, &t, force)
+            .watch_import(&c, &t, force)
             .await
             .map_err(err)?
-            .map(|n| SimklImport {
+            .map(|n| WatchImport {
                 watched: n.watched as u32,
                 positions: n.positions as u32,
                 waiting: n.waiting as u32,
@@ -670,19 +892,142 @@ impl Library {
             rating: d.rating,
             backdrop: d.backdrop,
             trailer: d.trailer,
-            people: d
-                .people
-                .into_iter()
-                .map(|p| PersonInfo {
-                    id: p.id as i64,
-                    name: p.name,
-                    role: p.role,
-                })
-                .collect(),
+            people: d.people.into_iter().map(PersonInfo::from).collect(),
         })
     }
 
     /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
+    /// Home's "New episodes": per followed series the next episode, when the provider added it after the last one
+    /// was watched.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn new_episodes(&self, limit: u32) -> Result<Vec<ItemInfo>, String> {
+        Ok(self
+            .0
+            .new_episodes(limit as usize)
+            .map_err(err)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// Home's "Coming up": followed series with TMDB's date of their next episode, soonest first.
+    pub async fn coming_up(&self, tmdb_key: String) -> Result<Vec<ComingUp>, String> {
+        let t = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+        Ok(self
+            .0
+            .coming_up(&t)
+            .await
+            .map_err(err)?
+            .into_iter()
+            .map(|(hit, air_date, season, number)| ComingUp {
+                item: hit.into(),
+                air_date,
+                season,
+                number,
+            })
+            .collect())
+    }
+
+    /// Home's "Because you watched X": the title finished last and its recommendations the catalogue has.
+    pub async fn because(
+        &self,
+        tmdb_key: String,
+        limit: u32,
+    ) -> Result<Option<BecauseRow>, String> {
+        let t = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+        Ok(self
+            .0
+            .because(&t, limit as usize)
+            .await
+            .map_err(err)?
+            .map(|(title, items)| BecauseRow {
+                title: title.into(),
+                items: items.into_iter().map(Into::into).collect(),
+            }))
+    }
+
+    /// Home's "Trending this week": TMDB's trending films and series that the catalogue has.
+    pub async fn trending(
+        &self,
+        tmdb_key: String,
+        language: String,
+        limit: u32,
+    ) -> Result<Vec<ItemInfo>, String> {
+        let t = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+        Ok(self
+            .0
+            .trending(&t, &language, limit as usize)
+            .await
+            .map_err(err)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// Discover: TMDB's popular films or series of a genre (None: this week's trending), each with the catalogue's
+    /// title when it has it.
+    pub async fn discover(
+        &self,
+        tmdb_key: String,
+        series: bool,
+        genre: Option<u32>,
+        language: String,
+    ) -> Result<Vec<DiscoverTitle>, String> {
+        let t = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+        Ok(self
+            .0
+            .discover(&t, series, genre, &language)
+            .await
+            .map_err(err)?
+            .into_iter()
+            .map(|(l, hit)| DiscoverTitle {
+                id: l.id,
+                series: l.title.series,
+                title: l.title.title,
+                year: l.title.year.unwrap_or(0),
+                poster: l.poster,
+                plot: l.plot,
+                rating: l.rating,
+                item: hit.map(Into::into),
+            })
+            .collect())
+    }
+
+    /// TMDB's genres of films or series (Discover's chips).
+    pub async fn tmdb_genres(
+        &self,
+        tmdb_key: String,
+        series: bool,
+        language: String,
+    ) -> Result<Vec<TmdbGenre>, String> {
+        let t = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+        Ok(self
+            .0
+            .tmdb_genres(&t, series, &language)
+            .await
+            .map_err(err)?
+            .into_iter()
+            .map(|(id, name)| TmdbGenre { id, name })
+            .collect())
+    }
+
+    /// Where a Discover title streams in `region`, by its TMDB id.
+    pub async fn watch_by_id(
+        &self,
+        tmdb_key: String,
+        series: bool,
+        id: u64,
+        region: String,
+    ) -> Result<Option<WatchInfo>, String> {
+        let t = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+        Ok(self
+            .0
+            .watch_by_id(&t, series, id, &region)
+            .await
+            .map_err(err)?
+            .map(watch_info))
+    }
+
     pub async fn collection(
         &self,
         key: String,
@@ -698,6 +1043,12 @@ impl Library {
                 name,
                 items: items.into_iter().map(Into::into).collect(),
             }))
+    }
+
+    /// Where to watch a movie or series in `region` (the device's country, "DE"), asked after its details (they cache
+    /// TMDB's answer); None without one. JustWatch's data: the page credits it.
+    pub fn watch(&self, key: String, region: String) -> Result<Option<WatchInfo>, String> {
+        Ok(self.0.watch(&key, &region).map_err(err)?.map(watch_info))
     }
 
     /// A person's page: their films and series that the catalogue has, newest first (TMDB's credits, cached 30
@@ -749,6 +1100,7 @@ impl Library {
                 .into_iter()
                 .map(|g| GroupHit {
                     kind: from_core(g.kind),
+                    title: gerdtv_core::tracking::group_parts(&g.name).0,
                     id: g.id,
                     name: g.name,
                     count: g.count as u32,
@@ -924,19 +1276,28 @@ impl Library {
         self.0.add_watch_time(day, &key, secs).map_err(err)
     }
 
-    /// "Your week" up to the local `today`, with the five channels watched most.
+    /// "Your week" up to the local `today`, with the five channels and the five titles watched most.
     pub fn watch_week(&self, today: i64) -> Result<WatchWeek, String> {
-        let (days, top) = self.0.watch_week(today, 5).map_err(err)?;
-        Ok(WatchWeek {
-            days,
-            channels: top
-                .into_iter()
+        let (days, channels, titles) = self.0.watch_week(today, 5).map_err(err)?;
+        let watched = |top: Vec<(gerdtv_core::db::Hit, i64)>| {
+            top.into_iter()
                 .map(|(h, secs)| WatchedChannel {
                     item: h.into(),
                     secs,
                 })
-                .collect(),
+                .collect()
+        };
+        Ok(WatchWeek {
+            days,
+            channels: watched(channels),
+            titles: watched(titles),
         })
+    }
+
+    /// Takes an item (a series with its episodes) out of Your week, Continue watching and the recent channels.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn forget_watched(&self, key: String) -> Result<(), String> {
+        self.0.forget_watched(&key).map_err(err)
     }
 
     /// A section's newest titles by the provider's date added (the Android TV rows' "Recently added").
@@ -964,11 +1325,7 @@ impl Library {
             .map_err(err)?
             .into_iter()
             .map(|(c, hidden)| GroupVisibility {
-                group: CategoryInfo {
-                    id: c.id,
-                    name: c.name,
-                    count: c.count as u32,
-                },
+                group: CategoryInfo::new(c.id, c.name, c.count as u32),
                 hidden,
             })
             .collect())
@@ -985,6 +1342,40 @@ impl Library {
         self.0
             .set_group_hidden(to_core(kind), &category, hidden)
             .map_err(err)
+    }
+
+    /// A section's genres: clean group names that several of its groups share, each as one group across them
+    /// (`items` lists it); above Movies' and Series' rows.
+    pub fn genres(&self, kind: ItemKind) -> Result<Vec<CategoryInfo>, String> {
+        Ok(self
+            .0
+            .genres(to_core(kind))
+            .map_err(err)?
+            .into_iter()
+            .map(|c| CategoryInfo::new(c.id, c.name, c.count as u32))
+            .collect())
+    }
+
+    /// The countries the groups name, A–Z (Settings → Content countries).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn countries(&self) -> Result<Vec<CountryInfo>, String> {
+        Ok(self
+            .0
+            .countries()
+            .map_err(err)?
+            .into_iter()
+            .map(|(code, groups, hidden)| CountryInfo {
+                code,
+                groups: groups as u32,
+                hidden,
+            })
+            .collect())
+    }
+
+    /// Switches a country's groups off everywhere (also the ones later syncs bring) or on again.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn set_country_hidden(&self, country: String, hidden: bool) -> Result<(), String> {
+        self.0.set_country_hidden(&country, hidden).map_err(err)
     }
 
     /// Every favourite's key, for the stars in the lists.
@@ -1270,6 +1661,20 @@ impl Library {
             .collect())
     }
 
+    /// "Missed it?": films of the last 7 days on channels whose archive still plays them, newest first.
+    pub fn missed(&self, limit: u32) -> Result<Vec<OnNow>, String> {
+        Ok(self
+            .0
+            .missed(limit as usize)
+            .map_err(err)?
+            .into_iter()
+            .map(|(p, h)| OnNow {
+                programme: p.into(),
+                channel: h.into(),
+            })
+            .collect())
+    }
+
     /// "More like this": TMDB's recommendations for a movie or series that the catalogue has (at most 12), from the
     /// answer `details` cached; empty before that or without a TMDB key.
     pub fn similar(&self, key: String) -> Result<Vec<ItemInfo>, String> {
@@ -1458,6 +1863,50 @@ impl Library {
             title: reminder.title,
         };
         self.0.set_reminder(&r, on).map_err(err)
+    }
+
+    /// The series rules with their channels, by title.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn series_rules(&self) -> Result<Vec<SeriesRuleRow>, String> {
+        self.0
+            .series_rules()
+            .map_err(err)?
+            .into_iter()
+            .map(|r| {
+                Ok(SeriesRuleRow {
+                    channel: self.0.item(&r.item_key).map_err(err)?.map(Into::into),
+                    rule: r.into(),
+                })
+            })
+            .collect()
+    }
+
+    /// Adds or removes a series rule (what it already set stays).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn set_series_rule(&self, rule: SeriesRuleInfo, on: bool) -> Result<(), String> {
+        let r = core::SeriesRule {
+            item_key: rule.item_key,
+            title: rule.title,
+            record: rule.record,
+        };
+        self.0.set_series_rule(&r, on).map_err(err)
+    }
+
+    /// The rules' programmes in the next `horizon` seconds still without their reminder or recording (a recording
+    /// is found by its start `lead` seconds early); the app sets them.
+    pub fn series_rule_due(&self, lead: i64, horizon: i64) -> Result<Vec<RuleDue>, String> {
+        self.0
+            .series_rule_due(lead, horizon)
+            .map_err(err)?
+            .into_iter()
+            .map(|(r, p)| {
+                Ok(RuleDue {
+                    channel: self.0.item(&r.item_key).map_err(err)?.map(Into::into),
+                    rule: r.into(),
+                    programme: p.into(),
+                })
+            })
+            .collect()
     }
 
     /// Maps a live item to a guide channel by hand (None: back to automatic matching).

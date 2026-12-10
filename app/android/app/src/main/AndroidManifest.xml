@@ -58,6 +58,18 @@
                 <data android:scheme="gerdtv" android:host="pair"/>
             </intent-filter>
         </activity>
+        <!-- The phone's home-screen widget: Continue watching and the favourite channels (HomeWidget.kt). -->
+        <receiver
+            android:name=".HomeWidget"
+            android:exported="false"
+            android:label="gerdTV">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/home_widget_info" />
+        </receiver>
         <!-- Shares the downloaded update (cache folder) with the system's installer; see res/xml/file_paths.xml. -->
         <provider
             android:name="androidx.core.content.FileProvider"

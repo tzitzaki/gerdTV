@@ -1,7 +1,7 @@
 // New, because nothing owns the home screen's entries: one that started the app waits for the profile to open, and one
 // of another profile opens nothing. Extended: on a phone the same update sets the app icon's quick actions: the last
 // channel, the first of Continue watching and a favourite channel not already there, each once, and again when a
-// favourite changes.
+// favourite changes. And Android's home-screen widget: Continue watching, then the favourite channels with now and next.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/platform/platform_bridge.dart';
 import 'package:gerdtv/services/session.dart';
@@ -37,6 +37,25 @@ class _Library extends Fake implements Library {
     required List<ItemKind> kinds,
     required String sort,
   }) async => [item('live:1'), item('live:2')];
+
+  @override
+  Future<List<NowNext>> nowNext({required List<String> keys}) async => [
+    for (final k in keys)
+      NowNext(
+        now: ProgrammeInfo(
+          id: 1,
+          channel: k,
+          start: 0,
+          stop: 3600,
+          title: 'News on $k',
+          subTitle: '',
+          desc: '',
+          category: '',
+          episode: '',
+          icon: '',
+        ),
+      ),
+  ];
 }
 
 ProfileInfo profile(String id) => ProfileInfo(
@@ -55,10 +74,11 @@ void main() {
     ('b', <String>[]),
   ]) {
     test('an entry of profile a with profile $open open', () async {
-      final quick = <Object?>[];
+      final quick = <Object?>[], widget = <Object?>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(PlatformBridge.channel, (call) async {
             if (call.method == 'setQuickActions') quick.add(call.arguments);
+            if (call.method == 'setHomeWidget') widget.add(call.arguments);
             return call.method == 'takeOpenItem'
                 ? {'profile': 'a', 'key': 'live:1'}
                 : null;
@@ -81,6 +101,16 @@ void main() {
         [for (final i in args['items'] as List) (i as Map)['key']],
         ['live:1', 'movie:1', 'live:2'],
       );
+      final rows = (widget.single as Map)['rows'] as List;
+      expect(
+        [for (final r in rows) (r as Map)['key']],
+        ['movie:1', 'live:1', 'live:2'],
+      );
+      expect(((rows[1] as Map)['programmes'] as List).single, {
+        'title': 'News on live:1',
+        'start': 0,
+        'stop': 3600,
+      });
       // A favourite toggled: the quick actions are set again (they offer one).
       session.favouritesChanged.value++;
       await pumpEventQueue();

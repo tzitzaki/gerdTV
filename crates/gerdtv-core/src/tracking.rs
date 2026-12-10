@@ -133,9 +133,32 @@ pub enum Action {
 }
 
 /// "DE - Inception (2010) 4K" → ("Inception", Some(2010)): a country or language prefix ("DE - ", "EN: ", "|DE| "),
-/// the year in brackets and quality tags are the panel's, not the title's.
+/// the year in brackets and quality tags are the panel's, not the title's. Matching (TMDB, tracking) uses this.
 pub fn clean_title(name: &str) -> (String, Option<u32>) {
+    let p = name_parts(name);
+    (p.title, p.year)
+}
+
+/// A provider's name taken apart for showing (the lists' clean names, A1): "CH | Classic Krimi (2020) HEVC" is
+/// "Classic Krimi" from 2020, country "CH", tags ["HEVC"]. `title` is the cleaned title ([clean_title]'s), or the
+/// name itself when nothing is left of it; `country` is a two-letter prefix only (a longer one is dropped, not shown).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct NameParts {
+    pub title: String,
+    pub year: Option<u32>,
+    pub country: String,
+    /// The quality tags in the name, normalised (UHD is 4K, H265 is HEVC), each once, in the name's order.
+    pub tags: Vec<String>,
+}
+
+/// Two capitals: a country or language code in a provider's prefix ("DE", "UK", "EN").
+fn is_code(s: &str) -> bool {
+    s.len() == 2 && s.chars().all(|c| c.is_ascii_uppercase())
+}
+
+pub fn name_parts(name: &str) -> NameParts {
     let mut s = name.trim().to_string();
+    let mut country = String::new();
     // A prefix of 2–4 capitals or digits before " - ", ": " or between bars.
     for sep in [" - ", ": ", "| "] {
         if let Some((head, rest)) = s.split_once(sep) {
@@ -145,6 +168,9 @@ pub fn clean_title(name: &str) -> (String, Option<u32>) {
                     .chars()
                     .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
             {
+                if is_code(head) {
+                    country = head.to_string();
+                }
                 s = rest.trim().to_string();
                 break;
             }
@@ -163,20 +189,74 @@ pub fn clean_title(name: &str) -> (String, Option<u32>) {
             s = format!("{}{}", &s[..open], &s[open + close + 1..]);
         }
     }
-    const TAGS: [&str; 10] = [
-        "4K", "UHD", "FHD", "HD", "SD", "HEVC", "H265", "HDR", "MULTI", "MULTISUB",
+    // Each tag as it shows: the panels' synonyms fold into one.
+    const TAGS: [(&str, &str); 10] = [
+        ("4K", "4K"),
+        ("UHD", "4K"),
+        ("FHD", "FHD"),
+        ("HD", "HD"),
+        ("SD", "SD"),
+        ("HEVC", "HEVC"),
+        ("H265", "HEVC"),
+        ("HDR", "HDR"),
+        ("MULTI", "MULTI"),
+        ("MULTISUB", "MULTI"),
     ];
+    let mut tags: Vec<String> = Vec::new();
     let words: Vec<&str> = s
         .split_whitespace()
         .filter(|w| {
-            !TAGS.contains(
-                &w.trim_matches(|c| c == '[' || c == ']')
-                    .to_ascii_uppercase()
-                    .as_str(),
-            )
+            let up = w
+                .trim_matches(|c| c == '[' || c == ']')
+                .to_ascii_uppercase();
+            match TAGS.iter().find(|(t, _)| *t == up) {
+                Some((_, shown)) => {
+                    if !tags.iter().any(|t| t == shown) {
+                        tags.push(shown.to_string());
+                    }
+                    false
+                }
+                None => true,
+            }
         })
         .collect();
-    (words.join(" "), year)
+    let title = words.join(" ");
+    NameParts {
+        title: if title.is_empty() {
+            name.trim().to_string()
+        } else {
+            title
+        },
+        year,
+        country,
+        tags,
+    }
+}
+
+/// A provider's group name for showing: "VOD AT | Drama" is ("Drama", "AT"), "DE | Sport" is ("Sport", "DE"); the
+/// section's word (VOD, SERIES, …) and a two-letter country before a bar, " - " or ": " go, anything else stays.
+pub fn group_parts(name: &str) -> (String, String) {
+    const SECTION: [&str; 9] = [
+        "VOD", "MOVIE", "MOVIES", "FILM", "FILME", "SERIE", "SERIES", "SERIEN", "LIVE",
+    ];
+    // "|UK| Kids": the leading bar opens the prefix, it doesn't end one.
+    let trimmed = name.trim().trim_start_matches('|');
+    for sep in ["|", " - ", ": "] {
+        if let Some((head, rest)) = trimmed.split_once(sep) {
+            let words: Vec<&str> = head
+                .split_whitespace()
+                .filter(|w| !SECTION.contains(&w.to_ascii_uppercase().as_str()))
+                .collect();
+            let rest = rest.trim().trim_start_matches('|').trim();
+            if !rest.is_empty() && words.len() <= 1 && words.iter().all(|w| is_code(w)) {
+                return (
+                    rest.to_string(),
+                    words.first().map_or(String::new(), |w| w.to_string()),
+                );
+            }
+        }
+    }
+    (name.trim().to_string(), String::new())
 }
 
 fn http() -> reqwest::Client {
@@ -503,51 +583,145 @@ pub async fn simkl_changes(c: &Client, t: &Token, since: &str) -> Result<Option<
     ]);
     let shows = simkl_get(c, t, "/sync/all-items/shows", &query).await?;
     for s in shows["shows"].as_array().into_iter().flatten() {
-        let show = &s["show"];
-        for season in s["seasons"].as_array().into_iter().flatten() {
-            for e in season["episodes"].as_array().into_iter().flatten() {
-                let at = e["watched_at"].as_str().map_or(0, utc);
-                if at == 0 {
-                    continue; // not watched
-                }
-                out.seen.push(Seen {
-                    watching: Watching::Episode {
-                        show: show["title"].as_str().unwrap_or_default().to_string(),
-                        season: season["number"].as_u64().unwrap_or(0) as u32,
-                        number: e["number"].as_u64().unwrap_or(0) as u32,
-                        tmdb: tmdb_of(show),
-                    },
-                    at,
-                });
-            }
-        }
+        episodes_of(s, "watched_at", &mut out.seen);
     }
     let playback = simkl_get(c, t, "/sync/playback", &[]).await?;
-    for p in playback.as_array().into_iter().flatten() {
-        let at = ["paused_at", "watched_at"]
-            .iter()
-            .find_map(|k| p[*k].as_str())
-            .map_or(0, utc);
-        let watching = if p["movie"].is_object() {
-            movie_of(&p["movie"])
-        } else {
-            let e = &p["episode"];
-            Watching::Episode {
-                show: p["show"]["title"].as_str().unwrap_or_default().to_string(),
-                season: e["season"].as_u64().unwrap_or(0) as u32,
-                number: e["number"].as_u64().or(e["episode"].as_u64()).unwrap_or(0) as u32,
-                tmdb: tmdb_of(&p["show"]),
+    out.paused = playback
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(paused_of)
+        .collect();
+    Ok(Some(out))
+}
+
+/// One show's watched episodes (`{show, seasons: [{number, episodes: [{number, <at>}]}]}`, Simkl's and Trakt's
+/// shape alike; the time's field differs) into `seen`; an episode without that time isn't watched.
+fn episodes_of(s: &Value, at: &str, seen: &mut Vec<Seen>) {
+    let show = &s["show"];
+    for season in s["seasons"].as_array().into_iter().flatten() {
+        for e in season["episodes"].as_array().into_iter().flatten() {
+            let at = e[at].as_str().map_or(0, utc);
+            if at == 0 {
+                continue;
             }
-        };
-        if let Some(percent) = p["progress"].as_f64() {
-            out.paused.push(Paused {
-                watching,
-                percent,
+            seen.push(Seen {
+                watching: Watching::Episode {
+                    show: show["title"].as_str().unwrap_or_default().to_string(),
+                    season: season["number"].as_u64().unwrap_or(0) as u32,
+                    number: e["number"].as_u64().unwrap_or(0) as u32,
+                    tmdb: tmdb_of(show),
+                },
                 at,
             });
         }
     }
+}
+
+/// One paused playback (`/sync/playback` at Simkl and Trakt: a movie, or an episode with its show, and the progress).
+fn paused_of(p: &Value) -> Option<Paused> {
+    let at = ["paused_at", "watched_at"]
+        .iter()
+        .find_map(|k| p[*k].as_str())
+        .map_or(0, utc);
+    let watching = if p["movie"].is_object() {
+        movie_of(&p["movie"])
+    } else {
+        let e = &p["episode"];
+        Watching::Episode {
+            show: p["show"]["title"].as_str().unwrap_or_default().to_string(),
+            season: e["season"].as_u64().unwrap_or(0) as u32,
+            number: e["number"].as_u64().or(e["episode"].as_u64()).unwrap_or(0) as u32,
+            tmdb: tmdb_of(&p["show"]),
+        }
+    };
+    Some(Paused {
+        watching,
+        percent: p["progress"].as_f64()?,
+        at,
+    })
+}
+
+/// Trakt's GET with its headers and the token. Sync lists may come in pages (X-Pagination-Page-Count): every page,
+/// their arrays joined; anything else is the one answer.
+async fn trakt_get(c: &Client, t: &Token, path: &str) -> Result<Value> {
+    let mut all = Vec::new();
+    let mut page = 1;
+    loop {
+        let res = http()
+            .get(format!("{}{path}", c.base))
+            .query(&[("page", page.to_string()), ("limit", "1000".to_string())])
+            .header("trakt-api-version", "2")
+            .header("trakt-api-key", &c.client_id)
+            .bearer_auth(&t.access)
+            .send()
+            .await
+            .map_err(|e| TrackError::Network(crate::net::error_text(e)))?;
+        let status = res.status().as_u16();
+        if status != 200 {
+            return Err(TrackError::Http("Trakt", status));
+        }
+        let pages: u32 = res
+            .headers()
+            .get("x-pagination-page-count")
+            .and_then(|v| v.to_str().ok()?.parse().ok())
+            .unwrap_or(1);
+        let bytes = res
+            .bytes()
+            .await
+            .map_err(|e| TrackError::Network(crate::net::error_text(e)))?;
+        match serde_json::from_slice(&bytes).map_err(|_| TrackError::Parse("Trakt"))? {
+            Value::Array(a) => all.extend(a),
+            other => return Ok(other),
+        }
+        if page >= pages {
+            return Ok(Value::Array(all));
+        }
+        page += 1;
+    }
+}
+
+/// Trakt's watched movies and episodes and paused playbacks, when its last activity moved since `since` (its time,
+/// as it sent it; empty: never asked). Trakt's watched lists have no "since": they come whole, and the import keeps
+/// only what is newer here. None: nothing changed. (Trakt API: /sync/last_activities, /sync/watched/movies,
+/// /sync/watched/shows, /sync/playback.)
+pub async fn trakt_changes(c: &Client, t: &Token, since: &str) -> Result<Option<Changes>> {
+    let activities = trakt_get(c, t, "/sync/last_activities").await?;
+    let all = activities["all"].as_str().unwrap_or_default().to_string();
+    if all == since && !since.is_empty() {
+        return Ok(None);
+    }
+    let mut out = Changes {
+        all,
+        ..Default::default()
+    };
+    let movies = trakt_get(c, t, "/sync/watched/movies").await?;
+    for m in movies.as_array().into_iter().flatten() {
+        out.seen.push(Seen {
+            watching: movie_of(&m["movie"]),
+            at: utc(m["last_watched_at"].as_str().unwrap_or_default()),
+        });
+    }
+    let shows = trakt_get(c, t, "/sync/watched/shows").await?;
+    for s in shows.as_array().into_iter().flatten() {
+        episodes_of(s, "last_watched_at", &mut out.seen);
+    }
+    let playback = trakt_get(c, t, "/sync/playback").await?;
+    out.paused = playback
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(paused_of)
+        .collect();
     Ok(Some(out))
+}
+
+/// The service's watched marks and paused positions (Simkl: what changed since; Trakt: everything once it moved).
+pub async fn changes(c: &Client, t: &Token, since: &str) -> Result<Option<Changes>> {
+    match c.service {
+        Service::Simkl => simkl_changes(c, t, since).await,
+        Service::Trakt => trakt_changes(c, t, since).await,
+    }
 }
 
 /// A movie or episode marked as watched by hand (or unmarked) goes to Simkl's history too.
@@ -629,6 +803,46 @@ mod tests {
             let (t, y) = clean_title(raw);
             assert_eq!((t.as_str(), y), want, "{raw}");
         }
+        // Shown in lists (A1): the same title, with the country and the quality tags apart, synonyms folded once;
+        // a longer prefix goes without a country, and a name that is only tags stays as it is.
+        for (raw, title, year, country, tags) in [
+            (
+                "CH | Classic Krimi (2020) HEVC",
+                "Classic Krimi",
+                Some(2020),
+                "CH",
+                &["HEVC"][..],
+            ),
+            (
+                "DE - Inception (2010) 4K UHD H265",
+                "Inception",
+                Some(2010),
+                "DE",
+                &["4K", "HEVC"][..],
+            ),
+            ("NFLX - Dark [MULTISUB]", "Dark", None, "", &["MULTI"][..]),
+            ("Das Erste HD", "Das Erste", None, "", &["HD"][..]),
+            ("4K", "4K", None, "", &["4K"][..]),
+        ] {
+            let p = name_parts(raw);
+            let got: Vec<&str> = p.tags.iter().map(String::as_str).collect();
+            assert_eq!(
+                (p.title.as_str(), p.year, p.country.as_str(), got.as_slice()),
+                (title, year, country, tags),
+                "{raw}"
+            );
+        }
+        for (raw, want) in [
+            ("VOD AT | Drama", ("Drama", "AT")),
+            ("SERIES DE | Action", ("Action", "DE")),
+            ("DE | Sport 0", ("Sport 0", "DE")),
+            ("|UK| Kids", ("Kids", "UK")),
+            ("Public TV (DE)", ("Public TV (DE)", "")),
+            ("Sky Sport - Bundesliga", ("Sky Sport - Bundesliga", "")),
+        ] {
+            let (t, c) = group_parts(raw);
+            assert_eq!((t.as_str(), c.as_str()), want, "{raw}");
+        }
     }
 
     #[test]
@@ -696,6 +910,35 @@ mod tests {
                 .unwrap()
                 .expect("expired: refreshed");
             assert_ne!(new.access, t.access);
+            if service == Service::Trakt {
+                // Its watch progress: the whole watched lists and the playbacks, once its last activity moved.
+                mock.set_trakt_sync(
+                    "2026-05-08T10:00:00.000Z",
+                    json!([{ "plays": 1, "last_watched_at": "2026-05-08T09:00:00.000Z",
+                             "movie": { "title": "Inception", "year": 2010, "ids": { "tmdb": 27205 } } }]),
+                    json!([{ "show": { "title": "Dark", "ids": { "tmdb": 70523 } },
+                             "seasons": [{ "number": 1, "episodes": [{ "number": 2, "last_watched_at": "2026-05-07T20:00:00.000Z" }] }] }]),
+                    json!([{ "progress": 40.0, "paused_at": "2026-05-08T09:30:00.000Z", "type": "episode",
+                             "episode": { "season": 1, "number": 3 }, "show": { "title": "Dark", "ids": { "tmdb": 70523 } } }]),
+                );
+                let got = changes(&c, &new, "").await.unwrap().unwrap();
+                assert_eq!(got.seen.len(), 2);
+                assert_eq!(
+                    got.seen[1].watching,
+                    Watching::Episode {
+                        show: "Dark".into(),
+                        season: 1,
+                        number: 2,
+                        tmdb: Some(70523)
+                    }
+                );
+                assert_eq!(got.paused[0].percent, 40.0);
+                assert_eq!(
+                    changes(&c, &new, &got.all).await.unwrap(),
+                    None,
+                    "unchanged"
+                );
+            }
             let w = Watching::Movie {
                 title: "Inception".into(),
                 year: Some(2010),

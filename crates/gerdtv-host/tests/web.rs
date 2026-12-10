@@ -156,7 +156,7 @@ async fn a_link_logs_in_once_and_the_session_serves_the_catalogue_without_the_lo
         "/api/categories?kind=live",
         "/api/categories?kind=movie",
         "/api/search?kind=live&q=a",
-        "/api/favkeys",
+        "/api/listkeys",
     ] {
         let r = handle(&h, get(path)).await;
         assert_eq!(
@@ -202,16 +202,48 @@ async fn a_link_logs_in_once_and_the_session_serves_the_catalogue_without_the_lo
     );
     mock.set_active_connections(0);
 
-    // Favourites and positions write into the host's profile.
-    let fav = req(
-        "POST",
-        "player.example.invalid",
-        "/api/favourite",
-        Some(&sid),
-        format!(r#"{{"key":"{key0}","on":true}}"#).as_bytes(),
-    );
-    assert_eq!(handle(&h, fav).await.status, 200);
-    assert!(String::from_utf8_lossy(&handle(&h, get("/api/favkeys")).await.body).contains(key0));
+    // Favourites, My list and positions write into the host's profile; a list leads the groups once it has items,
+    // My list only where it belongs (movies and series), and an unknown list is refused.
+    let mark = |list: &str, key: &str| {
+        req(
+            "POST",
+            "player.example.invalid",
+            "/api/list",
+            Some(&sid),
+            format!(r#"{{"list":"{list}","key":"{key}","on":true}}"#).as_bytes(),
+        )
+    };
+    assert_eq!(handle(&h, mark("favourites", key0)).await.status, 200);
+    let mcats: serde_json::Value =
+        serde_json::from_slice(&handle(&h, get("/api/categories?kind=movie")).await.body).unwrap();
+    let mcat = mcats[0]["id"].as_str().unwrap();
+    let movies: serde_json::Value = serde_json::from_slice(
+        &handle(&h, get(&format!("/api/items?kind=movie&category={mcat}")))
+            .await
+            .body,
+    )
+    .unwrap();
+    let movie0 = movies[0]["key"].as_str().unwrap();
+    assert_eq!(handle(&h, mark("watchlist", movie0)).await.status, 200);
+    assert_ne!(handle(&h, mark("nonsense", movie0)).await.status, 200);
+    let keys: serde_json::Value =
+        serde_json::from_slice(&handle(&h, get("/api/listkeys")).await.body).unwrap();
+    assert_eq!(keys["favourites"], serde_json::json!([key0]));
+    assert_eq!(keys["watchlist"], serde_json::json!([movie0]));
+    let live_cats: serde_json::Value =
+        serde_json::from_slice(&handle(&h, get("/api/categories?kind=live")).await.body).unwrap();
+    assert_eq!(live_cats[0]["list"], "favourites");
+    assert!(!live_cats.to_string().contains("watchlist"));
+    let movie_cats: serde_json::Value =
+        serde_json::from_slice(&handle(&h, get("/api/categories?kind=movie")).await.body).unwrap();
+    assert_eq!(movie_cats[0]["list"], "watchlist");
+    let listed: serde_json::Value = serde_json::from_slice(
+        &handle(&h, get("/api/items?kind=movie&list=watchlist"))
+            .await
+            .body,
+    )
+    .unwrap();
+    assert_eq!(listed[0]["key"], movie0);
 
     // The app lists the session and ends it; the API refuses it then.
     let (_, list) = app(&h, &key, "sessions", now).await;

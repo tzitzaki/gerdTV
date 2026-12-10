@@ -15,6 +15,7 @@ import '../theme.dart';
 import 'browse_screen.dart';
 import 'player_screen.dart';
 import 'programme_text.dart';
+import 'names.dart';
 
 /// A channel started in the open player (its guide overlay): its list becomes the one Up/Down zap through.
 Future<void> playHere(
@@ -51,17 +52,27 @@ Future<void> showProgrammeSheet(
   // Future programmes: whether a reminder is set (the core keeps them by channel and start).
   final future = p.start > now;
   // A recording of it already planned (by channel and the start with the lead).
-  var planned = session.recordings.list().any(
+  bool isPlanned() => session.recordings.list().any(
     (r) =>
         r.itemKey == channel.key &&
         r.start == p.start - recordingLead.inSeconds &&
         r.state != 'skipped',
   );
-  var reminded =
+  Future<bool> isReminded() async =>
       future &&
       ((await session.library?.reminders()) ?? const <ReminderInfo>[]).any(
         (r) => r.itemKey == channel.key && r.start == p.start,
       );
+  var planned = isPlanned();
+  var reminded = await isReminded();
+  // Series rules of this title on this channel (remind, record): every programme of it, set as they come.
+  final rules = {
+    for (final SeriesRuleRow(rule: r)
+        in session.library?.seriesRules() ?? const <SeriesRuleRow>[])
+      if (r.itemKey == channel.key &&
+          r.title.toLowerCase() == p.title.toLowerCase())
+        r.record,
+  };
   if (!context.mounted) return;
 
   Future<void> live(BuildContext sheet) async {
@@ -110,7 +121,7 @@ Future<void> showProgrammeSheet(
                   ),
                 const SizedBox(height: Tokens.space),
                 Text(
-                  '${channel.name} · ${programmeWhen(l10n, locale, p)}',
+                  '${channel.label} · ${programmeWhen(l10n, locale, p)}',
                   style: text.bodyMedium,
                 ),
                 if (p.category.isNotEmpty)
@@ -186,25 +197,57 @@ Future<void> showProgrammeSheet(
                             stop: p.stop,
                             title: p.title,
                           );
-                          final reminders = session.reminders;
-                          if (reminders != null) {
-                            await reminders.set(
-                              session.library!,
-                              r,
-                              channel.name,
-                              on,
-                            );
-                          } else {
-                            await session.library!.setReminder(
-                              reminder: r,
-                              on_: on,
-                            );
-                          }
-                          setSheet(() => reminded = on);
+                          await session.setReminder(r, channel.label, on);
+                          // The sheet may have been swiped away meanwhile.
+                          if (sheet.mounted) setSheet(() => reminded = on);
                         },
                       ),
                   ],
                 ),
+                // Every episode: a series rule for the title on this channel (listed with the recordings, in TV).
+                if (!past && session.library != null) ...[
+                  const SizedBox(height: Tokens.space),
+                  Wrap(
+                    spacing: Tokens.space,
+                    children: [
+                      for (final (record, label) in [
+                        (false, l10n.ruleRemind),
+                        if (canRecord) (true, l10n.ruleRecord),
+                      ])
+                        FilterChip(
+                          key: Key(
+                            'programme.rule.${record ? 'record' : 'remind'}',
+                          ),
+                          label: Text(label),
+                          selected: rules.contains(record),
+                          onSelected: (on) async {
+                            session.library!.setSeriesRule(
+                              rule: SeriesRuleInfo(
+                                itemKey: channel.key,
+                                title: p.title,
+                                record: record,
+                              ),
+                              on_: on,
+                            );
+                            setSheet(
+                              () =>
+                                  on ? rules.add(record) : rules.remove(record),
+                            );
+                            if (!on) return;
+                            // The rule may have just set this programme's reminder or recording too.
+                            await session.applySeriesRules();
+                            final now = await isReminded();
+                            // Planning every rule takes a moment: the sheet may be gone.
+                            if (!sheet.mounted) return;
+                            setSheet(() {
+                              planned = isPlanned();
+                              reminded = now;
+                            });
+                          },
+                        ),
+                    ],
+                  ),
+                ],
                 if (p.desc.isNotEmpty) ...[
                   const SizedBox(height: Tokens.space),
                   Text(p.desc, style: text.bodyMedium),

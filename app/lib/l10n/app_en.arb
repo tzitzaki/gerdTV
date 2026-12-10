@@ -45,6 +45,8 @@
   "autoplayNextHint": "After an episode, with a countdown you can cancel.",
   "back": "Back",
   "browseEmpty": "Nothing here yet. The first update may still be running; check Settings.",
+  "browseGroups": "Groups",
+  "browseRows": "Rows",
   "bufferBalanced": "Balanced (about 8 s)",
   "bufferCustom": "Custom",
   "bufferFastZap": "Fast zap (about 2 s)",
@@ -101,6 +103,12 @@
   "choose": "Choose",
   "clear": "Clear",
   "close": "Close",
+  "collectionHere": "You're here",
+  "colourWhite": "White",
+  "colourYellow": "Yellow",
+  "contentCountries": "Content countries",
+  "contentCountriesHint": "Countries you switch off disappear with their groups, also from search and Home",
+  "contentCountriesNone": "The provider's groups name no countries",
   "continueWatching": "Continue watching",
   "copy": "Copy",
   "dayToday": "Today",
@@ -196,17 +204,46 @@
   "devicesSyncing": "Syncing…",
   "devicesTitle": "Devices & sync",
   "devicesWaiting": "waiting for the other device…",
+  "discover": "Discover",
+  "discoverEmpty": "TMDB lists nothing here.",
+  "discoverInCatalogue": "In your catalogue",
+  "discoverNotHere": "not in your catalogue",
+  "discoverTrending": "Trending",
+  "episodeContinue": "Continue S{season} E{episode}",
+  "@episodeContinue": {
+    "placeholders": {
+      "season": {
+        "type": "int"
+      },
+      "episode": {
+        "type": "int"
+      }
+    }
+  },
+  "episodePlay": "Play S{season} E{episode}",
+  "@episodePlay": {
+    "placeholders": {
+      "season": {
+        "type": "int"
+      },
+      "episode": {
+        "type": "int"
+      }
+    }
+  },
   "episodesEmpty": "This series has no episodes.",
   "exitBackAgain": "Press Back again to exit",
   "favouriteAdd": "Add to favourites",
   "favouriteRemove": "Remove from favourites",
   "favourites": "Favourites",
+  "genres": "Genres",
   "goLive": "Live",
   "groupAdd": "Add to a group",
   "groupDelete": "Delete this group",
   "groupNew": "New group",
   "groupRemove": "Remove from this group",
   "guideAddUrl": "Extra XMLTV URL",
+  "guideAllGenres": "All programmes",
   "guideCommunity": "Community guides",
   "guideCommunityAdd": "Add a community guide",
   "guideCommunityCount": "{count, plural, =1{1 guide} other{{count} guides}}",
@@ -229,6 +266,7 @@
       }
     }
   },
+  "guideFilms": "Only films",
   "guideFindHint": "Search guide channels",
   "guideMapped": "Mapped by hand",
   "guideMappedNone": "No channel is mapped by hand.",
@@ -275,6 +313,7 @@
       }
     }
   },
+  "guideSport": "Only sport",
   "guideUnmatched": "Channels without guide",
   "guideUnmatchedNone": "Every channel has a guide.",
   "guideUrlHint": "https://… (.xml or .xml.gz)",
@@ -303,6 +342,15 @@
   "hiddenGroups": "Hidden groups",
   "hiddenGroupsHint": "Groups you tick disappear from the lists, search and the guide",
   "homeAfternoon": "Good afternoon",
+  "homeBecause": "Because you watched {title}",
+  "@homeBecause": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "homeComingUp": "Coming up",
   "homeEmpty": "Hold OK on a channel, movie or series to make it a favourite: it shows up here.",
   "homeEvening": "Good evening",
   "homeFavouriteChannels": "Favourite channels",
@@ -312,7 +360,9 @@
     "description": "Home row: films running now on the channels (from the guide)."
   },
   "homeJumpIn": "Jump in",
+  "homeMissed": "Missed it?",
   "homeMorning": "Good morning",
+  "homeNewEpisodes": "New episodes",
   "homeNight": "Good night",
   "homeRecent": "Recently watched",
   "homeSportOnNow": "Sport on now",
@@ -323,6 +373,7 @@
   "@homeTonight": {
     "description": "Home row before 20:15: what starts on the channels at 20:15 (German prime time)."
   },
+  "homeTrending": "Trending this week",
   "lastChannel": "Last channel",
   "linkCodeHint": "Open this address on another device and enter the code:",
   "listModeCompact": "Compact list",
@@ -340,6 +391,11 @@
   "logoSignal": "Signal",
   "matchFrameRate": "Match the TV's refresh rate",
   "matchFrameRateHint": "Android TV only, from the next start: smoother motion; the screen goes black for a moment when it switches.",
+  "mediathek": "Mediathek",
+  "mediathekAll": "All",
+  "mediathekEmpty": "No films found",
+  "mediathekMore": "More",
+  "mediathekSearch": "Search the Mediathek",
   "menuBar": "Keep in the menu bar when closed",
   "menuBarHint": "Closing the window or quitting from the Dock keeps gerdTV playing in the menu bar; its Quit ends it.",
   "menuBarOpen": "Open gerdTV",
@@ -353,6 +409,8 @@
   "moveDown": "Move down",
   "moveTop": "Move to the top",
   "moveUp": "Move up",
+  "multiview": "Multiview",
+  "multiviewEmpty": "No free channels yet: they come with the next sync",
   "mute": "Mute",
   "navGuide": "Guide",
   "navHome": "Home",
@@ -371,6 +429,8 @@
     }
   },
   "nextEpisodePlay": "Play now",
+  "nightMode": "Night mode",
+  "nightModeHint": "Quiet speech louder, loud scenes softer",
   "oneHand": "One-hand use",
   "oneHandLeft": "Left-handed",
   "oneHandLeftHint": "Buttons sit at the left edge instead of the right.",
@@ -553,6 +613,7 @@
   "remoteNothing": "Nothing is playing there.",
   "remoteOk": "OK",
   "remoteRight": "Right",
+  "remoteType": "Type into its search",
   "remoteUp": "Up",
   "remoteVolumeDown": "Volume down",
   "remoteVolumeUp": "Volume up",
@@ -562,6 +623,8 @@
   "restartToApply": "Close gerdTV and open it again to apply the change.",
   "restore": "Full size",
   "retry": "Retry",
+  "ruleRecord": "Record every episode",
+  "ruleRemind": "Remind every episode",
   "save": "Save",
   "saved": "Saved",
   "searchAllGroups": "All groups {count}",
@@ -574,6 +637,8 @@
   },
   "searchAlsoIn": "Also in",
   "searchEarlier": "Earlier",
+  "searchEpisodes": "Episodes",
+  "searchEverything": "Search everything",
   "searchHintChannels": "Search channels",
   "searchHintGroup": "Search {group}",
   "@searchHintGroup": {
@@ -596,6 +661,7 @@
       }
     }
   },
+  "searchPeople": "People",
   "searchProgrammes": "Programmes",
   "searchRecent": "Recent searches",
   "searchShowAll": "Show all {count}",
@@ -609,6 +675,14 @@
   "searchShowEarlier": "Show earlier",
   "searchUpcoming": "Upcoming",
   "searchVoice": "Search by voice",
+  "seasonN": "Season {n}",
+  "@seasonN": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "secondsShort": "{seconds} s",
   "@secondsShort": {
     "placeholders": {
@@ -617,6 +691,9 @@
       }
     }
   },
+  "seriesRuleRecord": "Recordings",
+  "seriesRuleRemind": "Reminders",
+  "seriesRules": "Every episode",
   "settingsAbout": "About",
   "settingsAppearance": "Appearance",
   "settingsBuffer": "Buffer",
@@ -628,6 +705,7 @@
   "settingsKeywordsAdaptive": "buffer automatic",
   "settingsKeywordsAutoplayNext": "autoplay series continue",
   "settingsKeywordsBuffer": "cache delay zapping",
+  "settingsKeywordsCountries": "countries country language region",
   "settingsKeywordsData": "export import backup favourites file transfer",
   "settingsKeywordsDeinterlace": "interlaced combing picture",
   "settingsKeywordsDevices": "devices sync pair qr code transfer phone tv computer",
@@ -717,21 +795,8 @@
   "setupUserAgentHint": "Optional: only if your provider asks for a certain player.",
   "setupUsername": "Username",
   "setupXtream": "Xtream Codes",
-  "simklImport": "Import from Simkl now",
-  "simklImportHint": "Watched movies and episodes, and where you paused, come from Simkl after each update.",
-  "simklImportNothing": "Nothing new at Simkl.",
-  "simklImported": "{watched} watched, {positions} positions taken over",
-  "@simklImported": {
-    "placeholders": {
-      "watched": {
-        "type": "int"
-      },
-      "positions": {
-        "type": "int"
-      }
-    }
-  },
   "simklOwnAppHint": "Simkl needs your own Simkl app (no client ID ships with gerdTV): on simkl.com/settings/developer create one of the type TV and devices; enter its client ID here.",
+  "skipIntro": "Skip intro",
   "sleepTimer": "Sleep timer",
   "sleepTimerLeft": "Stops in {minutes} min",
   "@sleepTimerLeft": {
@@ -774,6 +839,7 @@
     }
   },
   "subtitleBackground": "Dark background behind subtitles",
+  "subtitleColour": "Subtitle colour",
   "subtitleDelay": "Subtitle delay",
   "subtitleLanguage": "Subtitle language",
   "subtitleSize": "Subtitle size",
@@ -814,6 +880,7 @@
   "themeSystem": "System",
   "themeTinted": "Tinted surfaces",
   "themeTintedHint": "Backgrounds take on a hint of the accent colour.",
+  "tileNew": "New",
   "timeshift": "Pause and rewind live TV",
   "timeshiftMinutes": "{minutes} min",
   "@timeshiftMinutes": {
@@ -830,6 +897,41 @@
   "trackClientId": "Client ID",
   "trackClientSecret": "Client secret",
   "trackHint": "Movies and episodes you watch are reported as you watch them; from 80 % they count as watched.",
+  "trackImport": "Import from {service} now",
+  "@trackImport": {
+    "placeholders": {
+      "service": {
+        "type": "String"
+      }
+    }
+  },
+  "trackImportHint": "Watched movies and episodes, and where you paused, come from {service} after each update.",
+  "@trackImportHint": {
+    "placeholders": {
+      "service": {
+        "type": "String"
+      }
+    }
+  },
+  "trackImportNothing": "Nothing new at {service}.",
+  "@trackImportNothing": {
+    "placeholders": {
+      "service": {
+        "type": "String"
+      }
+    }
+  },
+  "trackImported": "{watched} watched, {positions} positions taken over",
+  "@trackImported": {
+    "placeholders": {
+      "watched": {
+        "type": "int"
+      },
+      "positions": {
+        "type": "int"
+      }
+    }
+  },
   "trackLink": "Link {service}",
   "@trackLink": {
     "placeholders": {
@@ -936,6 +1038,11 @@
       }
     }
   },
+  "watchBuy": "Buy",
+  "watchJustWatch": "Streaming data by JustWatch",
+  "watchRent": "Rent",
+  "watchStream": "Stream",
+  "watchWhere": "Where to watch",
   "watchedLabel": "Watched",
   "watchedMark": "Mark as watched",
   "watchedUnmark": "Mark as not watched",
@@ -962,10 +1069,12 @@
   "@weekEmpty": {
     "description": "Your week with no watch time."
   },
+  "weekForget": "Remove from history",
   "weekLocal": "Counted on this device only",
   "@weekLocal": {
     "description": "Note under Your week: the counts stay on the device and are not synced."
   },
+  "weekTitles": "Movies and series",
   "weekTotal": "{time} this week",
   "@weekTotal": {
     "description": "Your week headline: the total watch time.",

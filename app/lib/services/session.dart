@@ -46,6 +46,7 @@ import 'diagnostics.dart';
 import 'updater.dart';
 import 'secrets.dart';
 import 'tracking.dart';
+import '../screens/names.dart';
 
 /// `choosing`: more than one profile and none set to open by itself: the start picker shows.
 enum SessionState { loading, needsSetup, choosing, ready }
@@ -187,12 +188,21 @@ class Session extends ChangeNotifier {
     unawaited(tracking.history(lib, item.key, on));
   }
 
-  /// Simkl's news, then the check marks and continue watching follow.
-  Future<SimklImport?> importSimkl({bool force = false}) async {
+  /// A tracking service's news (each linked one without [only]), then the check marks and continue watching follow.
+  /// Returns what [only] (or the last service) took.
+  Future<WatchImport?> importWatched({
+    TrackService? only,
+    bool force = false,
+  }) async {
     final lib = library;
     if (lib == null) return null;
-    final n = await tracking.importSimkl(lib, force: force);
-    if (n != null && identical(lib, library)) {
+    WatchImport? n;
+    var any = false;
+    for (final s in only == null ? tracking.services : [only]) {
+      n = await tracking.importWatched(lib, s, force: force);
+      any |= n != null;
+    }
+    if (any && identical(lib, library)) {
       _reloadWatched();
       favouritesChanged.value++; // continue watching reloads with it
     }
@@ -219,6 +229,10 @@ class Session extends ChangeNotifier {
   /// The open player screen's part of a remote's commands ("next", "prev", "back10", "fwd10"): true when it took the
   /// command. Set while the player screen is open.
   bool Function(String command)? playerRemote;
+
+  /// The open search page's field, as a remote's "search" command types into it (null: no search page open, the
+  /// command opens one). Set while SearchAllScreen is open.
+  void Function(String query)? typeSearch;
 
   /// New versions: checked by itself, fetched in the background (services/updater.dart).
   final updater = Updater();
@@ -381,6 +395,58 @@ class Session extends ChangeNotifier {
 
   /// Programme reminders (set by main(); null in tests without notifications).
   Reminders? reminders;
+
+  /// Sets or clears a programme's reminder: stored by the core, notified through [reminders] where there are
+  /// notifications (the programme sheet and the series rules).
+  Future<void> setReminder(ReminderInfo r, String channelName, bool on) async {
+    final lib = library;
+    if (lib == null) return;
+    final n = reminders;
+    if (n != null) {
+      await n.set(lib, r, channelName, on);
+    } else {
+      await lib.setReminder(reminder: r, on_: on); // `on` is a Dart keyword
+    }
+  }
+
+  /// How far ahead the series rules set reminders and plan recordings (the guide reaches about a week).
+  static const seriesRuleHorizon = Duration(days: 8);
+
+  /// Series rules: every programme of a title on a channel gets its reminder or recording, through the same paths
+  /// as by hand. Run at open, after each guide refresh and when a rule is added; what's set already is skipped by the
+  /// core, so running twice is harmless. Debugging: no reminder from a rule means the guide has no programme of
+  /// exactly that title on that channel within the horizon.
+  Future<void> applySeriesRules() async {
+    final lib = library;
+    if (lib == null) return;
+    try {
+      final due = await lib.seriesRuleDue(
+        lead: recordingLead.inSeconds,
+        horizon: seriesRuleHorizon.inSeconds,
+      );
+      for (final d in due) {
+        final channel = d.channel;
+        if (channel == null) continue;
+        final p = d.programme;
+        if (d.rule.record) {
+          if (canRecord) await recordings.plan(channel, p);
+        } else {
+          await setReminder(
+            ReminderInfo(
+              itemKey: channel.key,
+              start: p.start,
+              stop: p.stop,
+              title: p.title,
+            ),
+            channel.label,
+            true,
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('series rules: $e');
+    }
+  }
 
   /// The channels Up/Down switch through in the player: the group (or guide rows) the channel was opened from.
   List<ItemInfo> zapList = const [];
@@ -590,7 +656,7 @@ class Session extends ChangeNotifier {
           : await lib.nowNext(keys: [for (final c in picks) c.key]);
       channels = [
         for (final (i, c) in picks.indexed)
-          (key: c.key, title: c.name, subtitle: nn[i].now?.title ?? ''),
+          (key: c.key, title: c.label, subtitle: nn[i].now?.title ?? ''),
       ];
       // Sent again when the first listed programme ends, so what's on doesn't go stale until the next change. Set
       // after the reads above: of two overlapping calls the later one's timer stays, and none is left behind.
@@ -910,6 +976,7 @@ class Session extends ChangeNotifier {
         devices.refresh(),
       ); // a sync from another device now answers with this profile
       if (canRecord) recordings.startTimer();
+      unawaited(applySeriesRules());
       unawaited(
         reminders?.watchLinux(library!),
       ); // Linux shows reminders itself while the app runs
@@ -973,7 +1040,7 @@ class Session extends ChangeNotifier {
     }
     await _syncPluto(lib);
     await refreshGuide();
-    await importSimkl();
+    await importWatched();
   }
 
   /// Pluto TV's channels (free TV, gerdtv_core::free), after a provider sync: never failing it (Pluto unreachable keeps
@@ -1010,6 +1077,7 @@ class Session extends ChangeNotifier {
     try {
       await lib.refreshGuide(daysAhead: guideDaysAhead, force: force);
       guideGeneration++;
+      unawaited(applySeriesRules()); // the new guide's programmes of each rule
     } catch (e) {
       debugPrint(
         'guide refresh: $e',
@@ -1379,13 +1447,35 @@ class Session extends ChangeNotifier {
     );
   }
 
-  /// The profile's audio and subtitle languages, set (or put back) before each start.
+  /// The profile's audio and subtitle languages (an episode's series' own, when one was picked by hand) and night
+  /// mode, set (or put back) before each start.
   List<MpvOption> _trackOptions(Library? lib) {
     delays = TrackDelays();
+    final item = nowPlaying.value;
+    final series = item?.kind == ItemKind.episode
+        ? lib?.setting(key: seriesTracksSetting(item!.category))?.split('|')
+        : null;
+    String? pick(int i, String key) =>
+        series != null && series.length == 2 && series[i].isNotEmpty
+        ? series[i]
+        : lib?.setting(key: key);
     return trackOptions(
-      audio: lib?.setting(key: settingAudioLanguage),
-      subtitle: lib?.setting(key: settingSubtitleLanguage),
+      audio: pick(0, settingAudioLanguage),
+      subtitle: pick(1, settingSubtitleLanguage),
+      night: lib?.setting(key: settingNightMode) == '1',
     );
+  }
+
+  /// A track picked by hand in an episode: its series keeps the language ([audio] or [subtitle], "off" for none)
+  /// for its next episodes. Nothing for other items, or a track without a language.
+  void rememberTrack({String? audio, String? subtitle}) {
+    final item = nowPlaying.value;
+    final lib = library;
+    if (lib == null || item?.kind != ItemKind.episode) return;
+    final key = seriesTracksSetting(item!.category);
+    final was = (lib.setting(key: key) ?? '|').split('|');
+    final now = [audio ?? was.first, subtitle ?? was.last];
+    lib.setSetting(key: key, value: now.join('|'));
   }
 
   int _displayMode = 0;
@@ -1472,7 +1562,7 @@ class Session extends ChangeNotifier {
     final item = ItemInfo(
       key: 'catchup:${channel.key}:${p.start}',
       kind: ItemKind.movie,
-      name: '${channel.name} · ${p.title}',
+      name: '${channel.label} · ${p.title}',
       category: channel.category,
       logo: channel.logo,
       number: channel.number,

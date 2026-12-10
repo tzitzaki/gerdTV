@@ -21,6 +21,12 @@ pub const BASE: &str = "https://api.themoviedb.org";
 const IMAGES: &str = "https://image.tmdb.org/t/p/w1280";
 /// How long a lookup (hit or miss) is kept.
 pub const KEEP_SECS: i64 = 30 * 24 * 3600;
+/// Trending and discover lists, and where a title streams, change daily.
+const LIST_SECS: i64 = 24 * 3600;
+/// Where to watch (JustWatch's data through TMDB), appended to a page's answer under this key.
+const WATCH: &str = "watch/providers";
+/// Streaming services' logos (TMDB's smallest square size that stays sharp at 48 px on a phone).
+const LOGOS: &str = "https://image.tmdb.org/t/p/w92";
 
 #[derive(Debug, thiserror::Error)]
 pub enum TmdbError {
@@ -148,10 +154,12 @@ impl Tmdb {
 
     /// The page's facts from TMDB, from the cache when it is fresh. A miss is an empty [Details].
     pub async fn details(&self, conn: &crate::db::Db, w: &Wanted<'_>) -> Result<Details> {
-        // A hit cached before the answer carried recommendations is asked again, once (a miss, `{}`, stays).
+        // A hit cached before the answer carried recommendations and where to watch is asked again, once (a miss,
+        // `{}`, stays).
         let cached = cached(conn, w.key)?.filter(|v| {
-            v.as_object()
-                .is_some_and(|o| o.is_empty() || o.contains_key("recommendations"))
+            v.as_object().is_some_and(|o| {
+                o.is_empty() || (o.contains_key("recommendations") && o.contains_key(WATCH))
+            })
         });
         let data = match cached {
             Some(d) => d,
@@ -163,7 +171,7 @@ impl Tmdb {
                             &format!("{kind}/{id}"),
                             &[(
                                 "append_to_response",
-                                "credits,videos,recommendations".into(),
+                                format!("credits,videos,recommendations,{WATCH}"),
                             )],
                         )
                         .await?
@@ -198,12 +206,144 @@ impl Tmdb {
         .await
     }
 
+    /// A season of a series (its episodes' names, plots and stills), cached under `season:<id>:<n>`.
+    pub async fn season(&self, conn: &crate::db::Db, id: u64, n: u32) -> Result<Value> {
+        self.cached_get(
+            conn,
+            &format!("season:{id}:{n}"),
+            &format!("tv/{id}/season/{n}"),
+        )
+        .await
+    }
+
+    /// People whose name matches `query` (TMDB's `search/person`, most popular first, at most 8) for the search
+    /// everywhere page; `role` is what they're known for ("Acting", "Directing"). Not cached: one per typed query.
+    pub async fn people(&self, query: &str) -> Result<Vec<Person>> {
+        let v = self
+            .get("search/person", &[("query", query.to_string())])
+            .await?;
+        Ok(v["results"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| {
+                Some(Person {
+                    id: p["id"].as_u64()?,
+                    name: p["name"].as_str()?.to_string(),
+                    role: p["known_for_department"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string(),
+                })
+            })
+            .take(8)
+            .collect())
+    }
+
+    /// A series as TMDB knows it today (for its `next_episode_to_air`), cached for a day under `tv:<id>`.
+    pub async fn tv(&self, conn: &crate::db::Db, id: u64) -> Result<Value> {
+        self.fresh_get(
+            conn,
+            &format!("tv:{id}"),
+            &format!("tv/{id}"),
+            &[],
+            LIST_SECS,
+        )
+        .await
+    }
+
+    /// This week's trending films and series (TMDB's `trending/all/week`, people left out by the callers), titles in
+    /// `language` ("de-DE"), cached for a day.
+    pub async fn trending(&self, conn: &crate::db::Db, language: &str) -> Result<Value> {
+        self.fresh_get(
+            conn,
+            &format!("trending:{language}"),
+            "trending/all/week",
+            &[("language", language.to_string())],
+            LIST_SECS,
+        )
+        .await
+    }
+
+    /// The most popular films or [series] (TMDB's `discover`), of one genre (TMDB's id) or all, cached for a day.
+    pub async fn discover(
+        &self,
+        conn: &crate::db::Db,
+        series: bool,
+        genre: Option<u32>,
+        language: &str,
+    ) -> Result<Value> {
+        let kind = if series { "tv" } else { "movie" };
+        let mut query = vec![
+            ("language", language.to_string()),
+            ("sort_by", "popularity.desc".to_string()),
+        ];
+        if let Some(g) = genre {
+            query.push(("with_genres", g.to_string()));
+        }
+        let g = genre.map(|g| g.to_string()).unwrap_or_default();
+        self.fresh_get(
+            conn,
+            &format!("discover:{kind}:{g}:{language}"),
+            &format!("discover/{kind}"),
+            &query,
+            LIST_SECS,
+        )
+        .await
+    }
+
+    /// TMDB's genres for films or [series] (`genres`: id and name in `language`), cached like a page.
+    pub async fn genres(
+        &self,
+        conn: &crate::db::Db,
+        series: bool,
+        language: &str,
+    ) -> Result<Value> {
+        let kind = if series { "tv" } else { "movie" };
+        self.fresh_get(
+            conn,
+            &format!("genres:{kind}:{language}"),
+            &format!("genre/{kind}/list"),
+            &[("language", language.to_string())],
+            KEEP_SECS,
+        )
+        .await
+    }
+
+    /// Where to watch a title by its TMDB id (one the catalogue needn't have), cached for a day as `{WATCH: …}`,
+    /// the shape a page's answer has, so [watch_providers] reads both.
+    pub async fn providers(&self, conn: &crate::db::Db, series: bool, id: u64) -> Result<Value> {
+        let kind = if series { "tv" } else { "movie" };
+        let v = self
+            .fresh_get(
+                conn,
+                &format!("watch:{kind}:{id}"),
+                &format!("{kind}/{id}/{WATCH}"),
+                &[],
+                LIST_SECS,
+            )
+            .await?;
+        Ok(serde_json::json!({ WATCH: v }))
+    }
+
     /// `path`'s answer from the cache under `key` while fresh, else asked and kept; TMDB's 404 is kept as `{}`.
     async fn cached_get(&self, conn: &crate::db::Db, key: &str, path: &str) -> Result<Value> {
-        if let Some(v) = cached(conn, key)? {
+        self.fresh_get(conn, key, path, &[], KEEP_SECS).await
+    }
+
+    /// [Self::cached_get] with a query and a shorter freshness for lists that change daily.
+    async fn fresh_get(
+        &self,
+        conn: &crate::db::Db,
+        key: &str,
+        path: &str,
+        query: &[(&str, String)],
+        max_age: i64,
+    ) -> Result<Value> {
+        if let Some(v) = cached_for(conn, key, max_age)? {
             return Ok(v);
         }
-        let v = match self.get(path, &[]).await {
+        let v = match self.get(path, query).await {
             Err(TmdbError::Http(404)) => Value::Object(Default::default()),
             r => r?,
         };
@@ -214,11 +354,16 @@ impl Tmdb {
 
 /// TMDB's cached answer for `key` (an item's key, `person:<id>`), while younger than [KEEP_SECS].
 fn cached(conn: &crate::db::Db, key: &str) -> Result<Option<Value>> {
+    cached_for(conn, key, KEEP_SECS)
+}
+
+/// [cached] for answers that go stale sooner (`max_age` seconds).
+fn cached_for(conn: &crate::db::Db, key: &str, max_age: i64) -> Result<Option<Value>> {
     let data: Option<String> = conn
         .lock()
         .query_row(
             "SELECT data FROM tmdb WHERE key = ?1 AND fetched_at > ?2",
-            params![key, now() - KEEP_SECS],
+            params![key, now() - max_age],
             |r| r.get(0),
         )
         .optional()?;
@@ -232,6 +377,39 @@ fn store(conn: &crate::db::Db, key: &str, v: &Value) -> Result<()> {
         params![key, v.to_string(), now()],
     )?;
     Ok(())
+}
+
+/// An episode as TMDB knows it: its number in the season, name, plot and still (a frame, 16:9, empty when none).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct EpisodeFacts {
+    pub number: u32,
+    pub title: String,
+    pub plot: String,
+    pub still: String,
+}
+
+/// Stills are shown small, beside an episode's name.
+const STILLS: &str = "https://image.tmdb.org/t/p/w300";
+
+/// The episodes of a season answer ([Tmdb::season]); none for `{}`.
+pub fn season_episodes(v: &Value) -> Vec<EpisodeFacts> {
+    let text = |v: &Value| v.as_str().unwrap_or_default().trim().to_string();
+    v["episodes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| {
+            Some(EpisodeFacts {
+                number: e["episode_number"].as_u64()? as u32,
+                title: text(&e["name"]),
+                plot: text(&e["overview"]),
+                still: e["still_path"]
+                    .as_str()
+                    .map(|p| format!("{STILLS}{p}"))
+                    .unwrap_or_default(),
+            })
+        })
+        .collect()
 }
 
 /// Someone on a page: TMDB's person id, the name, and the role (the job for directors, else the character).
@@ -329,6 +507,57 @@ fn details(v: &Value) -> Details {
     }
 }
 
+/// A title of a TMDB list (trending, discover) as Discover shows it, whether or not the catalogue has it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listed {
+    pub id: u64,
+    pub title: TitleRef,
+    pub poster: String,
+    pub plot: String,
+    pub rating: Option<f64>,
+}
+
+/// Posters in Discover's grid.
+const POSTERS: &str = "https://image.tmdb.org/t/p/w342";
+
+/// The films and series of a list answer in TMDB's order; `trending/all` names each one's `media_type` (people are
+/// left out), `discover` is of one kind ([series]).
+pub fn listed(v: &Value, series: bool) -> Vec<Listed> {
+    v["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| {
+            let series = match r["media_type"].as_str() {
+                Some("movie") => false,
+                Some("tv") => true,
+                Some(_) => return None,
+                None => series,
+            };
+            Some(Listed {
+                id: r["id"].as_u64()?,
+                title: title_ref(r, series),
+                poster: r["poster_path"]
+                    .as_str()
+                    .map(|p| format!("{POSTERS}{p}"))
+                    .unwrap_or_default(),
+                plot: r["overview"].as_str().unwrap_or_default().to_string(),
+                rating: r["vote_average"].as_f64().filter(|r| *r > 0.0),
+            })
+        })
+        .collect()
+}
+
+/// TMDB's genres in a [Tmdb::genres] answer: (id, name).
+pub fn genre_list(v: &Value) -> Vec<(u32, String)> {
+    v["genres"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|g| Some((g["id"].as_u64()? as u32, g["name"].as_str()?.to_string())))
+        .collect()
+}
+
 /// The recommendations in a cached answer for a movie or a [series], best first (of the same kind).
 pub fn recommendations(v: &Value, series: bool) -> Vec<TitleRef> {
     v["recommendations"]["results"]
@@ -337,6 +566,54 @@ pub fn recommendations(v: &Value, series: bool) -> Vec<TitleRef> {
         .flatten()
         .map(|r| title_ref(r, series))
         .collect()
+}
+
+/// A streaming service offering a title in one way (`kind`: "stream" for a subscription, free or with ads, "rent"
+/// or "buy").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Service {
+    pub name: String,
+    pub logo: String,
+    pub kind: String,
+}
+
+/// Where to watch a title in `region` (ISO 3166-1, "DE") from a cached answer: TMDB's watch page (JustWatch's data,
+/// which must be credited where it shows) and the services, streaming first, each by TMDB's priority, each service
+/// once per kind. None when the region lists nothing.
+pub fn watch_providers(v: &Value, region: &str) -> Option<(String, Vec<Service>)> {
+    let r = &v[WATCH]["results"][region.to_uppercase()];
+    let link = r["link"].as_str()?.to_string();
+    let mut out: Vec<Service> = Vec::new();
+    for (kinds, kind) in [
+        (&["flatrate", "free", "ads"][..], "stream"),
+        (&["rent"][..], "rent"),
+        (&["buy"][..], "buy"),
+    ] {
+        let mut these: Vec<(i64, Service)> = kinds
+            .iter()
+            .flat_map(|k| r[*k].as_array().into_iter().flatten())
+            .filter_map(|p| {
+                Some((
+                    p["display_priority"].as_i64().unwrap_or(i64::MAX),
+                    Service {
+                        name: p["provider_name"].as_str()?.to_string(),
+                        logo: p["logo_path"]
+                            .as_str()
+                            .map(|l| format!("{LOGOS}{l}"))
+                            .unwrap_or_default(),
+                        kind: kind.to_string(),
+                    },
+                ))
+            })
+            .collect();
+        these.sort_by_key(|(prio, _)| *prio);
+        for (_, s) in these {
+            if !out.iter().any(|o| o.kind == s.kind && o.name == s.name) {
+                out.push(s);
+            }
+        }
+    }
+    (!out.is_empty()).then_some((link, out))
 }
 
 /// The collection a cached movie answer belongs to: (TMDB's collection id, its name).
@@ -418,7 +695,7 @@ mod tests {
     }
 
     /// New, because nothing owns TMDB matching: only an unambiguous hit counts, the panel's id wins, a series isn't
-    /// a film, and the cleaned title is searched.
+    /// a film, and the cleaned title is searched. Extended: where to watch comes with the answer; people by name.
     #[tokio::test]
     async fn matches_only_what_is_unambiguous() {
         let mock = MockTmdb::start().await;
@@ -471,8 +748,43 @@ mod tests {
                 }}));
                 let ids: Vec<u64> = both.people.iter().map(|p| p.id).collect();
                 assert_eq!(ids, [5, 6]);
+                // Where to watch, from the same answer: streaming before rent and buy, by priority, each once; a
+                // region without services is none.
+                let data: String = db
+                    .lock()
+                    .query_row("SELECT data FROM tmdb WHERE key = ?1", [&key], |r| r.get(0))
+                    .unwrap();
+                let v: Value = serde_json::from_str(&data).unwrap();
+                let (link, services) = watch_providers(&v, "de").unwrap();
+                assert!(link.contains("locale=DE"));
+                let got: Vec<(&str, &str)> = services
+                    .iter()
+                    .map(|s| (s.name.as_str(), s.kind.as_str()))
+                    .collect();
+                assert_eq!(
+                    got,
+                    [
+                        ("Netflix", "stream"),
+                        ("ARD Mediathek", "stream"),
+                        ("Apple TV", "rent"),
+                        ("Apple TV", "buy")
+                    ]
+                );
+                assert!(services[0].logo.starts_with(LOGOS));
+                assert!(watch_providers(&v, "US").is_none());
             }
         }
+        // People by name (search everywhere): what they're known for, nobody for an unknown name.
+        let people = t.people("director").await.unwrap();
+        assert_eq!(
+            people,
+            [Person {
+                id: 900,
+                name: "Director X".into(),
+                role: "Directing".into()
+            }]
+        );
+        assert!(t.people("nobody").await.unwrap().is_empty());
     }
 
     /// A lookup is kept (also a miss); a refused key keeps nothing; one 429 is waited out; an answer from before

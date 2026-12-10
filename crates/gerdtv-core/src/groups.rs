@@ -209,7 +209,7 @@ pub fn items(
         other => other.items_sql("i."),
     };
     let mut st = conn.prepare_cached(&format!(
-        "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days
+        "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days, i.added, i.rating
          FROM custom_group_items c JOIN items i ON i.key = c.item_key
          WHERE c.group_id = ?1 AND c.deleted = 0 {} ORDER BY {order} LIMIT ?2 OFFSET ?3",
         db::visible_and(conn, "i")?

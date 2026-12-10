@@ -44,7 +44,7 @@ async fn tmdb_mock_answers_like_tmdb() {
     assert_eq!(v["credits"]["cast"].as_array().unwrap().len(), 12);
     assert_eq!(v["videos"]["results"][0]["site"], "YouTube");
     let (_, v) = json(&format!("{b}/3/tv/2002/season/1?api_key={KEY}")).await;
-    assert_eq!(v["episodes"].as_array().unwrap().len(), 6);
+    assert_eq!(v["episodes"].as_array().unwrap().len(), 24);
     assert_eq!(json(&format!("{b}/3/movie/9?api_key={KEY}")).await.0, 404);
     assert_eq!(
         json(&format!("{b}/3/movie/1001?api_key=wrong")).await.0,

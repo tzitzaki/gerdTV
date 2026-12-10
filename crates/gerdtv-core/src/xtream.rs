@@ -317,6 +317,9 @@ impl Xtream {
                         logo: text(&e["info"]["movie_image"]),
                         season: num(&e["season"]).map(|n| n as u32),
                         episode: num(&e["episode_num"]).map(|n| n as u32),
+                        // When the panel got it (unix seconds): "New episodes" are the ones added after the last
+                        // watched one.
+                        added: num(&e["added"]).map(|t| t as i64),
                         ext: text(&e["container_extension"]),
                         ..NewItem::default()
                     });

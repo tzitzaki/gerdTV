@@ -7,7 +7,10 @@
 // On TV the focused programme's details sit above the grid (title, time, how far it got, what it's about), as in
 // TiviMate. The player's guide overlay (Guide in a live channel's controls, TV) is this screen with [GuideScreen.played]: the groups
 // as a list one step Left, opened on the playing channel's running programme, and a running programme plays here.
-// Debugging: an empty grid means no guide match for the group (Settings → Guide lists the unmatched channels).
+// Films and sport carry a stripe in their genre's colour (the core reads the genre from the guide's category); the ⋮
+// filters to one of them (the others dim) and has Tonight: the favourites at 20:15.
+// Debugging: an empty grid means no guide match for the group (Settings → Guide lists the unmatched channels); no
+// stripes mean the guide gives no categories.
 
 import 'dart:async';
 
@@ -26,6 +29,7 @@ import 'list_modes.dart';
 import 'logo.dart';
 import 'programme_sheet.dart';
 import 'programme_text.dart';
+import 'names.dart';
 
 /// The channels' order of Live TV, shared by its lists, the guide and the player's channel list (owner decision).
 String liveSort(Session session) =>
@@ -119,7 +123,7 @@ class GroupColumn extends StatelessWidget {
             leading: identical(g, favourites)
                 ? const Icon(Icons.star, size: 18)
                 : null,
-            title: Text(g.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            title: Text(g.label, maxLines: 1, overflow: TextOverflow.ellipsis),
             onFocusChange: onFocus == null
                 ? null
                 : (on) {
@@ -172,8 +176,18 @@ class GuideScreen extends StatefulWidget {
   State<GuideScreen> createState() => _GuideScreenState();
 }
 
+/// A genre's stripe on its guide cells (the filter's chips too): films amber, sport green.
+Color? genreColour(ProgrammeGenre? g) => switch (g) {
+  ProgrammeGenre.film => Colors.amber,
+  ProgrammeGenre.sport => Colors.green,
+  null => null,
+};
+
 class _GuideScreenState extends State<GuideScreen> {
   static const _page = 50;
+
+  /// Only this genre stands out (the rest dims); null: all.
+  ProgrammeGenre? _genre;
 
   Library get _lib => widget.session.library!;
 
@@ -504,7 +518,7 @@ class _GuideScreenState extends State<GuideScreen> {
                           const SizedBox(width: Tokens.space),
                         ],
                         Flexible(
-                          child: Text(g.name, overflow: TextOverflow.ellipsis),
+                          child: Text(g.label, overflow: TextOverflow.ellipsis),
                         ),
                       ],
                     ),
@@ -554,6 +568,33 @@ class _GuideScreenState extends State<GuideScreen> {
               value: () => _jumpTo(_at(20, 15)),
               child: const Text('20:15'),
             ),
+            // Tonight: the favourites (while TV has any) at today's 20:15.
+            PopupMenuItem(
+              key: const Key('guide.tonight'),
+              value: () async {
+                final fav = _favourites;
+                if (fav != null && !identical(_group, fav)) {
+                  await _selectGroup(fav, keepTime: true);
+                }
+                _setDay(
+                  _today(),
+                  at: DateTime.now().copyWith(hour: 20, minute: 15),
+                );
+              },
+              child: Text(l10n.homeTonight),
+            ),
+            const PopupMenuDivider(),
+            for (final (genre, label) in [
+              (null, l10n.guideAllGenres),
+              (ProgrammeGenre.film, l10n.guideFilms),
+              (ProgrammeGenre.sport, l10n.guideSport),
+            ])
+              CheckedPopupMenuItem(
+                key: Key('guide.genre.${genre?.name ?? 'all'}'),
+                value: () => setState(() => _genre = genre),
+                checked: _genre == genre,
+                child: Text(label),
+              ),
             const PopupMenuDivider(),
             for (final o in sortOptions(
               ItemKind.live,
@@ -653,7 +694,7 @@ class _GuideScreenState extends State<GuideScreen> {
                   const SizedBox(width: _cellPadding),
                   Expanded(
                     child: Text(
-                      c.name,
+                      c.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: guideText(context),
@@ -690,6 +731,7 @@ class _GuideScreenState extends State<GuideScreen> {
                   pxPerMin: px,
                   now: now,
                   onOpen: (p) => _openProgramme(p, _channels[i]),
+                  genre: _genre,
                   runningNode: start ? _startNode : null,
                   onFocus: tv
                       ? (p) => setState(() => _focused = (p, _channels[i]))
@@ -806,9 +848,13 @@ class _GuideRowView extends StatelessWidget {
     required this.pxPerMin,
     required this.now,
     required this.onOpen,
+    this.genre,
     this.runningNode,
     this.onFocus,
   });
+
+  /// The genre filter: other programmes dim.
+  final ProgrammeGenre? genre;
   final ScrollController scroll;
   final List<ProgrammeInfo> programmes;
   final int from, to, now;
@@ -840,53 +886,74 @@ class _GuideRowView extends StatelessWidget {
                 width: g.width,
                 top: 2, // the 2 px margins in _rowHeight
                 bottom: 2,
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 2),
-                  // Focus and hover: a ring in the title's colour, no tint over the fill (FocusRing).
-                  child: FocusRing(
-                    colour: _ink(scheme, p),
-                    radius: Tokens.radius / 2,
-                    child: Material(
-                      color: _running(p)
-                          ? sectionColour(context)
-                          : scheme.surfaceContainerHigh,
-                      // The title's colour pairs with the fill: white on the section colour (theme_test.dart checks AA
-                      // for every section), the surface's own on its grey (the default once read 2:1 on dark orange).
-                      textStyle: guideText(context)
-                          .copyWith(color: _ink(scheme, p)),
-                      borderRadius: BorderRadius.circular(Tokens.radius / 2),
-                      child: InkWell(
-                        key: Key('guide.cell.${p.id}'),
-                        focusNode: _running(p) ? runningNode : null,
-                        onFocusChange: (f) {
-                          if (f) onFocus?.call(p);
-                        },
+                child: Opacity(
+                  opacity: genre == null || p.genre == genre ? 1 : 0.35,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 2),
+                    // Focus and hover: a ring in the title's colour, no tint over the fill (FocusRing).
+                    child: FocusRing(
+                      colour: _ink(scheme, p),
+                      radius: Tokens.radius / 2,
+                      child: Material(
+                        color: _running(p)
+                            ? sectionColour(context)
+                            : scheme.surfaceContainerHigh,
+                        // The title's colour pairs with the fill: white on the section colour (theme_test.dart checks AA
+                        // for every section), the surface's own on its grey (the default once read 2:1 on dark orange).
+                        textStyle: guideText(context)
+                            .copyWith(color: _ink(scheme, p)),
                         borderRadius: BorderRadius.circular(Tokens.radius / 2),
-                        focusColor: Colors.transparent,
-                        hoverColor: Colors.transparent,
-                        onTap: () => onOpen(p),
-                        child: Padding(
-                          padding: EdgeInsets.only(
-                            // The part left of the view; 32 px stay for the text.
-                            left:
-                                _cellPadding +
-                                ((scroll.hasClients ? scroll.offset : 0) -
-                                        g.left)
-                                    .clamp(
-                                      0.0,
-                                      (g.width - 32).clamp(
-                                        0.0,
-                                        double.infinity,
-                                      ),
-                                    ),
-                            right: _cellPadding,
-                            top: _cellPadding,
-                            bottom: _cellPadding,
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: Key('guide.cell.${p.id}'),
+                          focusNode: _running(p) ? runningNode : null,
+                          onFocusChange: (f) {
+                            if (f) onFocus?.call(p);
+                          },
+                          borderRadius: BorderRadius.circular(
+                            Tokens.radius / 2,
                           ),
-                          child: Text(
-                            p.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          focusColor: Colors.transparent,
+                          hoverColor: Colors.transparent,
+                          onTap: () => onOpen(p),
+                          // The genre's stripe along the left edge, over the cell: the text keeps its contrast.
+                          child: Stack(
+                            fit: StackFit.expand, // the text's box as before: the whole cell
+                            children: [
+                              Padding(
+                                padding: EdgeInsets.only(
+                                  // The part left of the view; 32 px stay for the text.
+                                  left:
+                                      _cellPadding +
+                                      ((scroll.hasClients ? scroll.offset : 0) -
+                                              g.left)
+                                          .clamp(
+                                            0.0,
+                                            (g.width - 32).clamp(
+                                              0.0,
+                                              double.infinity,
+                                            ),
+                                          ),
+                                  right: _cellPadding,
+                                  top: _cellPadding,
+                                  bottom: _cellPadding,
+                                ),
+                                child: Text(
+                                  p.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              if (genreColour(p.genre) case final c?)
+                                Positioned(
+                                  key: Key('guide.stripe.${p.id}'),
+                                  left: 0,
+                                  top: 0,
+                                  bottom: 0,
+                                  width: 3,
+                                  child: ColoredBox(color: c),
+                                ),
+                            ],
                           ),
                         ),
                       ),
@@ -934,7 +1001,7 @@ class GuideDetails extends StatelessWidget {
               child: Text(
                 [
                   if (channel.number case final n?) '$n',
-                  channel.name,
+                  channel.label,
                 ].join('  '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

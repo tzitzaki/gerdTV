@@ -1,6 +1,7 @@
 // A fake Rust core for widget tests: flutter_rust_bridge's RustLib.initMock swaps the native library for this
 // class, so widget tests run without building or loading libgerdtv_api. Add an override per API call a test needs;
 // calls that aren't overridden throw (noSuchMethod), which points straight at the missing fake.
+import 'package:gerdtv/src/rust/api/mediathek.dart';
 import 'package:gerdtv/src/rust/api/pairing.dart';
 import 'package:gerdtv/src/rust/api/premiumize.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
@@ -41,6 +42,44 @@ class FakeCore implements RustLibApi {
   Future<List<ProfileInfo>> crateApiLibraryListProfiles({
     required String dir,
   }) async => profiles;
+
+  /// TMDB's people by name and the Premiumize cloud's files (search everything): what each search answers.
+  var people = <PersonInfo>[];
+  var cloud = <PmEntry>[];
+
+  @override
+  Future<List<PersonInfo>> crateApiLibraryTmdbPeople({
+    required String tmdbKey,
+    required String query,
+  }) async => people;
+
+  @override
+  Future<List<PmEntry>> crateApiPremiumizePmSearch({
+    required String token,
+    required String q,
+  }) async => cloud;
+
+  /// The Mediathek's films (the fake filters by channel and pages like the service); every search is recorded as
+  /// (query, channel, offset); [mediathekDown] fails them.
+  var films = <MediathekFilm>[];
+  final mediathekCalls = <(String, String?, int)>[];
+  var mediathekDown = false;
+
+  @override
+  Future<List<MediathekFilm>> crateApiMediathekMediathekSearch({
+    required String query,
+    String? channel,
+    required int offset,
+    required int size,
+  }) async {
+    mediathekCalls.add((query, channel, offset));
+    if (mediathekDown) throw 'Mediathek answered HTTP 503';
+    return films
+        .where((f) => channel == null || f.channel == channel)
+        .skip(offset)
+        .take(size)
+        .toList();
+  }
 
   /// What Library.open returns (tests hand in a fake Library); null: opening fails.
   Library Function()? openLibrary;

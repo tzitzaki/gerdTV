@@ -1,9 +1,10 @@
 // Home, the first section with a provider (docs/DESIGN.md, form factors; SPEC "Home"): a greeting with the time, then
 // rows: Continue watching, My list, Favourite channels (with what's on), Recently watched channels, Films on now, Sport on
-// now, Tonight at 20:15 (before then; a tile opens the programme), Favourite movies and series. The on-now rows
+// now, Tonight at 20:15 (before then; a tile opens the programme), Trending this week (TMDB, with a key), Favourite
+// movies and series. The on-now rows
 // come from the guide (epg::on_at in the core): without a guide, or one without categories, they stay away. First, on
 // every form factor (owner decision: a hub everywhere), Jump in: TV, the guide, Movies and Series in their section
-// colours, and Surprise me; last, Recently added (the newest movies and series), so Home is never just a sentence. In
+// colours (after Search everything, search_all_screen.dart), Surprise me and, with a TMDB key, Discover (discover_screen.dart); last, Recently added (the newest movies and series), so Home is never just a sentence. In
 // the TV layout also the focused item big over a blurred picture of it (touch and the mouse focus nothing).
 // Rows that would be empty don't show; with no personal row at all, a hint says how favourites get here. Down moves from row
 // to row, Left/Right along a row (the focused tile is scrolled into view, revealFocus in main.dart), OK opens or
@@ -18,13 +19,19 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
-import 'browse_screen.dart' show openItem;
+import 'browse_screen.dart' show openItem, tmdbLanguage;
+import 'discover_screen.dart';
+import 'mediathek_screen.dart' show MediathekScreen;
+import 'multiview_screen.dart' show MultiviewScreen;
+import 'search_all_screen.dart';
+import 'settings_screen.dart' show YourWeek;
 import 'details_screen.dart'
     show DetailsBackdrop, WatchlistButton, detailsFacts;
 import 'programme_sheet.dart' show showProgrammeSheet;
@@ -33,6 +40,7 @@ import 'logo.dart';
 import 'now_playing_bar.dart';
 import 'remote_sheet.dart';
 import 'section_search.dart' show sectionKinds, SearchSection;
+import 'names.dart';
 
 /// A Jump in tile: a section to go to, in its colours.
 typedef HomeJump = ({
@@ -71,7 +79,17 @@ typedef _Rows = ({
   List<OnNow> films,
   List<OnNow> sport,
   List<OnNow> tonight,
+  List<OnNow> missed,
   List<ItemInfo> added,
+  List<ItemInfo> newEpisodes,
+});
+
+/// Home's TMDB rows (with the user's key): trending in the catalogue, "Because you watched" and the next air dates
+/// of followed series.
+typedef _TmdbRows = ({
+  List<ItemInfo> trending,
+  BecauseRow? because,
+  List<ComingUp> coming,
 });
 
 /// The evening's start in German TV (the main programmes begin at 20:15), today in local time.
@@ -93,6 +111,34 @@ class _HomeScreenState extends State<HomeScreen> {
   ]);
   late Future<_Rows> _rows = _load();
 
+  /// The TMDB rows: apart from the others, so a slow TMDB never holds them back; asked again after a sync (TMDB's
+  /// answers are cached a day). Each failure only empties its own row.
+  late Future<_TmdbRows> _tmdb = _loadTmdb();
+  Future<_TmdbRows> _loadTmdb() async {
+    final key = session.tmdbKey;
+    if (key == null) {
+      return (trending: <ItemInfo>[], because: null, coming: <ComingUp>[]);
+    }
+    final lib = session.library!;
+    final (trending, because, coming) = await (
+      lib
+          .trending(tmdbKey: key, language: tmdbLanguage(context), limit: 20)
+          .catchError((Object _) => <ItemInfo>[]),
+      lib.because(tmdbKey: key, limit: 20).catchError((Object _) => null),
+      lib.comingUp(tmdbKey: key).catchError((Object _) => <ComingUp>[]),
+    ).wait;
+    // Only what still lies ahead (TMDB's next episode can be yesterday's until its cache day ends).
+    final today = DateUtils.dateOnly(DateTime.now());
+    return (
+      trending: trending,
+      because: because,
+      coming: [
+        for (final c in coming)
+          if (!(DateTime.tryParse(c.airDate)?.isBefore(today) ?? true)) c,
+      ],
+    );
+  }
+
   /// The catalogue or guide changed (a sync, a guide refresh, another profile): the rows, the on-now ones above all,
   /// load again.
   late int _generation; // set in initState: a lazy initialiser would first run in _onSession, after the change
@@ -100,6 +146,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (session.generation == _generation || session.library == null) return;
     _generation = session.generation;
     _reload();
+    _tmdb = _loadTmdb();
   }
 
   // A block, not an arrow: setState must not get the Future back (an assertion when favourites or playback changed).
@@ -155,6 +202,7 @@ class _HomeScreenState extends State<HomeScreen> {
         kinds: const [ItemKind.movie, ItemKind.series],
         sort: ListSort.provider.value,
       ),
+      lib.missed(limit: 20),
     ]);
     final channels = results[1] as List<ItemInfo>;
     final recent = results[2] as List<ItemInfo>;
@@ -174,7 +222,9 @@ class _HomeScreenState extends State<HomeScreen> {
       films: results[4] as List<OnNow>,
       sport: results[5] as List<OnNow>,
       tonight: results[6] as List<OnNow>,
+      missed: results[10] as List<OnNow>,
       added: [...results[7] as List<ItemInfo>, ...results[8] as List<ItemInfo>],
+      newEpisodes: lib.newEpisodes(limit: 20),
     );
   }
 
@@ -218,6 +268,7 @@ class _HomeScreenState extends State<HomeScreen> {
             // Smaller off the TV: a phone shows two tiles and a half, so the row reads as swipeable.
             height: tv ? 128 : 96,
             child: ListView(
+              key: const Key('home.jumps'),
               scrollDirection: Axis.horizontal,
               padding: spotRowPadding,
               children: [
@@ -225,11 +276,23 @@ class _HomeScreenState extends State<HomeScreen> {
                 if (session.nowPlaying.value case final playing?)
                   _JumpTile((
                     icon: Icons.play_circle_filled,
-                    label: '${l10n.navNowPlaying}: ${playing.name}',
+                    label: '${l10n.navNowPlaying}: ${playing.label}',
                     key: const Key('home.jump.playing'),
                     section: Section.home,
                     onTap: () => reopenPlayer(session),
                   )),
+                // One field across channels, the guide, movies, series, people and the cloud.
+                _JumpTile((
+                  icon: Icons.search,
+                  label: l10n.searchEverything,
+                  key: const Key('home.search'),
+                  section: Section.home,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SearchAllScreen(session: session),
+                    ),
+                  ),
+                )),
                 for (final j in widget.jumps) _JumpTile(j),
                 // A random movie or series, the other kind when one has nothing left to pick.
                 _JumpTile((
@@ -238,6 +301,63 @@ class _HomeScreenState extends State<HomeScreen> {
                   key: const Key('home.surprise'),
                   section: Section.home,
                   onTap: _surprise,
+                )),
+                // TMDB's trending and popular titles beyond the catalogue (only with a TMDB key).
+                if (session.tmdbKey != null)
+                  _JumpTile((
+                    icon: Icons.explore_outlined,
+                    label: l10n.discover,
+                    key: const Key('home.discover'),
+                    section: Section.home,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => DiscoverScreen(session: session),
+                      ),
+                    ),
+                  )),
+                // Four free channels at once (one plays, the others show what runs).
+                _JumpTile((
+                  icon: Icons.grid_view,
+                  label: l10n.multiview,
+                  key: const Key('home.multiview'),
+                  section: Section.home,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => MultiviewScreen(session: session),
+                    ),
+                  ),
+                )),
+                // Your week: watch time, the channels and titles watched most, and Remove from history.
+                _JumpTile((
+                  icon: Icons.insights_outlined,
+                  label: l10n.yourWeek,
+                  key: const Key('home.week'),
+                  section: Section.home,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (context) => Scaffold(
+                        appBar: AppBar(title: Text(l10n.yourWeek)),
+                        body: SingleChildScrollView(
+                          child: YourWeek(
+                            library: session.library!,
+                            onForgot: () => session.favouritesChanged.value++,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                )),
+                // The public broadcasters' films (MediathekView's list).
+                _JumpTile((
+                  icon: Icons.live_tv_outlined,
+                  label: l10n.mediathek,
+                  key: const Key('home.mediathek'),
+                  section: Section.home,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => MediathekScreen(session: session),
+                    ),
+                  ),
                 )),
               ],
             ),
@@ -257,6 +377,26 @@ class _HomeScreenState extends State<HomeScreen> {
                     poster: true,
                     page: false,
                     progress: r.duration > 0 ? r.position / r.duration : null,
+                  ),
+              ]),
+            ]);
+          }
+          // New episodes of the series the user follows (arrived since they last watched one).
+          if (rows.newEpisodes.isNotEmpty) {
+            children.addAll([
+              RowLabel(
+                l10n.homeNewEpisodes,
+                key: const Key('home.newEpisodes'),
+              ),
+              spotRow(poster: true, [
+                for (final e in rows.newEpisodes)
+                  spotCard(
+                    context,
+                    session,
+                    _spot,
+                    e,
+                    poster: true,
+                    page: false,
                   ),
               ]),
             ]);
@@ -291,11 +431,14 @@ class _HomeScreenState extends State<HomeScreen> {
               ]),
             ]);
           }
-          // Films and sport play at a tap; tonight's tiles open the programme (a reminder or a recording from there).
+          // Films and sport play at a tap; tonight's and missed tiles open the programme (a reminder, a recording or the
+          // archive from there).
           for (final (label, list, key, later) in [
             (l10n.homeFilmsOnNow, rows.films, 'home.films', false),
             (l10n.homeSportOnNow, rows.sport, 'home.sport', false),
             (l10n.homeTonight, rows.tonight, 'home.tonight', true),
+            // Films of the last week the channels' archive still plays: the sheet's Watch plays from there.
+            (l10n.homeMissed, rows.missed, 'home.missed', true),
           ]) {
             if (list.isEmpty) continue;
             final channels = [for (final o in list) o.channel];
@@ -323,6 +466,53 @@ class _HomeScreenState extends State<HomeScreen> {
               ]),
             ]);
           }
+          // TMDB's rows: what everyone watches this week, more like the last finished title, and air dates ahead.
+          children.add(
+            FutureBuilder<_TmdbRows>(
+              future: _tmdb,
+              builder: (context, snap) {
+                final t = snap.data;
+                if (t == null) return const SizedBox.shrink();
+                final locale = Localizations.localeOf(context).toString();
+                Widget row(String label, String key, List<Widget> cards) =>
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        RowLabel(label, key: Key(key)),
+                        spotRow(poster: true, cards),
+                      ],
+                    );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (t.because case final b? when b.items.isNotEmpty)
+                      row(l10n.homeBecause(b.title.name), 'home.because', [
+                        for (final i in b.items)
+                          spotCard(context, session, _spot, i, poster: true),
+                      ]),
+                    if (t.trending.isNotEmpty)
+                      row(l10n.homeTrending, 'home.trending', [
+                        for (final i in t.trending)
+                          spotCard(context, session, _spot, i, poster: true),
+                      ]),
+                    if (t.coming.isNotEmpty)
+                      row(l10n.homeComingUp, 'home.comingUp', [
+                        for (final c in t.coming)
+                          spotCard(
+                            context,
+                            session,
+                            _spot,
+                            c.item,
+                            poster: true,
+                            caption:
+                                'S${c.season} E${c.number} · ${DateFormat.MMMEd(locale).format(DateTime.parse(c.airDate))}',
+                          ),
+                      ]),
+                  ],
+                );
+              },
+            ),
+          );
           if (rows.titles.isNotEmpty) {
             children.addAll([
               RowLabel(l10n.homeFavouriteTitles),
@@ -348,6 +538,7 @@ class _HomeScreenState extends State<HomeScreen> {
               rows.films.isEmpty &&
               rows.sport.isEmpty &&
               rows.tonight.isEmpty &&
+              rows.missed.isEmpty &&
               rows.titles.isEmpty) {
             children.add(
               Padding(
@@ -429,6 +620,7 @@ Widget spotCard(
   NowNext? nowNext,
   double? progress,
   VoidCallback? onTap,
+  String? caption,
 }) {
   final open =
       onTap ??
@@ -452,6 +644,7 @@ Widget spotCard(
     watched: session.watched.contains(item.key),
     onHold: hold,
     onMenu: hold,
+    caption: caption,
   );
   return Focus(
     canRequestFocus: false,
@@ -591,7 +784,7 @@ class _SpotHeaderState extends State<SpotHeader> {
                   layoutBuilder: (current, previous) =>
                       spotLayout(current, previous, Alignment.centerLeft),
                   child: Text(
-                    item?.name ?? 'gerdTV',
+                    item?.label ?? 'gerdTV',
                     key: ValueKey(item?.key),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -776,7 +969,10 @@ class _SpotlightState extends State<Spotlight> {
       final l10n = AppLocalizations.of(context);
       final text = Theme.of(context).textTheme;
       final facts = details == null ? '' : detailsFacts(details);
-      final width = MediaQuery.sizeOf(context).width;
+      final size = MediaQuery.sizeOf(context);
+      final tv = TvScope.of(context);
+      // Wide enough for the buttons beside the trailer's own (bottom right): all of it over the picture.
+      final wide = size.width >= 600;
       // Not under a page or the player, nor while a TV tile plays its own ([focused]).
       Widget backdrop(ItemInfo? focused) => DetailsBackdrop(
         session: session,
@@ -784,6 +980,25 @@ class _SpotlightState extends State<Spotlight> {
         details: details,
         active: (ModalRoute.of(context)?.isCurrent ?? true) && focused == null,
         fallback: Logo.item(item, size: 640, fill: true),
+      );
+      final buttons = ButtonRow(
+        children: [
+          WatchlistButton(session: session, item: item),
+          OutlinedButton.icon(
+            key: const Key('spotlight.more'),
+            icon: const Icon(Icons.info_outline),
+            label: Text(l10n.spotlightMore),
+            onPressed: () => openItem(context, session, item),
+          ),
+          // A series plays from its page (its episodes); a movie at once.
+          if (item.kind == ItemKind.movie)
+            FilledButton.icon(
+              key: const Key('spotlight.play'),
+              icon: const Icon(Icons.play_arrow),
+              label: Text(l10n.detailsPlay),
+              onPressed: () => openItem(context, session, item, page: false),
+            ),
+        ],
       );
       return Focus(
         canRequestFocus: false,
@@ -795,51 +1010,71 @@ class _SpotlightState extends State<Spotlight> {
           key: const Key('home.spotlight'),
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 16:9 across a phone; on wider or low screens (a TV is 540 high)
-            // capped at 40 % of the height, so Jump in and the rows stay in sight.
+            // A hero across the content: 16:9 on a phone; on wider screens capped at 55 % of the height (a TV,
+            // 540 high, at 45 %), so Jump in still shows below it. The backdrop's own gradient rises into the
+            // page's colour at the bottom, which is where the title sits, so it reads on any picture.
             SizedBox(
-              height: (width * 9 / 16)
-                  .clamp(0, min(360, MediaQuery.sizeOf(context).height * 0.4))
-                  .toDouble(),
-              child: switch (widget.spot) {
-                null => backdrop(null),
-                final spot => ValueListenableBuilder(
-                  valueListenable: spot,
-                  builder: (context, focused, _) => backdrop(focused),
-                ),
-              },
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              height: min(
+                size.width * 9 / 16,
+                size.height * (tv ? 0.45 : 0.55),
+              ),
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  Text(item.name, style: text.headlineSmall),
-                  if (facts.isNotEmpty) Text(facts, style: text.bodyMedium),
-                  const SizedBox(height: Tokens.space),
-                  ButtonRow(
-                    children: [
-                      WatchlistButton(session: session, item: item),
-                      OutlinedButton.icon(
-                        key: const Key('spotlight.more'),
-                        icon: const Icon(Icons.info_outline),
-                        label: Text(l10n.spotlightMore),
-                        onPressed: () => openItem(context, session, item),
-                      ),
-                      // A series plays from its page (its episodes); a movie at once.
-                      if (item.kind == ItemKind.movie)
-                        FilledButton.icon(
-                          key: const Key('spotlight.play'),
-                          icon: const Icon(Icons.play_arrow),
-                          label: Text(l10n.detailsPlay),
-                          onPressed: () =>
-                              openItem(context, session, item, page: false),
+                  switch (widget.spot) {
+                    null => backdrop(null),
+                    final spot => ValueListenableBuilder(
+                      valueListenable: spot,
+                      builder: (context, focused, _) => backdrop(focused),
+                    ),
+                  },
+                  Positioned(
+                    left: Tokens.space * 2,
+                    // Clear of the trailer's sound and Replay buttons at the bottom right.
+                    right: Tokens.space * 2 + 112,
+                    bottom: Tokens.space,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.label,
+                          style:
+                              (tv || wide
+                                      ? text.headlineMedium
+                                      : text.titleLarge)
+                                  ?.copyWith(fontWeight: FontWeight.w600),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                    ],
+                        if (facts.isNotEmpty)
+                          Text(
+                            facts,
+                            style: text.bodyMedium,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        if (wide) ...[
+                          const SizedBox(height: Tokens.space),
+                          buttons,
+                        ],
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
+            // A phone has no room beside the trailer's buttons: its row goes below the picture.
+            if (!wide)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Tokens.space * 2,
+                  Tokens.space,
+                  Tokens.space * 2,
+                  0,
+                ),
+                child: buttons,
+              ),
           ],
         ),
       );
@@ -919,6 +1154,9 @@ class _JumpTileState extends State<_JumpTile> {
                                 ?.copyWith(
                                   color: Colors.white,
                                   fontWeight: FontWeight.w800,
+                                  // Two lines fit the tile ("Search everything"); at the theme's 1.5 the second
+                                  // was cut off.
+                                  height: 1.1,
                                 ),
                       ),
                     ),

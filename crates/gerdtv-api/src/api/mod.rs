@@ -3,6 +3,7 @@ pub mod diag;
 pub mod hls;
 pub mod library;
 pub mod logos;
+pub mod mediathek;
 pub mod pairing;
 pub mod playback;
 pub mod premiumize;

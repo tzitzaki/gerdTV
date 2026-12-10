@@ -5,17 +5,20 @@
 // sources have none, and the page then shows the title and Play only. Continue watching plays a movie directly.
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
+import '../src/rust/api/logos.dart';
 import '../theme.dart';
 import 'browse_screen.dart' show PersonScreen;
 import 'item_tile.dart' show WatchedButton;
 import 'list_modes.dart' show kindIcon;
 import 'logo.dart';
+import 'names.dart';
 import 'trailer.dart';
 
 /// How long the backdrop shows before the muted trailer takes its place.
@@ -271,7 +274,17 @@ class DetailsInfo extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(item.name, style: text.headlineSmall),
+          Text(item.label, style: text.headlineSmall),
+          // The provider's own name, small, so two versions (HEVC, 4K) stay apart; and the badges as pills.
+          if (item.label != item.name) Text(item.name, style: text.bodySmall),
+          if (item.badges.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: Tokens.space / 2),
+              child: Wrap(
+                spacing: Tokens.space / 2,
+                children: [for (final b in item.badges) Pill(b)],
+              ),
+            ),
           if (facts.isNotEmpty) ...[
             const SizedBox(height: Tokens.space / 2),
             Text(facts, style: text.bodyMedium),
@@ -373,6 +386,53 @@ class WatchlistButton extends StatelessWidget {
 }
 
 /// A movie's page: backdrop (with the muted trailer), details, Play.
+/// A title's page washed in its poster's colour: a gradient from the poster's main colour (Material's
+/// `ColorScheme.fromImageProvider`, which quantises the picture) at the top fading out by the middle, behind the page.
+/// The colour comes from the cached poster file once per URL and run; until then, or without a poster, nothing shows.
+/// Buttons keep the user's accent (DESIGN.md).
+class PosterTint extends StatelessWidget {
+  const PosterTint({super.key, required this.url, required this.child});
+  final String url;
+  final Widget child;
+
+  static final Map<String, Future<Color?>> _colours = {};
+
+  static Future<Color?> _colour(String url, Brightness brightness) async {
+    final path = await logoFile(url: url);
+    if (path == null) return null;
+    final scheme = await ColorScheme.fromImageProvider(
+      provider: ResizeImage(FileImage(File(path)), width: 64),
+      brightness: brightness,
+    );
+    return scheme.primaryContainer;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!url.startsWith('http')) return child;
+    final brightness = Theme.of(context).brightness;
+    return FutureBuilder<Color?>(
+      future: _colours.putIfAbsent(
+        '$url ${brightness.name}',
+        () => _colour(url, brightness).catchError((Object _) => null),
+      ),
+      builder: (context, snap) => DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: switch (snap.data) {
+            final c? => LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.center,
+              colors: [c.withValues(alpha: 0.5), c.withValues(alpha: 0)],
+            ),
+            null => null,
+          },
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
 class MovieScreen extends StatefulWidget {
   const MovieScreen({
     super.key,
@@ -413,36 +473,39 @@ class _MovieScreenState extends State<MovieScreen> {
     return Scaffold(
       body: FutureBuilder<ItemDetails?>(
         future: _details,
-        builder: (context, snap) => CustomScrollView(
-          slivers: [
-            SliverAppBar(
-              pinned: true,
-              expandedHeight: 320,
-              flexibleSpace: FlexibleSpaceBar(
-                background: DetailsBackdrop(
+        builder: (context, snap) => PosterTint(
+          url: widget.movie.logo,
+          child: CustomScrollView(
+            slivers: [
+              SliverAppBar(
+                pinned: true,
+                expandedHeight: 320,
+                flexibleSpace: FlexibleSpaceBar(
+                  background: DetailsBackdrop(
+                    session: session,
+                    item: widget.movie,
+                    details: snap.data,
+                    active: onTop,
+                    fallback: Logo.item(widget.movie, size: 320, fill: true),
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: DetailsInfo(
                   session: session,
                   item: widget.movie,
                   details: snap.data,
-                  active: onTop,
-                  fallback: Logo.item(widget.movie, size: 320, fill: true),
+                  onPlay: widget.onPlay,
+                  playOn: widget.playOn,
+                  watched: session.watched.contains(widget.movie.key),
+                  onWatched: () =>
+                      setState(() => session.toggleWatched(widget.movie)),
                 ),
               ),
-            ),
-            SliverToBoxAdapter(
-              child: DetailsInfo(
-                session: session,
-                item: widget.movie,
-                details: snap.data,
-                onPlay: widget.onPlay,
-                playOn: widget.playOn,
-                watched: session.watched.contains(widget.movie.key),
-                onWatched: () =>
-                    setState(() => session.toggleWatched(widget.movie)),
-              ),
-            ),
-            if (widget.below case final below?)
-              SliverToBoxAdapter(child: below(_details)),
-          ],
+              if (widget.below case final below?)
+                SliverToBoxAdapter(child: below(_details)),
+            ],
+          ),
         ),
       ),
     );

@@ -1,5 +1,6 @@
 // Recordings (services/recordings.dart): the list (a group above the TV groups once there are any), the folder setting
-// and the notice that a recording will take the connection from what plays.
+// and the notice that a recording will take the connection from what plays. The series rules (Every episode, set on
+// a programme's sheet; Session.applySeriesRules) are listed on top, each removable.
 
 import 'dart:async';
 import 'dart:io';
@@ -10,9 +11,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
 import '../platform/platform_bridge.dart';
+import '../services/recordings.dart' show canRecord;
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
+import 'home_screen.dart' show RowLabel;
+import 'names.dart';
 import 'player_screen.dart';
 
 /// "1.4 GB" / "350 MB": metric, as the owner wants.
@@ -20,25 +24,68 @@ String sizeLabel(int bytes) => bytes >= 1000000000
     ? '${(bytes / 1000000000).toStringAsFixed(1)} GB'
     : '${(bytes / 1000000).round()} MB';
 
-class RecordingsScreen extends StatelessWidget {
+class RecordingsScreen extends StatefulWidget {
   const RecordingsScreen({super.key, required this.session});
   final Session session;
+
+  @override
+  State<RecordingsScreen> createState() => _RecordingsScreenState();
+}
+
+class _RecordingsScreenState extends State<RecordingsScreen> {
+  Session get session => widget.session;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final rec = session.recordings;
+    final lib = session.library;
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.recordings)),
+      appBar: AppBar(
+        title: Text(canRecord ? l10n.recordings : l10n.seriesRules),
+      ),
       body: ListenableBuilder(
         listenable: rec,
         builder: (context, _) {
-          final list = rec.list();
-          if (list.isEmpty) {
+          final list = canRecord ? rec.list() : const <RecordingInfo>[];
+          final rules = lib?.seriesRules() ?? const <SeriesRuleRow>[];
+          if (list.isEmpty && rules.isEmpty) {
             return EmptyState(l10n.recordingsEmpty);
           }
           return ListView(
-            children: [for (final r in list) _Row(session: session, r: r)],
+            children: [
+              if (rules.isNotEmpty) ...[
+                RowLabel(l10n.seriesRules),
+                for (final SeriesRuleRow(rule: r, :channel) in rules)
+                  ListTile(
+                    key: Key('rule.${r.itemKey}.${r.title}.${r.record}'),
+                    leading: Icon(
+                      r.record
+                          ? Icons.fiber_manual_record_outlined
+                          : Icons.notifications_none,
+                    ),
+                    title: Text(r.title),
+                    subtitle: Text(
+                      '${channel?.label ?? r.itemKey} · '
+                      '${r.record ? l10n.seriesRuleRecord : l10n.seriesRuleRemind}',
+                    ),
+                    // Removing the rule keeps what it already set (each reminder or recording goes by itself).
+                    trailing: IconButton(
+                      key: Key(
+                        'rule.delete.${r.itemKey}.${r.title}.${r.record}',
+                      ),
+                      icon: const Icon(Icons.delete_outline),
+                      tooltip: l10n.remove,
+                      onPressed: () {
+                        lib!.setSeriesRule(rule: r, on_: false);
+                        setState(() {});
+                      },
+                    ),
+                  ),
+                if (list.isNotEmpty) RowLabel(l10n.recordings),
+              ],
+              for (final r in list) _Row(session: session, r: r),
+            ],
           );
         },
       ),

@@ -257,6 +257,16 @@ void main() {
         '{"c":"status"}',
       ]);
 
+      // Typed text goes over after a pause in typing, once.
+      core.commands.clear();
+      await tester.ensureVisible(find.byKey(const Key('remote.type')));
+      await tester.enterText(find.byKey(const Key('remote.type')), 'Kr');
+      await tester.enterText(find.byKey(const Key('remote.type')), 'Krimi');
+      await tester.pump(RemoteSheet.typingPause);
+      expect(core.commands.first, '{"c":"search","q":"Krimi"}');
+      expect(core.commands.where((c) => c.contains('search')), hasLength(1));
+      await tester.pump(RemoteSheet.afterPress);
+
       // A slow press (through the relay): the question comes after its answer, not overtaking it. Starts right
       // after a periodic question, so the next one is pollEvery away.
       core.slow = const Duration(seconds: 1);

@@ -17,6 +17,7 @@ import '../theme.dart';
 import 'group_menus.dart' show MenuEntry;
 import 'logo.dart';
 import 'search_text.dart';
+import 'names.dart';
 
 enum ListMode { compact, list, tiles, largeTiles }
 
@@ -369,7 +370,7 @@ class _ItemRowState extends State<ItemRow> with StarPop {
     final current = nowNext?.now;
     final next = nowNext?.next;
     // No channel number in front (owner decision: not important); sorting and search by number stay.
-    final name = item.name;
+    final name = item.label;
     final group = highlight != null && item.group.isNotEmpty
         ? Text(
             item.group,
@@ -391,8 +392,14 @@ class _ItemRowState extends State<ItemRow> with StarPop {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
+      // Movies and series: the year, quality and country under the clean name (compact keeps one line).
       subtitle: compact || (current == null && next == null)
-          ? group
+          ? group ??
+                (compact ||
+                        item.kind == ItemKind.live ||
+                        (item.badges.isEmpty && item.rating == 0)
+                    ? null
+                    : BadgeLine(item))
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -494,7 +501,7 @@ Future<void> showChannelMenu(
           children: [
             ListTile(
               title: Text(
-                channel.name,
+                channel.label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.titleMedium,
@@ -652,10 +659,14 @@ class ItemCard extends StatefulWidget {
     this.onHold,
     this.onMenu,
     this.autofocus = false,
+    this.caption,
   });
   final ItemInfo item;
   final NowNext? nowNext;
   final bool large;
+
+  /// One more line under the name (Home's Coming up: "S3 E1 · Thu, 15 Jan").
+  final String? caption;
   final bool favourite;
   final bool watched;
 
@@ -710,7 +721,7 @@ class _ItemCardState extends State<ItemCard> with StarPop {
     // On a poster the texts are white on the gradient (any picture, either theme); elsewhere the theme's.
     List<Widget> lines({Color? fg, Color? soft}) => [
       Text.rich(
-        highlightSpan(item.name, widget.highlight ?? '', null),
+        highlightSpan(item.label, widget.highlight ?? '', null),
         maxLines: widget.large || poster ? 2 : 1,
         overflow: TextOverflow.ellipsis,
         textAlign: TextAlign.center,
@@ -718,6 +729,16 @@ class _ItemCardState extends State<ItemCard> with StarPop {
           color: fg,
         ),
       ),
+      // What the clean name left out (year, quality, country) on movies and series.
+      if (poster) BadgeLine(item, color: soft, align: TextAlign.center),
+      if (widget.caption case final c?)
+        Text(
+          c,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: text.bodySmall?.copyWith(color: soft),
+        ),
       if (widget.highlight != null && item.group.isNotEmpty)
         Text(
           item.group,
@@ -780,6 +801,13 @@ class _ItemCardState extends State<ItemCard> with StarPop {
               top: Tokens.space,
               left: Tokens.space,
               child: WatchedMark(),
+            )
+          // New only to someone who hasn't watched it.
+          else if (item.fresh)
+            const Positioned(
+              top: Tokens.space,
+              left: Tokens.space,
+              child: NewMark(),
             ),
         ],
       );

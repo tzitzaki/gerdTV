@@ -12,8 +12,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'playback.dart';
 import 'tracking.dart';
 
-// These functions are ignored because they are not marked as `pub`: `err`, `from_core`, `listed`, `refs`, `search_for_subtitles`, `to_core`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `err`, `from_core`, `listed`, `new`, `refs`, `search_for_subtitles`, `to_core`, `watch_info`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 Future<List<ProfileInfo>> listProfiles({required String dir}) =>
     RustLib.instance.api.crateApiLibraryListProfiles(dir: dir);
@@ -67,6 +67,15 @@ Future<void> deleteProfile({required String dir, required String id}) =>
 Future<void> discardProfile({required String dir, required String id}) =>
     RustLib.instance.api.crateApiLibraryDiscardProfile(dir: dir, id: id);
 
+/// People by name (TMDB, the search everywhere page): `role` is what they're known for ("Acting").
+Future<List<PersonInfo>> tmdbPeople({
+  required String tmdbKey,
+  required String query,
+}) => RustLib.instance.api.crateApiLibraryTmdbPeople(
+  tmdbKey: tmdbKey,
+  query: query,
+);
+
 /// Points Pluto TV's boot call elsewhere for this process (gerdtv_core::free): the integration tests use their mock
 /// panel, so they never reach Pluto over the network.
 void setPlutoBootUrl({required String url}) =>
@@ -85,6 +94,9 @@ abstract class Library implements RustOpaqueInterface {
 
   /// Every non-empty group of a kind with whether the user hid it (Settings → Hidden groups).
   Future<List<GroupVisibility>> allGroups({required ItemKind kind});
+
+  /// Home's "Because you watched X": the title finished last and its recommendations the catalogue has.
+  Future<BecauseRow?> because({required String tmdbKey, required int limit});
 
   /// The item's last measured video bitrate (bit/s, 0 = unknown).
   BigInt bitrate({required String key});
@@ -118,17 +130,22 @@ abstract class Library implements RustOpaqueInterface {
   /// Notes recordings that ended by themselves; how many still run.
   int checkRecordings();
 
-  /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
   Future<CollectionInfo?> collection({
     required String key,
     required String tmdbKey,
   });
+
+  /// Home's "Coming up": followed series with TMDB's date of their next episode, soonest first.
+  Future<List<ComingUp>> comingUp({required String tmdbKey});
 
   /// The continue-watching row of a section: started, unfinished items, last watched first.
   Future<List<ResumeItem>> continueWatching({
     required List<ItemKind> kinds,
     required int limit,
   });
+
+  /// The countries the groups name, A–Z (Settings → Content countries).
+  List<CountryInfo> countries();
 
   /// A new group of the user's own; its category id.
   Future<String> createGroup({required ItemKind kind, required String name});
@@ -141,6 +158,22 @@ abstract class Library implements RustOpaqueInterface {
   /// A movie's or series' details, from the panel when the page opens; with the user's TMDB key also from TMDB,
   /// for what the panel leaves empty.
   Future<ItemDetails> details({required String key, String? tmdbKey});
+
+  /// Discover: TMDB's popular films or series of a genre (None: this week's trending), each with the catalogue's
+  /// title when it has it.
+  Future<List<DiscoverTitle>> discover({
+    required String tmdbKey,
+    required bool series,
+    int? genre,
+    required String language,
+  });
+
+  /// A series' page: its episodes with season, number, where each was left and, with a TMDB key, TMDB's name,
+  /// plot and still per episode (asked once per season; the series must have matched TMDB on its page first).
+  Future<List<EpisodeInfo>> episodeGuide({
+    required String seriesKey,
+    String? tmdbKey,
+  });
 
   /// A series' episodes in order (Xtream Codes fetches them now; M3U has them already).
   Future<List<ItemInfo>> episodes({required String seriesKey});
@@ -163,6 +196,13 @@ abstract class Library implements RustOpaqueInterface {
     required String query,
     required int limit,
   });
+
+  /// Takes an item (a series with its episodes) out of Your week, Continue watching and the recent channels.
+  void forgetWatched({required String key});
+
+  /// A section's genres: clean group names that several of its groups share, each as one group across them
+  /// (`items` lists it); above Movies' and Series' rows.
+  Future<List<CategoryInfo>> genres({required ItemKind kind});
 
   /// Seconds since the oldest successful import (None: never); the app refreshes when it is over 12 h.
   Future<bool> guideDue();
@@ -202,6 +242,14 @@ abstract class Library implements RustOpaqueInterface {
 
   /// The channels mapped by hand, with their guide channel's name.
   Future<List<MappedChannel>> mappedChannels();
+
+  /// "Missed it?": films of the last 7 days on channels whose archive still plays them, newest first.
+  Future<List<OnNow>> missed({required int limit});
+
+  /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
+  /// Home's "New episodes": per followed series the next episode, when the provider added it after the last one
+  /// was watched.
+  List<ItemInfo> newEpisodes({required int limit});
 
   /// The episode after this one in its series; None after the last.
   Future<ItemInfo?> nextEpisode({required String key});
@@ -330,6 +378,16 @@ abstract class Library implements RustOpaqueInterface {
     String? category,
   });
 
+  /// The rules' programmes in the next `horizon` seconds still without their reminder or recording (a recording
+  /// is found by its start `lead` seconds early); the app sets them.
+  Future<List<RuleDue>> seriesRuleDue({
+    required PlatformInt64 lead,
+    required PlatformInt64 horizon,
+  });
+
+  /// The series rules with their channels, by title.
+  List<SeriesRuleRow> seriesRules();
+
   void setBitrate({required String key, required BigInt bps});
 
   /// Sets the item's own buffer; `preset` None clears it (back to the profile's preset).
@@ -338,6 +396,9 @@ abstract class Library implements RustOpaqueInterface {
     BufferPreset? preset,
     required int customSeconds,
   });
+
+  /// Switches a country's groups off everywhere (also the ones later syncs bring) or on again.
+  void setCountryHidden({required String country, required bool hidden});
 
   /// Marks or unmarks a favourite (the star, a long press, a long OK).
   void setFavourite({required String key, required bool favourite});
@@ -375,6 +436,9 @@ abstract class Library implements RustOpaqueInterface {
 
   Future<void> setReminder({required ReminderInfo reminder, required bool on_});
 
+  /// Adds or removes a series rule (what it already set stays).
+  void setSeriesRule({required SeriesRuleInfo rule, required bool on_});
+
   void setSetting({required String key, required String value});
 
   /// Marks a movie or episode as watched or not.
@@ -389,14 +453,6 @@ abstract class Library implements RustOpaqueInterface {
   /// "More like this": TMDB's recommendations for a movie or series that the catalogue has (at most 12), from the
   /// answer `details` cached; empty before that or without a TMDB key.
   Future<List<ItemInfo>> similar({required String key});
-
-  /// Simkl's watched marks and paused positions since the last import (at most every 30 min unless `force`).
-  /// `token`: the stored JSON. None: not due or nothing changed.
-  Future<SimklImport?> simklImport({
-    required String clientId,
-    required String token,
-    required bool force,
-  });
 
   /// Home's spotlight for the local `day` (days since 1970-01-01 of the local date): an unwatched, well-rated new
   /// movie or series, the same all day.
@@ -448,11 +504,25 @@ abstract class Library implements RustOpaqueInterface {
   /// Fetches Pluto TV's channels into the catalogue; the app calls it after each sync (keeps the old ones on failure).
   Future<void> syncPluto();
 
+  /// TMDB's genres of films or series (Discover's chips).
+  Future<List<TmdbGenre>> tmdbGenres({
+    required String tmdbKey,
+    required bool series,
+    required String language,
+  });
+
   /// Something started playing: search ranks recently watched items first.
   void touchRecent({required String key});
 
   /// What Trakt and Simkl get told for a movie or episode (None: nothing to track).
   Future<TrackItem?> trackItem({required String key});
+
+  /// Home's "Trending this week": TMDB's trending films and series that the catalogue has.
+  Future<List<ItemInfo>> trending({
+    required String tmdbKey,
+    required String language,
+    required int limit,
+  });
 
   /// Live channels without a guide match, in provider order (the mapping screen); an empty query lists all,
   /// otherwise those whose name contains it.
@@ -462,7 +532,29 @@ abstract class Library implements RustOpaqueInterface {
     required String query,
   });
 
-  /// "Your week" up to the local `today`, with the five channels watched most.
+  /// Where to watch a movie or series in `region` (the device's country, "DE"), asked after its details (they cache
+  /// TMDB's answer); None without one. JustWatch's data: the page credits it.
+  Future<WatchInfo?> watch({required String key, required String region});
+
+  /// Where a Discover title streams in `region`, by its TMDB id.
+  Future<WatchInfo?> watchById({
+    required String tmdbKey,
+    required bool series,
+    required BigInt id,
+    required String region,
+  });
+
+  /// The service's ("simkl" or "trakt") watched marks and paused positions since the last import (at most every
+  /// 30 min unless `force`). `token`: the stored JSON. None: not due or nothing changed.
+  Future<WatchImport?> watchImport({
+    required String service,
+    required String clientId,
+    required String clientSecret,
+    required String token,
+    required bool force,
+  });
+
+  /// "Your week" up to the local `today`, with the five channels and the five titles watched most.
   Future<WatchWeek> watchWeek({required PlatformInt64 today});
 
   /// Every watched movie's and episode's key, for the lists' check marks.
@@ -478,19 +570,50 @@ abstract class Library implements RustOpaqueInterface {
   List<String> watchlistKeys();
 }
 
+/// "Because you watched X": X and the titles like it.
+class BecauseRow {
+  final ItemInfo title;
+  final List<ItemInfo> items;
+
+  const BecauseRow({required this.title, required this.items});
+
+  @override
+  int get hashCode => title.hashCode ^ items.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BecauseRow &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          items == other.items;
+}
+
 class CategoryInfo {
   final String id;
   final String name;
   final int count;
 
+  /// The name for showing ("VOD AT | Drama" is "Drama", tracking::group_parts) and its country ("AT", else "").
+  /// Defaults so callers in Dart (tests' fakes) may leave them out; empty `title` means show `name`.
+  final String title;
+  final String country;
+
   const CategoryInfo({
     required this.id,
     required this.name,
     required this.count,
+    this.title = r"",
+    this.country = r"",
   });
 
   @override
-  int get hashCode => id.hashCode ^ name.hashCode ^ count.hashCode;
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      count.hashCode ^
+      title.hashCode ^
+      country.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -499,7 +622,9 @@ class CategoryInfo {
           runtimeType == other.runtimeType &&
           id == other.id &&
           name == other.name &&
-          count == other.count;
+          count == other.count &&
+          title == other.title &&
+          country == other.country;
 }
 
 /// A channel by id and name: a live item without a guide, or a guide channel to map it to.
@@ -521,7 +646,7 @@ class ChannelRef {
           name == other.name;
 }
 
-/// A movie's collection (TMDB): its name and its other films that the catalogue has, oldest first.
+/// A movie's collection (TMDB): its name and its films that the catalogue has, oldest first, this one included.
 class CollectionInfo {
   final String name;
   final List<ItemInfo> items;
@@ -538,6 +663,158 @@ class CollectionInfo {
           runtimeType == other.runtimeType &&
           name == other.name &&
           items == other.items;
+}
+
+/// A followed series' next episode as TMDB dates it: the series, the air date ("2026-12-14"), season and number.
+class ComingUp {
+  final ItemInfo item;
+  final String airDate;
+  final int season;
+  final int number;
+
+  const ComingUp({
+    required this.item,
+    required this.airDate,
+    required this.season,
+    required this.number,
+  });
+
+  @override
+  int get hashCode =>
+      item.hashCode ^ airDate.hashCode ^ season.hashCode ^ number.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ComingUp &&
+          runtimeType == other.runtimeType &&
+          item == other.item &&
+          airDate == other.airDate &&
+          season == other.season &&
+          number == other.number;
+}
+
+/// A country the provider's groups name, with its number of groups and whether the user switched it off.
+class CountryInfo {
+  final String code;
+  final int groups;
+  final bool hidden;
+
+  const CountryInfo({
+    required this.code,
+    required this.groups,
+    required this.hidden,
+  });
+
+  @override
+  int get hashCode => code.hashCode ^ groups.hashCode ^ hidden.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CountryInfo &&
+          runtimeType == other.runtimeType &&
+          code == other.code &&
+          groups == other.groups &&
+          hidden == other.hidden;
+}
+
+/// A title of TMDB's lists on Discover: TMDB's id, kind, title, year (0: unknown), poster, plot, rating, and the
+/// catalogue's item when it has it.
+class DiscoverTitle {
+  final BigInt id;
+  final bool series;
+  final String title;
+  final int year;
+  final String poster;
+  final String plot;
+  final double? rating;
+  final ItemInfo? item;
+
+  const DiscoverTitle({
+    required this.id,
+    required this.series,
+    required this.title,
+    required this.year,
+    required this.poster,
+    required this.plot,
+    this.rating,
+    this.item,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      series.hashCode ^
+      title.hashCode ^
+      year.hashCode ^
+      poster.hashCode ^
+      plot.hashCode ^
+      rating.hashCode ^
+      item.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DiscoverTitle &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          series == other.series &&
+          title == other.title &&
+          year == other.year &&
+          poster == other.poster &&
+          plot == other.plot &&
+          rating == other.rating &&
+          item == other.item;
+}
+
+/// One episode on a series' page: season and number (0 when the provider names none), where it was left and its
+/// length (seconds, 0 when not started or finished), and TMDB's name, plot and still (empty without).
+class EpisodeInfo {
+  final ItemInfo item;
+  final int season;
+  final int number;
+  final int position;
+  final int duration;
+  final String title;
+  final String plot;
+  final String still;
+
+  const EpisodeInfo({
+    required this.item,
+    required this.season,
+    required this.number,
+    required this.position,
+    required this.duration,
+    required this.title,
+    required this.plot,
+    required this.still,
+  });
+
+  @override
+  int get hashCode =>
+      item.hashCode ^
+      season.hashCode ^
+      number.hashCode ^
+      position.hashCode ^
+      duration.hashCode ^
+      title.hashCode ^
+      plot.hashCode ^
+      still.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EpisodeInfo &&
+          runtimeType == other.runtimeType &&
+          item == other.item &&
+          season == other.season &&
+          number == other.number &&
+          position == other.position &&
+          duration == other.duration &&
+          title == other.title &&
+          plot == other.plot &&
+          still == other.still;
 }
 
 /// A profile folded into another of the same account ([fold_duplicates]).
@@ -574,16 +851,24 @@ class GroupHit {
   final String name;
   final int count;
 
+  /// The name for showing (tracking::group_parts), as CategoryInfo's; empty means show `name`.
+  final String title;
+
   const GroupHit({
     required this.kind,
     required this.id,
     required this.name,
     required this.count,
+    this.title = r"",
   });
 
   @override
   int get hashCode =>
-      kind.hashCode ^ id.hashCode ^ name.hashCode ^ count.hashCode;
+      kind.hashCode ^
+      id.hashCode ^
+      name.hashCode ^
+      count.hashCode ^
+      title.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -593,7 +878,8 @@ class GroupHit {
           kind == other.kind &&
           id == other.id &&
           name == other.name &&
-          count == other.count;
+          count == other.count &&
+          title == other.title;
 }
 
 /// A group and whether the user hid it.
@@ -809,6 +1095,21 @@ class ItemInfo {
   /// The group's name; filled by search only.
   final String group;
 
+  /// The name taken apart for showing (tracking::name_parts): the clean title ("CH | Classic Krimi (2020) HEVC" is
+  /// "Classic Krimi"), the year (0: none), the country prefix ("CH", else "") and the quality tags ("HEVC 4K", by
+  /// spaces). Sorting, search and matching keep using `name`. Defaults so Dart callers (tests' fakes) may leave
+  /// them out; an empty `title` means show `name`.
+  final String title;
+  final int year;
+  final String country;
+  final String tags;
+
+  /// Added by the provider in the last 7 days (Xtream Codes movies and series): the tile's "New".
+  final bool fresh;
+
+  /// The provider's rating, 0–10 (0: none): the tile's star.
+  final double rating;
+
   const ItemInfo({
     required this.key,
     required this.kind,
@@ -818,6 +1119,12 @@ class ItemInfo {
     this.number,
     required this.archiveDays,
     required this.group,
+    this.title = r"",
+    this.year = 0,
+    this.country = r"",
+    this.tags = r"",
+    this.fresh = false,
+    this.rating = 0.0,
   });
 
   @override
@@ -829,7 +1136,13 @@ class ItemInfo {
       logo.hashCode ^
       number.hashCode ^
       archiveDays.hashCode ^
-      group.hashCode;
+      group.hashCode ^
+      title.hashCode ^
+      year.hashCode ^
+      country.hashCode ^
+      tags.hashCode ^
+      fresh.hashCode ^
+      rating.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -843,7 +1156,13 @@ class ItemInfo {
           logo == other.logo &&
           number == other.number &&
           archiveDays == other.archiveDays &&
-          group == other.group;
+          group == other.group &&
+          title == other.title &&
+          year == other.year &&
+          country == other.country &&
+          tags == other.tags &&
+          fresh == other.fresh &&
+          rating == other.rating;
 }
 
 enum ItemKind { live, movie, episode, series }
@@ -1027,6 +1346,9 @@ class ProgrammeInfo {
   /// The guide's picture URL (`<icon src>`), empty when it has none.
   final String icon;
 
+  /// Film or sport by its category (epg::genre_of; the guide's colours and filter), None for anything else.
+  final ProgrammeGenre? genre;
+
   const ProgrammeInfo({
     required this.id,
     required this.channel,
@@ -1038,6 +1360,7 @@ class ProgrammeInfo {
     required this.category,
     required this.episode,
     required this.icon,
+    this.genre,
   });
 
   @override
@@ -1051,7 +1374,8 @@ class ProgrammeInfo {
       desc.hashCode ^
       category.hashCode ^
       episode.hashCode ^
-      icon.hashCode;
+      icon.hashCode ^
+      genre.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1067,7 +1391,8 @@ class ProgrammeInfo {
           desc == other.desc &&
           category == other.category &&
           episode == other.episode &&
-          icon == other.icon;
+          icon == other.icon &&
+          genre == other.genre;
 }
 
 /// Which programmes a search lists (core `epg::When`): running, still to come, or ended.
@@ -1183,6 +1508,28 @@ class ResumeItem {
           duration == other.duration;
 }
 
+/// A rule's programme that still needs its reminder or recording, with the channel (None: gone from the
+/// catalogue).
+class RuleDue {
+  final SeriesRuleInfo rule;
+  final ItemInfo? channel;
+  final ProgrammeInfo programme;
+
+  const RuleDue({required this.rule, this.channel, required this.programme});
+
+  @override
+  int get hashCode => rule.hashCode ^ channel.hashCode ^ programme.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RuleDue &&
+          runtimeType == other.runtimeType &&
+          rule == other.rule &&
+          channel == other.channel &&
+          programme == other.programme;
+}
+
 /// One page of search results. `seq` echoes the caller's sequence number, so the UI drops answers to keystrokes
 /// that are no longer current (the list never flickers back).
 class SearchPage {
@@ -1217,33 +1564,48 @@ class SearchPage {
           groups == other.groups;
 }
 
-/// What a Simkl import took; `token` is set when it had to be refreshed (store it).
-class SimklImport {
-  final int watched;
-  final int positions;
-  final int waiting;
-  final String? token;
+/// A series rule: every programme titled `title` on the channel gets a reminder, or with `record` a recording.
+class SeriesRuleInfo {
+  final String itemKey;
+  final String title;
+  final bool record;
 
-  const SimklImport({
-    required this.watched,
-    required this.positions,
-    required this.waiting,
-    this.token,
+  const SeriesRuleInfo({
+    required this.itemKey,
+    required this.title,
+    required this.record,
   });
 
   @override
-  int get hashCode =>
-      watched.hashCode ^ positions.hashCode ^ waiting.hashCode ^ token.hashCode;
+  int get hashCode => itemKey.hashCode ^ title.hashCode ^ record.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is SimklImport &&
+      other is SeriesRuleInfo &&
           runtimeType == other.runtimeType &&
-          watched == other.watched &&
-          positions == other.positions &&
-          waiting == other.waiting &&
-          token == other.token;
+          itemKey == other.itemKey &&
+          title == other.title &&
+          record == other.record;
+}
+
+/// A series rule with its channel (None: gone from the catalogue), for the list.
+class SeriesRuleRow {
+  final SeriesRuleInfo rule;
+  final ItemInfo? channel;
+
+  const SeriesRuleRow({required this.rule, this.channel});
+
+  @override
+  int get hashCode => rule.hashCode ^ channel.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SeriesRuleRow &&
+          runtimeType == other.runtimeType &&
+          rule == other.rule &&
+          channel == other.channel;
 }
 
 enum SourceKind {
@@ -1290,16 +1652,115 @@ class SyncSummary {
           activeConnections == other.activeConnections;
 }
 
+/// One of TMDB's genres (Discover's chips).
+class TmdbGenre {
+  final int id;
+  final String name;
+
+  const TmdbGenre({required this.id, required this.name});
+
+  @override
+  int get hashCode => id.hashCode ^ name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TmdbGenre &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name;
+}
+
+/// What a Simkl or Trakt import took; `token` is set when it had to be refreshed (store it).
+class WatchImport {
+  final int watched;
+  final int positions;
+  final int waiting;
+  final String? token;
+
+  const WatchImport({
+    required this.watched,
+    required this.positions,
+    required this.waiting,
+    this.token,
+  });
+
+  @override
+  int get hashCode =>
+      watched.hashCode ^ positions.hashCode ^ waiting.hashCode ^ token.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WatchImport &&
+          runtimeType == other.runtimeType &&
+          watched == other.watched &&
+          positions == other.positions &&
+          waiting == other.waiting &&
+          token == other.token;
+}
+
+/// Where to watch a title (JustWatch's data through TMDB): TMDB's watch page and the services.
+class WatchInfo {
+  final String link;
+  final List<WatchService> services;
+
+  const WatchInfo({required this.link, required this.services});
+
+  @override
+  int get hashCode => link.hashCode ^ services.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WatchInfo &&
+          runtimeType == other.runtimeType &&
+          link == other.link &&
+          services == other.services;
+}
+
+/// A streaming service: its name, logo URL and `kind` ("stream", "rent" or "buy").
+class WatchService {
+  final String name;
+  final String logo;
+  final String kind;
+
+  const WatchService({
+    required this.name,
+    required this.logo,
+    required this.kind,
+  });
+
+  @override
+  int get hashCode => name.hashCode ^ logo.hashCode ^ kind.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WatchService &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          logo == other.logo &&
+          kind == other.kind;
+}
+
 /// "Your week" (Settings → Playback): seconds watched on each of the last 7 local days, oldest first, and the
 /// channels watched most in them.
 class WatchWeek {
   final Int64List days;
   final List<WatchedChannel> channels;
 
-  const WatchWeek({required this.days, required this.channels});
+  /// Movies, and series with their episodes summed.
+  final List<WatchedChannel> titles;
+
+  const WatchWeek({
+    required this.days,
+    required this.channels,
+    required this.titles,
+  });
 
   @override
-  int get hashCode => days.hashCode ^ channels.hashCode;
+  int get hashCode => days.hashCode ^ channels.hashCode ^ titles.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1307,7 +1768,8 @@ class WatchWeek {
       other is WatchWeek &&
           runtimeType == other.runtimeType &&
           days == other.days &&
-          channels == other.channels;
+          channels == other.channels &&
+          titles == other.titles;
 }
 
 class WatchedChannel {

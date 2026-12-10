@@ -11,6 +11,7 @@ import 'api/diag.dart';
 import 'api/hls.dart';
 import 'api/library.dart';
 import 'api/logos.dart';
+import 'api/mediathek.dart';
 import 'api/pairing.dart';
 import 'api/playback.dart';
 import 'api/premiumize.dart';
@@ -185,6 +186,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AppliedProfileInfo dco_decode_applied_profile_info(dynamic raw);
 
   @protected
+  BecauseRow dco_decode_because_row(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
 
   @protected
@@ -192,6 +196,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AppliedProfileInfo dco_decode_box_autoadd_applied_profile_info(dynamic raw);
+
+  @protected
+  BecauseRow dco_decode_box_autoadd_because_row(dynamic raw);
 
   @protected
   BufferPreset dco_decode_box_autoadd_buffer_preset(dynamic raw);
@@ -239,7 +246,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ReminderInfo dco_decode_box_autoadd_reminder_info(dynamic raw);
 
   @protected
-  SimklImport dco_decode_box_autoadd_simkl_import(dynamic raw);
+  SeriesRuleInfo dco_decode_box_autoadd_series_rule_info(dynamic raw);
 
   @protected
   SubsLogin dco_decode_box_autoadd_subs_login(dynamic raw);
@@ -260,6 +267,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   UpdateInfo dco_decode_box_autoadd_update_info(dynamic raw);
 
   @protected
+  WatchImport dco_decode_box_autoadd_watch_import(dynamic raw);
+
+  @protected
+  WatchInfo dco_decode_box_autoadd_watch_info(dynamic raw);
+
+  @protected
   BufferChoice dco_decode_buffer_choice(dynamic raw);
 
   @protected
@@ -278,10 +291,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CollectionInfo dco_decode_collection_info(dynamic raw);
 
   @protected
+  ComingUp dco_decode_coming_up(dynamic raw);
+
+  @protected
   CommandKind dco_decode_command_kind(dynamic raw);
 
   @protected
+  CountryInfo dco_decode_country_info(dynamic raw);
+
+  @protected
   DeviceInfo dco_decode_device_info(dynamic raw);
+
+  @protected
+  DiscoverTitle dco_decode_discover_title(dynamic raw);
+
+  @protected
+  EpisodeInfo dco_decode_episode_info(dynamic raw);
 
   @protected
   double dco_decode_f_64(dynamic raw);
@@ -341,6 +366,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ChannelRef> dco_decode_list_channel_ref(dynamic raw);
 
   @protected
+  List<ComingUp> dco_decode_list_coming_up(dynamic raw);
+
+  @protected
+  List<CountryInfo> dco_decode_list_country_info(dynamic raw);
+
+  @protected
+  List<DiscoverTitle> dco_decode_list_discover_title(dynamic raw);
+
+  @protected
+  List<EpisodeInfo> dco_decode_list_episode_info(dynamic raw);
+
+  @protected
   List<FoldedProfile> dco_decode_list_folded_profile(dynamic raw);
 
   @protected
@@ -372,6 +409,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<MappedChannel> dco_decode_list_mapped_channel(dynamic raw);
+
+  @protected
+  List<MediathekFilm> dco_decode_list_mediathek_film(dynamic raw);
 
   @protected
   List<MpvOption> dco_decode_list_mpv_option(dynamic raw);
@@ -430,7 +470,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ResumeItem> dco_decode_list_resume_item(dynamic raw);
 
   @protected
+  List<RuleDue> dco_decode_list_rule_due(dynamic raw);
+
+  @protected
+  List<SeriesRuleRow> dco_decode_list_series_rule_row(dynamic raw);
+
+  @protected
   List<SubtitleInfo> dco_decode_list_subtitle_info(dynamic raw);
+
+  @protected
+  List<TmdbGenre> dco_decode_list_tmdb_genre(dynamic raw);
+
+  @protected
+  List<WatchService> dco_decode_list_watch_service(dynamic raw);
 
   @protected
   List<WatchdogCommand> dco_decode_list_watchdog_command(dynamic raw);
@@ -449,6 +501,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MappedChannel dco_decode_mapped_channel(dynamic raw);
+
+  @protected
+  MediathekFilm dco_decode_mediathek_film(dynamic raw);
 
   @protected
   MpvOption dco_decode_mpv_option(dynamic raw);
@@ -472,6 +527,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AppliedProfileInfo? dco_decode_opt_box_autoadd_applied_profile_info(
     dynamic raw,
   );
+
+  @protected
+  BecauseRow? dco_decode_opt_box_autoadd_because_row(dynamic raw);
 
   @protected
   BufferPreset? dco_decode_opt_box_autoadd_buffer_preset(dynamic raw);
@@ -503,9 +561,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProgrammeInfo? dco_decode_opt_box_autoadd_programme_info(dynamic raw);
 
   @protected
-  SimklImport? dco_decode_opt_box_autoadd_simkl_import(dynamic raw);
-
-  @protected
   SubsLogin? dco_decode_opt_box_autoadd_subs_login(dynamic raw);
 
   @protected
@@ -522,6 +577,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UpdateInfo? dco_decode_opt_box_autoadd_update_info(dynamic raw);
+
+  @protected
+  WatchImport? dco_decode_opt_box_autoadd_watch_import(dynamic raw);
+
+  @protected
+  WatchInfo? dco_decode_opt_box_autoadd_watch_info(dynamic raw);
 
   @protected
   List<String>? dco_decode_opt_list_String(dynamic raw);
@@ -593,10 +654,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ResumeItem dco_decode_resume_item(dynamic raw);
 
   @protected
+  RuleDue dco_decode_rule_due(dynamic raw);
+
+  @protected
   SearchPage dco_decode_search_page(dynamic raw);
 
   @protected
-  SimklImport dco_decode_simkl_import(dynamic raw);
+  SeriesRuleInfo dco_decode_series_rule_info(dynamic raw);
+
+  @protected
+  SeriesRuleRow dco_decode_series_rule_row(dynamic raw);
 
   @protected
   SourceKind dco_decode_source_kind(dynamic raw);
@@ -609,6 +676,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SyncSummary dco_decode_sync_summary(dynamic raw);
+
+  @protected
+  TmdbGenre dco_decode_tmdb_genre(dynamic raw);
 
   @protected
   TrackDeviceCode dco_decode_track_device_code(dynamic raw);
@@ -639,6 +709,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt dco_decode_usize(dynamic raw);
+
+  @protected
+  WatchImport dco_decode_watch_import(dynamic raw);
+
+  @protected
+  WatchInfo dco_decode_watch_info(dynamic raw);
+
+  @protected
+  WatchService dco_decode_watch_service(dynamic raw);
 
   @protected
   WatchWeek dco_decode_watch_week(dynamic raw);
@@ -787,6 +866,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BecauseRow sse_decode_because_row(SseDeserializer deserializer);
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
@@ -796,6 +878,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AppliedProfileInfo sse_decode_box_autoadd_applied_profile_info(
     SseDeserializer deserializer,
   );
+
+  @protected
+  BecauseRow sse_decode_box_autoadd_because_row(SseDeserializer deserializer);
 
   @protected
   BufferPreset sse_decode_box_autoadd_buffer_preset(
@@ -857,7 +942,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  SimklImport sse_decode_box_autoadd_simkl_import(SseDeserializer deserializer);
+  SeriesRuleInfo sse_decode_box_autoadd_series_rule_info(
+    SseDeserializer deserializer,
+  );
 
   @protected
   SubsLogin sse_decode_box_autoadd_subs_login(SseDeserializer deserializer);
@@ -878,6 +965,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   UpdateInfo sse_decode_box_autoadd_update_info(SseDeserializer deserializer);
 
   @protected
+  WatchImport sse_decode_box_autoadd_watch_import(SseDeserializer deserializer);
+
+  @protected
+  WatchInfo sse_decode_box_autoadd_watch_info(SseDeserializer deserializer);
+
+  @protected
   BufferChoice sse_decode_buffer_choice(SseDeserializer deserializer);
 
   @protected
@@ -896,10 +989,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CollectionInfo sse_decode_collection_info(SseDeserializer deserializer);
 
   @protected
+  ComingUp sse_decode_coming_up(SseDeserializer deserializer);
+
+  @protected
   CommandKind sse_decode_command_kind(SseDeserializer deserializer);
 
   @protected
+  CountryInfo sse_decode_country_info(SseDeserializer deserializer);
+
+  @protected
   DeviceInfo sse_decode_device_info(SseDeserializer deserializer);
+
+  @protected
+  DiscoverTitle sse_decode_discover_title(SseDeserializer deserializer);
+
+  @protected
+  EpisodeInfo sse_decode_episode_info(SseDeserializer deserializer);
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
@@ -963,6 +1068,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ChannelRef> sse_decode_list_channel_ref(SseDeserializer deserializer);
 
   @protected
+  List<ComingUp> sse_decode_list_coming_up(SseDeserializer deserializer);
+
+  @protected
+  List<CountryInfo> sse_decode_list_country_info(SseDeserializer deserializer);
+
+  @protected
+  List<DiscoverTitle> sse_decode_list_discover_title(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<EpisodeInfo> sse_decode_list_episode_info(SseDeserializer deserializer);
+
+  @protected
   List<FoldedProfile> sse_decode_list_folded_profile(
     SseDeserializer deserializer,
   );
@@ -1000,6 +1119,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<MappedChannel> sse_decode_list_mapped_channel(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<MediathekFilm> sse_decode_list_mediathek_film(
     SseDeserializer deserializer,
   );
 
@@ -1072,7 +1196,23 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ResumeItem> sse_decode_list_resume_item(SseDeserializer deserializer);
 
   @protected
+  List<RuleDue> sse_decode_list_rule_due(SseDeserializer deserializer);
+
+  @protected
+  List<SeriesRuleRow> sse_decode_list_series_rule_row(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SubtitleInfo> sse_decode_list_subtitle_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<TmdbGenre> sse_decode_list_tmdb_genre(SseDeserializer deserializer);
+
+  @protected
+  List<WatchService> sse_decode_list_watch_service(
     SseDeserializer deserializer,
   );
 
@@ -1101,6 +1241,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MappedChannel sse_decode_mapped_channel(SseDeserializer deserializer);
 
   @protected
+  MediathekFilm sse_decode_mediathek_film(SseDeserializer deserializer);
+
+  @protected
   MpvOption sse_decode_mpv_option(SseDeserializer deserializer);
 
   @protected
@@ -1124,6 +1267,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AppliedProfileInfo? sse_decode_opt_box_autoadd_applied_profile_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BecauseRow? sse_decode_opt_box_autoadd_because_row(
     SseDeserializer deserializer,
   );
 
@@ -1167,11 +1315,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  SimklImport? sse_decode_opt_box_autoadd_simkl_import(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   SubsLogin? sse_decode_opt_box_autoadd_subs_login(
     SseDeserializer deserializer,
   );
@@ -1192,6 +1335,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UpdateInfo? sse_decode_opt_box_autoadd_update_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  WatchImport? sse_decode_opt_box_autoadd_watch_import(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  WatchInfo? sse_decode_opt_box_autoadd_watch_info(
     SseDeserializer deserializer,
   );
 
@@ -1273,10 +1426,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ResumeItem sse_decode_resume_item(SseDeserializer deserializer);
 
   @protected
+  RuleDue sse_decode_rule_due(SseDeserializer deserializer);
+
+  @protected
   SearchPage sse_decode_search_page(SseDeserializer deserializer);
 
   @protected
-  SimklImport sse_decode_simkl_import(SseDeserializer deserializer);
+  SeriesRuleInfo sse_decode_series_rule_info(SseDeserializer deserializer);
+
+  @protected
+  SeriesRuleRow sse_decode_series_rule_row(SseDeserializer deserializer);
 
   @protected
   SourceKind sse_decode_source_kind(SseDeserializer deserializer);
@@ -1289,6 +1448,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SyncSummary sse_decode_sync_summary(SseDeserializer deserializer);
+
+  @protected
+  TmdbGenre sse_decode_tmdb_genre(SseDeserializer deserializer);
 
   @protected
   TrackDeviceCode sse_decode_track_device_code(SseDeserializer deserializer);
@@ -1319,6 +1481,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt sse_decode_usize(SseDeserializer deserializer);
+
+  @protected
+  WatchImport sse_decode_watch_import(SseDeserializer deserializer);
+
+  @protected
+  WatchInfo sse_decode_watch_info(SseDeserializer deserializer);
+
+  @protected
+  WatchService sse_decode_watch_service(SseDeserializer deserializer);
 
   @protected
   WatchWeek sse_decode_watch_week(SseDeserializer deserializer);
@@ -1489,6 +1660,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_because_row(BecauseRow self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
@@ -1500,6 +1674,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_applied_profile_info(
     AppliedProfileInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_because_row(
+    BecauseRow self,
     SseSerializer serializer,
   );
 
@@ -1591,8 +1771,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_simkl_import(
-    SimklImport self,
+  void sse_encode_box_autoadd_series_rule_info(
+    SeriesRuleInfo self,
     SseSerializer serializer,
   );
 
@@ -1624,6 +1804,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_watch_import(
+    WatchImport self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_watch_info(
+    WatchInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_buffer_choice(BufferChoice self, SseSerializer serializer);
 
   @protected
@@ -1648,10 +1840,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_coming_up(ComingUp self, SseSerializer serializer);
+
+  @protected
   void sse_encode_command_kind(CommandKind self, SseSerializer serializer);
 
   @protected
+  void sse_encode_country_info(CountryInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_device_info(DeviceInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_discover_title(DiscoverTitle self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_episode_info(EpisodeInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
@@ -1726,6 +1930,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_coming_up(List<ComingUp> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_country_info(
+    List<CountryInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_discover_title(
+    List<DiscoverTitle> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_episode_info(
+    List<EpisodeInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_folded_profile(
     List<FoldedProfile> self,
     SseSerializer serializer,
@@ -1776,6 +2001,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_mapped_channel(
     List<MappedChannel> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_mediathek_film(
+    List<MediathekFilm> self,
     SseSerializer serializer,
   );
 
@@ -1876,8 +2107,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_rule_due(List<RuleDue> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_series_rule_row(
+    List<SeriesRuleRow> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_subtitle_info(
     List<SubtitleInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_tmdb_genre(
+    List<TmdbGenre> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_watch_service(
+    List<WatchService> self,
     SseSerializer serializer,
   );
 
@@ -1912,6 +2164,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_mapped_channel(MappedChannel self, SseSerializer serializer);
 
   @protected
+  void sse_encode_mediathek_film(MediathekFilm self, SseSerializer serializer);
+
+  @protected
   void sse_encode_mpv_option(MpvOption self, SseSerializer serializer);
 
   @protected
@@ -1938,6 +2193,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_applied_profile_info(
     AppliedProfileInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_because_row(
+    BecauseRow? self,
     SseSerializer serializer,
   );
 
@@ -1993,12 +2254,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_simkl_import(
-    SimklImport? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_subs_login(
     SubsLogin? self,
     SseSerializer serializer,
@@ -2022,6 +2277,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_update_info(
     UpdateInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_watch_import(
+    WatchImport? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_watch_info(
+    WatchInfo? self,
     SseSerializer serializer,
   );
 
@@ -2110,10 +2377,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_resume_item(ResumeItem self, SseSerializer serializer);
 
   @protected
+  void sse_encode_rule_due(RuleDue self, SseSerializer serializer);
+
+  @protected
   void sse_encode_search_page(SearchPage self, SseSerializer serializer);
 
   @protected
-  void sse_encode_simkl_import(SimklImport self, SseSerializer serializer);
+  void sse_encode_series_rule_info(
+    SeriesRuleInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_series_rule_row(SeriesRuleRow self, SseSerializer serializer);
 
   @protected
   void sse_encode_source_kind(SourceKind self, SseSerializer serializer);
@@ -2126,6 +2402,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_sync_summary(SyncSummary self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tmdb_genre(TmdbGenre self, SseSerializer serializer);
 
   @protected
   void sse_encode_track_device_code(
@@ -2159,6 +2438,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_watch_import(WatchImport self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_watch_info(WatchInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_watch_service(WatchService self, SseSerializer serializer);
 
   @protected
   void sse_encode_watch_week(WatchWeek self, SseSerializer serializer);

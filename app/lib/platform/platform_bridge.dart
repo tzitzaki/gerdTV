@@ -207,6 +207,13 @@ class PlatformBridge {
     required List<Map<String, String>> items,
   }) => _phone<void>('setQuickActions', {'profile': profile, 'items': items});
 
+  /// Android phones and tablets: the home-screen widget's rows (HomeWidget.kt), each playing one item of [profile]
+  /// ({key, title, subtitle, programmes: [{title, start, stop}]}: a channel shows the one running when it draws).
+  static Future<void> setHomeWidget({
+    required String profile,
+    required List<Map<String, Object?>> rows,
+  }) => _android<void>('setHomeWidget', {'profile': profile, 'rows': rows});
+
   /// Android and iOS only (nothing elsewhere, and in tests).
   static Future<T?> _phone<T>(String method, [Object? args]) async {
     if (kIsWeb ||

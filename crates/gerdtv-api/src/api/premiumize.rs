@@ -54,10 +54,18 @@ pub async fn pm_check(token: String) -> Result<(), String> {
 
 /// A folder's content (`id` None: the root).
 pub async fn pm_folder(token: String, id: Option<String>) -> Result<Vec<PmEntry>, String> {
-    Ok(core::Premiumize::new(core::BASE, &token)
-        .folder(id.as_deref())
-        .await
-        .map_err(err)?
+    let pm = core::Premiumize::new(core::BASE, &token);
+    Ok(pm_entries(pm.folder(id.as_deref()).await.map_err(err)?))
+}
+
+/// Files and folders anywhere in the cloud whose name matches `q` (the search everywhere page).
+pub async fn pm_search(token: String, q: String) -> Result<Vec<PmEntry>, String> {
+    let pm = core::Premiumize::new(core::BASE, &token);
+    Ok(pm_entries(pm.search(&q).await.map_err(err)?))
+}
+
+fn pm_entries(entries: Vec<core::Entry>) -> Vec<PmEntry> {
+    entries
         .into_iter()
         .map(|e| PmEntry {
             playable: core::playable(&e),
@@ -67,7 +75,7 @@ pub async fn pm_folder(token: String, id: Option<String>) -> Result<Vec<PmEntry>
             size: e.size,
             link: e.link,
         })
-        .collect())
+        .collect()
 }
 
 pub async fn pm_transfers(token: String) -> Result<Vec<PmTransfer>, String> {

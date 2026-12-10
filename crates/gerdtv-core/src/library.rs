@@ -729,6 +729,16 @@ impl Library {
         if self.profile.source != SourceKind::None {
             crate::free::write(&mut self.conn.lock(), None)?;
         }
+        // Groups that are new since the last sync, of a country the user switched off, stay out too.
+        self.hide_countries()?;
+        // The followed series' episodes again (Xtream Codes fetches them per series): "New episodes" sees what came.
+        if self.xc.is_some() {
+            for series in self.followed_series(20)? {
+                if let Err(e) = self.episodes(&series).await {
+                    tracing::warn!("new episodes of {series}: {e}");
+                }
+            }
+        }
         epg::rebuild_matches(&mut self.conn.lock(), now())?;
         Ok(r)
     }
@@ -862,13 +872,106 @@ impl Library {
         )?)
     }
 
+    /// The countries the provider's groups name ("VOD AT | Drama": AT, tracking::group_parts) across TV, Movies and
+    /// Series, A–Z, with their number of groups and whether the user switched them off (Settings → Content countries).
+    /// Groups without a country are always shown, so they aren't listed.
+    pub fn countries(&self) -> Result<Vec<(String, usize, bool)>> {
+        let off = self.hidden_countries()?;
+        let mut all: BTreeMap<String, usize> = BTreeMap::new();
+        for (_, _, country) in self.country_groups()? {
+            *all.entry(country).or_default() += 1;
+        }
+        Ok(all
+            .into_iter()
+            .map(|(c, n)| {
+                let hidden = off.contains(&c);
+                (c, n, hidden)
+            })
+            .collect())
+    }
+
+    /// Switches a country's groups off (hidden like Settings → Hidden groups, so lists, rows, search, Home and the
+    /// guide leave them out, and the next syncs hide its new groups too) or on again (every group of it shown, also one
+    /// hidden by hand before). Kept as the profile setting [SETTING_HIDDEN_COUNTRIES].
+    pub fn set_country_hidden(&self, country: &str, hidden: bool) -> Result<()> {
+        let mut off = self.hidden_countries()?;
+        off.retain(|c| c != country);
+        if hidden {
+            off.push(country.to_string());
+        }
+        self.set_setting(SETTING_HIDDEN_COUNTRIES, &off.join(","))?;
+        for (kind, id, c) in self.country_groups()? {
+            if c == country {
+                self.set_group_hidden(kind, &id, hidden)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The countries switched off, as stored ("AT,UK"; none when never set).
+    fn hidden_countries(&self) -> Result<Vec<String>> {
+        Ok(self
+            .setting(SETTING_HIDDEN_COUNTRIES)?
+            .unwrap_or_default()
+            .split(',')
+            .filter(|c| !c.is_empty())
+            .map(str::to_string)
+            .collect())
+    }
+
+    /// Hides the groups of a switched-off country that came new (after a sync). A group already hidden, or shown again
+    /// by hand (here or on a synced device: its removal is recorded), is left alone, so the user's choice and its time
+    /// stay as they are.
+    fn hide_countries(&self) -> Result<()> {
+        let off = self.hidden_countries()?;
+        if off.is_empty() {
+            return Ok(());
+        }
+        for (kind, id, c) in self.country_groups()? {
+            let known: bool = self.conn.lock().query_row(
+                "SELECT EXISTS (SELECT 1 FROM hidden_groups WHERE kind = ?1 AND category = ?2)
+                     OR EXISTS (SELECT 1 FROM removed WHERE tbl = 'hidden_groups' AND k1 = CAST(?1 AS TEXT) AND k2 = ?2)",
+                params![kind as i64, id],
+                |r| r.get(0),
+            )?;
+            if off.contains(&c) && !known {
+                self.set_group_hidden(kind, &id, true)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Every provider group of TV, Movies and Series that names a country: (kind, id, country). Categories are few
+    /// (hundreds), so the names are taken apart in Rust.
+    fn country_groups(&self) -> Result<Vec<(Kind, String, String)>> {
+        let conn = self.conn.lock();
+        let mut st =
+            conn.prepare_cached("SELECT kind, id, name FROM categories WHERE kind != ?1")?;
+        let rows = st.query_map([Kind::Episode as i64], |r| {
+            Ok((
+                Kind::from_i64(r.get(0)?),
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (kind, id, name) = row?;
+            let (_, country) = crate::tracking::group_parts(&name);
+            if !country.is_empty() {
+                out.push((kind, id, country));
+            }
+        }
+        Ok(out)
+    }
+
     /// One item by its key (a reminder names its channel by key); None when it is gone from the catalogue.
     pub fn item(&self, key: &str) -> Result<Option<Hit>> {
         Ok(self
             .conn
             .lock()
             .query_row(
-                "SELECT key, kind, name, category, logo, number, archive_days FROM items WHERE key = ?1",
+                "SELECT key, kind, name, category, logo, number, archive_days, added, rating FROM items WHERE key = ?1",
                 [key],
                 db::hit,
             )
@@ -876,6 +979,49 @@ impl Library {
     }
 
     /// One page of a category's items in `sort` order (provider order by default).
+    /// The genres of a section: a clean group name ("VOD AT | Drama" and "VOD DE | Drama": Drama) that at least two
+    /// of its shown groups share, as one group across them (id [GENRE] + the name; [Library::items] lists it), in
+    /// the order the provider first names them. Providers sort films by country and genre this way; a group of its own
+    /// ("Netflix") stays a group.
+    pub fn genres(&self, kind: Kind) -> Result<Vec<Category>> {
+        let mut out: Vec<(Category, usize)> = Vec::new();
+        for (c, hidden) in self.all_categories(kind, Sort::Provider)? {
+            if hidden {
+                continue;
+            }
+            let (title, _) = crate::tracking::group_parts(&c.name);
+            match out.iter_mut().find(|(g, _)| g.name == title) {
+                Some((g, n)) => {
+                    g.count += c.count;
+                    *n += 1;
+                }
+                None => out.push((
+                    Category {
+                        id: format!("{GENRE}{title}"),
+                        name: title,
+                        count: c.count,
+                    },
+                    1,
+                )),
+            }
+        }
+        Ok(out
+            .into_iter()
+            .filter(|(_, n)| *n > 1)
+            .map(|(g, _)| g)
+            .collect())
+    }
+
+    /// The shown provider groups of `kind` a genre ([Library::genres]) spans.
+    fn genre_groups(&self, kind: Kind, genre: &str) -> Result<Vec<String>> {
+        Ok(self
+            .all_categories(kind, Sort::Provider)?
+            .into_iter()
+            .filter(|(c, hidden)| !hidden && crate::tracking::group_parts(&c.name).0 == genre)
+            .map(|(c, _)| c.id)
+            .collect())
+    }
+
     pub fn items(
         &self,
         kind: Kind,
@@ -884,12 +1030,26 @@ impl Library {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Hit>> {
+        if let Some(genre) = category.strip_prefix(GENRE) {
+            let ids = serde_json::json!(self.genre_groups(kind, genre)?).to_string();
+            let conn = self.conn.lock();
+            let mut stmt = conn.prepare_cached(&format!(
+                "SELECT key, kind, name, category, logo, number, archive_days, added, rating FROM items
+                 WHERE kind = ?1 AND category IN (SELECT value FROM json_each(?2)) ORDER BY {} LIMIT ?3 OFFSET ?4",
+                sort.items_sql("")
+            ))?;
+            let rows = stmt.query_map(
+                params![kind as i64, ids, limit as i64, offset as i64],
+                db::hit,
+            )?;
+            return Ok(rows.collect::<rusqlite::Result<_>>()?);
+        }
         let conn = self.conn.lock();
         if category.starts_with(groups::CUSTOM) {
             return Ok(groups::items(&conn, category, sort, limit, offset)?);
         }
         let mut stmt = conn.prepare_cached(&format!(
-            "SELECT key, kind, name, category, logo, number, archive_days FROM items
+            "SELECT key, kind, name, category, logo, number, archive_days, added, rating FROM items
              WHERE kind = ?1 AND category = ?2 ORDER BY {} LIMIT ?3 OFFSET ?4",
             sort.items_sql("")
         ))?;
@@ -938,30 +1098,36 @@ impl Library {
         Ok(db::listed(&self.conn.lock(), list, kinds, sort)?)
     }
 
-    /// Simkl's watched marks and paused positions since the last import (watch_import.rs), at most every 30 minutes
-    /// (Simkl's polling rule for apps; `force` for the user's button). None: not due, or nothing changed there.
-    pub async fn simkl_import(
+    /// The service's (Simkl's or Trakt's) watched marks and paused positions since the last import (watch_import.rs),
+    /// at most every 30 minutes (Simkl's polling rule for apps, kept for Trakt too; `force` for the user's button).
+    /// None: not due, or nothing changed there. Each service keeps its own times (`<service>_since`, `_checked`).
+    pub async fn watch_import(
         &self,
         c: &crate::tracking::Client,
         t: &crate::tracking::Token,
         force: bool,
     ) -> Result<Option<crate::watch_import::Imported>> {
+        let id = match c.service {
+            crate::tracking::Service::Simkl => "simkl",
+            crate::tracking::Service::Trakt => "trakt",
+        };
+        let (since_key, checked_key) = (format!("{id}_since"), format!("{id}_checked"));
         let last: i64 = self
-            .setting(SETTING_SIMKL_CHECKED)?
+            .setting(&checked_key)?
             .and_then(|s| s.parse().ok())
             .unwrap_or(0);
         if !force && now() - last < 1800 {
             return Ok(None);
         }
-        let since = self.setting(SETTING_SIMKL_SINCE)?.unwrap_or_default();
-        let changes = crate::tracking::simkl_changes(c, t, &since).await?;
-        self.set_setting(SETTING_SIMKL_CHECKED, &now().to_string())?;
+        let since = self.setting(&since_key)?.unwrap_or_default();
+        let changes = crate::tracking::changes(c, t, &since).await?;
+        self.set_setting(&checked_key, &now().to_string())?;
         let Some(changes) = changes else {
             return Ok(None);
         };
         let n = crate::watch_import::apply(&mut self.conn.lock(), &changes)?;
         // Saved only after everything applied: a failure fetches the same slice again next time (Simkl's advice).
-        self.set_setting(SETTING_SIMKL_SINCE, &changes.all)?;
+        self.set_setting(&since_key, &changes.all)?;
         Ok(Some(n))
     }
 
@@ -1085,9 +1251,25 @@ impl Library {
         if let Some(r) = rec {
             r.stop().await;
         }
-        self.conn
-            .lock()
-            .execute("DELETE FROM recordings WHERE id = ?1", [id])?;
+        // Its removal is kept (item, start), so a series rule doesn't plan the same programme again (series_rule_due);
+        // other devices skip this table's removals (recordings stay per device).
+        let conn = self.conn.lock();
+        let row: Option<(String, i64)> = conn
+            .query_row(
+                "SELECT item_key, start FROM recordings WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((key, start)) = row {
+            db::remove_user_row(
+                &conn,
+                "DELETE FROM recordings WHERE item_key = ?1 AND start = CAST(?2 AS INTEGER)",
+                "recordings",
+                &key,
+                Some(&start.to_string()),
+            )?;
+        }
         Ok(())
     }
 
@@ -1190,6 +1372,11 @@ impl Library {
         Ok(db::add_watch_time(&self.conn.lock(), day, key, secs)?)
     }
 
+    /// Your week's "Remove from history" (db::forget_watched).
+    pub fn forget_watched(&self, key: &str) -> Result<()> {
+        Ok(db::forget_watched(&self.conn.lock(), key)?)
+    }
+
     /// "Your week" (db::watch_week).
     pub fn watch_week(&self, today: i64, top: usize) -> Result<db::Week> {
         Ok(db::watch_week(&self.conn.lock(), today, top)?)
@@ -1219,22 +1406,71 @@ impl Library {
         }
         let conn = self.conn.lock();
         let mut stmt = conn.prepare_cached(
-            "SELECT key, kind, name, category, logo, number, archive_days FROM items
+            "SELECT key, kind, name, category, logo, number, archive_days, added, rating FROM items
              WHERE kind = 2 AND category = ?1 ORDER BY season, episode, position",
         )?;
-        let rows = stmt.query_map([series_key], |r| {
-            Ok(Hit {
-                key: r.get(0)?,
-                kind: Kind::from_i64(r.get(1)?),
-                name: r.get(2)?,
-                category: r.get(3)?,
-                logo: r.get(4)?,
-                number: r.get(5)?,
-                archive_days: r.get(6)?,
-                group: String::new(),
-            })
-        })?;
+        let rows = stmt.query_map([series_key], db::hit)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// A series' page: its episodes ([Library::episodes]) with season and number, where each was left (seconds, 0
+    /// when not started or finished) and, with TMDB, each one's name, plot and still from its season's answer (asked
+    /// once per season and 30 days, only for a series whose page matched TMDB; a season TMDB can't give stays
+    /// without, the list still shows).
+    pub async fn episode_guide(
+        &self,
+        series_key: &str,
+        tmdb: Option<&tmdb::Tmdb>,
+    ) -> Result<Vec<Episode>> {
+        self.episodes(series_key).await?;
+        let (mut out, id) = {
+            let conn = self.conn.lock();
+            let mut stmt = conn.prepare_cached(&format!(
+                "SELECT {}, coalesce(i.season, 0), coalesce(i.episode, 0), coalesce(r.position, 0),
+                        coalesce(r.duration, 0)
+                 FROM items i LEFT JOIN resume r ON r.key = i.key
+                 WHERE i.kind = 2 AND i.category = ?1 ORDER BY i.season, i.episode, i.position",
+                db::HIT_COLS
+            ))?;
+            let rows = stmt.query_map([series_key], |r| {
+                let n = db::HIT_LEN;
+                Ok(Episode {
+                    hit: db::hit(r)?,
+                    season: r.get(n)?,
+                    number: r.get(n + 1)?,
+                    position: r.get(n + 2)?,
+                    duration: r.get(n + 3)?,
+                    facts: tmdb::EpisodeFacts::default(),
+                })
+            })?;
+            let out = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            let id: Option<u64> = conn
+                .query_row(
+                    "SELECT json_extract(data, '$.id') FROM tmdb WHERE key = ?1",
+                    [series_key],
+                    |r| r.get::<_, Option<i64>>(0),
+                )
+                .optional()?
+                .flatten()
+                .map(|i| i as u64);
+            (out, id)
+        };
+        if let (Some(t), Some(id)) = (tmdb, id) {
+            let mut seasons: Vec<u32> = out.iter().map(|e| e.season).collect();
+            seasons.dedup();
+            for n in seasons {
+                let Ok(v) = t.season(&self.conn, id, n).await else {
+                    continue;
+                };
+                let facts = tmdb::season_episodes(&v);
+                for e in out.iter_mut().filter(|e| e.season == n) {
+                    if let Some(f) = facts.iter().find(|f| f.number == e.number) {
+                        e.facts = f.clone();
+                    }
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// What watch tracking sends for a movie or episode; None for other kinds and unknown keys. An episode's show is its series' name (`category` is the series key).
@@ -1340,9 +1576,22 @@ impl Library {
         Ok(in_catalogue(&conn, refs, key, limit)?)
     }
 
+    /// Where to watch a movie or series in `region` (tmdb::watch_providers) from the answer `details` cached: TMDB's
+    /// watch page and the services. None before the page asked TMDB, without a key, or when the region lists none.
+    pub fn watch(&self, key: &str, region: &str) -> Result<Option<(String, Vec<tmdb::Service>)>> {
+        let data: Option<String> = self
+            .conn
+            .lock()
+            .query_row("SELECT data FROM tmdb WHERE key = ?1", [key], |r| r.get(0))
+            .optional()?;
+        Ok(data
+            .and_then(|d| serde_json::from_str(&d).ok())
+            .and_then(|v| tmdb::watch_providers(&v, region)))
+    }
+
     /// The collection a movie belongs to (TMDB's `belongs_to_collection` in the answer `details` cached): its name
-    /// and its other films that the catalogue has, in release order. None without a cached answer or a collection,
-    /// or when the catalogue has no other part.
+    /// and its films that the catalogue has, in release order, this one included (the page marks it "You're here").
+    /// None without a cached answer or a collection, or when the catalogue has no other part.
     pub async fn collection(
         &self,
         key: &str,
@@ -1360,8 +1609,201 @@ impl Library {
             return Ok(None);
         };
         let v = tmdb.collection(&self.conn, id).await?;
-        let parts = in_catalogue(&self.conn.lock(), tmdb::collection_parts(&v), key, 40)?;
-        Ok((!parts.is_empty()).then_some((name, parts)))
+        let parts = in_catalogue(&self.conn.lock(), tmdb::collection_parts(&v), "", 40)?;
+        Ok(parts.iter().any(|p| p.key != key).then_some((name, parts)))
+    }
+
+    /// The series the user follows: one with an episode watched or started, the most recent first, at most `limit`.
+    fn followed_series(&self, limit: usize) -> Result<Vec<String>> {
+        let conn = self.conn.lock();
+        let mut st = conn.prepare_cached(
+            "SELECT i.category FROM (SELECT key, updated_at t FROM watched WHERE watched = 1
+                                     UNION ALL SELECT key, updated_at FROM resume) w
+             JOIN items i ON i.key = w.key AND i.kind = 2
+             JOIN items s ON s.key = i.category AND s.kind = 3
+             GROUP BY i.category ORDER BY max(w.t) DESC LIMIT ?1",
+        )?;
+        let rows = st.query_map([limit as i64], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Home's "New episodes": per followed series, the episode after the furthest one watched, when the provider
+    /// added it after that one was watched and it isn't watched or started yet (those are in Continue watching).
+    /// Needs the episodes' dates: Xtream Codes only; [Library::sync] fetches the followed series' episodes again.
+    pub fn new_episodes(&self, limit: usize) -> Result<Vec<Hit>> {
+        let mut out = Vec::new();
+        for series in self.followed_series(20)? {
+            let conn = self.conn.lock();
+            let last: Option<(String, i64)> = conn
+                .query_row(
+                    "SELECT i.key, w.updated_at FROM watched w JOIN items i ON i.key = w.key
+                     WHERE w.watched = 1 AND i.kind = 2 AND i.category = ?1
+                     ORDER BY i.season DESC, i.episode DESC LIMIT 1",
+                    [&series],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let Some((key, seen_at)) = last else { continue };
+            let Some(next) = db::next_episode(&conn, &key)? else {
+                continue;
+            };
+            let fresh: bool = conn.query_row(
+                "SELECT ?2 < coalesce(added, 0)
+                    AND NOT EXISTS (SELECT 1 FROM watched WHERE key = ?1 AND watched = 1)
+                    AND NOT EXISTS (SELECT 1 FROM resume WHERE key = ?1)
+                 FROM items WHERE key = ?1",
+                params![next.key, seen_at],
+                |r| r.get(0),
+            )?;
+            if fresh {
+                out.push(next);
+            }
+            if out.len() == limit {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    /// Home's "Coming up": the followed series whose next episode TMDB dates (its `next_episode_to_air`, asked once
+    /// a day per series): the series, the air date ("2026-12-14"), season and number. Only series whose page
+    /// matched TMDB before (its cached answer names the id); one TMDB can't answer is left out.
+    pub async fn coming_up(&self, tmdb: &tmdb::Tmdb) -> Result<Vec<(Hit, String, u32, u32)>> {
+        let mut out = Vec::new();
+        for series in self.followed_series(20)? {
+            let id: Option<i64> = self
+                .conn
+                .lock()
+                .query_row(
+                    "SELECT json_extract(data, '$.id') FROM tmdb WHERE key = ?1",
+                    [&series],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten();
+            let (Some(id), Some(hit)) = (id, self.item(&series)?) else {
+                continue;
+            };
+            let Ok(v) = tmdb.tv(&self.conn, id as u64).await else {
+                continue;
+            };
+            let n = &v["next_episode_to_air"];
+            if let Some(date) = n["air_date"].as_str().filter(|d| !d.is_empty()) {
+                let num = |k: &str| n[k].as_u64().unwrap_or(0) as u32;
+                out.push((
+                    hit,
+                    date.to_string(),
+                    num("season_number"),
+                    num("episode_number"),
+                ));
+            }
+        }
+        out.sort_by(|a, b| a.1.cmp(&b.1));
+        Ok(out)
+    }
+
+    /// Home's "Because you watched X": the movie or series watched to the end last (an episode counts for its
+    /// series), and TMDB's recommendations for it that the catalogue has (its page's answer, asked now when it was
+    /// never opened). None when nothing was finished or nothing matches.
+    pub async fn because(
+        &self,
+        tmdb: &tmdb::Tmdb,
+        limit: usize,
+    ) -> Result<Option<(Hit, Vec<Hit>)>> {
+        let last: Option<String> = self
+            .conn
+            .lock()
+            .query_row(
+                "SELECT CASE i.kind WHEN 2 THEN i.category ELSE i.key END
+                 FROM watched w JOIN items i ON i.key = w.key
+                 WHERE w.watched = 1 AND (i.kind = 1 OR (i.kind = 2 AND i.category LIKE 'series:%'))
+                 ORDER BY w.updated_at DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(title) = last.map(|k| self.item(&k)).transpose()?.flatten() else {
+            return Ok(None);
+        };
+        if let Err(e) = self.details(&title.key, Some(tmdb)).await {
+            tracing::warn!("because you watched: {e}");
+        }
+        let similar = self.similar(&title.key, limit)?;
+        Ok((!similar.is_empty()).then_some((title, similar)))
+    }
+
+    /// Home's "Trending this week": TMDB's trending films and series that the catalogue has, TMDB's order (hidden
+    /// groups left out, each title once), at most `limit`.
+    pub async fn trending(
+        &self,
+        tmdb: &tmdb::Tmdb,
+        language: &str,
+        limit: usize,
+    ) -> Result<Vec<Hit>> {
+        let v = tmdb.trending(&self.conn, language).await?;
+        let refs = tmdb::listed(&v, false)
+            .into_iter()
+            .map(|l| l.title)
+            .collect();
+        Ok(in_catalogue(&self.conn.lock(), refs, "", limit)?)
+    }
+
+    /// Discover: TMDB's popular films or [series] of a genre (None: this week's trending of that kind), each with the
+    /// catalogue's title when it has one (hidden groups left out).
+    pub async fn discover(
+        &self,
+        tmdb: &tmdb::Tmdb,
+        series: bool,
+        genre: Option<u32>,
+        language: &str,
+    ) -> Result<Vec<(tmdb::Listed, Option<Hit>)>> {
+        let list = match genre {
+            Some(_) => tmdb::listed(
+                &tmdb.discover(&self.conn, series, genre, language).await?,
+                series,
+            ),
+            None => tmdb::listed(&tmdb.trending(&self.conn, language).await?, series)
+                .into_iter()
+                .filter(|l| l.title.series == series)
+                .collect(),
+        };
+        let conn = self.conn.lock();
+        list.into_iter()
+            .map(|l| {
+                let kind = if series { Kind::Series } else { Kind::Movie };
+                let hit = db::find_title(
+                    &conn,
+                    kind,
+                    &[&l.title.title, &l.title.original],
+                    l.title.year,
+                )?;
+                Ok((l, hit))
+            })
+            .collect()
+    }
+
+    /// TMDB's genres of films or [series] for Discover's chips: (id, name in `language`).
+    pub async fn tmdb_genres(
+        &self,
+        tmdb: &tmdb::Tmdb,
+        series: bool,
+        language: &str,
+    ) -> Result<Vec<(u32, String)>> {
+        Ok(tmdb::genre_list(
+            &tmdb.genres(&self.conn, series, language).await?,
+        ))
+    }
+
+    /// Where a title the catalogue may not have streams in `region`, by its TMDB id (tmdb::watch_providers).
+    pub async fn watch_by_id(
+        &self,
+        tmdb: &tmdb::Tmdb,
+        series: bool,
+        id: u64,
+        region: &str,
+    ) -> Result<Option<(String, Vec<tmdb::Service>)>> {
+        let v = tmdb.providers(&self.conn, series, id).await?;
+        Ok(tmdb::watch_providers(&v, region))
     }
 
     /// A person's page (a name on a movie's or series' page): their films and series that the catalogue has, newest
@@ -1452,6 +1894,79 @@ impl Library {
         Ok(())
     }
 
+    /// The series rules (the TV section's Every episode list), by channel and title.
+    pub fn series_rules(&self) -> Result<Vec<SeriesRule>> {
+        let conn = self.conn.lock();
+        let mut st = conn.prepare_cached(
+            "SELECT item_key, title, record FROM series_rules ORDER BY title COLLATE NOCASE, item_key, record",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(SeriesRule {
+                item_key: r.get(0)?,
+                title: r.get(1)?,
+                record: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Adds (or with `on` false, removes) a series rule. Removing keeps what it already set (the reminders and
+    /// planned recordings stay, each removable by itself).
+    pub fn set_series_rule(&self, r: &SeriesRule, on: bool) -> Result<()> {
+        let conn = self.conn.lock();
+        if on {
+            conn.execute(
+                "INSERT OR REPLACE INTO series_rules (item_key, title, record, updated_at) VALUES (?1, ?2, ?3, ?4)",
+                params![r.item_key, r.title, r.record, now()],
+            )?;
+        } else {
+            conn.execute(
+                "DELETE FROM series_rules WHERE item_key = ?1 AND title = ?2 AND record = ?3",
+                params![r.item_key, r.title, r.record],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// The rules' programmes starting in the next `horizon` seconds that still need their reminder or recording:
+    /// the app sets them through its usual paths (notifications, alarms, lead and lag). A reminder the user turned
+    /// off stays off (its removal record); a recording counts as planned by its start with the lead (`lead`
+    /// seconds earlier), in any state, so a skipped one isn't planned again.
+    pub fn series_rule_due(
+        &self,
+        lead: i64,
+        horizon: i64,
+    ) -> Result<Vec<(SeriesRule, epg::Programme)>> {
+        let rules = self.series_rules()?;
+        let conn = self.conn.lock();
+        let t = now();
+        let mut out = Vec::new();
+        for rule in rules {
+            for p in epg::titled(&conn, &rule.item_key, &rule.title, t, t + horizon)? {
+                let start = p.start.to_string();
+                let done: bool = if rule.record {
+                    conn.query_row(
+                        "SELECT EXISTS (SELECT 1 FROM recordings WHERE item_key = ?1 AND start = ?2)
+                             OR EXISTS (SELECT 1 FROM removed WHERE tbl = 'recordings' AND k1 = ?1 AND k2 = ?3)",
+                        params![rule.item_key, p.start - lead, (p.start - lead).to_string()],
+                        |r| r.get(0),
+                    )?
+                } else {
+                    conn.query_row(
+                        "SELECT EXISTS (SELECT 1 FROM reminders WHERE item_key = ?1 AND start = ?2)
+                             OR EXISTS (SELECT 1 FROM removed WHERE tbl = 'reminders' AND k1 = ?1 AND k2 = ?3)",
+                        params![rule.item_key, p.start, start],
+                        |r| r.get(0),
+                    )?
+                };
+                if !done {
+                    out.push((rule.clone(), p));
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Fetches Pluto TV's channels into the catalogue (free.rs); Pluto unreachable keeps the previous ones (logged).
     /// Separate from [sync] so a provider sync never waits for Pluto, and tests of the sync stay off the network.
     pub async fn sync_pluto(&self) -> Result<()> {
@@ -1527,9 +2042,23 @@ pub const SETTING_XC_OFFSET: &str = "xc_time_offset";
 /// last sync read them, so Settings can show them before the next one.
 pub const SETTING_ACCOUNT_EXPIRES: &str = "account_expires";
 pub const SETTING_ACCOUNT_LIMIT: &str = "account_limit";
-/// Simkl: its activity time of the last import (passed back as `date_from`) and when it was last asked.
-pub const SETTING_SIMKL_SINCE: &str = "simkl_since";
-pub const SETTING_SIMKL_CHECKED: &str = "simkl_checked";
+/// One episode on a series' page ([Library::episode_guide]).
+#[derive(Debug, Clone)]
+pub struct Episode {
+    pub hit: Hit,
+    pub season: u32,
+    pub number: u32,
+    /// Where it was left and its length (seconds); 0 when not started or finished.
+    pub position: u32,
+    pub duration: u32,
+    /// TMDB's name, plot and still; empty without TMDB.
+    pub facts: tmdb::EpisodeFacts,
+}
+
+/// A genre's group id prefix ([Library::genres]): "genre:Drama".
+pub const GENRE: &str = "genre:";
+/// The content countries the user switched off, comma-separated ([Library::set_country_hidden]).
+pub const SETTING_HIDDEN_COUNTRIES: &str = "hidden_countries";
 
 /// One guide source as Settings → Guide shows it.
 #[derive(Debug, Clone, PartialEq)]
@@ -1576,6 +2105,15 @@ pub struct Reminder {
     pub start: i64,
     pub stop: i64,
     pub title: String,
+}
+
+/// A series rule (user data, this device): every programme titled `title` on channel `item_key` gets a reminder,
+/// or with `record` a recording.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeriesRule {
+    pub item_key: String,
+    pub title: String,
+    pub record: bool,
 }
 
 /// One stream_health row.
@@ -1817,6 +2355,11 @@ impl Library {
         limit: usize,
     ) -> Result<Vec<(epg::Programme, db::Hit)>> {
         Ok(epg::on_at(&self.conn.lock(), at, genre, limit)?)
+    }
+
+    /// Films of the last days on channels with catch-up (epg::missed): Home's "Missed it?".
+    pub fn missed(&self, limit: usize) -> Result<Vec<(epg::Programme, db::Hit)>> {
+        Ok(epg::missed(&self.conn.lock(), now(), limit)?)
     }
 
     /// A random unwatched pick of `kind` leaning to the better rated (db::surprise): "Surprise me".
@@ -2179,8 +2722,130 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// New, because nothing owns content countries: switching a country off hides its groups (and only them) in every
+    /// section, a later sync hides its new groups too, switching it on shows them all again.
+    #[test]
+    fn content_countries_hide_their_groups_across_syncs() {
+        let dir = tempdir("countries");
+        std::fs::create_dir_all(&dir).unwrap();
+        let list = dir.join("list.m3u");
+        let write = |groups: &[(&str, &str)]| {
+            let mut m3u = String::from("#EXTM3U\n");
+            for (i, (group, path)) in groups.iter().enumerate() {
+                m3u += &format!(
+                    "#EXTINF:-1 group-title=\"{group}\",Title {i}\nhttp://example.invalid/{path}/u/p/{i}.mkv\n"
+                );
+            }
+            std::fs::write(&list, m3u).unwrap();
+        };
+        write(&[
+            ("VOD AT | Drama", "movie"),
+            ("AT | Sport", "live"),
+            ("DE | Sport", "live"),
+            ("Kids", "movie"),
+        ]);
+        let p = save_profile(&dir, profile(SourceKind::M3uFile, list.to_str().unwrap())).unwrap();
+        let lib = Library::open(&dir, &p.id, vec![]).unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(lib.sync()).unwrap();
+        let shown = |kind| -> Vec<String> {
+            lib.categories(kind, Sort::Provider)
+                .unwrap()
+                .into_iter()
+                .map(|c| c.name)
+                .collect()
+        };
+        assert_eq!(
+            lib.countries().unwrap(),
+            [("AT".to_string(), 2, false), ("DE".to_string(), 1, false)],
+            "groups without a country aren't listed"
+        );
+        lib.set_country_hidden("AT", true).unwrap();
+        assert_eq!(shown(Kind::Movie), ["Kids"]);
+        assert!(!shown(Kind::Live).contains(&"AT | Sport".to_string()));
+        assert!(shown(Kind::Live).contains(&"DE | Sport".to_string()));
+        assert!(lib.countries().unwrap()[0].2, "AT is off");
+        // A new AT group from the provider stays out after the next sync.
+        write(&[
+            ("VOD AT | Drama", "movie"),
+            ("VOD AT | Krimi", "movie"),
+            ("Kids", "movie"),
+        ]);
+        rt.block_on(lib.sync()).unwrap();
+        assert_eq!(shown(Kind::Movie), ["Kids"]);
+        // One shown again by hand stays shown through the next sync (only new groups are hidden by the country).
+        let drama: String = lib
+            .conn
+            .lock()
+            .query_row(
+                "SELECT id FROM categories WHERE name = 'VOD AT | Drama'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        lib.set_group_hidden(Kind::Movie, &drama, false).unwrap();
+        rt.block_on(lib.sync()).unwrap();
+        assert_eq!(shown(Kind::Movie), ["VOD AT | Drama", "Kids"]);
+        lib.set_country_hidden("AT", false).unwrap();
+        assert_eq!(
+            shown(Kind::Movie),
+            ["VOD AT | Drama", "VOD AT | Krimi", "Kids"]
+        );
+    }
+
+    /// New, because nothing owns genres: a clean group name that several shown groups share becomes one group across
+    /// them (a lone name and a hidden group don't count), listed in the section's sort.
+    #[test]
+    fn genres_span_the_groups_of_one_name() {
+        let dir = tempdir("genres");
+        std::fs::create_dir_all(&dir).unwrap();
+        let list = dir.join("list.m3u");
+        let films = [
+            ("VOD AT | Drama", "B Film"),
+            ("Netflix", "C Film"),
+            ("VOD DE | Drama", "A Film"),
+            ("VOD CH | Drama", "D Film"),
+        ];
+        let mut m3u = String::from("#EXTM3U\n");
+        for (i, (group, name)) in films.iter().enumerate() {
+            m3u += &format!(
+                "#EXTINF:-1 group-title=\"{group}\",{name}\nhttp://example.invalid/movie/u/p/{i}.mkv\n"
+            );
+        }
+        std::fs::write(&list, m3u).unwrap();
+        let p = save_profile(&dir, profile(SourceKind::M3uFile, list.to_str().unwrap())).unwrap();
+        let lib = Library::open(&dir, &p.id, vec![]).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(lib.sync())
+            .unwrap();
+        lib.set_group_hidden(Kind::Movie, "VOD CH | Drama", true)
+            .unwrap();
+        let genres = lib.genres(Kind::Movie).unwrap();
+        assert_eq!(
+            genres
+                .iter()
+                .map(|g| (g.id.as_str(), g.name.as_str(), g.count))
+                .collect::<Vec<_>>(),
+            [("genre:Drama", "Drama", 2)]
+        );
+        let names: Vec<String> = lib
+            .items(Kind::Movie, &genres[0].id, Sort::NameAsc, 10, 0)
+            .unwrap()
+            .into_iter()
+            .map(|h| h.name)
+            .collect();
+        assert_eq!(names, ["A Film", "B Film"]);
+    }
+
     /// New, because nothing owns "More like this": TMDB's recommendations become the catalogue's items by cleaned
     /// title and year (the first twin, not the item itself, hidden groups left out); nothing without a cached answer.
+    /// Extended: trending, Discover and "Because you watched" match TMDB's lists the same way.
     #[test]
     fn similar_finds_recommendations_in_the_catalogue() {
         let dir = tempdir("similar");
@@ -2260,7 +2925,8 @@ mod tests {
             let t = tmdb::Tmdb::new(&mock.base(), gerdtv_testkit::mock_tmdb::KEY);
             let hits = lib.person(500, &t, 40).await.unwrap();
             assert_eq!(lib.person(500, &t, 1).await.unwrap().len(), 1);
-            // A collection: its other films that the catalogue has, oldest first; none for a movie without one.
+            // A collection: its films that the catalogue has, oldest first, this one included (the page marks it);
+            // none for a movie without one.
             let reise = key("DE - Die Reise nach München (2019) 4K");
             lib.conn
                 .lock()
@@ -2275,8 +2941,61 @@ mod tests {
             let (name, parts) = lib.collection(&reise, &t).await.unwrap().unwrap();
             assert_eq!(name, "Reihe");
             let parts: Vec<String> = parts.into_iter().map(|h| h.name).collect();
-            assert_eq!(parts, ["Die Reise nach München (1972)"]);
+            assert_eq!(
+                parts,
+                ["Die Reise nach München (1972)", "DE - Die Reise nach München (2019) 4K"]
+            );
             assert!(lib.collection(&me, &t).await.unwrap().is_none());
+            // Where to watch reads the same cached answer: the region's services, none elsewhere or uncached.
+            lib.conn
+                .lock()
+                .execute(
+                    "UPDATE tmdb SET data = ?2 WHERE key = ?1",
+                    params![
+                        reise,
+                        r#"{"id":1001,"watch/providers":{"results":{"DE":{"link":"l","flatrate":[{"provider_name":"Netflix"}]}}}}"#
+                    ],
+                )
+                .unwrap();
+            let (link, services) = lib.watch(&reise, "DE").unwrap().unwrap();
+            assert_eq!((link.as_str(), services[0].name.as_str()), ("l", "Netflix"));
+            assert!(lib.watch(&reise, "AT").unwrap().is_none());
+            assert!(lib.watch(&me, "DE").unwrap().is_none());
+            // Trending (Home's row): this week's titles the catalogue has, in TMDB's order, people and titles from
+            // elsewhere left out; Discover keeps those, with where to watch by TMDB's id, and filters by genre.
+            let trending: Vec<String> = lib
+                .trending(&t, "de-DE", 10)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|h| h.name)
+                .collect();
+            assert_eq!(
+                trending,
+                [
+                    "DE - Die Reise nach München (2019) 4K",
+                    "Die Reise nach München (1972)",
+                    "Größe und Straße",
+                    "Planet Wissen (2011)"
+                ]
+            );
+            let found = lib.discover(&t, false, Some(12), "de-DE").await.unwrap();
+            assert_eq!(found.len(), 5);
+            let (elsewhere, none) = found.last().unwrap();
+            assert_eq!((elsewhere.title.title.as_str(), none), ("Anderswo", &None));
+            assert!(elsewhere.poster.starts_with("https://image.tmdb.org/t/p/w342/"));
+            assert!(found[0].1.is_some(), "the catalogue's title");
+            assert!(lib.discover(&t, false, Some(18), "de-DE").await.unwrap().is_empty());
+            assert_eq!(lib.discover(&t, true, None, "de-DE").await.unwrap().len(), 2, "trending series");
+            assert_eq!(lib.tmdb_genres(&t, false, "de-DE").await.unwrap()[1], (18, "Drama".to_string()));
+            let (_, services) = lib.watch_by_id(&t, false, elsewhere.id, "DE").await.unwrap().unwrap();
+            assert_eq!(services[0].name, "Netflix");
+            // Because you watched: the film watched last and its recommendations the catalogue has.
+            assert!(lib.because(&t, 12).await.unwrap().is_none(), "nothing finished");
+            lib.set_watched(&me, true).unwrap();
+            let (title, recs) = lib.because(&t, 12).await.unwrap().unwrap();
+            assert_eq!(title.name, "Planet Wissen (2011)");
+            assert!(!recs.is_empty());
             hits.into_iter().map(|h| h.name).collect()
         });
         assert_eq!(
@@ -2362,10 +3081,11 @@ mod tests {
             lib.set_listed(UserList::Favourites, fav, true).unwrap();
         }
         {
-            // pa as version 11 left it: no `removed` table yet (12 adds it), nor `watch_time` (13) or `watchlist` (14).
+            // pa as version 11 left it: no `removed` table yet (12 adds it), nor `watch_time` (13), `watchlist` (14)
+            // or `series_rules` (15).
             let c = rusqlite::Connection::open(dir.join("profiles/pa.db")).unwrap();
             c.execute_batch(
-                "DROP TABLE removed; DROP TABLE watch_time; DROP TABLE watchlist;
+                "DROP TABLE removed; DROP TABLE watch_time; DROP TABLE watchlist; DROP TABLE series_rules;
                  UPDATE meta SET value = '11' WHERE key = 'schema'",
             )
             .unwrap();
@@ -2855,6 +3575,104 @@ mod tests {
         );
         lib.set_reminder(&r(t + 3600), false).unwrap();
         assert_eq!(lib.reminders().unwrap().len(), 1);
+        // Series rules: every programme of a title on the channel (any case) within the horizon that has no reminder
+        // or recording yet; a reminder turned off stays off, a planned recording (by its start with the lead) counts.
+        {
+            let c = lib.conn.lock();
+            c.execute(
+                "INSERT OR REPLACE INTO item_epg (item_key, channel) VALUES (?1, 'rule.ch')",
+                [&archive.key],
+            )
+            .unwrap();
+            for (start, title) in [
+                (t + 600, "Krimi"),
+                (t + 3600, "KRIMI"),
+                (t + 7200, "Krimi"),
+                (t + 9000, "News"),
+                (t + 30 * 86_400, "Krimi"),
+            ] {
+                c.execute(
+                    "INSERT INTO programmes (channel, start, stop, title, source) VALUES ('rule.ch', ?1, ?2, ?3, 0)",
+                    params![start, start + 1800, title],
+                )
+                .unwrap();
+            }
+        }
+        let rule = |record| SeriesRule {
+            item_key: archive.key.clone(),
+            title: "Krimi".into(),
+            record,
+        };
+        lib.set_series_rule(&rule(false), true).unwrap();
+        lib.set_series_rule(&rule(true), true).unwrap();
+        assert_eq!(lib.series_rules().unwrap().len(), 2);
+        // t + 3600: the reminder removed above; t + 7200: still set from above.
+        lib.schedule_recording(&archive.key, "Krimi", t + 600 - 120, t + 2400)
+            .unwrap();
+        let due = |lib: &Library| -> Vec<(bool, i64)> {
+            lib.series_rule_due(120, 14 * 86_400)
+                .unwrap()
+                .into_iter()
+                .map(|(r, p)| (r.record, p.start))
+                .collect()
+        };
+        assert_eq!(
+            due(&lib),
+            [(false, t + 600), (true, t + 3600), (true, t + 7200)]
+        );
+        // A rule's recording deleted by the user stays deleted (its removal is kept, like a reminder's).
+        let id = lib
+            .schedule_recording(&archive.key, "Krimi", t + 3600 - 120, t + 5400)
+            .unwrap();
+        lib.delete_recording(id).await.unwrap();
+        assert_eq!(due(&lib), [(false, t + 600), (true, t + 7200)]);
+        lib.set_series_rule(&rule(true), false).unwrap();
+        assert_eq!(due(&lib), [(false, t + 600)]);
+        // Missed it?: past films the archive still reaches (3 days here), newest first, one per title; the guide keeps
+        // a catch-up channel's past week, other channels' only 2 days.
+        {
+            let c = lib.conn.lock();
+            c.execute(
+                "INSERT OR REPLACE INTO item_epg (item_key, channel) VALUES (?1, 'plain.ch')",
+                [&plain.key],
+            )
+            .unwrap();
+            for (ch, stop, title, category) in [
+                ("rule.ch", t - 600, "Late Film", "Spielfilm"),
+                ("rule.ch", t - 7200, "Late Film", "Spielfilm"), // a repeat
+                ("rule.ch", t - 3600, "News", "Nachrichten"),
+                ("rule.ch", t - 86_400, "Old Film", "Movie / Drama"),
+                ("rule.ch", t - 5 * 86_400, "Too Old", "Spielfilm"), // beyond the archive, kept by the guide
+                ("plain.ch", t - 3600, "No Archive", "Spielfilm"),
+                ("plain.ch", t - 3 * 86_400, "Pruned", "Spielfilm"),
+            ] {
+                c.execute(
+                    "INSERT INTO programmes (channel, start, stop, title, category, source) VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+                    params![ch, stop - 5400, stop, title, category],
+                )
+                .unwrap();
+            }
+            epg::prune(&c, t, 2).unwrap();
+            let left = |title: &str| -> bool {
+                c.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM programmes WHERE title = ?1)",
+                    [title],
+                    |r| r.get(0),
+                )
+                .unwrap()
+            };
+            assert!(left("Too Old") && !left("Pruned"));
+        }
+        let missed: Vec<String> = lib
+            .missed(10)
+            .unwrap()
+            .into_iter()
+            .map(|(p, h)| {
+                assert_eq!(h.key, archive.key);
+                p.title
+            })
+            .collect();
+        assert_eq!(missed, ["Late Film", "Old Film"]);
         // A reminder's channel comes back by key; a key that's gone gives None.
         assert_eq!(lib.item(&archive.key).unwrap().unwrap().name, archive.name);
         assert!(lib.item("live:0").unwrap().is_none());
@@ -2876,6 +3694,92 @@ mod tests {
         assert!(
             lib.track_info(&archive.key).unwrap().is_none(),
             "live: nothing to track"
+        );
+
+        // The series' page: each episode with season and number, where it was left, and TMDB's name, plot and still
+        // once the series matched TMDB (here its cached answer names the mock's series 2001).
+        lib.save_progress(&eps[0].key, 600, 2400).unwrap();
+        let guide = lib.episode_guide(&series, None).await.unwrap();
+        assert_eq!(guide.len(), eps.len());
+        assert!(
+            guide[0].facts.title.is_empty(),
+            "nothing from TMDB without it"
+        );
+        assert_eq!((guide[0].position, guide[0].duration), (600, 2400));
+        lib.conn
+            .lock()
+            .execute(
+                "INSERT INTO tmdb (key, data, fetched_at) VALUES (?1, '{\"id\": 2001}', ?2)",
+                params![series, now()],
+            )
+            .unwrap();
+        let mock_tmdb = gerdtv_testkit::mock_tmdb::MockTmdb::start().await;
+        let t = tmdb::Tmdb::new(&mock_tmdb.base(), gerdtv_testkit::mock_tmdb::KEY);
+        let guide = lib.episode_guide(&series, Some(&t)).await.unwrap();
+        let e = &guide[0];
+        assert!(e.season > 0 && e.number > 0);
+        assert_eq!(e.facts.title, format!("Folge {}", e.number));
+        assert_eq!(e.facts.plot, format!("Plot {}", e.number));
+        assert!(
+            e.facts
+                .still
+                .starts_with("https://image.tmdb.org/t/p/w300/s2001")
+        );
+
+        // Home's personal rows. New episodes: a followed series' next episode once the provider added it after the
+        // last one was watched (not before), and Coming up: TMDB's next air date of a followed series it knows.
+        let shows: Vec<String> = lib
+            .conn
+            .lock()
+            .prepare("SELECT key FROM items WHERE kind = 3")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let mut two = None;
+        for show in shows {
+            let eps = lib.episodes(&show).await.unwrap();
+            if eps.len() >= 2 {
+                two = Some((show, eps));
+                break;
+            }
+        }
+        let (show, eps2) = two.expect("a series with two episodes");
+        lib.set_watched(&eps2[0].key, true).unwrap();
+        let seen_at = |t: i64| {
+            lib.conn
+                .lock()
+                .execute(
+                    "UPDATE watched SET updated_at = ?2 WHERE key = ?1",
+                    params![eps2[0].key, t],
+                )
+                .unwrap()
+        };
+        seen_at(0);
+        let new: Vec<String> = lib
+            .new_episodes(10)
+            .unwrap()
+            .into_iter()
+            .map(|h| h.key)
+            .collect();
+        assert_eq!(new, [eps2[1].key.clone()]);
+        seen_at(4_000_000_000);
+        assert!(
+            lib.new_episodes(10).unwrap().is_empty(),
+            "there before the last watch"
+        );
+        lib.conn
+            .lock()
+            .execute(
+                "INSERT INTO tmdb (key, data, fetched_at) VALUES (?1, '{\"id\": 2002}', ?2)",
+                params![show, now()],
+            )
+            .unwrap();
+        let up = lib.coming_up(&t).await.unwrap();
+        assert!(
+            up.iter()
+                .any(|(h, date, s, n)| h.key == show && date == "2099-01-15" && (*s, *n) == (3, 1))
         );
 
         // Cache-first: reopening without network shows the catalogue at once.

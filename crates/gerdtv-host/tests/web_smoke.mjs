@@ -98,6 +98,14 @@ try {
   await js(`document.querySelector('#content .row').click()`);
   await until('movie tiles', `document.body.dataset.ready === 'movie:items' && document.querySelectorAll('#content .tile').length > 0`);
   await shot('movies');
+  // A movie's page: its bookmark puts it on My list, which then leads the movie groups.
+  await js(`document.querySelector('#content .tile').click()`);
+  await until('a movie page', `document.body.dataset.ready === 'movie:details' && !!document.getElementById('list-watchlist')`);
+  await js(`document.getElementById('list-watchlist').click()`);
+  await sleep(300);
+  await js(`document.querySelector('[data-section=movie]').click()`);
+  await until('My list among the groups', `document.body.dataset.ready === 'movie:groups' && /My list|Meine Liste/.test(document.querySelector('#content .rows .row').textContent)`);
+  await shot('mylist');
   // +3 h keeps the session; without the cookie it is over.
   await js(`document.getElementById('extend').click()`);
   await sleep(300);

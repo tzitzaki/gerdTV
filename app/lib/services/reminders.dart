@@ -14,6 +14,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../src/rust/api/library.dart';
+import '../screens/names.dart';
 
 class Reminders {
   Reminders({required this.onOpen});
@@ -187,7 +188,7 @@ class Reminders {
     _linuxTimer = Timer(at.difference(DateTime.now()), () async {
       final channel =
           names[next.itemKey] ??
-          (await lib.item(key: next.itemKey))?.name ??
+          (await lib.item(key: next.itemKey))?.label ??
           '';
       await _plugin.show(
         id: idFor(next.itemKey, next.start),

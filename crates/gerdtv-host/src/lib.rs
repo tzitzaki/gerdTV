@@ -892,6 +892,16 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
     })
 }
 
+/// The user's lists by the names the page uses (`list=` in the API), in the order the groups show them.
+const LISTS: [(&str, UserList); 2] = [
+    ("favourites", UserList::Favourites),
+    ("watchlist", UserList::Watchlist),
+];
+
+fn user_list(s: &str) -> Option<UserList> {
+    LISTS.iter().find(|(n, _)| *n == s).map(|(_, l)| *l)
+}
+
 fn kind(s: &str) -> Option<Kind> {
     Some(match s {
         "live" => Kind::Live,
@@ -901,8 +911,10 @@ fn kind(s: &str) -> Option<Kind> {
     })
 }
 
+/// An item for the page: `title` is the clean name it shows (tracking::name_parts, as the app's lists).
 fn hit(h: &gerdtv_core::db::Hit) -> Value {
-    json!({"key": h.key, "name": h.name, "logo": h.logo, "number": h.number, "group": h.group})
+    let title = gerdtv_core::tracking::name_parts(&h.name).title;
+    json!({"key": h.key, "name": h.name, "title": title, "logo": h.logo, "number": h.number, "group": h.group})
 }
 
 fn programme(p: &Option<gerdtv_core::epg::Programme>) -> Value {
@@ -990,24 +1002,31 @@ async fn api(
         }
         ("GET", "/api/categories") => {
             let k = kind(q("kind")).ok_or("kind")?;
-            let favs = lib
-                .listed(UserList::Favourites, &kinds(k), Sort::Provider)
-                .map_err(e)?;
+            // The user's lists first, as in the app: Favourites, then My list (movies and series only).
             let mut out: Vec<Value> = Vec::new();
-            if !favs.is_empty() {
-                out.push(json!({"id": "", "name": "★", "count": favs.len(), "favourites": true}));
+            for (name, list) in LISTS {
+                if k == Kind::Live && list == UserList::Watchlist {
+                    continue;
+                }
+                let n = lib
+                    .listed(list, &kinds(k), Sort::Provider)
+                    .map_err(e)?
+                    .len();
+                if n > 0 {
+                    out.push(json!({"id": "", "name": "", "count": n, "list": name}));
+                }
             }
             for c in lib.categories(k, Sort::Provider).map_err(e)? {
-                out.push(json!({"id": c.id, "name": c.name, "count": c.count}));
+                let title = gerdtv_core::tracking::group_parts(&c.name).0;
+                out.push(json!({"id": c.id, "name": c.name, "title": title, "count": c.count}));
             }
             Response::json(Value::Array(out))
         }
         ("GET", "/api/items") => {
             let k = kind(q("kind")).ok_or("kind")?;
             let offset: usize = q("offset").parse().unwrap_or(0);
-            let hits = if q("favourites") == "1" {
-                lib.listed(UserList::Favourites, &kinds(k), Sort::Provider)
-                    .map_err(e)?
+            let hits = if let Some(list) = user_list(q("list")) {
+                lib.listed(list, &kinds(k), Sort::Provider).map_err(e)?
             } else {
                 lib.items(k, q("category"), Sort::Provider, 200, offset)
                     .map_err(e)?
@@ -1068,17 +1087,19 @@ async fn api(
                     .collect(),
             ))
         }
-        ("GET", "/api/favkeys") => {
-            Response::json(json!(lib.listed_keys(UserList::Favourites).map_err(e)?))
+        // Both lists' keys at once: the page marks stars and bookmarks without asking per item.
+        ("GET", "/api/listkeys") => {
+            let mut out = serde_json::Map::new();
+            for (name, list) in LISTS {
+                out.insert(name.into(), json!(lib.listed_keys(list).map_err(e)?));
+            }
+            Response::json(Value::Object(out))
         }
-        ("POST", "/api/favourite") => {
+        ("POST", "/api/list") => {
+            let list = user_list(body["list"].as_str().unwrap_or_default()).ok_or("list")?;
             let key = body["key"].as_str().ok_or("key")?;
-            lib.set_listed(
-                UserList::Favourites,
-                key,
-                body["on"].as_bool().unwrap_or(false),
-            )
-            .map_err(e)?;
+            lib.set_listed(list, key, body["on"].as_bool().unwrap_or(false))
+                .map_err(e)?;
             Response::json(json!({"ok": true}))
         }
         ("POST", "/api/progress") => {

@@ -3,7 +3,7 @@
 // How it works:
 // - The session cookie (HttpOnly, set by the login link's hand-over) goes with every request; a 401 shows "Session
 //   ended" for good, since only a new link from the app logs in again.
-// - Sections: TV, Movies, Series, as in the app: groups (Favourites first), a group's items as a list or tiles,
+// - Sections: TV, Movies, Series, as in the app: groups (Favourites, then My list, first), a group's items as a list or tiles,
 //   the section's search on top; Movies and Series show Continue watching above their groups.
 // - Playing: <video src="/s/<key>">; the host answers with a redirect to the provider's stream, so the browser plays
 //   it directly. Browsers without built-in HLS (Firefox) get hls.js. A refused tokenised address is tried once as
@@ -17,7 +17,7 @@ const $ = (id) => document.getElementById(id);
 const de = (navigator.language || '').toLowerCase().startsWith('de');
 const T = de
   ? {
-      tv: 'TV', movies: 'Filme', series: 'Serien', search: 'Suchen', favourites: 'Favoriten', cont: 'Weiterschauen',
+      tv: 'TV', movies: 'Filme', series: 'Serien', search: 'Suchen', favourites: 'Favoriten', watchlist: 'Meine Liste', cont: 'Weiterschauen',
       play: 'Abspielen', resume: 'Fortsetzen bei', episodes: 'Folgen', empty: 'Nichts gefunden.', left: 'noch',
       extend: '+3 Std', endedTitle: 'Sitzung beendet',
       ended: 'Öffne einen neuen Login-Link aus der gerdTV-App: Einstellungen → Geräte → Web-Player.',
@@ -26,7 +26,7 @@ const T = de
       more: 'Mehr',
     }
   : {
-      tv: 'TV', movies: 'Movies', series: 'Series', search: 'Search', favourites: 'Favourites', cont: 'Continue watching',
+      tv: 'TV', movies: 'Movies', series: 'Series', search: 'Search', favourites: 'Favourites', watchlist: 'My list', cont: 'Continue watching',
       play: 'Play', resume: 'Continue at', episodes: 'Episodes', empty: 'Nothing found.', left: 'left',
       extend: '+3 h', endedTitle: 'Session ended',
       ended: 'Open a new login link from the gerdTV app: Settings → Devices → Web player.',
@@ -42,7 +42,8 @@ const state = {
   // Each section's view stack: {type: 'groups'|'items'|'search'|'details', ...}.
   stack: [],
   tiles: { live: false, movie: true, series: true },
-  favs: new Set(),
+  // The user's lists' keys (the host's /api/listkeys): favourites (a star) and My list (a bookmark, movies and series).
+  lists: { favourites: new Set(), watchlist: new Set() },
   expires: 0,
   serverOffset: 0,
 };
@@ -67,7 +68,11 @@ async function api(path, body) {
 const ICON = {
   star: 'M12 17.25 18.19 21l-1.64-7.03 5.43-4.74-7.17-.61L12 2.02 9.19 8.62l-7.17.61 5.43 4.74L5.81 21z',
   starBorder: 'M21.98 9.23 14.81 8.63 12 2.02 9.19 8.63 2.02 9.23l5.43 4.74L5.81 21 12 17.25 18.19 21l-1.64-7.03zM12 15.42l-3.75 2.25.98-4.27-3.33-2.9 4.41-.38L12 6.09l1.69 4.03 4.41.38-3.33 2.9.98 4.27z',
+  bookmark: 'M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2z',
+  bookmarkBorder: 'M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2zm0 15-5-2.18L7 18V5h10v13z',
 };
+/// Each list's icon, filled when an item is on it.
+const LIST_ICON = { favourites: ['star', 'starBorder'], watchlist: ['bookmark', 'bookmarkBorder'] };
 
 function icon(name, cls = 'i') {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -80,15 +85,15 @@ function icon(name, cls = 'i') {
   return s;
 }
 
-/** A favourite's star in a button: filled when it is one. */
-function setStar(button, on) {
-  button.replaceChildren(icon(on ? 'star' : 'starBorder'));
+/** A list's toggle (star or bookmark) in a button: filled when the item is on it. */
+function setStar(button, on, list = 'favourites') {
+  button.replaceChildren(icon(LIST_ICON[list][on ? 0 : 1]));
 }
 
-/** Text led by a small star (favourites, ratings). */
-function starred(cls, text) {
+/** Text led by a small star (favourites, ratings) or another list's icon. */
+function starred(cls, text, list = 'favourites') {
   const e = el('div', cls);
-  e.append(icon('star', 'mark'), text);
+  e.append(icon(LIST_ICON[list][0], 'mark'), text);
   return e;
 }
 
@@ -240,9 +245,9 @@ async function groups(out) {
     const r = el('div', 'row');
     r.tabIndex = 0;
     const t = el('div', 't');
-    t.append(g.favourites ? starred('n', T.favourites) : el('div', 'n', g.name));
+    t.append(g.list ? starred('n', T[g.list], g.list) : el('div', 'n', g.title));
     r.append(t, el('div', 'c', String(g.count)));
-    r.onclick = () => go({ type: 'items', title: g.favourites ? T.favourites : g.name, category: g.id, favourites: !!g.favourites });
+    r.onclick = () => go({ type: 'items', title: g.list ? T[g.list] : g.title, category: g.id, list: g.list });
     r.onkeydown = (e) => e.key === 'Enter' && r.click();
     rows.append(r);
   }
@@ -253,13 +258,13 @@ async function groups(out) {
 const PAGE = 200;
 
 async function items(out, view) {
-  const q = view.favourites ? 'favourites=1' : `category=${encodeURIComponent(view.category)}`;
+  const q = view.list ? `list=${view.list}` : `category=${encodeURIComponent(view.category)}`;
   const hits = await api(`/api/items?kind=${state.section}&${q}&offset=0`);
   if (!hits.length) return out.append(el('p', 'empty', T.empty));
   const box = list(hits);
   out.append(box);
   let offset = hits.length;
-  if (view.favourites || hits.length < PAGE) return;
+  if (view.list || hits.length < PAGE) return;
   const more = el('button', 'primary more', T.more);
   more.onclick = async () => {
     more.disabled = true;
@@ -286,10 +291,10 @@ function list(hits, shelf) {
     const e = el('div', tiles ? 'tile' : 'row');
     e.tabIndex = 0;
     if (tiles) {
-      e.append(img(h.logo), el('div', 'n', h.name));
+      e.append(img(h.logo), el('div', 'n', h.title));
     } else {
       const t = el('div', 't');
-      t.append(state.favs.has(h.key) ? starred('n', h.name) : el('div', 'n', h.name));
+      t.append(state.lists.favourites.has(h.key) ? starred('n', h.title) : el('div', 'n', h.title));
       const sub = el('div', 's');
       t.append(sub);
       if (h.key.startsWith('live:')) live.push([h.key, sub]);
@@ -319,7 +324,7 @@ async function nowNext(pairs) {
 
 function open(h) {
   if (h.key.startsWith('live:') || h.key.startsWith('episode:') || h.position) return play(h, h.position || 0);
-  go({ type: 'details', title: h.name, item: h });
+  go({ type: 'details', title: h.title, item: h });
 }
 
 async function details(out, view) {
@@ -328,7 +333,7 @@ async function details(out, view) {
   const box = el('div', 'details');
   box.append(img(h.logo, 'poster'));
   const info = el('div', 'info');
-  info.append(el('h2', '', h.name));
+  info.append(el('h2', '', h.title));
   const meta = el('p', 'meta', [d.release, d.genre, d.duration ? `${Math.round(d.duration / 60)} min` : ''].filter(Boolean).join(' · '));
   if (d.rating) meta.append(meta.textContent ? ' · ' : '', icon('star', 'mark'), ` ${d.rating}`);
   info.append(meta);
@@ -344,14 +349,18 @@ async function details(out, view) {
       info.append(r);
     }
   }
-  const fav = el('button', 'fav');
-  fav.setAttribute('aria-label', T.favourites);
-  setStar(fav, state.favs.has(h.key));
-  fav.onclick = async () => {
-    await toggleFav(h.key);
-    setStar(fav, state.favs.has(h.key));
-  };
-  info.append(fav);
+  // The star, and on a movie or series My list's bookmark beside it.
+  for (const list of h.key.startsWith('live:') ? ['favourites'] : ['favourites', 'watchlist']) {
+    const b = el('button', 'fav');
+    b.id = `list-${list}`;
+    b.setAttribute('aria-label', T[list]);
+    setStar(b, state.lists[list].has(h.key), list);
+    b.onclick = async () => {
+      await toggle(list, h.key);
+      setStar(b, state.lists[list].has(h.key), list);
+    };
+    info.append(b);
+  }
   box.append(info);
   out.append(box);
   if (h.key.startsWith('series:')) {
@@ -360,11 +369,11 @@ async function details(out, view) {
   }
 }
 
-async function toggleFav(key) {
-  const on = !state.favs.has(key);
-  await api('/api/favourite', { key, on });
-  if (on) state.favs.add(key);
-  else state.favs.delete(key);
+async function toggle(list, key) {
+  const on = !state.lists[list].has(key);
+  await api('/api/list', { list, key, on });
+  if (on) state.lists[list].add(key);
+  else state.lists[list].delete(key);
 }
 
 // ---- player ----
@@ -395,13 +404,13 @@ async function play(h, from) {
   playing = { item: h, plain: false, from };
   $('player').hidden = false;
   $('error').hidden = true;
-  $('now').textContent = h.name;
+  $('now').textContent = h.title;
   $('next').textContent = '';
-  setStar($('fav'), state.favs.has(h.key));
+  setStar($('fav'), state.lists.favourites.has(h.key));
   await start();
   if (h.key.startsWith('live:')) {
     const [x] = await api(`/api/nownext?keys=${encodeURIComponent(h.key)}`).catch(() => [{}]);
-    if (x && x.now) $('now').textContent = `${h.name} · ${time(x.now.start)} ${x.now.title}`;
+    if (x && x.now) $('now').textContent = `${h.title} · ${time(x.now.start)} ${x.now.title}`;
     if (x && x.next) $('next').textContent = `${T.next} ${time(x.next.start)} ${x.next.title}`;
   } else {
     clearInterval(saveTimer);
@@ -499,8 +508,8 @@ async function closePlayer(refresh = true) {
 $('close').onclick = () => closePlayer();
 $('fav').onclick = async () => {
   if (!playing) return;
-  await toggleFav(playing.item.key);
-  setStar($('fav'), state.favs.has(playing.item.key));
+  await toggle('favourites', playing.item.key);
+  setStar($('fav'), state.lists.favourites.has(playing.item.key));
 };
 
 // ---- start ----
@@ -508,7 +517,8 @@ $('fav').onclick = async () => {
 (async () => {
   try {
     await session();
-    state.favs = new Set(await api('/api/favkeys'));
+    const keys = await api('/api/listkeys');
+    for (const list in state.lists) state.lists[list] = new Set(keys[list] || []);
     state.stack = [{ type: 'groups' }];
     render();
   } catch (_) {

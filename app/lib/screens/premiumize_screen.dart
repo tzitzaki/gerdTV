@@ -19,6 +19,7 @@ import '../src/rust/api/premiumize.dart';
 import '../theme.dart';
 import 'player_screen.dart';
 import 'link_dialog.dart';
+import 'list_modes.dart' show SkeletonRow;
 
 /// "1.4 GB", "820 MB" (metric, as the rest of the app).
 String sizeLabel(int bytes) => bytes >= 1000000000
@@ -26,6 +27,26 @@ String sizeLabel(int bytes) => bytes >= 1000000000
     : '${(bytes / 1e6).round()} MB';
 
 /// One folder of the cloud ([folderId] null: the root, with Transfers in its bar).
+/// Plays a cloud file (here, and from the search everywhere page): started here (the URL isn't the library's), then
+/// the player shows the running stream.
+Future<void> playPremiumize(
+  BuildContext context,
+  Session session,
+  PmEntry e,
+) async {
+  final item = ItemInfo(
+    key: 'premiumize:${e.id}',
+    kind: ItemKind.movie,
+    name: e.name,
+    category: '',
+    logo: '',
+    archiveDays: 0,
+    group: '',
+  );
+  unawaited(session.playUrl(item, e.link));
+  await Navigator.of(context).push(PlayerScreen.route(session, item));
+}
+
 class PremiumizeScreen extends StatefulWidget {
   const PremiumizeScreen({
     super.key,
@@ -49,21 +70,6 @@ class _PremiumizeScreenState extends State<PremiumizeScreen> {
     token: session.premiumizeToken ?? '',
     id: widget.folderId,
   );
-
-  Future<void> _play(BuildContext context, PmEntry e) async {
-    final item = ItemInfo(
-      key: 'premiumize:${e.id}',
-      kind: ItemKind.movie,
-      name: e.name,
-      category: '',
-      logo: '',
-      archiveDays: 0,
-      group: '',
-    );
-    // Started here (the URL isn't the library's), then the player shows the running stream.
-    unawaited(session.playUrl(item, e.link));
-    await Navigator.of(context).push(PlayerScreen.route(session, item));
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -89,14 +95,19 @@ class _PremiumizeScreenState extends State<PremiumizeScreen> {
         future: _entries,
         builder: (context, snap) {
           if (snap.hasError) {
-            return Center(child: Text(l10n.syncFailed('${snap.error}')));
+            return EmptyState(
+              l10n.syncFailed('${snap.error}'),
+              icon: Icons.cloud_off,
+            );
           }
           final entries = snap.data;
           if (entries == null) {
-            return const Center(child: CircularProgressIndicator());
+            return ListView(
+              children: [for (var i = 0; i < 6; i++) const SkeletonRow()],
+            );
           }
           if (entries.isEmpty) {
-            return Center(child: Text(l10n.premiumizeEmpty));
+            return EmptyState(l10n.premiumizeEmpty, icon: Icons.cloud_outlined);
           }
           return ListView.builder(
             itemCount: entries.length,
@@ -125,7 +136,7 @@ class _PremiumizeScreenState extends State<PremiumizeScreen> {
                         ),
                       )
                     : e.playable
-                    ? () => _play(context, e)
+                    ? () => playPremiumize(context, session, e)
                     : null,
               );
             },
@@ -150,13 +161,20 @@ class _TransfersScreen extends StatelessWidget {
         future: pmTransfers(token: session.premiumizeToken ?? ''),
         builder: (context, snap) {
           if (snap.hasError) {
-            return Center(child: Text(l10n.syncFailed('${snap.error}')));
+            return EmptyState(
+              l10n.syncFailed('${snap.error}'),
+              icon: Icons.cloud_off,
+            );
           }
           final list = snap.data;
           if (list == null) {
-            return const Center(child: CircularProgressIndicator());
+            return ListView(
+              children: [for (var i = 0; i < 6; i++) const SkeletonRow()],
+            );
           }
-          if (list.isEmpty) return Center(child: Text(l10n.premiumizeEmpty));
+          if (list.isEmpty) {
+            return EmptyState(l10n.premiumizeEmpty, icon: Icons.cloud_outlined);
+          }
           return ListView(
             children: [
               for (final t in list)
