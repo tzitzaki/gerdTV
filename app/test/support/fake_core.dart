@@ -42,6 +42,22 @@ class FakeCore implements RustLibApi {
     required String dir,
   }) async => profiles;
 
+  /// TMDB's people by name and the Premiumize cloud's files (search everything): what each search answers.
+  var people = <PersonInfo>[];
+  var cloud = <PmEntry>[];
+
+  @override
+  Future<List<PersonInfo>> crateApiLibraryTmdbPeople({
+    required String tmdbKey,
+    required String query,
+  }) async => people;
+
+  @override
+  Future<List<PmEntry>> crateApiPremiumizePmSearch({
+    required String token,
+    required String q,
+  }) async => cloud;
+
   /// What Library.open returns (tests hand in a fake Library); null: opening fails.
   Library Function()? openLibrary;
 

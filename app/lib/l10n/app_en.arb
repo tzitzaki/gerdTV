@@ -609,6 +609,8 @@
   },
   "searchAlsoIn": "Also in",
   "searchEarlier": "Earlier",
+  "searchEpisodes": "Episodes",
+  "searchEverything": "Search everything",
   "searchHintChannels": "Search channels",
   "searchHintGroup": "Search {group}",
   "@searchHintGroup": {
@@ -631,6 +633,7 @@
       }
     }
   },
+  "searchPeople": "People",
   "searchProgrammes": "Programmes",
   "searchRecent": "Recent searches",
   "searchShowAll": "Show all {count}",

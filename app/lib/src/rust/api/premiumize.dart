@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `err`
+// These functions are ignored because they are not marked as `pub`: `err`, `pm_entries`
 
 /// Checks a key or token; Ok when Premiumize accepts it.
 Future<void> pmCheck({required String token}) =>
@@ -16,6 +16,10 @@ Future<void> pmCheck({required String token}) =>
 /// A folder's content (`id` None: the root).
 Future<List<PmEntry>> pmFolder({required String token, String? id}) =>
     RustLib.instance.api.crateApiPremiumizePmFolder(token: token, id: id);
+
+/// Files and folders anywhere in the cloud whose name matches `q` (the search everywhere page).
+Future<List<PmEntry>> pmSearch({required String token, required String q}) =>
+    RustLib.instance.api.crateApiPremiumizePmSearch(token: token, q: q);
 
 Future<List<PmTransfer>> pmTransfers({required String token}) =>
     RustLib.instance.api.crateApiPremiumizePmTransfers(token: token);

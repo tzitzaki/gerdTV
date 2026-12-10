@@ -235,6 +235,27 @@ pub struct PersonInfo {
     pub role: String,
 }
 
+impl From<gerdtv_core::tmdb::Person> for PersonInfo {
+    fn from(p: gerdtv_core::tmdb::Person) -> Self {
+        PersonInfo {
+            id: p.id as i64,
+            name: p.name,
+            role: p.role,
+        }
+    }
+}
+
+/// People by name (TMDB, the search everywhere page): `role` is what they're known for ("Acting").
+pub async fn tmdb_people(tmdb_key: String, query: String) -> Result<Vec<PersonInfo>, String> {
+    let t = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+    Ok(t.people(&query)
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(PersonInfo::from)
+        .collect())
+}
+
 /// One recording; `state`: scheduled, recording, done, refused, failed or skipped.
 pub struct RecordingInfo {
     pub id: i64,
@@ -820,15 +841,7 @@ impl Library {
             rating: d.rating,
             backdrop: d.backdrop,
             trailer: d.trailer,
-            people: d
-                .people
-                .into_iter()
-                .map(|p| PersonInfo {
-                    id: p.id as i64,
-                    name: p.name,
-                    role: p.role,
-                })
-                .collect(),
+            people: d.people.into_iter().map(PersonInfo::from).collect(),
         })
     }
 

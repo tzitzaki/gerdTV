@@ -2,7 +2,7 @@
 //!   /3/search/movie?query=&year=&language=   /3/search/tv?query=&first_air_date_year=
 //!   /3/movie/<id>?append_to_response=credits,videos,recommendations   /3/tv/<id>   /3/tv/<id>/season/<n>
 //!   /3/person/<id>/combined_credits   /3/collection/<id>   /3/trending/all/week   /3/discover/<movie|tv>
-//!   /3/genre/<movie|tv>/list   /3/<movie|tv>/<id>/watch/providers (any id)
+//!   /3/search/person?query=   /3/genre/<movie|tv>/list   /3/<movie|tv>/<id>/watch/providers (any id)
 //! Recommendations (when asked for) are the catalogue's other entries of the same kind. Every title's credits name
 //! the director (person 900) and twelve actors (persons 500..512); person 500 ("Actor 0") is credited with the whole
 //! catalogue, person 900 with the films only; other people are unknown (404). The two "Die Reise nach München"
@@ -188,6 +188,15 @@ fn answer(req: &Request) -> (u16, Value) {
                 "flatrate": [{"provider_name": "Netflix", "logo_path": "/1.jpg", "provider_id": 1, "display_priority": 1}],
             }}}),
         ),
+        // People by name: the director (900) and the twelve actors (500..512).
+        ["search", "person"] => {
+            let people = std::iter::once((900, "Director X".to_string(), "Directing"))
+                .chain((0..12).map(|i| (500 + i, format!("Actor {i}"), "Acting")))
+                .filter(|(_, name, _)| fold(name).contains(&query))
+                .map(|(id, name, dept)| json!({"id": id, "name": name, "known_for_department": dept}))
+                .collect::<Vec<_>>();
+            (200, json!({"page": 1, "results": people}))
+        }
         ["search", kind @ ("movie" | "tv")] => {
             let series = *kind == "tv";
             let results: Vec<Value> = CATALOGUE

@@ -216,6 +216,30 @@ impl Tmdb {
         .await
     }
 
+    /// People whose name matches `query` (TMDB's `search/person`, most popular first, at most 8) for the search
+    /// everywhere page; `role` is what they're known for ("Acting", "Directing"). Not cached: one per typed query.
+    pub async fn people(&self, query: &str) -> Result<Vec<Person>> {
+        let v = self
+            .get("search/person", &[("query", query.to_string())])
+            .await?;
+        Ok(v["results"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| {
+                Some(Person {
+                    id: p["id"].as_u64()?,
+                    name: p["name"].as_str()?.to_string(),
+                    role: p["known_for_department"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string(),
+                })
+            })
+            .take(8)
+            .collect())
+    }
+
     /// This week's trending films and series (TMDB's `trending/all/week`, people left out by the callers), titles in
     /// `language` ("de-DE"), cached for a day.
     pub async fn trending(&self, conn: &crate::db::Db, language: &str) -> Result<Value> {
@@ -659,7 +683,7 @@ mod tests {
     }
 
     /// New, because nothing owns TMDB matching: only an unambiguous hit counts, the panel's id wins, a series isn't
-    /// a film, and the cleaned title is searched. Extended: where to watch comes with the answer.
+    /// a film, and the cleaned title is searched. Extended: where to watch comes with the answer; people by name.
     #[tokio::test]
     async fn matches_only_what_is_unambiguous() {
         let mock = MockTmdb::start().await;
@@ -738,6 +762,17 @@ mod tests {
                 assert!(watch_providers(&v, "US").is_none());
             }
         }
+        // People by name (search everywhere): what they're known for, nobody for an unknown name.
+        let people = t.people("director").await.unwrap();
+        assert_eq!(
+            people,
+            [Person {
+                id: 900,
+                name: "Director X".into(),
+                role: "Directing".into()
+            }]
+        );
+        assert!(t.people("nobody").await.unwrap().is_empty());
     }
 
     /// A lookup is kept (also a miss); a refused key keeps nothing; one 429 is waited out; an answer from before

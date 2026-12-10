@@ -589,9 +589,10 @@ void main() {
       expect(find.byKey(const Key('home.greeting')), findsOneWidget);
       expect(find.text('Favourite channels'), findsOneWidget);
       expect(find.text('Item live:1'), findsOneWidget);
-      // Jump in leads the hub (swiped along on a phone), Recently added closes it.
-      expect(find.byKey(const Key('home.jump.tv')), findsOneWidget);
+      // Jump in leads the hub (swiped along on a phone; Search everything first), Recently added closes it.
+      expect(find.byKey(const Key('home.search')), findsOneWidget);
       for (final key in [
+        'home.jump.tv',
         'home.jump.guide',
         'home.jump.movies',
         'home.jump.series',
@@ -600,7 +601,7 @@ void main() {
       ]) {
         await tester.dragUntilVisible(
           find.byKey(Key(key)),
-          find.byKey(const Key('home.jump.tv')),
+          find.byKey(const Key('home.jumps')),
           const Offset(-150, 0),
         );
       }

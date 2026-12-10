@@ -13,7 +13,7 @@ import 'playback.dart';
 import 'tracking.dart';
 
 // These functions are ignored because they are not marked as `pub`: `err`, `from_core`, `listed`, `new`, `refs`, `search_for_subtitles`, `to_core`, `watch_info`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`
 
 Future<List<ProfileInfo>> listProfiles({required String dir}) =>
     RustLib.instance.api.crateApiLibraryListProfiles(dir: dir);
@@ -66,6 +66,15 @@ Future<void> deleteProfile({required String dir, required String id}) =>
 /// another device, and a mark would remove its account's copies there.
 Future<void> discardProfile({required String dir, required String id}) =>
     RustLib.instance.api.crateApiLibraryDiscardProfile(dir: dir, id: id);
+
+/// People by name (TMDB, the search everywhere page): `role` is what they're known for ("Acting").
+Future<List<PersonInfo>> tmdbPeople({
+  required String tmdbKey,
+  required String query,
+}) => RustLib.instance.api.crateApiLibraryTmdbPeople(
+  tmdbKey: tmdbKey,
+  query: query,
+);
 
 /// Points Pluto TV's boot call elsewhere for this process (gerdtv_core::free): the integration tests use their mock
 /// panel, so they never reach Pluto over the network.

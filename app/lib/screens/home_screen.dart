@@ -4,7 +4,7 @@
 // movies and series. The on-now rows
 // come from the guide (epg::on_at in the core): without a guide, or one without categories, they stay away. First, on
 // every form factor (owner decision: a hub everywhere), Jump in: TV, the guide, Movies and Series in their section
-// colours, Surprise me and, with a TMDB key, Discover (discover_screen.dart); last, Recently added (the newest movies and series), so Home is never just a sentence. In
+// colours (after Search everything, search_all_screen.dart), Surprise me and, with a TMDB key, Discover (discover_screen.dart); last, Recently added (the newest movies and series), so Home is never just a sentence. In
 // the TV layout also the focused item big over a blurred picture of it (touch and the mouse focus nothing).
 // Rows that would be empty don't show; with no personal row at all, a hint says how favourites get here. Down moves from row
 // to row, Left/Right along a row (the focused tile is scrolled into view, revealFocus in main.dart), OK opens or
@@ -27,6 +27,7 @@ import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'browse_screen.dart' show openItem, tmdbLanguage;
 import 'discover_screen.dart';
+import 'search_all_screen.dart';
 import 'details_screen.dart'
     show DetailsBackdrop, WatchlistButton, detailsFacts;
 import 'programme_sheet.dart' show showProgrammeSheet;
@@ -233,6 +234,7 @@ class _HomeScreenState extends State<HomeScreen> {
             // Smaller off the TV: a phone shows two tiles and a half, so the row reads as swipeable.
             height: tv ? 128 : 96,
             child: ListView(
+              key: const Key('home.jumps'),
               scrollDirection: Axis.horizontal,
               padding: spotRowPadding,
               children: [
@@ -245,6 +247,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     section: Section.home,
                     onTap: () => reopenPlayer(session),
                   )),
+                // One field across channels, the guide, movies, series, people and the cloud.
+                _JumpTile((
+                  icon: Icons.search,
+                  label: l10n.searchEverything,
+                  key: const Key('home.search'),
+                  section: Section.home,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SearchAllScreen(session: session),
+                    ),
+                  ),
+                )),
                 for (final j in widget.jumps) _JumpTile(j),
                 // A random movie or series, the other kind when one has nothing left to pick.
                 _JumpTile((

@@ -1,5 +1,5 @@
 //! A mock of Premiumize's API (https://www.premiumize.me/api), enough for the cloud browser and the device login:
-//!   GET  /api/account/info   /api/folder/list[?id=]   /api/transfer/list      (Authorization: Bearer <KEY>)
+//!   GET  /api/account/info   /api/folder/list[?id=]   /api/folder/search?q=   /api/transfer/list      (Authorization: Bearer <KEY>)
 //!   POST /token   response_type=device_code | grant_type=device_code&code=…   (client_id = CLIENT_ID)
 //! Like the real service, a wrong key is HTTP 200 with `{"status":"error","message":…}`, and the device poll answers
 //! HTTP 400 `authorization_pending` until `confirm()`. The cloud is a fixed, synthetic tree; links point at
@@ -101,6 +101,21 @@ fn answer(req: &Request, confirmed: bool) -> (u16, Value) {
             ]})
         }
         ("/api/folder/list", Some(_)) => json!({ "status": "error", "message": "not_found" }),
+        // Names anywhere in the cloud containing `q` (case-insensitive), as Premiumize answers a search.
+        ("/api/folder/search", _) => {
+            let q = http::decode(req.param("q").unwrap_or("")).to_lowercase();
+            let all = [
+                file("f2", "Notes.txt", "text/plain"),
+                json!({ "id": "d1", "name": "Films", "type": "folder", "created_at": 1_700_000_000 }),
+                file("f1", "Show.S01E01.mkv", "video/x-matroska"),
+                file("f3", "A Film (2019).mp4", "video/mp4"),
+            ];
+            let content: Vec<Value> = all
+                .into_iter()
+                .filter(|e| e["name"].as_str().unwrap_or("").to_lowercase().contains(&q))
+                .collect();
+            json!({ "status": "success", "name": "Search Results", "content": content })
+        }
         ("/api/transfer/list", _) => json!({ "status": "success", "transfers": [
             { "id": "t1", "name": "Another Film", "status": "running", "progress": 0.42, "message": "",
               "folder_id": null, "file_id": null },
