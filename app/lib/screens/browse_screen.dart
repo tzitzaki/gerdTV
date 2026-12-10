@@ -1040,6 +1040,7 @@ class CollectionRow extends StatelessWidget {
   Widget build(BuildContext context) => _TitlesRow(
     key: const Key('details.collection'),
     session: session,
+    here: item.key,
     load: (_) async {
       await after;
       final key = session.tmdbKey;
@@ -1051,11 +1052,18 @@ class CollectionRow extends StatelessWidget {
 }
 
 /// A labelled row of poster tiles on a page ([SimilarRow], [CollectionRow]), loaded once; nothing while loading, on
-/// an error or when empty.
+/// an error or when empty. The tile of [here] (the page's own title, a collection's current part) is marked "You're
+/// here" and takes no tap or focus: it would only open the page again.
 class _TitlesRow extends StatefulWidget {
-  const _TitlesRow({super.key, required this.session, required this.load});
+  const _TitlesRow({
+    super.key,
+    required this.session,
+    required this.load,
+    this.here,
+  });
   final Session session;
   final Future<(String, List<ItemInfo>)?> Function(AppLocalizations l10n) load;
+  final String? here;
 
   @override
   State<_TitlesRow> createState() => _TitlesRowState();
@@ -1091,13 +1099,47 @@ class _TitlesRowState extends State<_TitlesRow> {
                 valueListenable: widget.session.favouritesChanged,
                 builder: (context, _, _) => spotRow(poster: true, [
                   for (final it in items)
-                    spotCard(context, widget.session, _spot, it, poster: true),
+                    if (it.key == widget.here)
+                      _here(context, it)
+                    else
+                      spotCard(
+                        context,
+                        widget.session,
+                        _spot,
+                        it,
+                        poster: true,
+                      ),
                 ]),
               ),
             ],
           );
         },
       );
+
+  // The current part: its tile dimmed under a "You're here" chip, out of reach of taps and the remote.
+  Widget _here(BuildContext context, ItemInfo it) => Stack(
+    key: const Key('details.here'),
+    children: [
+      Positioned.fill(
+        child: ExcludeFocus(
+          child: IgnorePointer(
+            child: Opacity(
+              opacity: 0.5,
+              child: spotCard(context, widget.session, _spot, it, poster: true),
+            ),
+          ),
+        ),
+      ),
+      Positioned(
+        left: Tokens.space,
+        top: Tokens.space,
+        child: Chip(
+          label: Text(AppLocalizations.of(context).collectionHere),
+          visualDensity: VisualDensity.compact,
+        ),
+      ),
+    ],
+  );
 }
 
 /// A person's page (a name on a movie's or series' page, DetailsInfo): their films and series that the catalogue

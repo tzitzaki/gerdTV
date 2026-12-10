@@ -1341,8 +1341,8 @@ impl Library {
     }
 
     /// The collection a movie belongs to (TMDB's `belongs_to_collection` in the answer `details` cached): its name
-    /// and its other films that the catalogue has, in release order. None without a cached answer or a collection,
-    /// or when the catalogue has no other part.
+    /// and its films that the catalogue has, in release order, this one included (the page marks it "You're here").
+    /// None without a cached answer or a collection, or when the catalogue has no other part.
     pub async fn collection(
         &self,
         key: &str,
@@ -1360,8 +1360,8 @@ impl Library {
             return Ok(None);
         };
         let v = tmdb.collection(&self.conn, id).await?;
-        let parts = in_catalogue(&self.conn.lock(), tmdb::collection_parts(&v), key, 40)?;
-        Ok((!parts.is_empty()).then_some((name, parts)))
+        let parts = in_catalogue(&self.conn.lock(), tmdb::collection_parts(&v), "", 40)?;
+        Ok(parts.iter().any(|p| p.key != key).then_some((name, parts)))
     }
 
     /// A person's page (a name on a movie's or series' page): their films and series that the catalogue has, newest
@@ -2260,7 +2260,8 @@ mod tests {
             let t = tmdb::Tmdb::new(&mock.base(), gerdtv_testkit::mock_tmdb::KEY);
             let hits = lib.person(500, &t, 40).await.unwrap();
             assert_eq!(lib.person(500, &t, 1).await.unwrap().len(), 1);
-            // A collection: its other films that the catalogue has, oldest first; none for a movie without one.
+            // A collection: its films that the catalogue has, oldest first, this one included (the page marks it);
+            // none for a movie without one.
             let reise = key("DE - Die Reise nach München (2019) 4K");
             lib.conn
                 .lock()
@@ -2275,7 +2276,10 @@ mod tests {
             let (name, parts) = lib.collection(&reise, &t).await.unwrap().unwrap();
             assert_eq!(name, "Reihe");
             let parts: Vec<String> = parts.into_iter().map(|h| h.name).collect();
-            assert_eq!(parts, ["Die Reise nach München (1972)"]);
+            assert_eq!(
+                parts,
+                ["Die Reise nach München (1972)", "DE - Die Reise nach München (2019) 4K"]
+            );
             assert!(lib.collection(&me, &t).await.unwrap().is_none());
             hits.into_iter().map(|h| h.name).collect()
         });

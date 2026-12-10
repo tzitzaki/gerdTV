@@ -4,7 +4,8 @@
 // Extended: the preview plays once and reports playing/ended; its controls show the sound toggle while it plays and
 // Replay once it ended, and the sound choice is kept on this device (an app setting, not synced). My list's button
 // puts the title on the list and off again; TMDB's people are chips that open their page with their titles; a
-// collection's other films show under its name once the details loaded, and nothing without a TMDB key.
+// collection's films show under its name once the details loaded (this one marked "You're here", out of reach),
+// and nothing without a TMDB key.
 // Extended: "More like this" shows the catalogue's recommendations once the details loaded, and nothing without any;
 // a star toggled on one of them shows at once.
 import 'package:flutter/foundation.dart';
@@ -74,7 +75,7 @@ class _Library implements Library {
   @override
   List<String> watchedKeys() => const [];
 
-  /// The page's collection: the other film, for movie:1 only.
+  /// The page's collection: this film and the other one, for movie:1 only.
   @override
   Future<CollectionInfo?> collection({
     required String key,
@@ -82,7 +83,7 @@ class _Library implements Library {
   }) async {
     expect(detailsDone, isTrue);
     return key == 'movie:1'
-        ? const CollectionInfo(name: 'The Film Series', items: [movie2])
+        ? const CollectionInfo(name: 'The Film Series', items: [movie, movie2])
         : null;
   }
 
@@ -292,6 +293,10 @@ void main() {
         );
         expect(
           find.text('Another film'),
+          tmdb == null ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('details.here')),
           tmdb == null ? findsNothing : findsOneWidget,
         );
       },
