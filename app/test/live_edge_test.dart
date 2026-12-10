@@ -134,8 +134,8 @@ void main() {
       );
       expect(builds, 1);
       for (var i = 0; i < 3; i++) {
-      await t.pump(const Duration(seconds: 1));
-    }
+        await t.pump(const Duration(seconds: 1));
+      }
       expect(builds, 4);
       await t.pumpWidget(
         const SizedBox(),

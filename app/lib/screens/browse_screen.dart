@@ -226,26 +226,46 @@ class _BrowseScreenState extends State<BrowseScreen> {
               );
             }
             // The favourites of this section come first, as a group of their own (when there are any; owner
-            // decision: above everything); below them movies and series show what was left part-way (refreshed
-            // whenever playback starts or stops), TV its recordings.
+            // decision: above everything), then My list on movies and series; below them movies and series show
+            // what was left part-way (refreshed whenever playback starts or stops), TV its recordings.
+            final lists = [
+              PinnedList.favourites,
+              if (kind != ItemKind.live) PinnedList.watchlist,
+            ];
             return ListenableBuilder(
               listenable: Listenable.merge([
                 session.favouritesChanged,
+                session.watchlistChanged,
                 session.nowPlaying,
                 session.recordings,
               ]),
-              builder: (context, _) => FutureBuilder<List<ItemInfo>>(
-                future: lib.favourites(
-                  kinds: sectionKinds(sectionOf(kind)),
-                  sort:
+              builder: (context, _) => FutureBuilder<List<List<ItemInfo>>>(
+                future: Future.wait([
+                  for (final p in lists)
+                    p.load(
+                      lib,
+                      kind,
                       lib.setting(key: sortSetting(kind, groups: false)) ??
-                      ListSort.provider.value,
-                ),
-                builder: (context, favs) {
-                  final n = favs.data?.length ?? 0;
+                          ListSort.provider.value,
+                    ),
+                ]),
+                builder: (context, loaded) {
+                  final pinned = [
+                    for (final (i, p) in lists.indexed)
+                      if (loaded.data?[i] case final items?
+                          when items.isNotEmpty)
+                        (p, items.length),
+                  ];
+                  // The pinned list a row shows (the first rows), or null for a provider's or own group.
+                  PinnedList? pinnedAt(int i) =>
+                      i < pinned.length ? pinned[i].$1 : null;
                   final all = [
-                    if (n > 0)
-                      CategoryInfo(id: '', name: l10n.favourites, count: n),
+                    for (final (p, count) in pinned)
+                      CategoryInfo(
+                        id: p.groupId,
+                        name: p.label(l10n),
+                        count: count,
+                      ),
                     ...list,
                   ];
                   final resume = kind == ItemKind.live
@@ -270,8 +290,8 @@ class _BrowseScreenState extends State<BrowseScreen> {
                           ),
                         )
                       : resume;
-                  // Rows: Favourites (all[0] when n > 0), the header, then the rest of all.
-                  final at = n > 0 ? 1 : 0;
+                  // Rows: the pinned lists (Favourites, My list), the header, then the rest of all.
+                  final at = pinned.length;
                   // The group whose channels show: a group that left (hidden, emptied) falls back to the first.
                   final shownGroup =
                       all.where((g) => g.id == _shown?.id).firstOrNull ??
@@ -287,12 +307,11 @@ class _BrowseScreenState extends State<BrowseScreen> {
                             session: session,
                             kind: kind,
                             group: all[i],
-                            favourites: n > 0 && i == 0,
+                            pinned: pinnedAt(i),
                           ),
                         ),
                       );
-                      final favourites = n > 0 && i == 0;
-                      final menu = favourites
+                      final menu = pinnedAt(i) != null
                           ? null
                           : () => showGroupMenu(
                               context,
@@ -326,11 +345,12 @@ class _BrowseScreenState extends State<BrowseScreen> {
                                 }
                               }
                             : null,
-                        key: n > 0 && i == 0
-                            ? const Key('browse.favourites')
-                            : null,
-                        leading: n > 0 && i == 0
-                            ? const Icon(Icons.star)
+                        key: switch (pinnedAt(i)) {
+                          final p? => Key('browse.${p.name}'),
+                          null => null,
+                        },
+                        leading: pinnedAt(i) != null
+                            ? Icon(pinnedAt(i)!.icon)
                             : isOwnGroup(all[i].id)
                             ? const Icon(Icons.folder_outlined)
                             : null,
@@ -380,7 +400,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
                             session: session,
                             kind: kind,
                             group: shown,
-                            favourites: n > 0 && identical(shown, all.first),
+                            pinned: pinnedAt(all.indexOf(shown)),
                             embedded: true,
                           ),
                         ),
@@ -479,13 +499,44 @@ class ContinueRow extends StatelessWidget {
   }
 }
 
+/// A section's own lists, shown as groups above the provider's: Favourites (every section) and My list (movies and
+/// series). Their items come all at once from the list, and an item taken off leaves at once.
+enum PinnedList {
+  favourites(Icons.star, ''),
+  // Not a provider's id (numbers) nor an own group's (isOwnGroup): the groups' focus and panes key by id.
+  watchlist(Icons.bookmark, '~watchlist');
+
+  const PinnedList(this.icon, this.groupId);
+  final IconData icon;
+  final String groupId;
+
+  String label(AppLocalizations l10n) => switch (this) {
+    favourites => l10n.favourites,
+    watchlist => l10n.watchlist,
+  };
+
+  /// The list's items of [kind]'s section in the section's item [sort].
+  Future<List<ItemInfo>> load(Library lib, ItemKind kind, String sort) {
+    final kinds = sectionKinds(sectionOf(kind));
+    return switch (this) {
+      favourites => lib.favourites(kinds: kinds, sort: sort),
+      watchlist => lib.watchlist(kinds: kinds, sort: sort),
+    };
+  }
+
+  Set<String> keys(Session session) => switch (this) {
+    favourites => session.favourites,
+    watchlist => session.watchlist,
+  };
+}
+
 class ItemsScreen extends StatefulWidget {
   const ItemsScreen({
     super.key,
     required this.session,
     required this.kind,
     required this.group,
-    this.favourites = false,
+    this.pinned,
     this.embedded = false,
   });
   final Session session;
@@ -496,8 +547,8 @@ class ItemsScreen extends StatefulWidget {
   /// group search (the section's search sits above the panes).
   final bool embedded;
 
-  /// The section's Favourites group (its items come from the favourites, all at once).
-  final bool favourites;
+  /// The section's Favourites or My list group (its items come from that list, all at once), or null.
+  final PinnedList? pinned;
 
   @override
   State<ItemsScreen> createState() => _ItemsScreenState();
@@ -563,7 +614,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
 
   /// A name, the order or the own groups changed: the same stretch again, so the list stays where it is.
   Future<void> _reload() async {
-    if (widget.favourites || _loading) return;
+    if (widget.pinned != null || _loading) return;
     final sort = _sort;
     final again = await widget.session.library!.items(
       kind: widget.kind,
@@ -599,11 +650,9 @@ class _ItemsScreenState extends State<ItemsScreen> {
     setState(() => _loading = true);
     final lib = widget.session.library!;
     final sort = _sort;
-    final next = widget.favourites
-        ? await lib.favourites(
-            kinds: sectionKinds(sectionOf(widget.kind)),
-            sort: sort.value,
-          )
+    final pinned = widget.pinned;
+    final next = pinned != null
+        ? await pinned.load(lib, widget.kind, sort.value)
         : await lib.items(
             kind: widget.kind,
             category: widget.group.id,
@@ -615,7 +664,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
     if (!mounted || sort != _sort) return;
     setState(() {
       _items.addAll(next);
-      _done = widget.favourites || next.length < page;
+      _done = pinned != null || next.length < page;
       _loading = false;
     });
     await _nowNextFor(next);
@@ -670,6 +719,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
     final list = ListenableBuilder(
       listenable: Listenable.merge([
         widget.session.favouritesChanged,
+        widget.session.watchlistChanged,
         widget.session.watchedChanged,
       ]),
       builder: (context, _) => _withDetails(
@@ -680,13 +730,14 @@ class _ItemsScreenState extends State<ItemsScreen> {
           onFocusItem: _details ? (it) => setState(() => _focused = it) : null,
           watched: widget.session.watched,
           mode: _mode,
-          // In Favourites, an unstarred item leaves the list at once.
-          items: widget.favourites
-              ? [
-                  for (final i in _items)
-                    if (widget.session.favourites.contains(i.key)) i,
-                ]
-              : _items,
+          // In Favourites or My list, an item taken off leaves the list at once.
+          items: switch (widget.pinned) {
+            final p? => [
+              for (final i in _items)
+                if (p.keys(widget.session).contains(i.key)) i,
+            ],
+            null => _items,
+          },
           nowNext: _nowNext,
           now: DateTime.now(),
           loading: _loading,
@@ -742,8 +793,8 @@ class _ItemsScreenState extends State<ItemsScreen> {
           section: sectionOf(widget.kind),
           controller: _search,
           focus: _searchFocus,
-          // The Favourites group and own groups span several groups: their search covers the section.
-          group: widget.favourites || _own ? null : widget.group,
+          // The pinned lists and own groups span several groups: their search covers the section.
+          group: widget.pinned != null || _own ? null : widget.group,
           child: list,
         ),
       ),
@@ -883,7 +934,11 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
             ),
             if (details.data != null)
               SliverToBoxAdapter(
-                child: DetailsInfo(item: series, details: details.data),
+                child: DetailsInfo(
+                  session: session,
+                  item: series,
+                  details: details.data,
+                ),
               ),
             // Above the episodes: a long series would push it out of reach below them.
             SliverToBoxAdapter(

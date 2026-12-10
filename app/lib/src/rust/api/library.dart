@@ -12,7 +12,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'playback.dart';
 import 'tracking.dart';
 
-// These functions are ignored because they are not marked as `pub`: `err`, `from_core`, `refs`, `search_for_subtitles`, `to_core`
+// These functions are ignored because they are not marked as `pub`: `err`, `from_core`, `listed`, `refs`, `search_for_subtitles`, `to_core`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`
 
 Future<List<ProfileInfo>> listProfiles({required String dir}) =>
@@ -367,6 +367,9 @@ abstract class Library implements RustOpaqueInterface {
   /// Marks a movie or episode as watched or not.
   void setWatched({required String key, required bool watched});
 
+  /// Puts a movie or series on My list or takes it off (a page's My list button, an item's menu).
+  void setWatchlist({required String key, required bool listed});
+
   /// A profile setting (None = never set). Keys: "buffer_preset", "adaptive_buffer", "timeshift_secs".
   String? setting({required String key});
 
@@ -447,6 +450,15 @@ abstract class Library implements RustOpaqueInterface {
 
   /// Every watched movie's and episode's key, for the lists' check marks.
   List<String> watchedKeys();
+
+  /// My list's items of `kinds` in the section's item `sort` (Home's row, the sections' My list group).
+  Future<List<ItemInfo>> watchlist({
+    required List<ItemKind> kinds,
+    required String sort,
+  });
+
+  /// Every key on My list (the pages' My list buttons, the items' menus).
+  List<String> watchlistKeys();
 }
 
 class CategoryInfo {

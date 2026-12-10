@@ -55,6 +55,15 @@ class _Library implements Library {
   List<String> favouriteKeys() => const [];
 
   @override
+  List<String> watchlistKeys() => listed.toList();
+
+  final listed = <String>{};
+
+  @override
+  void setWatchlist({required String key, required bool listed}) =>
+      listed ? this.listed.add(key) : this.listed.remove(key);
+
+  @override
   void setFavourite({required String key, required bool favourite}) {}
 
   @override

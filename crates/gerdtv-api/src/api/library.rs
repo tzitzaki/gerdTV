@@ -1,7 +1,7 @@
 //! Bridge surface for profiles and the library (logic: gerdtv_core::library). Errors cross as messages that are
 //! already free of credentials (gerdtv_core redacts at the source).
 
-use gerdtv_core::db::{Kind as CoreKind, Sort};
+use gerdtv_core::db::{Kind as CoreKind, Sort, UserList};
 use gerdtv_core::library as core;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -710,15 +710,40 @@ impl Library {
     /// Marks or unmarks a favourite (the star, a long press, a long OK).
     #[flutter_rust_bridge::frb(sync)]
     pub fn set_favourite(&self, key: String, favourite: bool) -> Result<(), String> {
-        self.0.set_favourite(&key, favourite).map_err(err)
+        self.0
+            .set_listed(UserList::Favourites, &key, favourite)
+            .map_err(err)
     }
 
     /// A section's favourites (`kinds`; empty = all) in the section's item `sort`: the Favourites group.
     pub fn favourites(&self, kinds: Vec<ItemKind>, sort: String) -> Result<Vec<ItemInfo>, String> {
+        self.listed(UserList::Favourites, kinds, sort)
+    }
+
+    /// Puts a movie or series on My list or takes it off (a page's My list button, an item's menu).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn set_watchlist(&self, key: String, listed: bool) -> Result<(), String> {
+        self.0
+            .set_listed(UserList::Watchlist, &key, listed)
+            .map_err(err)
+    }
+
+    /// My list's items of `kinds` in the section's item `sort` (Home's row, the sections' My list group).
+    pub fn watchlist(&self, kinds: Vec<ItemKind>, sort: String) -> Result<Vec<ItemInfo>, String> {
+        self.listed(UserList::Watchlist, kinds, sort)
+    }
+
+    #[flutter_rust_bridge::frb(ignore)]
+    fn listed(
+        &self,
+        list: UserList,
+        kinds: Vec<ItemKind>,
+        sort: String,
+    ) -> Result<Vec<ItemInfo>, String> {
         let kinds: Vec<_> = kinds.into_iter().map(to_core).collect();
         Ok(self
             .0
-            .favourites(&kinds, Sort::parse(&sort))
+            .listed(list, &kinds, Sort::parse(&sort))
             .map_err(err)?
             .into_iter()
             .map(Into::into)
@@ -909,7 +934,13 @@ impl Library {
     /// Every favourite's key, for the stars in the lists.
     #[flutter_rust_bridge::frb(sync)]
     pub fn favourite_keys(&self) -> Result<Vec<String>, String> {
-        self.0.favourite_keys().map_err(err)
+        self.0.listed_keys(UserList::Favourites).map_err(err)
+    }
+
+    /// Every key on My list (the pages' My list buttons, the items' menus).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn watchlist_keys(&self) -> Result<Vec<String>, String> {
+        self.0.listed_keys(UserList::Watchlist).map_err(err)
     }
 
     /// The section's newest searches, newest first (the field's suggestions while empty).

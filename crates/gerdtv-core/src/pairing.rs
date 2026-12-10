@@ -1539,6 +1539,7 @@ pub fn discover(me: &str, wait: Duration) -> std::result::Result<Vec<Found>, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::UserList;
 
     fn tempdir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("gerdtv-pair-{name}-{}", new_device_id()));
@@ -1574,7 +1575,7 @@ mod tests {
             let login = vec![format!("user-{name}"), format!("pass-{name}")];
             let lib = Library::open(&dir, pid, login.clone()).unwrap();
             if let Some(key) = fav {
-                lib.set_favourite(key, true).unwrap();
+                lib.set_listed(UserList::Favourites, key, true).unwrap();
             }
             secrets.profile = Some(ProfileSecrets {
                 id: pid.into(),
@@ -1837,7 +1838,7 @@ mod tests {
         // Later, as remembered peers: the phone's favourite added on the TV comes back, no code needed.
         Library::open(&tv.dir, "p1", vec!["u".into(), "p".into()])
             .unwrap()
-            .set_favourite("movie:9", true)
+            .set_listed(UserList::Favourites, "movie:9", true)
             .unwrap();
         let key = mine.new_key.unwrap();
         shared.lock().unwrap().peers = vec![Peer {
@@ -2201,7 +2202,7 @@ mod tests {
         // A favourite removed on a reaches c only through b.
         Library::open(&a.dir, "p1", one_login())
             .unwrap()
-            .set_favourite("live:1", false)
+            .set_listed(UserList::Favourites, "live:1", false)
             .unwrap();
         let mut b1 = b.clone();
         b1.secrets.profile.as_mut().unwrap().id = "p1".into();

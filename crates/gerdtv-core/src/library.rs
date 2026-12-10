@@ -10,7 +10,7 @@
 //! log for "list came back empty"; a profile missing from the list: profiles.json is rewritten atomically
 //! (write to .tmp, rename), so a crash mid-save leaves the previous file.
 
-use crate::db::{self, Hit, ImportStats, Kind, Sort};
+use crate::db::{self, Hit, ImportStats, Kind, Sort, UserList};
 use crate::epg;
 use crate::groups;
 use crate::tmdb;
@@ -927,12 +927,13 @@ impl Library {
         Ok(db::record_search(&self.conn.lock(), section, query)?)
     }
 
-    pub fn set_favourite(&self, key: &str, on: bool) -> Result<()> {
-        Ok(db::set_favourite(&self.conn.lock(), key, on)?)
+    /// The favourites and My list (db::UserList).
+    pub fn set_listed(&self, list: UserList, key: &str, on: bool) -> Result<()> {
+        Ok(db::set_listed(&self.conn.lock(), list, key, on)?)
     }
 
-    pub fn favourites(&self, kinds: &[Kind], sort: Sort) -> Result<Vec<Hit>> {
-        Ok(db::favourites(&self.conn.lock(), kinds, sort)?)
+    pub fn listed(&self, list: UserList, kinds: &[Kind], sort: Sort) -> Result<Vec<Hit>> {
+        Ok(db::listed(&self.conn.lock(), list, kinds, sort)?)
     }
 
     /// Simkl's watched marks and paused positions since the last import (watch_import.rs), at most every 30 minutes
@@ -1192,8 +1193,8 @@ impl Library {
         Ok(db::watch_week(&self.conn.lock(), today, top)?)
     }
 
-    pub fn favourite_keys(&self) -> Result<Vec<String>> {
-        Ok(db::favourite_keys(&self.conn.lock())?)
+    pub fn listed_keys(&self, list: UserList) -> Result<Vec<String>> {
+        Ok(db::listed_keys(&self.conn.lock(), list)?)
     }
 
     pub fn recent_searches(&self, section: &str, limit: usize) -> Result<Vec<String>> {
@@ -2267,13 +2268,14 @@ mod tests {
                 vec!["x".into(), "y".into()]
             };
             let lib = Library::open(&dir, id, opened_with).unwrap();
-            lib.set_favourite(fav, true).unwrap();
+            lib.set_listed(UserList::Favourites, fav, true).unwrap();
         }
         {
-            // pa as version 11 left it: no `removed` table yet (12 adds it), nor `watch_time` (13).
+            // pa as version 11 left it: no `removed` table yet (12 adds it), nor `watch_time` (13) or `watchlist` (14).
             let c = rusqlite::Connection::open(dir.join("profiles/pa.db")).unwrap();
             c.execute_batch(
-                "DROP TABLE removed; DROP TABLE watch_time; UPDATE meta SET value = '11' WHERE key = 'schema'",
+                "DROP TABLE removed; DROP TABLE watch_time; DROP TABLE watchlist;
+                 UPDATE meta SET value = '11' WHERE key = 'schema'",
             )
             .unwrap();
         }

@@ -11,6 +11,7 @@
 //! how many rows were taken per table. A favourite that keeps coming back: look for its row in `removed` on each side
 //! (`SELECT * FROM removed WHERE k1 = '<key>'`); the newer `updated_at` of the row and the removal wins.
 
+use crate::db::UserList;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +35,9 @@ struct File {
     version: u32,
     #[serde(default)]
     favourites: Vec<Keyed>,
+    /// My list (db::UserList::Watchlist); missing in files from before it existed.
+    #[serde(default)]
+    watchlist: Vec<Keyed>,
     #[serde(default)]
     recents: Vec<Keyed>,
     #[serde(default)]
@@ -196,6 +200,7 @@ struct GuideUrl {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct ImportCounts {
     pub favourites: usize,
+    pub watchlist: usize,
     pub recents: usize,
     pub guide_map: usize,
     pub reminders: usize,
@@ -246,6 +251,11 @@ pub fn export(conn: &Connection) -> rusqlite::Result<String> {
         favourites: rows(
             conn,
             "SELECT key, updated_at FROM favourites ORDER BY key",
+            keyed,
+        )?,
+        watchlist: rows(
+            conn,
+            "SELECT key, updated_at FROM watchlist ORDER BY key",
             keyed,
         )?,
         recents: rows(
@@ -452,8 +462,9 @@ fn not_removed(tx: &Connection, tbl: &str, k1: &str, k2: &str, at: i64) -> rusql
 fn take_removal(tx: &Connection, r: &Removed) -> rusqlite::Result<usize> {
     let (k1, k2, at) = (&r.key, &r.key2, r.updated_at);
     let deleted = match r.table.as_str() {
-        "favourites" => tx.execute(
-            "DELETE FROM favourites WHERE key = ?1 AND updated_at <= ?2",
+        // The user lists (db::UserList): the match names the table, never the file.
+        t @ ("favourites" | "watchlist") => tx.execute(
+            &format!("DELETE FROM {t} WHERE key = ?1 AND updated_at <= ?2"),
             params![k1, at],
         )?,
         "resume" => tx.execute(
@@ -494,15 +505,23 @@ pub fn import(conn: &mut Connection, json: &str) -> Result<ImportCounts, UserDat
     let tx = conn.transaction()?;
     let mut n = ImportCounts::default();
     // Each upsert only overwrites an older row (the WHERE on DO UPDATE); `execute` returns 0 when nothing changed.
-    for f in &file.favourites {
-        if !not_removed(&tx, "favourites", &f.key, "", f.updated_at)? {
-            continue;
+    for (list, file_rows, count) in [
+        (UserList::Favourites, &file.favourites, &mut n.favourites),
+        (UserList::Watchlist, &file.watchlist, &mut n.watchlist),
+    ] {
+        let tbl = list.table();
+        for f in file_rows {
+            if !not_removed(&tx, tbl, &f.key, "", f.updated_at)? {
+                continue;
+            }
+            *count += tx.execute(
+                &format!(
+                    "INSERT INTO {tbl} (key, updated_at) VALUES (?1, ?2)
+                     ON CONFLICT (key) DO UPDATE SET updated_at = ?2 WHERE ?2 > updated_at"
+                ),
+                params![f.key, f.updated_at],
+            )?;
         }
-        n.favourites += tx.execute(
-            "INSERT INTO favourites (key, updated_at) VALUES (?1, ?2)
-             ON CONFLICT (key) DO UPDATE SET updated_at = ?2 WHERE ?2 > updated_at",
-            params![f.key, f.updated_at],
-        )?;
     }
     for r in &file.recents {
         n.recents += tx.execute(
@@ -666,6 +685,7 @@ mod tests {
     fn seed(c: &Connection) {
         c.execute_batch(
             "INSERT INTO favourites VALUES ('live:1', 100), ('movie:7', 100);
+             INSERT INTO watchlist VALUES ('series:4', 105);
              INSERT INTO recents VALUES ('live:1', 150);
              INSERT INTO epg_map VALUES ('live:2', 'Das Erste.de', 120);
              INSERT INTO reminders VALUES ('live:1', 5000, 8600, 'News', 130);
@@ -704,6 +724,7 @@ mod tests {
         let n = import(&mut b, &json).unwrap();
         let want = ImportCounts {
             favourites: 2,
+            watchlist: 1,
             recents: 1,
             guide_map: 1,
             reminders: 1,
@@ -766,6 +787,7 @@ mod tests {
         let mut ours = db();
         ours.execute_batch(
             "INSERT INTO favourites VALUES ('live:9', 10), ('live:8', 50), ('live:6', 40);
+             INSERT INTO watchlist VALUES ('movie:5', 10);
              INSERT INTO hidden_groups VALUES (0, '12', 10);
              INSERT INTO reminders VALUES ('live:1', 6000, 8600, 'News', 10);
              INSERT INTO removed VALUES ('favourites', 'movie:7', '', 150), ('resume', 'movie:7', '', 100);",
@@ -777,6 +799,7 @@ mod tests {
             .execute_batch(
                 "INSERT INTO removed VALUES ('favourites', 'live:9', '', 20), ('favourites', 'live:8', '', 40),
                     ('favourites', 'live:6', '', 40), ('reminders', 'live:1', '6000', 30),
+                    ('watchlist', 'movie:5', '', 20),
                     ('a_table_from_later', 'x', '', 99);",
             )
             .unwrap();
@@ -792,6 +815,10 @@ mod tests {
         assert!(
             has("SELECT 1 FROM favourites WHERE key = 'live:8'"),
             "added here after their removal"
+        );
+        assert!(
+            !has("SELECT 1 FROM watchlist WHERE key = 'movie:5'"),
+            "My list travels like the favourites"
         );
         assert!(
             !has("SELECT 1 FROM favourites WHERE key = 'movie:7'"),
@@ -832,7 +859,10 @@ mod tests {
             )
             .unwrap();
         assert!(!back_has, "the other direction doesn't bring it back");
-        assert_eq!(n.removed, 3, "live:9, live:6 and the reminder");
+        assert_eq!(
+            n.removed, 4,
+            "live:9, live:6, the reminder and My list's movie:5"
+        );
         // The removals are kept here, so a third side that still has the rows loses them too.
         let mut third = db();
         third
@@ -852,11 +882,11 @@ mod tests {
             .unwrap();
         assert_eq!(left, 0);
         // Removing by hand records it; adding again drops the record.
-        crate::db::set_favourite(&ours, "live:8", false).unwrap();
+        crate::db::set_listed(&ours, crate::db::UserList::Favourites, "live:8", false).unwrap();
         assert!(has(
             "SELECT 1 FROM removed WHERE tbl = 'favourites' AND k1 = 'live:8'"
         ));
-        crate::db::set_favourite(&ours, "live:8", true).unwrap();
+        crate::db::set_listed(&ours, crate::db::UserList::Favourites, "live:8", true).unwrap();
         assert!(!has(
             "SELECT 1 FROM removed WHERE tbl = 'favourites' AND k1 = 'live:8'"
         ));

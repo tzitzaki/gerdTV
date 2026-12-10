@@ -116,8 +116,8 @@ class _DetailsBackdropState extends State<DetailsBackdrop> {
     _preview = false;
     _playing = false;
     _ended = ended;
-    if (!ended)
-      _timer = null; // covered by another page: it starts again on return
+    // Covered by another page: it starts again on return.
+    if (!ended) _timer = null;
   });
 
   void _event(String e) {
@@ -210,6 +210,7 @@ class _DetailsBackdropState extends State<DetailsBackdrop> {
 class DetailsInfo extends StatelessWidget {
   const DetailsInfo({
     super.key,
+    required this.session,
     required this.item,
     required this.details,
     this.onPlay,
@@ -217,6 +218,7 @@ class DetailsInfo extends StatelessWidget {
     this.onWatched,
     this.playOn,
   });
+  final Session session;
   final ItemInfo item;
   final ItemDetails? details;
   final VoidCallback? onPlay;
@@ -269,6 +271,21 @@ class DetailsInfo extends StatelessWidget {
                   label: Text(l10n.trailer),
                   onPressed: () => playTrailer(context, trailer),
                 ),
+              // My list (Session.watchlist), on movies and series alike.
+              ValueListenableBuilder(
+                valueListenable: session.watchlistChanged,
+                builder: (context, _, _) {
+                  final listed = session.watchlist.contains(item.key);
+                  return IconButton(
+                    key: const Key('details.watchlist'),
+                    tooltip: listed ? l10n.watchlistRemove : l10n.watchlistAdd,
+                    isSelected: listed,
+                    icon: const Icon(Icons.bookmark_add_outlined),
+                    selectedIcon: const Icon(Icons.bookmark_added),
+                    onPressed: () => session.toggleWatchlist(item),
+                  );
+                },
+              ),
               if (onWatched != null)
                 WatchedButton(
                   item: item,
@@ -355,6 +372,7 @@ class _MovieScreenState extends State<MovieScreen> {
             ),
             SliverToBoxAdapter(
               child: DetailsInfo(
+                session: session,
                 item: widget.movie,
                 details: snap.data,
                 onPlay: widget.onPlay,

@@ -21,7 +21,7 @@
 //! that says "used or ran out" was opened before or is older than 10 minutes; `/s/` answering 502 means the provider
 //! refused the stream (account limit, wrong login): the host's log says which.
 
-use gerdtv_core::db::{Kind, Sort};
+use gerdtv_core::db::{Kind, Sort, UserList};
 use gerdtv_core::library::Library;
 use gerdtv_core::pairing::{
     self, AppEnvelope, Applied, Device, LocalSecrets, Peer, ProfileSecrets,
@@ -990,7 +990,9 @@ async fn api(
         }
         ("GET", "/api/categories") => {
             let k = kind(q("kind")).ok_or("kind")?;
-            let favs = lib.favourites(&kinds(k), Sort::Provider).map_err(e)?;
+            let favs = lib
+                .listed(UserList::Favourites, &kinds(k), Sort::Provider)
+                .map_err(e)?;
             let mut out: Vec<Value> = Vec::new();
             if !favs.is_empty() {
                 out.push(json!({"id": "", "name": "★", "count": favs.len(), "favourites": true}));
@@ -1004,7 +1006,8 @@ async fn api(
             let k = kind(q("kind")).ok_or("kind")?;
             let offset: usize = q("offset").parse().unwrap_or(0);
             let hits = if q("favourites") == "1" {
-                lib.favourites(&kinds(k), Sort::Provider).map_err(e)?
+                lib.listed(UserList::Favourites, &kinds(k), Sort::Provider)
+                    .map_err(e)?
             } else {
                 lib.items(k, q("category"), Sort::Provider, 200, offset)
                     .map_err(e)?
@@ -1065,11 +1068,17 @@ async fn api(
                     .collect(),
             ))
         }
-        ("GET", "/api/favkeys") => Response::json(json!(lib.favourite_keys().map_err(e)?)),
+        ("GET", "/api/favkeys") => {
+            Response::json(json!(lib.listed_keys(UserList::Favourites).map_err(e)?))
+        }
         ("POST", "/api/favourite") => {
             let key = body["key"].as_str().ok_or("key")?;
-            lib.set_favourite(key, body["on"].as_bool().unwrap_or(false))
-                .map_err(e)?;
+            lib.set_listed(
+                UserList::Favourites,
+                key,
+                body["on"].as_bool().unwrap_or(false),
+            )
+            .map_err(e)?;
             Response::json(json!({"ok": true}))
         }
         ("POST", "/api/progress") => {

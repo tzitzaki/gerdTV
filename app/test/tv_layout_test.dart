@@ -7,7 +7,7 @@
 // the menu and Home's Jump in as Now playing (the bar under the app is out of the remote's reach); every sheet slides
 // in from the right on a TV and stays a bottom sheet elsewhere; the spot's cross-fade takes a quick back and forth. Before, the TV had the desktop's layout.
 // Extended: phones and desktop start on Home too, with its rows, Jump in (a hub everywhere: TV, the guide, Movies,
-// Series, Surprise me) and Recently added, but without the TV's focused name;
+// Series, Surprise me), My list and Recently added, but without the TV's focused name;
 // the guide's on-now rows show where they have something (tonight's only before 20:15), and load again after a sync.
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -57,6 +57,25 @@ class _Library extends Fake implements Library {
   }) async => [
     for (final k in favs)
       if (kinds.contains(_item(k, _kind(k)).kind)) _item(k, _kind(k)),
+  ];
+
+  /// My list (Home's row, the section's group): empty unless a test puts something on it.
+  final listed = <String>{};
+
+  @override
+  List<String> watchlistKeys() => listed.toList();
+
+  @override
+  void setWatchlist({required String key, required bool listed}) =>
+      listed ? this.listed.add(key) : this.listed.remove(key);
+
+  @override
+  Future<List<ItemInfo>> watchlist({
+    required List<ItemKind> kinds,
+    required String sort,
+  }) async => [
+    for (final k in listed)
+      if (kinds.contains(_kind(k))) _item(k, _kind(k)),
   ];
 
   static ItemKind _kind(String key) =>
@@ -460,6 +479,20 @@ void main() {
       final session = await pump(tester, tv: false, size: size);
       expect(find.byType(HomeScreen), findsOneWidget);
       final lib = session.library! as _Library;
+      // A movie on My list: its row shows (the change reloads the rows).
+      session.toggleWatchlist(_item('movie:2', ItemKind.movie));
+      await tester.pumpAndSettle();
+      // My list's row, and taking the movie off empties it at once.
+      expect(
+        find.byKey(const Key('home.mylist'), skipOffstage: false),
+        findsOneWidget,
+      );
+      session.toggleWatchlist(_item('movie:2', ItemKind.movie));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('home.mylist'), skipOffstage: false),
+        findsNothing,
+      );
       final evening = DateTime.now().isBefore(tonight(DateTime.now()));
       expect(lib.askedTonight, evening);
       expect(

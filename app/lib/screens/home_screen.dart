@@ -1,5 +1,5 @@
 // Home, the first section with a provider (docs/DESIGN.md, form factors; SPEC "Home"): a greeting with the time, then
-// rows: Continue watching, Favourite channels (with what's on), Recently watched channels, Films on now, Sport on
+// rows: Continue watching, My list, Favourite channels (with what's on), Recently watched channels, Films on now, Sport on
 // now, Tonight at 20:15 (before then; a tile opens the programme), Favourite movies and series. The on-now rows
 // come from the guide (epg::on_at in the core): without a guide, or one without categories, they stay away. First, on
 // every form factor (owner decision: a hub everywhere), Jump in: TV, the guide, Movies and Series in their section
@@ -60,6 +60,7 @@ class HomeScreen extends StatefulWidget {
 /// The rows' contents, loaded together (one rebuild when they arrive).
 typedef _Rows = ({
   List<ResumeItem> resume,
+  List<ItemInfo> watchlist,
   List<ItemInfo> channels,
   List<ItemInfo> recent,
   List<ItemInfo> titles,
@@ -80,9 +81,11 @@ class _HomeScreenState extends State<HomeScreen> {
   /// The focused tile's item: its name and picture fill the top.
   final _spot = ValueNotifier<ItemInfo?>(null);
 
-  /// Favourites and what plays change the rows (a channel just watched moves to the front of Recently watched).
+  /// Favourites, My list and what plays change the rows (a channel just watched moves to the front of Recently
+  /// watched).
   late final _changes = Listenable.merge([
     session.favouritesChanged,
+    session.watchlistChanged,
     session.nowPlaying,
   ]);
   late Future<_Rows> _rows = _load();
@@ -145,6 +148,10 @@ class _HomeScreenState extends State<HomeScreen> {
         Future.value(const <OnNow>[]),
       lib.recentlyAdded(kind: ItemKind.movie, limit: 10),
       lib.recentlyAdded(kind: ItemKind.series, limit: 10),
+      lib.watchlist(
+        kinds: const [ItemKind.movie, ItemKind.series],
+        sort: ListSort.provider.value,
+      ),
     ]);
     final channels = results[1] as List<ItemInfo>;
     final recent = results[2] as List<ItemInfo>;
@@ -156,6 +163,7 @@ class _HomeScreenState extends State<HomeScreen> {
         : await lib.nowNext(keys: keys);
     return (
       resume: results[0] as List<ResumeItem>,
+      watchlist: results[9] as List<ItemInfo>,
       channels: channels,
       recent: recent,
       titles: results[3] as List<ItemInfo>,
@@ -243,6 +251,16 @@ class _HomeScreenState extends State<HomeScreen> {
               ]),
             ]);
           }
+          // My list: what the user saved to watch later, right after what they're in the middle of.
+          if (rows.watchlist.isNotEmpty) {
+            children.addAll([
+              RowLabel(l10n.watchlist, key: const Key('home.mylist')),
+              spotRow(poster: true, [
+                for (final t in rows.watchlist)
+                  spotCard(context, session, _spot, t, poster: true),
+              ]),
+            ]);
+          }
           for (final (label, list) in [
             (l10n.homeFavouriteChannels, rows.channels),
             (l10n.homeRecent, rows.recent),
@@ -314,6 +332,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ]);
           }
           if (rows.resume.isEmpty &&
+              rows.watchlist.isEmpty &&
               rows.channels.isEmpty &&
               rows.recent.isEmpty &&
               rows.films.isEmpty &&
