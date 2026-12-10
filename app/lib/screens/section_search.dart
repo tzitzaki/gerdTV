@@ -29,6 +29,7 @@ import 'list_modes.dart';
 import 'programme_sheet.dart';
 import 'programme_text.dart';
 import 'search_text.dart';
+import 'names.dart';
 
 enum SearchSection { live, guide, movies, series }
 
@@ -292,7 +293,12 @@ class _SectionSearchState extends State<SectionSearch> {
         builder: (_) => ItemsScreen(
           session: widget.session,
           kind: g.kind,
-          group: CategoryInfo(id: g.id, name: g.name, count: g.count),
+          group: CategoryInfo(
+            id: g.id,
+            name: g.name,
+            count: g.count,
+            title: g.title,
+          ),
         ),
       ),
     );
@@ -344,7 +350,7 @@ class _SectionSearchState extends State<SectionSearch> {
 
   String _hint(AppLocalizations l10n) =>
       widget.group != null && _model.category != null
-      ? l10n.searchHintGroup(widget.group!.name)
+      ? l10n.searchHintGroup(widget.group!.label)
       : switch (widget.section) {
           SearchSection.live => l10n.searchHintLive,
           SearchSection.guide => l10n.searchHintGuide,
@@ -514,7 +520,7 @@ class _SectionSearchState extends State<SectionSearch> {
                   ),
                   ChoiceChip(
                     key: const Key('search.thisGroup'),
-                    label: Text(widget.group!.name),
+                    label: Text(widget.group!.label),
                     selected: _model.category != null,
                     onSelected: (_) => _setCategory(widget.group!.id),
                   ),
@@ -529,7 +535,7 @@ class _SectionSearchState extends State<SectionSearch> {
                 key: Key('search.group.${g.id}'),
                 leading: const Icon(Icons.folder_outlined),
                 title: Text.rich(
-                  highlightSpan(g.name, q, null),
+                  highlightSpan(g.label, q, null),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -611,7 +617,7 @@ List<Widget> programmeSlivers(
     key: Key('search.programme.${h.programme.id}'),
     item: h.item,
     title: h.programme.title,
-    subtitle: '${h.item.name} · ${programmeWhen(l10n, locale, h.programme)}',
+    subtitle: '${h.item.label} · ${programmeWhen(l10n, locale, h.programme)}',
     onTap: () => onTap(h),
   );
   List<Widget> group(String key, String header, List<ProgrammeHit> hits) => [

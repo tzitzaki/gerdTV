@@ -7,6 +7,7 @@ import '../l10n/gen/app_localizations.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'logo.dart';
+import 'names.dart';
 
 class ItemTile extends StatelessWidget {
   const ItemTile({
@@ -35,7 +36,7 @@ class ItemTile extends StatelessWidget {
     return ListTile(
       leading: logo,
       title: Text(
-        title ?? item.name,
+        title ?? item.label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),

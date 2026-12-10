@@ -45,6 +45,7 @@ import 'list_modes.dart';
 import 'logo.dart';
 import 'programme_text.dart' show ProgrammePicture, hasProgrammePicture;
 import 'track_sheet.dart';
+import 'names.dart';
 
 /// The profile setting for the player gestures: on unless "off" (Settings → Playback).
 const playerGesturesSetting = 'player_gestures';
@@ -1169,7 +1170,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                _current.name,
+                _current.label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: text.titleMedium?.copyWith(color: Colors.white),
@@ -1856,7 +1857,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             },
           );
     return RemoteControls(
-      title: _current.name,
+      title: _current.label,
       info: info,
       paused: _paused,
       onHide: _hideRemote,
@@ -2278,7 +2279,7 @@ class DigitsPreview extends StatelessWidget {
                 const SizedBox(width: Tokens.space),
                 Flexible(
                   child: Text(
-                    c.name,
+                    c.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: text.titleMedium?.copyWith(color: Colors.white),
@@ -2540,7 +2541,7 @@ class NowNextBanner extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          channel.name,
+          channel.label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: text.titleMedium,
@@ -2743,7 +2744,7 @@ class _ChannelPanelState extends State<_ChannelPanel> {
       children: [
         ListTile(
           title: Text(
-            _list == null ? l10n.playerChannels : _group!.name,
+            _list == null ? l10n.playerChannels : _group!.label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.titleMedium,
@@ -2766,7 +2767,7 @@ class _ChannelPanelState extends State<_ChannelPanel> {
                   focusColor: Colors.transparent,
                   hoverColor: Colors.transparent,
                   title: Text(
-                    c.name,
+                    c.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -2860,7 +2861,7 @@ class NextUpCard extends StatelessWidget {
             children: [
               Text(l10n.nextEpisodeIn(next.seconds)),
               Text(
-                next.item.name,
+                next.item.label,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.titleMedium,

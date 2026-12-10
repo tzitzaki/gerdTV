@@ -15,6 +15,7 @@ import '../theme.dart';
 import 'browse_screen.dart';
 import 'player_screen.dart';
 import 'programme_text.dart';
+import 'names.dart';
 
 /// A channel started in the open player (its guide overlay): its list becomes the one Up/Down zap through.
 Future<void> playHere(
@@ -110,7 +111,7 @@ Future<void> showProgrammeSheet(
                   ),
                 const SizedBox(height: Tokens.space),
                 Text(
-                  '${channel.name} · ${programmeWhen(l10n, locale, p)}',
+                  '${channel.label} · ${programmeWhen(l10n, locale, p)}',
                   style: text.bodyMedium,
                 ),
                 if (p.category.isNotEmpty)
@@ -191,7 +192,7 @@ Future<void> showProgrammeSheet(
                             await reminders.set(
                               session.library!,
                               r,
-                              channel.name,
+                              channel.label,
                               on,
                             );
                           } else {

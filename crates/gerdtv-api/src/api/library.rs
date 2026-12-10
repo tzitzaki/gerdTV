@@ -165,10 +165,31 @@ pub fn discard_profile(dir: String, id: String) -> Result<(), String> {
     core::discard_profile(&PathBuf::from(dir), &id).map_err(err)
 }
 
+// The struct-level attribute lets frb read the fields' defaults (and strips them for rustc).
+#[flutter_rust_bridge::frb(non_opaque)]
 pub struct CategoryInfo {
     pub id: String,
     pub name: String,
     pub count: u32,
+    /// The name for showing ("VOD AT | Drama" is "Drama", tracking::group_parts) and its country ("AT", else "").
+    /// Defaults so callers in Dart (tests' fakes) may leave them out; empty `title` means show `name`.
+    #[frb(default = "")]
+    pub title: String,
+    #[frb(default = "")]
+    pub country: String,
+}
+
+impl CategoryInfo {
+    fn new(id: String, name: String, count: u32) -> Self {
+        let (title, country) = gerdtv_core::tracking::group_parts(&name);
+        CategoryInfo {
+            id,
+            name,
+            count,
+            title,
+            country,
+        }
+    }
 }
 
 /// A movie's or series' page details (gerdtv_core::xtream::Details); empty strings and None where the panel has
@@ -237,6 +258,8 @@ pub struct SimklImport {
     pub token: Option<String>,
 }
 
+// The struct-level attribute lets frb read the fields' defaults (and strips them for rustc).
+#[flutter_rust_bridge::frb(non_opaque)]
 pub struct ItemInfo {
     pub key: String,
     pub kind: ItemKind,
@@ -248,10 +271,23 @@ pub struct ItemInfo {
     pub archive_days: u32,
     /// The group's name; filled by search only.
     pub group: String,
+    /// The name taken apart for showing (tracking::name_parts): the clean title ("CH | Classic Krimi (2020) HEVC" is
+    /// "Classic Krimi"), the year (0: none), the country prefix ("CH", else "") and the quality tags ("HEVC 4K", by
+    /// spaces). Sorting, search and matching keep using `name`. Defaults so Dart callers (tests' fakes) may leave
+    /// them out; an empty `title` means show `name`.
+    #[frb(default = "")]
+    pub title: String,
+    #[frb(default = 0)]
+    pub year: u32,
+    #[frb(default = "")]
+    pub country: String,
+    #[frb(default = "")]
+    pub tags: String,
 }
 
 impl From<gerdtv_core::db::Hit> for ItemInfo {
     fn from(h: gerdtv_core::db::Hit) -> Self {
+        let p = gerdtv_core::tracking::name_parts(&h.name);
         ItemInfo {
             key: h.key,
             kind: from_core(h.kind),
@@ -261,6 +297,10 @@ impl From<gerdtv_core::db::Hit> for ItemInfo {
             number: h.number,
             archive_days: h.archive_days,
             group: h.group,
+            title: p.title,
+            year: p.year.unwrap_or(0),
+            country: p.country,
+            tags: p.tags.join(" "),
         }
     }
 }
@@ -307,11 +347,15 @@ pub struct WatchedChannel {
 }
 
 /// A group whose name matches a search (opens like a group in the browse list).
+#[flutter_rust_bridge::frb(non_opaque)]
 pub struct GroupHit {
     pub kind: ItemKind,
     pub id: String,
     pub name: String,
     pub count: u32,
+    /// The name for showing (tracking::group_parts), as CategoryInfo's; empty means show `name`.
+    #[frb(default = "")]
+    pub title: String,
 }
 
 pub struct SyncSummary {
@@ -490,11 +534,7 @@ impl Library {
             .categories(to_core(kind), Sort::parse(&sort))
             .map_err(err)?
             .into_iter()
-            .map(|c| CategoryInfo {
-                id: c.id,
-                name: c.name,
-                count: c.count as u32,
-            })
+            .map(|c| CategoryInfo::new(c.id, c.name, c.count as u32))
             .collect())
     }
 
@@ -782,6 +822,7 @@ impl Library {
                 .into_iter()
                 .map(|g| GroupHit {
                     kind: from_core(g.kind),
+                    title: gerdtv_core::tracking::group_parts(&g.name).0,
                     id: g.id,
                     name: g.name,
                     count: g.count as u32,
@@ -997,11 +1038,7 @@ impl Library {
             .map_err(err)?
             .into_iter()
             .map(|(c, hidden)| GroupVisibility {
-                group: CategoryInfo {
-                    id: c.id,
-                    name: c.name,
-                    count: c.count as u32,
-                },
+                group: CategoryInfo::new(c.id, c.name, c.count as u32),
                 hidden,
             })
             .collect())

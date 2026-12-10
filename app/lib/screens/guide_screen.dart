@@ -26,6 +26,7 @@ import 'list_modes.dart';
 import 'logo.dart';
 import 'programme_sheet.dart';
 import 'programme_text.dart';
+import 'names.dart';
 
 /// The channels' order of Live TV, shared by its lists, the guide and the player's channel list (owner decision).
 String liveSort(Session session) =>
@@ -119,7 +120,7 @@ class GroupColumn extends StatelessWidget {
             leading: identical(g, favourites)
                 ? const Icon(Icons.star, size: 18)
                 : null,
-            title: Text(g.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            title: Text(g.label, maxLines: 1, overflow: TextOverflow.ellipsis),
             onFocusChange: onFocus == null
                 ? null
                 : (on) {
@@ -504,7 +505,7 @@ class _GuideScreenState extends State<GuideScreen> {
                           const SizedBox(width: Tokens.space),
                         ],
                         Flexible(
-                          child: Text(g.name, overflow: TextOverflow.ellipsis),
+                          child: Text(g.label, overflow: TextOverflow.ellipsis),
                         ),
                       ],
                     ),
@@ -653,7 +654,7 @@ class _GuideScreenState extends State<GuideScreen> {
                   const SizedBox(width: _cellPadding),
                   Expanded(
                     child: Text(
-                      c.name,
+                      c.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: guideText(context),
@@ -934,7 +935,7 @@ class GuideDetails extends StatelessWidget {
               child: Text(
                 [
                   if (channel.number case final n?) '$n',
-                  channel.name,
+                  channel.label,
                 ].join('  '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

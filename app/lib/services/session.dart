@@ -46,6 +46,7 @@ import 'diagnostics.dart';
 import 'updater.dart';
 import 'secrets.dart';
 import 'tracking.dart';
+import '../screens/names.dart';
 
 /// `choosing`: more than one profile and none set to open by itself: the start picker shows.
 enum SessionState { loading, needsSetup, choosing, ready }
@@ -590,7 +591,7 @@ class Session extends ChangeNotifier {
           : await lib.nowNext(keys: [for (final c in picks) c.key]);
       channels = [
         for (final (i, c) in picks.indexed)
-          (key: c.key, title: c.name, subtitle: nn[i].now?.title ?? ''),
+          (key: c.key, title: c.label, subtitle: nn[i].now?.title ?? ''),
       ];
       // Sent again when the first listed programme ends, so what's on doesn't go stale until the next change. Set
       // after the reads above: of two overlapping calls the later one's timer stays, and none is left behind.
@@ -1472,7 +1473,7 @@ class Session extends ChangeNotifier {
     final item = ItemInfo(
       key: 'catchup:${channel.key}:${p.start}',
       kind: ItemKind.movie,
-      name: '${channel.name} · ${p.title}',
+      name: '${channel.label} · ${p.title}',
       category: channel.category,
       logo: channel.logo,
       number: channel.number,

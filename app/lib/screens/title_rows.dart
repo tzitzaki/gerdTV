@@ -18,6 +18,7 @@ import 'browse_screen.dart';
 import 'home_screen.dart';
 import 'list_modes.dart';
 import 'section_search.dart';
+import 'names.dart';
 
 class TitleRows extends StatefulWidget {
   const TitleRows({super.key, required this.session, required this.kind});
@@ -206,7 +207,7 @@ class _GroupRowState extends State<_GroupRow> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            RowLabel(widget.group.name),
+            RowLabel(widget.group.label),
             spotRow(poster: true, [
               for (final t in items)
                 spotCard(context, widget.session, widget.spot, t, poster: true),

@@ -10,6 +10,7 @@ import '../platform/menu_bar.dart' show systemL10n;
 import '../platform/platform_bridge.dart';
 import '../src/rust/api/library.dart';
 import 'session.dart';
+import '../screens/names.dart';
 
 class TvHome {
   TvHome(this._session, {required this.onOpen}) {
@@ -99,7 +100,7 @@ class TvHome {
     final items = <String, Map<String, String>>{};
     void add(ItemInfo? i, String what) {
       if (i != null && !items.containsKey(i.key)) {
-        items[i.key] = {'key': i.key, 'title': i.name, 'subtitle': what};
+        items[i.key] = {'key': i.key, 'title': i.label, 'subtitle': what};
       }
     }
 
@@ -117,7 +118,7 @@ class TvHome {
 
   static Map<String, Object?> _entry(ItemInfo i) => {
     'key': i.key,
-    'title': i.name,
+    'title': i.label,
     'art': i.logo,
   };
 }

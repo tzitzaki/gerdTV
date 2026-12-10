@@ -13,6 +13,7 @@ import '../src/rust/api/cast.dart';
 import '../src/rust/api/library.dart';
 import '../src/rust/api/library.dart' as lib show appSetting, setAppSetting;
 import '../theme.dart';
+import 'names.dart';
 
 /// Devices on the network; a tap casts [item] there (the player then closes: it plays over there).
 Future<void> showCastSheet(
@@ -172,7 +173,7 @@ class CastBar extends StatelessWidget {
                 child: ListTile(
                   leading: const Icon(Icons.cast_connected),
                   title: Text(
-                    a.item.name,
+                    a.item.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

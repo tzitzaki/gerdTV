@@ -9,6 +9,7 @@ import 'dart:async';
 import '../src/rust/api/library.dart';
 import '../src/rust/api/logos.dart';
 import 'session.dart';
+import '../screens/names.dart';
 
 class MediaCard {
   MediaCard(this._session) {
@@ -98,7 +99,7 @@ class MediaCard {
     final live = item.kind == ItemKind.live;
     unawaited(
       _session.platform.nowPlaying(
-        title: item.name,
+        title: item.label,
         subtitle: _programme,
         artwork: _artwork,
         playing: _playing,

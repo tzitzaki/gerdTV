@@ -8413,10 +8413,14 @@ impl SseDecode for crate::api::library::CategoryInfo {
         let mut var_id = <String>::sse_decode(deserializer);
         let mut var_name = <String>::sse_decode(deserializer);
         let mut var_count = <u32>::sse_decode(deserializer);
+        let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_country = <String>::sse_decode(deserializer);
         return crate::api::library::CategoryInfo {
             id: var_id,
             name: var_name,
             count: var_count,
+            title: var_title,
+            country: var_country,
         };
     }
 }
@@ -8518,11 +8522,13 @@ impl SseDecode for crate::api::library::GroupHit {
         let mut var_id = <String>::sse_decode(deserializer);
         let mut var_name = <String>::sse_decode(deserializer);
         let mut var_count = <u32>::sse_decode(deserializer);
+        let mut var_title = <String>::sse_decode(deserializer);
         return crate::api::library::GroupHit {
             kind: var_kind,
             id: var_id,
             name: var_name,
             count: var_count,
+            title: var_title,
         };
     }
 }
@@ -8651,6 +8657,10 @@ impl SseDecode for crate::api::library::ItemInfo {
         let mut var_number = <Option<u32>>::sse_decode(deserializer);
         let mut var_archiveDays = <u32>::sse_decode(deserializer);
         let mut var_group = <String>::sse_decode(deserializer);
+        let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_year = <u32>::sse_decode(deserializer);
+        let mut var_country = <String>::sse_decode(deserializer);
+        let mut var_tags = <String>::sse_decode(deserializer);
         return crate::api::library::ItemInfo {
             key: var_key,
             kind: var_kind,
@@ -8660,6 +8670,10 @@ impl SseDecode for crate::api::library::ItemInfo {
             number: var_number,
             archive_days: var_archiveDays,
             group: var_group,
+            title: var_title,
+            year: var_year,
+            country: var_country,
+            tags: var_tags,
         };
     }
 }
@@ -10774,6 +10788,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::library::CategoryInfo {
             self.id.into_into_dart().into_dart(),
             self.name.into_into_dart().into_dart(),
             self.count.into_into_dart().into_dart(),
+            self.title.into_into_dart().into_dart(),
+            self.country.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -10931,6 +10947,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::library::GroupHit {
             self.id.into_into_dart().into_dart(),
             self.name.into_into_dart().into_dart(),
             self.count.into_into_dart().into_dart(),
+            self.title.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -11073,6 +11090,10 @@ impl flutter_rust_bridge::IntoDart for crate::api::library::ItemInfo {
             self.number.into_into_dart().into_dart(),
             self.archive_days.into_into_dart().into_dart(),
             self.group.into_into_dart().into_dart(),
+            self.title.into_into_dart().into_dart(),
+            self.year.into_into_dart().into_dart(),
+            self.country.into_into_dart().into_dart(),
+            self.tags.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -12271,6 +12292,8 @@ impl SseEncode for crate::api::library::CategoryInfo {
         <String>::sse_encode(self.id, serializer);
         <String>::sse_encode(self.name, serializer);
         <u32>::sse_encode(self.count, serializer);
+        <String>::sse_encode(self.title, serializer);
+        <String>::sse_encode(self.country, serializer);
     }
 }
 
@@ -12352,6 +12375,7 @@ impl SseEncode for crate::api::library::GroupHit {
         <String>::sse_encode(self.id, serializer);
         <String>::sse_encode(self.name, serializer);
         <u32>::sse_encode(self.count, serializer);
+        <String>::sse_encode(self.title, serializer);
     }
 }
 
@@ -12439,6 +12463,10 @@ impl SseEncode for crate::api::library::ItemInfo {
         <Option<u32>>::sse_encode(self.number, serializer);
         <u32>::sse_encode(self.archive_days, serializer);
         <String>::sse_encode(self.group, serializer);
+        <String>::sse_encode(self.title, serializer);
+        <u32>::sse_encode(self.year, serializer);
+        <String>::sse_encode(self.country, serializer);
+        <String>::sse_encode(self.tags, serializer);
     }
 }
 

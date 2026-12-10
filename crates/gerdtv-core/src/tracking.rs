@@ -133,9 +133,32 @@ pub enum Action {
 }
 
 /// "DE - Inception (2010) 4K" → ("Inception", Some(2010)): a country or language prefix ("DE - ", "EN: ", "|DE| "),
-/// the year in brackets and quality tags are the panel's, not the title's.
+/// the year in brackets and quality tags are the panel's, not the title's. Matching (TMDB, tracking) uses this.
 pub fn clean_title(name: &str) -> (String, Option<u32>) {
+    let p = name_parts(name);
+    (p.title, p.year)
+}
+
+/// A provider's name taken apart for showing (the lists' clean names, A1): "CH | Classic Krimi (2020) HEVC" is
+/// "Classic Krimi" from 2020, country "CH", tags ["HEVC"]. `title` is the cleaned title ([clean_title]'s), or the
+/// name itself when nothing is left of it; `country` is a two-letter prefix only (a longer one is dropped, not shown).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct NameParts {
+    pub title: String,
+    pub year: Option<u32>,
+    pub country: String,
+    /// The quality tags in the name, normalised (UHD is 4K, H265 is HEVC), each once, in the name's order.
+    pub tags: Vec<String>,
+}
+
+/// Two capitals: a country or language code in a provider's prefix ("DE", "UK", "EN").
+fn is_code(s: &str) -> bool {
+    s.len() == 2 && s.chars().all(|c| c.is_ascii_uppercase())
+}
+
+pub fn name_parts(name: &str) -> NameParts {
     let mut s = name.trim().to_string();
+    let mut country = String::new();
     // A prefix of 2–4 capitals or digits before " - ", ": " or between bars.
     for sep in [" - ", ": ", "| "] {
         if let Some((head, rest)) = s.split_once(sep) {
@@ -145,6 +168,9 @@ pub fn clean_title(name: &str) -> (String, Option<u32>) {
                     .chars()
                     .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
             {
+                if is_code(head) {
+                    country = head.to_string();
+                }
                 s = rest.trim().to_string();
                 break;
             }
@@ -163,20 +189,74 @@ pub fn clean_title(name: &str) -> (String, Option<u32>) {
             s = format!("{}{}", &s[..open], &s[open + close + 1..]);
         }
     }
-    const TAGS: [&str; 10] = [
-        "4K", "UHD", "FHD", "HD", "SD", "HEVC", "H265", "HDR", "MULTI", "MULTISUB",
+    // Each tag as it shows: the panels' synonyms fold into one.
+    const TAGS: [(&str, &str); 10] = [
+        ("4K", "4K"),
+        ("UHD", "4K"),
+        ("FHD", "FHD"),
+        ("HD", "HD"),
+        ("SD", "SD"),
+        ("HEVC", "HEVC"),
+        ("H265", "HEVC"),
+        ("HDR", "HDR"),
+        ("MULTI", "MULTI"),
+        ("MULTISUB", "MULTI"),
     ];
+    let mut tags: Vec<String> = Vec::new();
     let words: Vec<&str> = s
         .split_whitespace()
         .filter(|w| {
-            !TAGS.contains(
-                &w.trim_matches(|c| c == '[' || c == ']')
-                    .to_ascii_uppercase()
-                    .as_str(),
-            )
+            let up = w
+                .trim_matches(|c| c == '[' || c == ']')
+                .to_ascii_uppercase();
+            match TAGS.iter().find(|(t, _)| *t == up) {
+                Some((_, shown)) => {
+                    if !tags.iter().any(|t| t == shown) {
+                        tags.push(shown.to_string());
+                    }
+                    false
+                }
+                None => true,
+            }
         })
         .collect();
-    (words.join(" "), year)
+    let title = words.join(" ");
+    NameParts {
+        title: if title.is_empty() {
+            name.trim().to_string()
+        } else {
+            title
+        },
+        year,
+        country,
+        tags,
+    }
+}
+
+/// A provider's group name for showing: "VOD AT | Drama" is ("Drama", "AT"), "DE | Sport" is ("Sport", "DE"); the
+/// section's word (VOD, SERIES, …) and a two-letter country before a bar, " - " or ": " go, anything else stays.
+pub fn group_parts(name: &str) -> (String, String) {
+    const SECTION: [&str; 9] = [
+        "VOD", "MOVIE", "MOVIES", "FILM", "FILME", "SERIE", "SERIES", "SERIEN", "LIVE",
+    ];
+    // "|UK| Kids": the leading bar opens the prefix, it doesn't end one.
+    let trimmed = name.trim().trim_start_matches('|');
+    for sep in ["|", " - ", ": "] {
+        if let Some((head, rest)) = trimmed.split_once(sep) {
+            let words: Vec<&str> = head
+                .split_whitespace()
+                .filter(|w| !SECTION.contains(&w.to_ascii_uppercase().as_str()))
+                .collect();
+            let rest = rest.trim().trim_start_matches('|').trim();
+            if !rest.is_empty() && words.len() <= 1 && words.iter().all(|w| is_code(w)) {
+                return (
+                    rest.to_string(),
+                    words.first().map_or(String::new(), |w| w.to_string()),
+                );
+            }
+        }
+    }
+    (name.trim().to_string(), String::new())
 }
 
 fn http() -> reqwest::Client {
@@ -628,6 +708,46 @@ mod tests {
         ] {
             let (t, y) = clean_title(raw);
             assert_eq!((t.as_str(), y), want, "{raw}");
+        }
+        // Shown in lists (A1): the same title, with the country and the quality tags apart, synonyms folded once;
+        // a longer prefix goes without a country, and a name that is only tags stays as it is.
+        for (raw, title, year, country, tags) in [
+            (
+                "CH | Classic Krimi (2020) HEVC",
+                "Classic Krimi",
+                Some(2020),
+                "CH",
+                &["HEVC"][..],
+            ),
+            (
+                "DE - Inception (2010) 4K UHD H265",
+                "Inception",
+                Some(2010),
+                "DE",
+                &["4K", "HEVC"][..],
+            ),
+            ("NFLX - Dark [MULTISUB]", "Dark", None, "", &["MULTI"][..]),
+            ("Das Erste HD", "Das Erste", None, "", &["HD"][..]),
+            ("4K", "4K", None, "", &["4K"][..]),
+        ] {
+            let p = name_parts(raw);
+            let got: Vec<&str> = p.tags.iter().map(String::as_str).collect();
+            assert_eq!(
+                (p.title.as_str(), p.year, p.country.as_str(), got.as_slice()),
+                (title, year, country, tags),
+                "{raw}"
+            );
+        }
+        for (raw, want) in [
+            ("VOD AT | Drama", ("Drama", "AT")),
+            ("SERIES DE | Action", ("Action", "DE")),
+            ("DE | Sport 0", ("Sport 0", "DE")),
+            ("|UK| Kids", ("Kids", "UK")),
+            ("Public TV (DE)", ("Public TV (DE)", "")),
+            ("Sky Sport - Bundesliga", ("Sky Sport - Bundesliga", "")),
+        ] {
+            let (t, c) = group_parts(raw);
+            assert_eq!((t.as_str(), c.as_str()), want, "{raw}");
         }
     }
 

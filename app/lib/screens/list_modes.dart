@@ -17,6 +17,7 @@ import '../theme.dart';
 import 'group_menus.dart' show MenuEntry;
 import 'logo.dart';
 import 'search_text.dart';
+import 'names.dart';
 
 enum ListMode { compact, list, tiles, largeTiles }
 
@@ -369,7 +370,7 @@ class _ItemRowState extends State<ItemRow> with StarPop {
     final current = nowNext?.now;
     final next = nowNext?.next;
     // No channel number in front (owner decision: not important); sorting and search by number stay.
-    final name = item.name;
+    final name = item.label;
     final group = highlight != null && item.group.isNotEmpty
         ? Text(
             item.group,
@@ -391,8 +392,12 @@ class _ItemRowState extends State<ItemRow> with StarPop {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
+      // Movies and series: the year, quality and country under the clean name (compact keeps one line).
       subtitle: compact || (current == null && next == null)
-          ? group
+          ? group ??
+                (compact || item.kind == ItemKind.live || item.badges.isEmpty
+                    ? null
+                    : BadgeLine(item))
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -494,7 +499,7 @@ Future<void> showChannelMenu(
           children: [
             ListTile(
               title: Text(
-                channel.name,
+                channel.label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.titleMedium,
@@ -710,7 +715,7 @@ class _ItemCardState extends State<ItemCard> with StarPop {
     // On a poster the texts are white on the gradient (any picture, either theme); elsewhere the theme's.
     List<Widget> lines({Color? fg, Color? soft}) => [
       Text.rich(
-        highlightSpan(item.name, widget.highlight ?? '', null),
+        highlightSpan(item.label, widget.highlight ?? '', null),
         maxLines: widget.large || poster ? 2 : 1,
         overflow: TextOverflow.ellipsis,
         textAlign: TextAlign.center,
@@ -718,6 +723,8 @@ class _ItemCardState extends State<ItemCard> with StarPop {
           color: fg,
         ),
       ),
+      // What the clean name left out (year, quality, country) on movies and series.
+      if (poster) BadgeLine(item, color: soft, align: TextAlign.center),
       if (widget.highlight != null && item.group.isNotEmpty)
         Text(
           item.group,

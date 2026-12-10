@@ -31,6 +31,7 @@ import 'recordings_screen.dart';
 import 'remote_sheet.dart';
 import 'settings_screen.dart';
 import 'tv_menu.dart';
+import 'names.dart';
 
 /// A section of the navigation (the guide is TV's switch beside its search field).
 enum ShellPage { home, tv, movies, series, premiumize, settings }
@@ -409,7 +410,7 @@ class _ShellState extends State<Shell> {
               (
                 (
                   icon: Icons.play_circle_filled,
-                  label: '${l10n.navNowPlaying}: ${playing.name}',
+                  label: '${l10n.navNowPlaying}: ${playing.label}',
                   key: const Key('tv.menu.playing'),
                 ),
                 () => reopenPlayer(s),

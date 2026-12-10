@@ -12,7 +12,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'playback.dart';
 import 'tracking.dart';
 
-// These functions are ignored because they are not marked as `pub`: `err`, `from_core`, `listed`, `refs`, `search_for_subtitles`, `to_core`
+// These functions are ignored because they are not marked as `pub`: `err`, `from_core`, `listed`, `new`, `refs`, `search_for_subtitles`, `to_core`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`
 
 Future<List<ProfileInfo>> listProfiles({required String dir}) =>
@@ -487,14 +487,26 @@ class CategoryInfo {
   final String name;
   final int count;
 
+  /// The name for showing ("VOD AT | Drama" is "Drama", tracking::group_parts) and its country ("AT", else "").
+  /// Defaults so callers in Dart (tests' fakes) may leave them out; empty `title` means show `name`.
+  final String title;
+  final String country;
+
   const CategoryInfo({
     required this.id,
     required this.name,
     required this.count,
+    this.title = r"",
+    this.country = r"",
   });
 
   @override
-  int get hashCode => id.hashCode ^ name.hashCode ^ count.hashCode;
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      count.hashCode ^
+      title.hashCode ^
+      country.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -503,7 +515,9 @@ class CategoryInfo {
           runtimeType == other.runtimeType &&
           id == other.id &&
           name == other.name &&
-          count == other.count;
+          count == other.count &&
+          title == other.title &&
+          country == other.country;
 }
 
 /// A channel by id and name: a live item without a guide, or a guide channel to map it to.
@@ -578,16 +592,24 @@ class GroupHit {
   final String name;
   final int count;
 
+  /// The name for showing (tracking::group_parts), as CategoryInfo's; empty means show `name`.
+  final String title;
+
   const GroupHit({
     required this.kind,
     required this.id,
     required this.name,
     required this.count,
+    this.title = r"",
   });
 
   @override
   int get hashCode =>
-      kind.hashCode ^ id.hashCode ^ name.hashCode ^ count.hashCode;
+      kind.hashCode ^
+      id.hashCode ^
+      name.hashCode ^
+      count.hashCode ^
+      title.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -597,7 +619,8 @@ class GroupHit {
           kind == other.kind &&
           id == other.id &&
           name == other.name &&
-          count == other.count;
+          count == other.count &&
+          title == other.title;
 }
 
 /// A group and whether the user hid it.
@@ -813,6 +836,15 @@ class ItemInfo {
   /// The group's name; filled by search only.
   final String group;
 
+  /// The name taken apart for showing (tracking::name_parts): the clean title ("CH | Classic Krimi (2020) HEVC" is
+  /// "Classic Krimi"), the year (0: none), the country prefix ("CH", else "") and the quality tags ("HEVC 4K", by
+  /// spaces). Sorting, search and matching keep using `name`. Defaults so Dart callers (tests' fakes) may leave
+  /// them out; an empty `title` means show `name`.
+  final String title;
+  final int year;
+  final String country;
+  final String tags;
+
   const ItemInfo({
     required this.key,
     required this.kind,
@@ -822,6 +854,10 @@ class ItemInfo {
     this.number,
     required this.archiveDays,
     required this.group,
+    this.title = r"",
+    this.year = 0,
+    this.country = r"",
+    this.tags = r"",
   });
 
   @override
@@ -833,7 +869,11 @@ class ItemInfo {
       logo.hashCode ^
       number.hashCode ^
       archiveDays.hashCode ^
-      group.hashCode;
+      group.hashCode ^
+      title.hashCode ^
+      year.hashCode ^
+      country.hashCode ^
+      tags.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -847,7 +887,11 @@ class ItemInfo {
           logo == other.logo &&
           number == other.number &&
           archiveDays == other.archiveDays &&
-          group == other.group;
+          group == other.group &&
+          title == other.title &&
+          year == other.year &&
+          country == other.country &&
+          tags == other.tags;
 }
 
 enum ItemKind { live, movie, episode, series }

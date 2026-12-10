@@ -16,6 +16,7 @@ import 'browse_screen.dart' show PersonScreen;
 import 'item_tile.dart' show WatchedButton;
 import 'list_modes.dart' show kindIcon;
 import 'logo.dart';
+import 'names.dart';
 import 'trailer.dart';
 
 /// How long the backdrop shows before the muted trailer takes its place.
@@ -271,7 +272,17 @@ class DetailsInfo extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(item.name, style: text.headlineSmall),
+          Text(item.label, style: text.headlineSmall),
+          // The provider's own name, small, so two versions (HEVC, 4K) stay apart; and the badges as pills.
+          if (item.label != item.name) Text(item.name, style: text.bodySmall),
+          if (item.badges.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: Tokens.space / 2),
+              child: Wrap(
+                spacing: Tokens.space / 2,
+                children: [for (final b in item.badges) Pill(b)],
+              ),
+            ),
           if (facts.isNotEmpty) ...[
             const SizedBox(height: Tokens.space / 2),
             Text(facts, style: text.bodyMedium),

@@ -31,6 +31,7 @@ import 'programme_text.dart';
 import 'section_search.dart';
 import 'title_rows.dart';
 import 'update_settings.dart' show openOrShow;
+import 'names.dart';
 
 /// Plays an item, or opens a series' episodes or a movie's page ([page] false: a movie plays at once, as from
 /// Continue watching). [channels]: the live channels around it (Up/Down in the player).
@@ -361,8 +362,11 @@ class _BrowseScreenState extends State<BrowseScreen> {
                             ? Icon(pinnedAt(i)!.icon)
                             : isOwnGroup(all[i].id)
                             ? const Icon(Icons.folder_outlined)
+                            // The country the clean name dropped ("VOD AT | Drama": AT).
+                            : all[i].country.isNotEmpty
+                            ? Pill(all[i].country)
                             : null,
-                        title: Text(all[i].name),
+                        title: Text(all[i].label),
                         trailing: Text('${all[i].count}'),
                         onTap: panes ? () => _enterChannels(all[i]) : open,
                         onLongPress: menu,
@@ -479,7 +483,7 @@ class ContinueRow extends StatelessWidget {
                               Padding(
                                 padding: const EdgeInsets.all(Tokens.space / 2),
                                 child: Text(
-                                  r.item.name,
+                                  r.item.label,
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   textAlign: TextAlign.center,
@@ -778,7 +782,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
               const SizedBox(width: Tokens.space * 2),
               Expanded(
                 child: Text(
-                  widget.group.name,
+                  widget.group.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.titleMedium,
@@ -792,7 +796,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
       );
     }
     return Scaffold(
-      appBar: AppBar(title: Text(widget.group.name), actions: actions),
+      appBar: AppBar(title: Text(widget.group.label), actions: actions),
       body: TypeToSearch(
         focus: _searchFocus,
         field: _search,
@@ -929,7 +933,7 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
             SliverAppBar(
               pinned: true,
               expandedHeight: 280,
-              title: Text(series.name),
+              title: Text(series.label),
               flexibleSpace: FlexibleSpaceBar(
                 background: DetailsBackdrop(
                   session: session,

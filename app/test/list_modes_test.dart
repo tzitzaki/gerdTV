@@ -5,7 +5,8 @@
 // favourite scrolls or opens into view, and not with reduced motion; a picture is decoded at the size it shows at
 // (device pixels), not the file's (providers ship 1000 px logos); a row of posters drags with the mouse too (desktop
 // has no touch to swipe it); extended: rows hug their content (compact 32 px, list 60 px); extended: a channel without
-// a logo shows its monogram (clean initials on its name's colour).
+// a logo shows its monogram (clean initials on its name's colour); extended: a movie shows its clean name (owner
+// decision A1), never the provider's, with its year, quality and country as one line where the mode has room.
 import 'dart:convert';
 import 'dart:io';
 
@@ -49,7 +50,21 @@ ProgrammeInfo prog(String title, DateTime start, Duration length) =>
 
 void main() {
   final now = DateTime(2026, 11, 22, 20, 30);
-  final items = [for (var i = 1; i <= 30; i++) channel(i)];
+  // The core takes the provider's name apart (tracking::name_parts); the lists show the parts.
+  const movie = ItemInfo(
+    key: 'movie:1',
+    kind: ItemKind.movie,
+    name: 'CH | Classic Krimi (2020) HEVC',
+    category: 'g',
+    logo: '',
+    archiveDays: 0,
+    group: '',
+    title: 'Classic Krimi',
+    year: 2020,
+    country: 'CH',
+    tags: 'HEVC',
+  );
+  final items = [channel(1), movie, for (var i = 2; i <= 30; i++) channel(i)];
   final nowNext = {
     'live:1': NowNext(
       now: prog(
@@ -103,6 +118,15 @@ void main() {
         expect(
           find.textContaining('News at eight', findRichText: true),
           showsNow ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.textContaining('Classic Krimi', findRichText: true),
+          findsOneWidget,
+        );
+        expect(find.textContaining('CH |', findRichText: true), findsNothing);
+        expect(
+          find.text('2020 · HEVC · CH'),
+          mode == ListMode.compact ? findsNothing : findsOneWidget,
         );
         // Rows hug their content (owner decision: as little scrolling as possible): compact is one 32 px line, the
         // list's row (now and next on one line, the bar) within 60 px.

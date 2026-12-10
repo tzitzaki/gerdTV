@@ -91,3 +91,4 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - UI strings in English and German via gen-l10n; the UI follows the system language; the name is spelled "gerdTV" everywhere visible.
 - Android TV: Live TV is three panes (groups, channels, details with the running picture); in the player OK and Up open the channel list with the groups, Down the controls (Pause, Live, Audio and subtitles, Guide, More, Stop).
 - Android TV renders video into a SurfaceTexture, not an ImageReader, while the TV's live-TV freeze is investigated.
+- Clean names: lists, tiles, rows, players and the system's cards show a title without the provider's decorations (country prefix, year, quality tags; groups without VOD/SERIES and the country), with year, quality and country as a quiet line or pills (codes, not flag emoji, which Linux and Windows fonts often lack); only a title's page also shows the provider's name; sorting, search and matching keep it.

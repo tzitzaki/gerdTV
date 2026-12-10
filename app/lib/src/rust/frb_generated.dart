@@ -7468,12 +7468,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   CategoryInfo dco_decode_category_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return CategoryInfo(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
       count: dco_decode_u_32(arr[2]),
+      title: dco_decode_String(arr[3]),
+      country: dco_decode_String(arr[4]),
     );
   }
 
@@ -7556,13 +7558,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   GroupHit dco_decode_group_hit(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return GroupHit(
       kind: dco_decode_item_kind(arr[0]),
       id: dco_decode_String(arr[1]),
       name: dco_decode_String(arr[2]),
       count: dco_decode_u_32(arr[3]),
+      title: dco_decode_String(arr[4]),
     );
   }
 
@@ -7659,8 +7662,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ItemInfo dco_decode_item_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return ItemInfo(
       key: dco_decode_String(arr[0]),
       kind: dco_decode_item_kind(arr[1]),
@@ -7670,6 +7673,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       number: dco_decode_opt_box_autoadd_u_32(arr[5]),
       archiveDays: dco_decode_u_32(arr[6]),
       group: dco_decode_String(arr[7]),
+      title: dco_decode_String(arr[8]),
+      year: dco_decode_u_32(arr[9]),
+      country: dco_decode_String(arr[10]),
+      tags: dco_decode_String(arr[11]),
     );
   }
 
@@ -9205,7 +9212,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_id = sse_decode_String(deserializer);
     var var_name = sse_decode_String(deserializer);
     var var_count = sse_decode_u_32(deserializer);
-    return CategoryInfo(id: var_id, name: var_name, count: var_count);
+    var var_title = sse_decode_String(deserializer);
+    var var_country = sse_decode_String(deserializer);
+    return CategoryInfo(
+      id: var_id,
+      name: var_name,
+      count: var_count,
+      title: var_title,
+      country: var_country,
+    );
   }
 
   @protected
@@ -9271,11 +9286,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_id = sse_decode_String(deserializer);
     var var_name = sse_decode_String(deserializer);
     var var_count = sse_decode_u_32(deserializer);
+    var var_title = sse_decode_String(deserializer);
     return GroupHit(
       kind: var_kind,
       id: var_id,
       name: var_name,
       count: var_count,
+      title: var_title,
     );
   }
 
@@ -9390,6 +9407,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_number = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_archiveDays = sse_decode_u_32(deserializer);
     var var_group = sse_decode_String(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_year = sse_decode_u_32(deserializer);
+    var var_country = sse_decode_String(deserializer);
+    var var_tags = sse_decode_String(deserializer);
     return ItemInfo(
       key: var_key,
       kind: var_kind,
@@ -9399,6 +9420,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       number: var_number,
       archiveDays: var_archiveDays,
       group: var_group,
+      title: var_title,
+      year: var_year,
+      country: var_country,
+      tags: var_tags,
     );
   }
 
@@ -11369,6 +11394,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.id, serializer);
     sse_encode_String(self.name, serializer);
     sse_encode_u_32(self.count, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_String(self.country, serializer);
   }
 
   @protected
@@ -11431,6 +11458,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.id, serializer);
     sse_encode_String(self.name, serializer);
     sse_encode_u_32(self.count, serializer);
+    sse_encode_String(self.title, serializer);
   }
 
   @protected
@@ -11516,6 +11544,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_u_32(self.number, serializer);
     sse_encode_u_32(self.archiveDays, serializer);
     sse_encode_String(self.group, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_u_32(self.year, serializer);
+    sse_encode_String(self.country, serializer);
+    sse_encode_String(self.tags, serializer);
   }
 
   @protected

@@ -33,6 +33,7 @@ import 'logo.dart';
 import 'now_playing_bar.dart';
 import 'remote_sheet.dart';
 import 'section_search.dart' show sectionKinds, SearchSection;
+import 'names.dart';
 
 /// A Jump in tile: a section to go to, in its colours.
 typedef HomeJump = ({
@@ -225,7 +226,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 if (session.nowPlaying.value case final playing?)
                   _JumpTile((
                     icon: Icons.play_circle_filled,
-                    label: '${l10n.navNowPlaying}: ${playing.name}',
+                    label: '${l10n.navNowPlaying}: ${playing.label}',
                     key: const Key('home.jump.playing'),
                     section: Section.home,
                     onTap: () => reopenPlayer(session),
@@ -591,7 +592,7 @@ class _SpotHeaderState extends State<SpotHeader> {
                   layoutBuilder: (current, previous) =>
                       spotLayout(current, previous, Alignment.centerLeft),
                   child: Text(
-                    item?.name ?? 'gerdTV',
+                    item?.label ?? 'gerdTV',
                     key: ValueKey(item?.key),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -845,7 +846,7 @@ class _SpotlightState extends State<Spotlight> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          item.name,
+                          item.label,
                           style:
                               (tv || wide
                                       ? text.headlineMedium

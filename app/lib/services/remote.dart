@@ -29,6 +29,7 @@ import 'package:flutter/widgets.dart';
 import '../platform/platform_bridge.dart';
 import '../src/rust/api/library.dart';
 import 'session.dart';
+import '../screens/names.dart';
 
 /// What a target answers: what plays there (empty [title]: nothing), and where it stood when it answered. The remote
 /// moves [pos] on by the time since the answer came while it plays ([at] is the remote's own clock: two devices'
@@ -142,7 +143,7 @@ class RemoteTarget {
     _pos = st.position.inMilliseconds / 1000;
     _posAt = DateTime.now();
     return {
-      'title': it.name,
+      'title': it.label,
       'sub': _sub,
       'playing': !_session.userPaused.value,
       'live': it.kind == ItemKind.live,
