@@ -369,7 +369,7 @@ pub fn person_titles(v: &Value) -> Vec<TitleRef> {
             _ => None,
         })
         .collect();
-    all.sort_by(|a, b| b.year.cmp(&a.year)); // stable: TMDB's order within a year; None sorts last
+    all.sort_by_key(|a| std::cmp::Reverse(a.year)); // stable: TMDB's order within a year; None sorts last
     all.dedup();
     all
 }
