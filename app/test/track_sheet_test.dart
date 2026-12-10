@@ -1,12 +1,27 @@
 // New, because nothing owned the audio/subtitle choice (and later the subtitles found online): the button shows only when there is one (mpv's "auto" and
-// "no" don't count), tracks are named by language, title and codec (or "Track n"), and a tap applies the track.
+// "no" don't count), tracks are named by language, title and codec (or "Track n"), and a tap applies the track;
+// extended: night mode's filter and the subtitle colour; a series' remembered language passes as the stream named it.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/player/track_prefs.dart';
 import 'package:gerdtv/screens/track_sheet.dart';
+import 'package:gerdtv/services/session.dart';
+import 'package:gerdtv/src/rust/api/library.dart';
+import 'package:gerdtv/src/rust/api/playback.dart' show MpvOption;
 import 'package:gerdtv/src/rust/api/subtitles.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
+
+import 'support/fake_core.dart';
+
+class _Settings extends Fake implements Library {
+  final values = <String, String>{};
+  @override
+  String? setting({required String key}) => values[key];
+  @override
+  void setSetting({required String key, required String value}) =>
+      values[key] = value;
+}
 
 void main() {
   final auto = AudioTrack.auto(), no = AudioTrack.no();
@@ -33,7 +48,8 @@ void main() {
     for (final (audio, subtitle, alang, slang, sid) in [
       ('de', 'en', 'de,deu,ger', 'en,eng', 'auto'),
       ('', 'off', '', '', 'no'),
-      (null, 'klingon', '', '', 'auto'),
+      // A series' remembered tag, as its stream named it: as it is.
+      (null, 'ger', '', 'ger', 'auto'),
     ]) {
       final o = {
         for (final o in trackOptions(audio: audio, subtitle: subtitle))
@@ -41,17 +57,23 @@ void main() {
       };
       expect((o['alang'], o['slang'], o['sid']), (alang, slang, sid));
       expect((o['aid'], o['audio-delay'], o['sub-delay']), ('auto', '0', '0'));
+      expect(o['af'], '', reason: 'night mode off: no filter left over');
     }
+    String option(List<MpvOption> os, String name) =>
+        os.firstWhere((o) => o.name == name).value;
     expect(
       trackLanguages.keys.every(
-        (l) => trackOptions(audio: l).first.value.length > 3,
+        (l) => option(trackOptions(audio: l), 'alang').length > 3,
       ),
       isTrue,
     );
+    expect(option(trackOptions(night: true), 'af'), nightFilter);
     expect(
       subtitleLook(size: '200').style.fontSize,
       2 * subtitleLook().style.fontSize!,
     );
+    expect(subtitleLook(colour: 'yellow').style.color, const Color(0xFFFFE500));
+    expect(subtitleLook().style.color, const Color(0xFFFFFFFF));
   });
 
   testWidgets('labels and picking', (tester) async {
@@ -164,4 +186,26 @@ void main() {
       expect(find.text('Release 1'), findsNothing, reason: 'the sheet closed');
     },
   );
+
+  test('a track picked in an episode is kept for its series', () {
+    useFakeCore();
+    final lib = _Settings();
+    final session = Session(appDir: 'unused-by-the-fake')..library = lib;
+    ItemInfo item(String key, ItemKind kind) => ItemInfo(
+      key: key,
+      kind: kind,
+      name: key,
+      category: 'series:7',
+      logo: '',
+      archiveDays: 0,
+      group: '',
+    );
+    session.nowPlaying.value = item('movie:1', ItemKind.movie);
+    session.rememberTrack(audio: 'eng');
+    expect(lib.values, isEmpty, reason: 'a movie keeps nothing');
+    session.nowPlaying.value = item('episode:1', ItemKind.episode);
+    session.rememberTrack(audio: 'ger');
+    session.rememberTrack(subtitle: subtitlesOff);
+    expect(lib.values[seriesTracksSetting('series:7')], 'ger|off');
+  });
 }

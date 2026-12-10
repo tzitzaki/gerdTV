@@ -26,7 +26,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Recordings: Record on a programme writes a .ts into Settings → Playback → Recordings folder; TV → Recordings plays and deletes it.
 - Cast: the player's top bar → Cast to a device lists the Shield every time (within 12 s); a channel and a movie play there; the bar's play/pause and Stop work.
 - Deinterlacing on: an interlaced HD channel shows no combed edges and still plays smoothly; off again: as before.
-- Subtitles online (with your OpenSubtitles key): Find subtitles online lists German ones for a movie; a tap shows them in the picture.
+- Subtitles online (OpenSubtitles key): German ones for a movie show in the picture; Night mode evens loud films; yellow subtitles.
 - Compact look: Settings shows seven categories with one card open; the provider's ⋮ edits it; rows are tighter; the player's top bar fades after 3 s.
 - Host: the host card's steps pair the Mac; one account after the sync (no duplicate); the web code is 6 digits; a channel and a movie play there.
 - Sync: a favourite set on the iPhone shows on the Mac within 2 min; removing it (or a duplicate account) stays removed on every device.

@@ -1,5 +1,6 @@
 // Settings → Playback → Audio and subtitles: the preferred languages and the subtitles' look, per profile. They apply
-// from the next start (player/track_prefs.dart); the size and background the next time the player opens.
+// from the next start (player/track_prefs.dart), night mode too; the size, colour and background the next time the
+// player opens.
 
 import 'package:material_ui/material_ui.dart';
 
@@ -72,11 +73,23 @@ class _TrackPrefsSettingsState extends State<TrackPrefsSettings> {
           for (final p in subtitleSizes)
             if (p != 100) '$p': '$p %',
         }),
+        _choice(settingSubtitleColour, l10n.subtitleColour, {
+          'white': l10n.colourWhite,
+          'yellow': l10n.colourYellow,
+        }),
         SwitchListTile(
           key: const Key('settings.$settingSubtitleBackground'),
           title: Text(l10n.subtitleBackground),
           value: widget.library.setting(key: settingSubtitleBackground) != '0',
           onChanged: (on) => _set(settingSubtitleBackground, on ? '1' : '0'),
+        ),
+        // Night mode: quiet speech louder, loud scenes softer (from the next start).
+        SwitchListTile(
+          key: const Key('settings.$settingNightMode'),
+          title: Text(l10n.nightMode),
+          subtitle: Text(l10n.nightModeHint),
+          value: widget.library.setting(key: settingNightMode) == '1',
+          onChanged: (on) => _set(settingNightMode, on ? '1' : '0'),
         ),
       ],
     );

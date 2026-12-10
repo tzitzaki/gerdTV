@@ -104,6 +104,8 @@
   "clear": "Clear",
   "close": "Close",
   "collectionHere": "You're here",
+  "colourWhite": "White",
+  "colourYellow": "Yellow",
   "contentCountries": "Content countries",
   "contentCountriesHint": "Countries you switch off disappear with their groups, also from search and Home",
   "contentCountriesNone": "The provider's groups name no countries",
@@ -425,6 +427,8 @@
     }
   },
   "nextEpisodePlay": "Play now",
+  "nightMode": "Night mode",
+  "nightModeHint": "Quiet speech louder, loud scenes softer",
   "oneHand": "One-hand use",
   "oneHandLeft": "Left-handed",
   "oneHandLeftHint": "Buttons sit at the left edge instead of the right.",
@@ -845,6 +849,7 @@
     }
   },
   "subtitleBackground": "Dark background behind subtitles",
+  "subtitleColour": "Subtitle colour",
   "subtitleDelay": "Subtitle delay",
   "subtitleLanguage": "Subtitle language",
   "subtitleSize": "Subtitle size",

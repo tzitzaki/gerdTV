@@ -498,6 +498,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   late final _subtitles = subtitleLook(
     size: widget.session.library?.setting(key: settingSubtitleSize),
     background: widget.session.library?.setting(key: settingSubtitleBackground),
+    colour: widget.session.library?.setting(key: settingSubtitleColour),
   );
   final _rootFocus = FocusNode();
 
@@ -691,8 +692,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
       context,
       tracks: p.state.tracks,
       current: p.state.track,
-      onAudio: p.setAudioTrack,
-      onSubtitle: p.setSubtitleTrack,
+      // A pick in an episode is remembered for its series (Session.rememberTrack).
+      onAudio: (t) {
+        p.setAudioTrack(t);
+        if (t.language case final l? when l.isNotEmpty) {
+          widget.session.rememberTrack(audio: l);
+        }
+      },
+      onSubtitle: (t) {
+        p.setSubtitleTrack(t);
+        final l = t.id == 'no' ? subtitlesOff : t.language;
+        if (l != null && l.isNotEmpty) {
+          widget.session.rememberTrack(subtitle: l);
+        }
+      },
       // Apple's player has no delays.
       onDelay: widget.session.onAvPlayer.value ? null : widget.session.setDelay,
       delays: widget.session.delays,

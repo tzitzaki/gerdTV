@@ -1434,13 +1434,35 @@ class Session extends ChangeNotifier {
     );
   }
 
-  /// The profile's audio and subtitle languages, set (or put back) before each start.
+  /// The profile's audio and subtitle languages (an episode's series' own, when one was picked by hand) and night
+  /// mode, set (or put back) before each start.
   List<MpvOption> _trackOptions(Library? lib) {
     delays = TrackDelays();
+    final item = nowPlaying.value;
+    final series = item?.kind == ItemKind.episode
+        ? lib?.setting(key: seriesTracksSetting(item!.category))?.split('|')
+        : null;
+    String? pick(int i, String key) =>
+        series != null && series.length == 2 && series[i].isNotEmpty
+        ? series[i]
+        : lib?.setting(key: key);
     return trackOptions(
-      audio: lib?.setting(key: settingAudioLanguage),
-      subtitle: lib?.setting(key: settingSubtitleLanguage),
+      audio: pick(0, settingAudioLanguage),
+      subtitle: pick(1, settingSubtitleLanguage),
+      night: lib?.setting(key: settingNightMode) == '1',
     );
+  }
+
+  /// A track picked by hand in an episode: its series keeps the language ([audio] or [subtitle], "off" for none)
+  /// for its next episodes. Nothing for other items, or a track without a language.
+  void rememberTrack({String? audio, String? subtitle}) {
+    final item = nowPlaying.value;
+    final lib = library;
+    if (lib == null || item?.kind != ItemKind.episode) return;
+    final key = seriesTracksSetting(item!.category);
+    final was = (lib.setting(key: key) ?? '|').split('|');
+    final now = [audio ?? was.first, subtitle ?? was.last];
+    lib.setSetting(key: key, value: now.join('|'));
   }
 
   int _displayMode = 0;
