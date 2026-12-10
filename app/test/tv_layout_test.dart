@@ -17,6 +17,7 @@ import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/main.dart' show AppFrame;
 import 'package:gerdtv/screens/browse_screen.dart';
 import 'package:gerdtv/screens/home_screen.dart';
+import 'package:gerdtv/screens/names.dart' show Pill;
 import 'package:gerdtv/screens/settings_screen.dart';
 import 'package:gerdtv/screens/shell.dart';
 import 'package:gerdtv/screens/tv_menu.dart';
@@ -124,7 +125,33 @@ class _Library extends Fake implements Library {
   Future<List<CategoryInfo>> categories({
     required ItemKind kind,
     required String sort,
-  }) async => const [CategoryInfo(id: 'g', name: 'Group', count: 1)];
+  }) async => [
+    const CategoryInfo(id: 'g', name: 'Group', count: 1),
+    // Movies: groups of two countries, the DE one between AT's, for the country headers (byCountry).
+    if (kind == ItemKind.movie) ...const [
+      CategoryInfo(
+        id: 'a1',
+        name: 'VOD AT | Drama',
+        count: 1,
+        title: 'Drama',
+        country: 'AT',
+      ),
+      CategoryInfo(
+        id: 'd1',
+        name: 'VOD DE | Krimi',
+        count: 1,
+        title: 'Krimi',
+        country: 'DE',
+      ),
+      CategoryInfo(
+        id: 'a2',
+        name: 'VOD AT | Kids',
+        count: 1,
+        title: 'Kids',
+        country: 'AT',
+      ),
+    ],
+  ];
 
   @override
   Future<List<ItemInfo>> items({
@@ -585,6 +612,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('rows.movie')), findsNothing);
       expect(lib.setting(key: groupsViewSetting(ItemKind.movie)), 'groups');
+      // In provider order the groups stand under their country's header, each country's groups together.
+      final at = tester.getTopLeft(find.byKey(const Key('browse.country.AT')));
+      final de = tester.getTopLeft(find.byKey(const Key('browse.country.DE')));
+      final kids = tester.getTopLeft(find.text('Kids'));
+      expect(at.dy < kids.dy && kids.dy < de.dy, isTrue);
+      expect(find.byType(Pill), findsNothing);
       await tester.tap(find.byKey(const Key('browse.rows')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('rows.movie')), findsOneWidget);

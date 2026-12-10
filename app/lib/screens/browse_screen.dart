@@ -107,6 +107,21 @@ String groupsViewSetting(ItemKind kind) => 'groups_view_${kind.name}';
 ListSort groupSort(Session session, ItemKind kind) =>
     parseSort(session.library!.setting(key: sortSetting(kind, groups: true)));
 
+/// Provider order under country headers: groups without a country first, then each country's groups together, the
+/// countries in the order they first appear (a provider that mixes "DE | Sport" between AT groups still reads as two
+/// blocks); within a block the provider's order stays. Unchanged when the groups name fewer than two countries.
+List<CategoryInfo> byCountry(List<CategoryInfo> groups) {
+  final countries = <String>[];
+  for (final g in groups) {
+    if (!countries.contains(g.country)) countries.add(g.country);
+  }
+  if (countries.where((c) => c.isNotEmpty).length < 2) return groups;
+  countries
+    ..remove('')
+    ..insert(0, '');
+  return [for (final c in countries) ...groups.where((g) => g.country == c)];
+}
+
 /// The groups' sort, beside the section's search field (owner decision: no row of its own above the groups). A pick
 /// is stored and every list reloads (Session.groupsChanged), so the BrowseScreen below shows the new order.
 /// Surprise me, beside the groups' sort: a random pick of the section (a movie or series not watched or started,
@@ -232,7 +247,13 @@ class _BrowseScreenState extends State<BrowseScreen> {
                 icon: Icons.cloud_off,
               );
             }
-            final list = snap.data;
+            // In provider order the groups stand under country headers (byCountry); sorted by name, each keeps its
+            // country as a pill instead.
+            final headers = sort == ListSort.provider;
+            final list = switch (snap.data) {
+              final d? when headers => byCountry(d),
+              final d => d,
+            };
             if (list == null) {
               return ListView(
                 children: [for (var i = 0; i < 8; i++) const SkeletonRow()],
@@ -371,8 +392,8 @@ class _BrowseScreenState extends State<BrowseScreen> {
                             ? Icon(pinnedAt(i)!.icon)
                             : isOwnGroup(all[i].id)
                             ? const Icon(Icons.folder_outlined)
-                            // The country the clean name dropped ("VOD AT | Drama": AT).
-                            : all[i].country.isNotEmpty
+                            // The country the clean name dropped ("VOD AT | Drama": AT), where no header names it.
+                            : !headers && all[i].country.isNotEmpty
                             ? Pill(all[i].country)
                             : null,
                         title: Text(all[i].label),
@@ -380,7 +401,13 @@ class _BrowseScreenState extends State<BrowseScreen> {
                         onTap: panes ? () => _enterChannels(all[i]) : open,
                         onLongPress: menu,
                       );
-                      return menu == null
+                      // A country's first group carries its header (in provider order only; see byCountry).
+                      final country = all[i].country;
+                      final heading =
+                          headers &&
+                          country.isNotEmpty &&
+                          (i == 0 || all[i - 1].country != country);
+                      final entry = menu == null
                           ? tile
                           : LongOk(
                               onTap: panes
@@ -389,6 +416,17 @@ class _BrowseScreenState extends State<BrowseScreen> {
                               onLong: menu,
                               child: tile,
                             );
+                      if (!heading) return entry;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SectionLabel(
+                            country,
+                            key: Key('browse.country.$country'),
+                          ),
+                          entry,
+                        ],
+                      );
                     },
                   );
                   if (!_panes) return groups;

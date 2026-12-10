@@ -341,6 +341,13 @@ pub struct GroupVisibility {
     pub hidden: bool,
 }
 
+/// A country the provider's groups name, with its number of groups and whether the user switched it off.
+pub struct CountryInfo {
+    pub code: String,
+    pub groups: u32,
+    pub hidden: bool,
+}
+
 /// A started movie or episode with where it was left (seconds).
 pub struct ResumeItem {
     pub item: ItemInfo,
@@ -1069,6 +1076,28 @@ impl Library {
         self.0
             .set_group_hidden(to_core(kind), &category, hidden)
             .map_err(err)
+    }
+
+    /// The countries the groups name, A–Z (Settings → Content countries).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn countries(&self) -> Result<Vec<CountryInfo>, String> {
+        Ok(self
+            .0
+            .countries()
+            .map_err(err)?
+            .into_iter()
+            .map(|(code, groups, hidden)| CountryInfo {
+                code,
+                groups: groups as u32,
+                hidden,
+            })
+            .collect())
+    }
+
+    /// Switches a country's groups off everywhere (also the ones later syncs bring) or on again.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn set_country_hidden(&self, country: String, hidden: bool) -> Result<(), String> {
+        self.0.set_country_hidden(&country, hidden).map_err(err)
     }
 
     /// Every favourite's key, for the stars in the lists.

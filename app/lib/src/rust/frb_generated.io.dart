@@ -282,6 +282,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CommandKind dco_decode_command_kind(dynamic raw);
 
   @protected
+  CountryInfo dco_decode_country_info(dynamic raw);
+
+  @protected
   DeviceInfo dco_decode_device_info(dynamic raw);
 
   @protected
@@ -340,6 +343,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ChannelRef> dco_decode_list_channel_ref(dynamic raw);
+
+  @protected
+  List<CountryInfo> dco_decode_list_country_info(dynamic raw);
 
   @protected
   List<FoldedProfile> dco_decode_list_folded_profile(dynamic raw);
@@ -915,6 +921,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CommandKind sse_decode_command_kind(SseDeserializer deserializer);
 
   @protected
+  CountryInfo sse_decode_country_info(SseDeserializer deserializer);
+
+  @protected
   DeviceInfo sse_decode_device_info(SseDeserializer deserializer);
 
   @protected
@@ -977,6 +986,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ChannelRef> sse_decode_list_channel_ref(SseDeserializer deserializer);
+
+  @protected
+  List<CountryInfo> sse_decode_list_country_info(SseDeserializer deserializer);
 
   @protected
   List<FoldedProfile> sse_decode_list_folded_profile(
@@ -1689,6 +1701,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_command_kind(CommandKind self, SseSerializer serializer);
 
   @protected
+  void sse_encode_country_info(CountryInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_device_info(DeviceInfo self, SseSerializer serializer);
 
   @protected
@@ -1760,6 +1775,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_channel_ref(
     List<ChannelRef> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_country_info(
+    List<CountryInfo> self,
     SseSerializer serializer,
   );
 

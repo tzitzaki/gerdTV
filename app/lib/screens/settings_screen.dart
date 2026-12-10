@@ -28,6 +28,7 @@ import 'details_screen.dart' show hoursMinutes;
 import 'guide_settings.dart';
 import 'list_modes.dart';
 import 'logo.dart';
+import 'names.dart' show Pill;
 import 'player_settings.dart';
 import 'player_screen.dart' show bufferReadoutSetting, playerGesturesSetting;
 import 'premiumize_screen.dart';
@@ -711,6 +712,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => HiddenGroupsScreen(session: session),
+                  ),
+                ),
+              ),
+            ),
+          if (lib != null)
+            SettingsEntry(
+              id: 'countries',
+              section: l10n.settingsLists,
+              title: l10n.contentCountries,
+              keywords: l10n.settingsKeywordsCountries,
+              build: (context) => ListTile(
+                key: const Key('settings.countries'),
+                title: Text(l10n.contentCountries),
+                subtitle: Text(l10n.contentCountriesHint),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ContentCountriesScreen(session: session),
                   ),
                 ),
               ),
@@ -1902,6 +1921,48 @@ class _HiddenGroupsScreenState extends State<HiddenGroupsScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Settings → Lists → Content countries: the countries the provider's groups name ("VOD AT | Drama": AT), each with a
+/// switch; one switched off hides all its groups like Hidden groups does, also the ones later syncs bring (the core's
+/// `set_country_hidden`). Groups without a country always show.
+class ContentCountriesScreen extends StatefulWidget {
+  const ContentCountriesScreen({super.key, required this.session});
+  final Session session;
+
+  @override
+  State<ContentCountriesScreen> createState() => _ContentCountriesScreenState();
+}
+
+class _ContentCountriesScreenState extends State<ContentCountriesScreen> {
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final lib = widget.session.library!;
+    // Re-read on every build (setState after a switch): a provider names a few dozen countries at most.
+    final countries = lib.countries();
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.contentCountries)),
+      body: countries.isEmpty
+          ? Center(child: Text(l10n.contentCountriesNone))
+          : ListView(
+              children: [
+                for (final c in countries)
+                  SwitchListTile(
+                    key: Key('countries.${c.code}'),
+                    secondary: Pill(c.code),
+                    title: Text('${c.groups}'),
+                    value: !c.hidden,
+                    onChanged: (on) {
+                      lib.setCountryHidden(country: c.code, hidden: !on);
+                      widget.session.groupsChanged();
+                      setState(() {});
+                    },
+                  ),
+              ],
+            ),
     );
   }
 }

@@ -4,7 +4,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 
 ## Mac
 - Own engine: Settings → Playback → Player engine gerdTV, restart; a movie plays with picture and sound, hardware decoded.
-- Look: posters lift and glow under the pointer; Appearance switches colours at once; your provider's names show clean (year, 4K, country apart).
+- Look: posters glow under the pointer; Appearance recolours at once; names show clean; groups under country headers; Content countries hides one.
 - Search: in TV lists and guide "tnt 4"-style queries list the channel first, then Live now and Upcoming; Show earlier; the guide's group chip limits it.
 - Spotlight hero, movie page: trailer after 2 s, sound, Replay; Where to watch logos open the browser; the subtitles button switches languages.
 - Back: Settings → Streaming → the provider's ⋮ → Edit the provider closes with its back arrow, Esc and the mouse's side button; an open dialog closes first.

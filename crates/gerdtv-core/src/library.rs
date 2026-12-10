@@ -729,6 +729,8 @@ impl Library {
         if self.profile.source != SourceKind::None {
             crate::free::write(&mut self.conn.lock(), None)?;
         }
+        // Groups that are new since the last sync, of a country the user switched off, stay out too.
+        self.hide_countries()?;
         epg::rebuild_matches(&mut self.conn.lock(), now())?;
         Ok(r)
     }
@@ -860,6 +862,91 @@ impl Library {
             category,
             hidden,
         )?)
+    }
+
+    /// The countries the provider's groups name ("VOD AT | Drama": AT, tracking::group_parts) across TV, Movies and
+    /// Series, A–Z, with their number of groups and whether the user switched them off (Settings → Content countries).
+    /// Groups without a country are always shown, so they aren't listed.
+    pub fn countries(&self) -> Result<Vec<(String, usize, bool)>> {
+        let off = self.hidden_countries()?;
+        let mut all: BTreeMap<String, usize> = BTreeMap::new();
+        for (_, _, country) in self.country_groups()? {
+            *all.entry(country).or_default() += 1;
+        }
+        Ok(all
+            .into_iter()
+            .map(|(c, n)| {
+                let hidden = off.contains(&c);
+                (c, n, hidden)
+            })
+            .collect())
+    }
+
+    /// Switches a country's groups off (hidden like Settings → Hidden groups, so lists, rows, search, Home and the
+    /// guide leave them out, and the next syncs hide its new groups too) or on again (every group of it shown, also one
+    /// hidden by hand before). Kept as the profile setting [SETTING_HIDDEN_COUNTRIES].
+    pub fn set_country_hidden(&self, country: &str, hidden: bool) -> Result<()> {
+        let mut off = self.hidden_countries()?;
+        off.retain(|c| c != country);
+        if hidden {
+            off.push(country.to_string());
+        }
+        self.set_setting(SETTING_HIDDEN_COUNTRIES, &off.join(","))?;
+        for (kind, id, c) in self.country_groups()? {
+            if c == country {
+                self.set_group_hidden(kind, &id, hidden)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The countries switched off, as stored ("AT,UK"; none when never set).
+    fn hidden_countries(&self) -> Result<Vec<String>> {
+        Ok(self
+            .setting(SETTING_HIDDEN_COUNTRIES)?
+            .unwrap_or_default()
+            .split(',')
+            .filter(|c| !c.is_empty())
+            .map(str::to_string)
+            .collect())
+    }
+
+    /// Hides every group of a switched-off country (after a sync, for groups that came new).
+    fn hide_countries(&self) -> Result<()> {
+        let off = self.hidden_countries()?;
+        if off.is_empty() {
+            return Ok(());
+        }
+        for (kind, id, c) in self.country_groups()? {
+            if off.contains(&c) {
+                self.set_group_hidden(kind, &id, true)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Every provider group of TV, Movies and Series that names a country: (kind, id, country). Categories are few
+    /// (hundreds), so the names are taken apart in Rust.
+    fn country_groups(&self) -> Result<Vec<(Kind, String, String)>> {
+        let conn = self.conn.lock();
+        let mut st =
+            conn.prepare_cached("SELECT kind, id, name FROM categories WHERE kind != ?1")?;
+        let rows = st.query_map([Kind::Episode as i64], |r| {
+            Ok((
+                Kind::from_i64(r.get(0)?),
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (kind, id, name) = row?;
+            let (_, country) = crate::tracking::group_parts(&name);
+            if !country.is_empty() {
+                out.push((kind, id, country));
+            }
+        }
+        Ok(out)
     }
 
     /// One item by its key (a reminder names its channel by key); None when it is gone from the catalogue.
@@ -1529,6 +1616,8 @@ pub const SETTING_XC_OFFSET: &str = "xc_time_offset";
 /// last sync read them, so Settings can show them before the next one.
 pub const SETTING_ACCOUNT_EXPIRES: &str = "account_expires";
 pub const SETTING_ACCOUNT_LIMIT: &str = "account_limit";
+/// The content countries the user switched off, comma-separated ([Library::set_country_hidden]).
+pub const SETTING_HIDDEN_COUNTRIES: &str = "hidden_countries";
 /// Simkl: its activity time of the last import (passed back as `date_from`) and when it was last asked.
 pub const SETTING_SIMKL_SINCE: &str = "simkl_since";
 pub const SETTING_SIMKL_CHECKED: &str = "simkl_checked";
@@ -2179,6 +2268,67 @@ mod tests {
             seen.iter().collect::<std::collections::BTreeSet<_>>()
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// New, because nothing owns content countries: switching a country off hides its groups (and only them) in every
+    /// section, a later sync hides its new groups too, switching it on shows them all again.
+    #[test]
+    fn content_countries_hide_their_groups_across_syncs() {
+        let dir = tempdir("countries");
+        std::fs::create_dir_all(&dir).unwrap();
+        let list = dir.join("list.m3u");
+        let write = |groups: &[(&str, &str)]| {
+            let mut m3u = String::from("#EXTM3U\n");
+            for (i, (group, path)) in groups.iter().enumerate() {
+                m3u += &format!(
+                    "#EXTINF:-1 group-title=\"{group}\",Title {i}\nhttp://example.invalid/{path}/u/p/{i}.mkv\n"
+                );
+            }
+            std::fs::write(&list, m3u).unwrap();
+        };
+        write(&[
+            ("VOD AT | Drama", "movie"),
+            ("AT | Sport", "live"),
+            ("DE | Sport", "live"),
+            ("Kids", "movie"),
+        ]);
+        let p = save_profile(&dir, profile(SourceKind::M3uFile, list.to_str().unwrap())).unwrap();
+        let lib = Library::open(&dir, &p.id, vec![]).unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(lib.sync()).unwrap();
+        let shown = |kind| -> Vec<String> {
+            lib.categories(kind, Sort::Provider)
+                .unwrap()
+                .into_iter()
+                .map(|c| c.name)
+                .collect()
+        };
+        assert_eq!(
+            lib.countries().unwrap(),
+            [("AT".to_string(), 2, false), ("DE".to_string(), 1, false)],
+            "groups without a country aren't listed"
+        );
+        lib.set_country_hidden("AT", true).unwrap();
+        assert_eq!(shown(Kind::Movie), ["Kids"]);
+        assert!(!shown(Kind::Live).contains(&"AT | Sport".to_string()));
+        assert!(shown(Kind::Live).contains(&"DE | Sport".to_string()));
+        assert!(lib.countries().unwrap()[0].2, "AT is off");
+        // A new AT group from the provider stays out after the next sync.
+        write(&[
+            ("VOD AT | Drama", "movie"),
+            ("VOD AT | Krimi", "movie"),
+            ("Kids", "movie"),
+        ]);
+        rt.block_on(lib.sync()).unwrap();
+        assert_eq!(shown(Kind::Movie), ["Kids"]);
+        lib.set_country_hidden("AT", false).unwrap();
+        assert_eq!(
+            shown(Kind::Movie),
+            ["VOD AT | Drama", "VOD AT | Krimi", "Kids"]
+        );
     }
 
     /// New, because nothing owns "More like this": TMDB's recommendations become the catalogue's items by cleaned

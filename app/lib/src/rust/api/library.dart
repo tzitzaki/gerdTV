@@ -130,6 +130,9 @@ abstract class Library implements RustOpaqueInterface {
     required int limit,
   });
 
+  /// The countries the groups name, A–Z (Settings → Content countries).
+  List<CountryInfo> countries();
+
   /// A new group of the user's own; its category id.
   Future<String> createGroup({required ItemKind kind, required String name});
 
@@ -338,6 +341,9 @@ abstract class Library implements RustOpaqueInterface {
     BufferPreset? preset,
     required int customSeconds,
   });
+
+  /// Switches a country's groups off everywhere (also the ones later syncs bring) or on again.
+  void setCountryHidden({required String country, required bool hidden});
 
   /// Marks or unmarks a favourite (the star, a long press, a long OK).
   void setFavourite({required String key, required bool favourite});
@@ -556,6 +562,31 @@ class CollectionInfo {
           runtimeType == other.runtimeType &&
           name == other.name &&
           items == other.items;
+}
+
+/// A country the provider's groups name, with its number of groups and whether the user switched it off.
+class CountryInfo {
+  final String code;
+  final int groups;
+  final bool hidden;
+
+  const CountryInfo({
+    required this.code,
+    required this.groups,
+    required this.hidden,
+  });
+
+  @override
+  int get hashCode => code.hashCode ^ groups.hashCode ^ hidden.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CountryInfo &&
+          runtimeType == other.runtimeType &&
+          code == other.code &&
+          groups == other.groups &&
+          hidden == other.hidden;
 }
 
 /// A profile folded into another of the same account ([fold_duplicates]).
