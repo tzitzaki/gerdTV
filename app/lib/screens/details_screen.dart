@@ -12,6 +12,7 @@ import '../l10n/gen/app_localizations.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
+import 'browse_screen.dart' show PersonScreen;
 import 'item_tile.dart' show WatchedButton;
 import 'list_modes.dart' show kindIcon;
 import 'logo.dart';
@@ -298,16 +299,38 @@ class DetailsInfo extends StatelessWidget {
             const SizedBox(height: Tokens.space * 1.5),
             Text(d.plot.trim(), style: text.bodyLarge),
           ],
-          for (final people in [d?.director ?? '', d?.cast ?? ''])
-            if (people.trim().isNotEmpty) ...[
-              const SizedBox(height: Tokens.space),
-              Text(
-                people.trim(),
-                style: text.bodySmall,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
+          // With TMDB the people are links to their titles (PersonScreen); the panel's names are plain text.
+          if (d != null && d.people.isNotEmpty) ...[
+            const SizedBox(height: Tokens.space),
+            Wrap(
+              spacing: Tokens.space,
+              runSpacing: Tokens.space / 2,
+              children: [
+                for (final p in d.people)
+                  ActionChip(
+                    key: Key('details.person.${p.id}'),
+                    label: Text(p.name),
+                    tooltip: p.role.isEmpty ? null : p.role,
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            PersonScreen(session: session, person: p),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ] else
+            for (final people in [d?.director ?? '', d?.cast ?? ''])
+              if (people.trim().isNotEmpty) ...[
+                const SizedBox(height: Tokens.space),
+                Text(
+                  people.trim(),
+                  style: text.bodySmall,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
         ],
       ),
     );

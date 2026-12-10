@@ -184,6 +184,15 @@ pub struct ItemDetails {
     pub backdrop: String,
     /// The trailer's YouTube video id, "" when there is none.
     pub trailer: String,
+    /// Directors and leading cast with TMDB ids (their pages: LibraryApi::person); empty without TMDB.
+    pub people: Vec<PersonInfo>,
+}
+
+/// Someone on a page: TMDB's person id, the name, and the role (the job for directors, else the character).
+pub struct PersonInfo {
+    pub id: i64,
+    pub name: String,
+    pub role: String,
 }
 
 /// One recording; `state`: scheduled, recording, done, refused, failed or skipped.
@@ -655,7 +664,30 @@ impl Library {
             rating: d.rating,
             backdrop: d.backdrop,
             trailer: d.trailer,
+            people: d
+                .people
+                .into_iter()
+                .map(|p| PersonInfo {
+                    id: p.id as i64,
+                    name: p.name,
+                    role: p.role,
+                })
+                .collect(),
         })
+    }
+
+    /// A person's page: their films and series that the catalogue has, newest first (TMDB's credits, cached 30
+    /// days; needs the user's TMDB key).
+    pub async fn person(&self, id: i64, tmdb_key: String) -> Result<Vec<ItemInfo>, String> {
+        let t = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+        Ok(self
+            .0
+            .person(id as u64, &t, 40)
+            .await
+            .map_err(err)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
     }
 
     /// Search as the user types: a section (`kinds`; empty = all kinds), or one group of it (`category`).

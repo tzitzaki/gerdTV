@@ -378,6 +378,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PeerInfo> dco_decode_list_peer_info(dynamic raw);
 
   @protected
+  List<PersonInfo> dco_decode_list_person_info(dynamic raw);
+
+  @protected
   List<PmEntry> dco_decode_list_pm_entry(dynamic raw);
 
   @protected
@@ -520,6 +523,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PeerInfo dco_decode_peer_info(dynamic raw);
+
+  @protected
+  PersonInfo dco_decode_person_info(dynamic raw);
 
   @protected
   PmDeviceCode dco_decode_pm_device_code(dynamic raw);
@@ -991,6 +997,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PeerInfo> sse_decode_list_peer_info(SseDeserializer deserializer);
 
   @protected
+  List<PersonInfo> sse_decode_list_person_info(SseDeserializer deserializer);
+
+  @protected
   List<PmEntry> sse_decode_list_pm_entry(SseDeserializer deserializer);
 
   @protected
@@ -1173,6 +1182,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PeerInfo sse_decode_peer_info(SseDeserializer deserializer);
+
+  @protected
+  PersonInfo sse_decode_person_info(SseDeserializer deserializer);
 
   @protected
   PmDeviceCode sse_decode_pm_device_code(SseDeserializer deserializer);
@@ -1747,6 +1759,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_peer_info(List<PeerInfo> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_person_info(
+    List<PersonInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_pm_entry(List<PmEntry> self, SseSerializer serializer);
 
   @protected
@@ -1976,6 +1994,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_peer_info(PeerInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_person_info(PersonInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_pm_device_code(PmDeviceCode self, SseSerializer serializer);

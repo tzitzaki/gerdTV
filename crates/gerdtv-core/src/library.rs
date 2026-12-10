@@ -93,6 +93,8 @@ pub enum LibraryError {
     Secrets(usize),
     #[error(transparent)]
     Free(#[from] crate::free::FreeError),
+    #[error(transparent)]
+    Tmdb(#[from] tmdb::TmdbError),
 }
 
 pub type Result<T> = std::result::Result<T, LibraryError>;
@@ -1334,19 +1336,16 @@ impl Library {
         let Some(v) = data.and_then(|d| serde_json::from_str(&d).ok()) else {
             return Ok(Vec::new());
         };
-        let mut out: Vec<Hit> = Vec::new();
-        for (title, original, year) in tmdb::recommendations(&v) {
-            if out.len() >= limit {
-                break;
-            }
-            if let Some(h) = db::find_title(&conn, item.kind, &[&title, &original], year)?
-                && h.key != key
-                && !out.iter().any(|o| o.key == h.key)
-            {
-                out.push(h);
-            }
-        }
-        Ok(out)
+        let refs = tmdb::recommendations(&v, item.kind == Kind::Series);
+        Ok(in_catalogue(&conn, refs, key, limit)?)
+    }
+
+    /// A person's page (a name on a movie's or series' page): their films and series that the catalogue has, newest
+    /// first, at most `limit`. Asks TMDB once per 30 days per person (tmdb::Tmdb::person).
+    pub async fn person(&self, id: u64, tmdb: &tmdb::Tmdb, limit: usize) -> Result<Vec<Hit>> {
+        let v = tmdb.person(&self.conn, id).await?;
+        let refs = tmdb::person_titles(&v);
+        Ok(in_catalogue(&self.conn.lock(), refs, "", limit)?)
     }
 
     /// The URL to play an item (live: `.ts` by default, `m3u8` when the watchdog asks; VOD: its container).
@@ -2030,6 +2029,31 @@ impl Library {
     }
 }
 
+/// The catalogue's items for titles TMDB named (recommendations, a person's credits), in their order, each once and
+/// never `skip` (the page's own item), at most `limit`; matched by cleaned title and year (db::find_title), hidden
+/// groups left out.
+fn in_catalogue(
+    conn: &rusqlite::Connection,
+    refs: Vec<tmdb::TitleRef>,
+    skip: &str,
+    limit: usize,
+) -> rusqlite::Result<Vec<Hit>> {
+    let mut out: Vec<Hit> = Vec::new();
+    for r in refs {
+        if out.len() >= limit {
+            break;
+        }
+        let kind = if r.series { Kind::Series } else { Kind::Movie };
+        if let Some(h) = db::find_title(conn, kind, &[&r.title, &r.original], r.year)?
+            && h.key != skip
+            && !out.iter().any(|o| o.key == h.key)
+        {
+            out.push(h);
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2197,6 +2221,27 @@ mod tests {
             ["DE - Die Reise nach München (2019) 4K", "Größe und Straße"]
         );
         assert_eq!(lib.similar(&me, 1).unwrap().len(), 1);
+        // A person's page matches their credits the same way (in_catalogue), newest first, the page's item included.
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let names: Vec<String> = rt.block_on(async {
+            let mock = gerdtv_testkit::mock_tmdb::MockTmdb::start().await;
+            let t = tmdb::Tmdb::new(&mock.base(), gerdtv_testkit::mock_tmdb::KEY);
+            let hits = lib.person(500, &t, 40).await.unwrap();
+            assert_eq!(lib.person(500, &t, 1).await.unwrap().len(), 1);
+            hits.into_iter().map(|h| h.name).collect()
+        });
+        assert_eq!(
+            names,
+            [
+                "DE - Die Reise nach München (2019) 4K",
+                "Planet Wissen (2011)",
+                "Größe und Straße",
+                "Die Reise nach München (1972)"
+            ]
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

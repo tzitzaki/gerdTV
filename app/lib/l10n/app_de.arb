@@ -189,6 +189,7 @@
   "oneHandLeftHint": "Tasten sitzen am linken statt am rechten Rand.",
   "oneHandSearchBottom": "Suche unten",
   "oneHandSearchBottomHint": "Das Suchfeld sitzt über der unteren Leiste, in Reichweite des Daumens.",
+  "personNothing": "Nichts mit {name} in deinem Katalog.",
   "pictureFit": "Ganzes Bild",
   "pictureFormat": "Bildformat",
   "pictureStretch": "Strecken",

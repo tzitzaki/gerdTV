@@ -222,6 +222,13 @@ abstract class Library implements RustOpaqueInterface {
     secrets: secrets,
   );
 
+  /// A person's page: their films and series that the catalogue has, newest first (TMDB's credits, cached 30
+  /// days; needs the user's TMDB key).
+  Future<List<ItemInfo>> person({
+    required PlatformInt64 id,
+    required String tmdbKey,
+  });
+
   bool preferHls({required String key});
 
   /// Call before [stream_url] when playing: a Pluto TV channel needs a fresh session first (gerdtv_core::free).
@@ -713,6 +720,9 @@ class ItemDetails {
   /// The trailer's YouTube video id, "" when there is none.
   final String trailer;
 
+  /// Directors and leading cast with TMDB ids (their pages: LibraryApi::person); empty without TMDB.
+  final List<PersonInfo> people;
+
   const ItemDetails({
     required this.plot,
     required this.genre,
@@ -723,6 +733,7 @@ class ItemDetails {
     this.rating,
     required this.backdrop,
     required this.trailer,
+    required this.people,
   });
 
   @override
@@ -735,7 +746,8 @@ class ItemDetails {
       durationSecs.hashCode ^
       rating.hashCode ^
       backdrop.hashCode ^
-      trailer.hashCode;
+      trailer.hashCode ^
+      people.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -750,7 +762,8 @@ class ItemDetails {
           durationSecs == other.durationSecs &&
           rating == other.rating &&
           backdrop == other.backdrop &&
-          trailer == other.trailer;
+          trailer == other.trailer &&
+          people == other.people;
 }
 
 class ItemInfo {
@@ -885,6 +898,27 @@ class OnNow {
           runtimeType == other.runtimeType &&
           programme == other.programme &&
           channel == other.channel;
+}
+
+/// Someone on a page: TMDB's person id, the name, and the role (the job for directors, else the character).
+class PersonInfo {
+  final PlatformInt64 id;
+  final String name;
+  final String role;
+
+  const PersonInfo({required this.id, required this.name, required this.role});
+
+  @override
+  int get hashCode => id.hashCode ^ name.hashCode ^ role.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PersonInfo &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          role == other.role;
 }
 
 /// A profile's non-secret settings (secrets stay in the app's secure storage).

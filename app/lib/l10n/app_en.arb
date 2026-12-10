@@ -376,6 +376,14 @@
   "oneHandLeftHint": "Buttons sit at the left edge instead of the right.",
   "oneHandSearchBottom": "Search at the bottom",
   "oneHandSearchBottomHint": "The search field sits above the bottom bar, within thumb reach.",
+  "personNothing": "Nothing with {name} in your catalogue.",
+  "@personNothing": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "pictureFit": "Whole picture",
   "pictureFormat": "Picture format",
   "pictureStretch": "Stretch",

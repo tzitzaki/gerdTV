@@ -2,13 +2,15 @@
 // details with Play and Trailer, and a panel without details (M3U, an error) still leaves title and Play. The
 // trailer's HTML carries the id and mutes only the preview. The web view itself is a device check.
 // Extended: the preview plays once and reports playing/ended; its controls show the sound toggle while it plays and
-// Replay once it ended, and the sound choice is kept on this device (an app setting, not synced).
+// Replay once it ended, and the sound choice is kept on this device (an app setting, not synced). My list's button
+// puts the title on the list and off again; TMDB's people are chips that open their page with their titles.
 // Extended: "More like this" shows the catalogue's recommendations once the details loaded, and nothing without any;
 // a star toggled on one of them shows at once.
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
-import 'package:gerdtv/screens/browse_screen.dart' show SimilarRow;
+import 'package:gerdtv/screens/browse_screen.dart'
+    show PersonScreen, SimilarRow;
 import 'package:gerdtv/screens/details_screen.dart';
 import 'package:gerdtv/screens/list_modes.dart' show ItemCard;
 import 'package:gerdtv/screens/trailer.dart';
@@ -25,6 +27,7 @@ ItemDetails details({
   int? secs,
   double? rating,
   String trailer = '',
+  List<PersonInfo> people = const [],
 }) => ItemDetails(
   plot: plot,
   genre: genre,
@@ -35,6 +38,7 @@ ItemDetails details({
   rating: rating,
   backdrop: '',
   trailer: trailer,
+  people: people,
 );
 
 class _Library implements Library {
@@ -68,6 +72,13 @@ class _Library implements Library {
 
   @override
   List<String> watchedKeys() => const [];
+
+  /// Person 7's titles: the other film.
+  @override
+  Future<List<ItemInfo>> person({
+    required int id,
+    required String tmdbKey,
+  }) async => id == 7 ? [movie2] : const [];
 
   @override
   Future<ItemDetails> details({required String key, String? tmdbKey}) async {
@@ -212,6 +223,33 @@ void main() {
       expect(find.byKey(const Key('details.preview')), findsNothing);
     });
   }
+
+  testWidgets('My list and the people on a page', (tester) async {
+    final lib = _Library(
+      details(
+        people: const [
+          PersonInfo(id: 7, name: 'Someone Famous', role: 'Director'),
+        ],
+      ),
+    );
+    final session = Session(appDir: 'unused-by-the-fake')..library = lib;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: MovieScreen(session: session, movie: movie, onPlay: () async {}),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('details.watchlist')));
+    expect(lib.listed, {'movie:1'});
+    await tester.tap(find.byKey(const Key('details.watchlist')));
+    expect(lib.listed, isEmpty);
+    await tester.tap(find.byKey(const Key('details.person.7')));
+    await tester.pumpAndSettle();
+    expect(find.byType(PersonScreen), findsOneWidget);
+    expect(find.text('Another film'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   for (final (name, like) in [
     ('with recommendations in the catalogue', [movie2]),

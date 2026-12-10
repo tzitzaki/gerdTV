@@ -1048,6 +1048,70 @@ class _SimilarRowState extends State<SimilarRow> {
   );
 }
 
+/// A person's page (a name on a movie's or series' page, DetailsInfo): their films and series that the catalogue
+/// has, newest first, as the sections' tiles (TMDB's credits through LibraryApi.person; people with ids only come
+/// with a TMDB key). Debugging: an empty page for someone famous means the titles didn't match by cleaned title and
+/// year (core library.rs in_catalogue), or TMDB failed (the error shows).
+class PersonScreen extends StatefulWidget {
+  const PersonScreen({super.key, required this.session, required this.person});
+  final Session session;
+  final PersonInfo person;
+
+  @override
+  State<PersonScreen> createState() => _PersonScreenState();
+}
+
+class _PersonScreenState extends State<PersonScreen> {
+  Session get session => widget.session;
+  late final Future<List<ItemInfo>> _titles = session.library!.person(
+    id: widget.person.id,
+    tmdbKey: session.tmdbKey ?? '',
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.person.name)),
+      body: FutureBuilder<List<ItemInfo>>(
+        future: _titles,
+        builder: (context, snap) {
+          if (snap.hasError) {
+            return EmptyState(
+              l10n.syncFailed('${snap.error}'),
+              icon: Icons.cloud_off,
+            );
+          }
+          final titles = snap.data;
+          if (titles != null && titles.isEmpty) {
+            return EmptyState(l10n.personNothing(widget.person.name));
+          }
+          return ListenableBuilder(
+            listenable: Listenable.merge([
+              session.favouritesChanged,
+              session.watchedChanged,
+            ]),
+            builder: (context, _) => ItemsView(
+              key: const Key('person.titles'),
+              mode: ListMode.tiles,
+              items: titles ?? const [],
+              loading: titles == null,
+              nowNext: const {},
+              now: DateTime.now(),
+              autofocusFirst: TvScope.of(context),
+              onTap: (it) => openItem(context, session, it),
+              favourites: session.favourites,
+              onFavourite: session.toggleFavourite,
+              watched: session.watched,
+              menu: (it) => itemMenu(context, session, it),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 /// A series' header (the cinematic look): its poster blurred and darkened across the whole bar, fading into the
 /// page, with the poster itself in front (flown in from its tile: the Hero tag matches ItemCard's).
 class _Backdrop extends StatelessWidget {

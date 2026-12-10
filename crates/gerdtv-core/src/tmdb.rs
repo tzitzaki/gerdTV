@@ -148,22 +148,11 @@ impl Tmdb {
 
     /// The page's facts from TMDB, from the cache when it is fresh. A miss is an empty [Details].
     pub async fn details(&self, conn: &crate::db::Db, w: &Wanted<'_>) -> Result<Details> {
-        let now = now();
-        let cached: Option<String> = conn
-            .lock()
-            .query_row(
-                "SELECT data FROM tmdb WHERE key = ?1 AND fetched_at > ?2",
-                params![w.key, now - KEEP_SECS],
-                |r| r.get(0),
-            )
-            .optional()?;
         // A hit cached before the answer carried recommendations is asked again, once (a miss, `{}`, stays).
-        let cached = cached
-            .and_then(|d| serde_json::from_str::<Value>(&d).ok())
-            .filter(|v| {
-                v.as_object()
-                    .is_some_and(|o| o.is_empty() || o.contains_key("recommendations"))
-            });
+        let cached = cached(conn, w.key)?.filter(|v| {
+            v.as_object()
+                .is_some_and(|o| o.is_empty() || o.contains_key("recommendations"))
+        });
         let data = match cached {
             Some(d) => d,
             None => {
@@ -181,15 +170,81 @@ impl Tmdb {
                     }
                     None => Value::Object(Default::default()),
                 };
-                conn.lock().execute(
-                    "INSERT INTO tmdb (key, data, fetched_at) VALUES (?1, ?2, ?3)
-                     ON CONFLICT (key) DO UPDATE SET data = ?2, fetched_at = ?3",
-                    params![w.key, data.to_string(), now],
-                )?;
+                store(conn, w.key, &data)?;
                 data
             }
         };
         Ok(details(&data))
+    }
+
+    /// A person's films and series (TMDB's combined credits, as actor and crew), cached like a page's answer under
+    /// `person:<id>`; a person TMDB doesn't know is an empty answer.
+    pub async fn person(&self, conn: &crate::db::Db, id: u64) -> Result<Value> {
+        let key = format!("person:{id}");
+        if let Some(v) = cached(conn, &key)? {
+            return Ok(v);
+        }
+        let v = match self
+            .get(&format!("person/{id}/combined_credits"), &[])
+            .await
+        {
+            Err(TmdbError::Http(404)) => Value::Object(Default::default()),
+            r => r?,
+        };
+        store(conn, &key, &v)?;
+        Ok(v)
+    }
+}
+
+/// TMDB's cached answer for `key` (an item's key, `person:<id>`), while younger than [KEEP_SECS].
+fn cached(conn: &crate::db::Db, key: &str) -> Result<Option<Value>> {
+    let data: Option<String> = conn
+        .lock()
+        .query_row(
+            "SELECT data FROM tmdb WHERE key = ?1 AND fetched_at > ?2",
+            params![key, now() - KEEP_SECS],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(data.and_then(|d| serde_json::from_str(&d).ok()))
+}
+
+fn store(conn: &crate::db::Db, key: &str, v: &Value) -> Result<()> {
+    conn.lock().execute(
+        "INSERT INTO tmdb (key, data, fetched_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (key) DO UPDATE SET data = ?2, fetched_at = ?3",
+        params![key, v.to_string(), now()],
+    )?;
+    Ok(())
+}
+
+/// Someone on a page: TMDB's person id, the name, and the role (the job for directors, else the character).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Person {
+    pub id: u64,
+    pub name: String,
+    pub role: String,
+}
+
+/// A title TMDB names (a recommendation, a person's credit), to look up in the catalogue (Library::in_catalogue).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TitleRef {
+    pub series: bool,
+    pub title: String,
+    pub original: String,
+    pub year: Option<u32>,
+}
+
+/// Films name a title `title` and `release_date`, series `name` and `first_air_date`.
+fn title_ref(r: &Value, series: bool) -> TitleRef {
+    let text = |a: &str, b: &str| r[a].as_str().or(r[b].as_str()).unwrap_or_default();
+    TitleRef {
+        series,
+        title: text("title", "name").to_string(),
+        original: text("original_title", "original_name").to_string(),
+        year: text("release_date", "first_air_date")
+            .get(..4)
+            .and_then(|y| y.parse().ok()),
     }
 }
 
@@ -206,12 +261,26 @@ fn details(v: &Value) -> Details {
             .join(", ")
     };
     let crew = v["credits"]["crew"].as_array().cloned().unwrap_or_default();
-    let director = crew
+    let directors: Vec<&Value> = crew.iter().filter(|c| c["job"] == "Director").collect();
+    let director = directors
         .iter()
-        .filter(|c| c["job"] == "Director")
         .filter_map(|c| c["name"].as_str())
         .collect::<Vec<_>>()
         .join(", ");
+    // The same people as `director` and `cast`, with their ids: the page's links to their titles.
+    let cast = v["credits"]["cast"].as_array().cloned().unwrap_or_default();
+    let people = directors
+        .into_iter()
+        .map(|c| (c, c["job"].as_str()))
+        .chain(cast.iter().take(6).map(|c| (c, c["character"].as_str())))
+        .filter_map(|(c, role)| {
+            Some(Person {
+                id: c["id"].as_u64()?,
+                name: c["name"].as_str()?.to_string(),
+                role: role.unwrap_or_default().to_string(),
+            })
+        })
+        .collect();
     let trailer = v["videos"]["results"]
         .as_array()
         .into_iter()
@@ -237,26 +306,35 @@ fn details(v: &Value) -> Details {
             .unwrap_or_default(),
         trailer,
         tmdb_id: v["id"].as_u64(),
+        people,
     }
 }
 
-/// The recommendations in a cached answer, best first: (title, original title, year). Films name them `title`
-/// and `release_date`, series `name` and `first_air_date`.
-pub fn recommendations(v: &Value) -> Vec<(String, String, Option<u32>)> {
+/// The recommendations in a cached answer for a movie or a [series], best first (of the same kind).
+pub fn recommendations(v: &Value, series: bool) -> Vec<TitleRef> {
     v["recommendations"]["results"]
         .as_array()
         .into_iter()
         .flatten()
-        .map(|r| {
-            let text = |a: &str, b: &str| r[a].as_str().or(r[b].as_str()).unwrap_or_default();
-            let date = text("release_date", "first_air_date");
-            (
-                text("title", "name").to_string(),
-                text("original_title", "original_name").to_string(),
-                date.get(..4).and_then(|y| y.parse().ok()),
-            )
-        })
+        .map(|r| title_ref(r, series))
         .collect()
+}
+
+/// A person's films and series from their combined credits, newest first (undated last); as actor and as crew,
+/// so a director's films are there too. Talk shows and the like are in it as well: the catalogue decides.
+pub fn person_titles(v: &Value) -> Vec<TitleRef> {
+    let mut all: Vec<TitleRef> = ["cast", "crew"]
+        .iter()
+        .flat_map(|k| v[*k].as_array().into_iter().flatten())
+        .filter_map(|r| match r["media_type"].as_str() {
+            Some("movie") => Some(title_ref(r, false)),
+            Some("tv") => Some(title_ref(r, true)),
+            _ => None,
+        })
+        .collect();
+    all.sort_by(|a, b| b.year.cmp(&a.year)); // stable: TMDB's order within a year; None sorts last
+    all.dedup();
+    all
 }
 
 /// The panel's facts first; TMDB fills what the panel left empty.
@@ -273,6 +351,8 @@ pub fn merge(panel: Details, tmdb: Details) -> Details {
         backdrop: or(panel.backdrop, tmdb.backdrop),
         trailer: or(panel.trailer, tmdb.trailer),
         tmdb_id: panel.tmdb_id.or(tmdb.tmdb_id),
+        // Only TMDB knows the people's ids.
+        people: tmdb.people,
     }
 }
 
@@ -336,6 +416,17 @@ mod tests {
                     (d.duration_secs, d.cast.split(", ").count()),
                     (Some(97 * 60), 6)
                 );
+                // The director first, then the leading six, with the ids their pages need.
+                assert_eq!(d.people.len(), 7);
+                assert_eq!(
+                    d.people[0],
+                    Person {
+                        id: 900,
+                        name: "Director X".into(),
+                        role: "Director".into()
+                    }
+                );
+                assert_eq!((d.people[1].id, d.people[1].role.as_str()), (500, "Role 0"));
             }
         }
     }
@@ -385,16 +476,25 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        let recs = recommendations(&serde_json::from_str(&data).unwrap());
+        let recs = recommendations(&serde_json::from_str(&data).unwrap(), false);
         assert_eq!(
             recs[0],
-            (
-                "Die Reise nach München".into(),
-                "The Journey to Munich".into(),
-                Some(2019)
-            )
+            TitleRef {
+                series: false,
+                title: "Die Reise nach München".into(),
+                original: "The Journey to Munich".into(),
+                year: Some(2019),
+            }
         );
         assert_eq!(recs.len(), 3);
+        // A person's credits: asked once, then kept; newest first; an unknown person is an empty answer, kept too.
+        for _ in 0..2 {
+            let titles = person_titles(&t.person(&db, 500).await.unwrap());
+            assert_eq!(titles.len(), 6);
+            assert_eq!((titles[0].year, titles[0].series), (Some(2019), false));
+            assert!(person_titles(&t.person(&db, 7).await.unwrap()).is_empty());
+        }
+        assert_eq!(mock.requests(), 9);
     }
 
     #[test]
