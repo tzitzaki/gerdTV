@@ -198,7 +198,8 @@ Future<void> showProgrammeSheet(
                             title: p.title,
                           );
                           await session.setReminder(r, channel.label, on);
-                          setSheet(() => reminded = on);
+                          // The sheet may have been swiped away meanwhile.
+                          if (sheet.mounted) setSheet(() => reminded = on);
                         },
                       ),
                   ],
@@ -236,6 +237,8 @@ Future<void> showProgrammeSheet(
                             // The rule may have just set this programme's reminder or recording too.
                             await session.applySeriesRules();
                             final now = await isReminded();
+                            // Planning every rule takes a moment: the sheet may be gone.
+                            if (!sheet.mounted) return;
                             setSheet(() {
                               planned = isPlanned();
                               reminded = now;

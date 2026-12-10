@@ -469,8 +469,8 @@ fn take_removal(tx: &Connection, r: &Removed) -> rusqlite::Result<usize> {
             &format!("DELETE FROM {t} WHERE key = ?1 AND updated_at <= ?2"),
             params![k1, at],
         )?,
-        "resume" => tx.execute(
-            "DELETE FROM resume WHERE key = ?1 AND updated_at <= ?2",
+        t @ ("resume" | "recents") => tx.execute(
+            &format!("DELETE FROM {t} WHERE key = ?1 AND updated_at <= ?2"),
             params![k1, at],
         )?,
         "epg_map" => tx.execute(
@@ -526,6 +526,10 @@ pub fn import(conn: &mut Connection, json: &str) -> Result<ImportCounts, UserDat
         }
     }
     for r in &file.recents {
+        // Removed from history here later (db::forget_watched): not back.
+        if !not_removed(&tx, "recents", &r.key, "", r.updated_at)? {
+            continue;
+        }
         n.recents += tx.execute(
             "INSERT INTO recents (key, updated_at) VALUES (?1, ?2)
              ON CONFLICT (key) DO UPDATE SET updated_at = ?2 WHERE ?2 > updated_at",
@@ -792,7 +796,8 @@ mod tests {
              INSERT INTO watchlist VALUES ('movie:5', 10);
              INSERT INTO hidden_groups VALUES (0, '12', 10);
              INSERT INTO reminders VALUES ('live:1', 6000, 8600, 'News', 10);
-             INSERT INTO removed VALUES ('favourites', 'movie:7', '', 150), ('resume', 'movie:7', '', 100);",
+             INSERT INTO removed VALUES ('favourites', 'movie:7', '', 150), ('resume', 'movie:7', '', 100),
+                ('recents', 'live:1', '', 200);",
         )
         .unwrap();
         let theirs = db();
@@ -825,6 +830,10 @@ mod tests {
         assert!(
             !has("SELECT 1 FROM favourites WHERE key = 'movie:7'"),
             "removed here later: not back"
+        );
+        assert!(
+            !has("SELECT 1 FROM recents WHERE key = 'live:1'"),
+            "a recent channel removed from history here later: not back"
         );
         assert!(
             has("SELECT 1 FROM resume WHERE key = 'movie:7'"),

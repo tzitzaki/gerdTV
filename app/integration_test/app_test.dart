@@ -767,18 +767,9 @@ void main() {
         onChannel,
       ),
     );
-    await tapReady(tester, find.byKey(const Key('programme.remind')));
-    await waitFor(tester, find.text('Reminder set'));
-    final set = await tester.runAsync(lib.reminders);
-    expect(
-      set!.map((r) => (r.itemKey, r.start)),
-      contains((onChannel.key, upcoming.start)),
-    );
-    await tapReady(tester, find.byKey(const Key('programme.remind')));
-    await waitFor(tester, find.text('Remind me'));
-    expect(await tester.runAsync(lib.reminders), isEmpty);
     // Every episode: the rule sets this programme's reminder at once (and each later one of the title as the guide
-    // brings it); removed again, with the reminder it set.
+    // brings it); removed again, with the reminder it set. Before the reminder by hand: one turned off by hand stays
+    // off for a rule (series_rule_due).
     await tapReady(tester, find.byKey(const Key('programme.rule.remind')));
     await waitFor(tester, find.text('Reminder set'));
     final rule = lib.seriesRules().single.rule;
@@ -789,6 +780,17 @@ void main() {
     lib.setSeriesRule(rule: rule, on_: false);
     await tapReady(tester, find.byKey(const Key('programme.remind')));
     await waitFor(tester, find.text('Remind me'));
+    // By hand: set and cleared.
+    await tapReady(tester, find.byKey(const Key('programme.remind')));
+    await waitFor(tester, find.text('Reminder set'));
+    final set = await tester.runAsync(lib.reminders);
+    expect(
+      set!.map((r) => (r.itemKey, r.start)),
+      contains((onChannel.key, upcoming.start)),
+    );
+    await tapReady(tester, find.byKey(const Key('programme.remind')));
+    await waitFor(tester, find.text('Remind me'));
+    expect(await tester.runAsync(lib.reminders), isEmpty);
     await tester.tapAt(const Offset(10, 10)); // close the sheet
     await tester.pumpAndSettle();
 

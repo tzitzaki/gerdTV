@@ -338,6 +338,24 @@ void main() {
   double menuWidth(WidgetTester tester) =>
       tester.getSize(find.byKey(const Key('tv.menu'))).width;
 
+  test('country headers keep free TV after the provider\'s groups', () {
+    CategoryInfo g(String id, String country) =>
+        CategoryInfo(id: id, name: id, count: 1, country: country);
+    expect(
+      [
+        for (final c in byCountry([
+          g('x', ''),
+          g('a', 'AT'),
+          g('free:de', ''),
+          g('d', 'DE'),
+          g('free:pluto', ''),
+        ]))
+          c.id,
+      ],
+      ['x', 'a', 'd', 'free:de', 'free:pluto'],
+    );
+  });
+
   testWidgets('Home first, the menu widens in focus, Right in, Back out', (
     tester,
   ) async {

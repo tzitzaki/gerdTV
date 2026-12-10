@@ -919,14 +919,22 @@ impl Library {
             .collect())
     }
 
-    /// Hides every group of a switched-off country (after a sync, for groups that came new).
+    /// Hides the groups of a switched-off country that came new (after a sync). A group already hidden, or shown again
+    /// by hand (here or on a synced device: its removal is recorded), is left alone, so the user's choice and its time
+    /// stay as they are.
     fn hide_countries(&self) -> Result<()> {
         let off = self.hidden_countries()?;
         if off.is_empty() {
             return Ok(());
         }
         for (kind, id, c) in self.country_groups()? {
-            if off.contains(&c) {
+            let known: bool = self.conn.lock().query_row(
+                "SELECT EXISTS (SELECT 1 FROM hidden_groups WHERE kind = ?1 AND category = ?2)
+                     OR EXISTS (SELECT 1 FROM removed WHERE tbl = 'hidden_groups' AND k1 = CAST(?1 AS TEXT) AND k2 = ?2)",
+                params![kind as i64, id],
+                |r| r.get(0),
+            )?;
+            if off.contains(&c) && !known {
                 self.set_group_hidden(kind, &id, true)?;
             }
         }
@@ -1243,9 +1251,25 @@ impl Library {
         if let Some(r) = rec {
             r.stop().await;
         }
-        self.conn
-            .lock()
-            .execute("DELETE FROM recordings WHERE id = ?1", [id])?;
+        // Its removal is kept (item, start), so a series rule doesn't plan the same programme again (series_rule_due);
+        // other devices skip this table's removals (recordings stay per device).
+        let conn = self.conn.lock();
+        let row: Option<(String, i64)> = conn
+            .query_row(
+                "SELECT item_key, start FROM recordings WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((key, start)) = row {
+            db::remove_user_row(
+                &conn,
+                "DELETE FROM recordings WHERE item_key = ?1 AND start = CAST(?2 AS INTEGER)",
+                "recordings",
+                &key,
+                Some(&start.to_string()),
+            )?;
+        }
         Ok(())
     }
 
@@ -1922,8 +1946,9 @@ impl Library {
                 let start = p.start.to_string();
                 let done: bool = if rule.record {
                     conn.query_row(
-                        "SELECT EXISTS (SELECT 1 FROM recordings WHERE item_key = ?1 AND start = ?2)",
-                        params![rule.item_key, p.start - lead],
+                        "SELECT EXISTS (SELECT 1 FROM recordings WHERE item_key = ?1 AND start = ?2)
+                             OR EXISTS (SELECT 1 FROM removed WHERE tbl = 'recordings' AND k1 = ?1 AND k2 = ?3)",
+                        params![rule.item_key, p.start - lead, (p.start - lead).to_string()],
                         |r| r.get(0),
                     )?
                 } else {
@@ -2751,6 +2776,19 @@ mod tests {
         ]);
         rt.block_on(lib.sync()).unwrap();
         assert_eq!(shown(Kind::Movie), ["Kids"]);
+        // One shown again by hand stays shown through the next sync (only new groups are hidden by the country).
+        let drama: String = lib
+            .conn
+            .lock()
+            .query_row(
+                "SELECT id FROM categories WHERE name = 'VOD AT | Drama'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        lib.set_group_hidden(Kind::Movie, &drama, false).unwrap();
+        rt.block_on(lib.sync()).unwrap();
+        assert_eq!(shown(Kind::Movie), ["VOD AT | Drama", "Kids"]);
         lib.set_country_hidden("AT", false).unwrap();
         assert_eq!(
             shown(Kind::Movie),
@@ -3582,6 +3620,12 @@ mod tests {
             due(&lib),
             [(false, t + 600), (true, t + 3600), (true, t + 7200)]
         );
+        // A rule's recording deleted by the user stays deleted (its removal is kept, like a reminder's).
+        let id = lib
+            .schedule_recording(&archive.key, "Krimi", t + 3600 - 120, t + 5400)
+            .unwrap();
+        lib.delete_recording(id).await.unwrap();
+        assert_eq!(due(&lib), [(false, t + 600), (true, t + 7200)]);
         lib.set_series_rule(&rule(true), false).unwrap();
         assert_eq!(due(&lib), [(false, t + 600)]);
         // Missed it?: past films the archive still reaches (3 days here), newest first, one per title; the guide keeps

@@ -112,7 +112,9 @@ bool isGenre(String category) => category.startsWith('genre:');
 
 /// Provider order under country headers: groups without a country first, then each country's groups together, the
 /// countries in the order they first appear (a provider that mixes "DE | Sport" between AT groups still reads as two
-/// blocks); within a block the provider's order stays. Unchanged when the groups name fewer than two countries.
+/// blocks); within a block the provider's order stays. Free TV's groups ("free:", no country in their names) stay
+/// last, where the catalogue has them, not with the provider's countryless groups. Unchanged when the groups name
+/// fewer than two countries.
 List<CategoryInfo> byCountry(List<CategoryInfo> groups) {
   final countries = <String>[];
   for (final g in groups) {
@@ -122,7 +124,12 @@ List<CategoryInfo> byCountry(List<CategoryInfo> groups) {
   countries
     ..remove('')
     ..insert(0, '');
-  return [for (final c in countries) ...groups.where((g) => g.country == c)];
+  bool free(CategoryInfo g) => g.id.startsWith('free:');
+  return [
+    for (final c in countries)
+      ...groups.where((g) => g.country == c && !free(g)),
+    ...groups.where(free),
+  ];
 }
 
 /// The groups' sort, beside the section's search field (owner decision: no row of its own above the groups). A pick
