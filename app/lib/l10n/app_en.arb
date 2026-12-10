@@ -202,6 +202,28 @@
   "devicesSyncing": "Syncing…",
   "devicesTitle": "Devices & sync",
   "devicesWaiting": "waiting for the other device…",
+  "episodeContinue": "Continue S{season} E{episode}",
+  "@episodeContinue": {
+    "placeholders": {
+      "season": {
+        "type": "int"
+      },
+      "episode": {
+        "type": "int"
+      }
+    }
+  },
+  "episodePlay": "Play S{season} E{episode}",
+  "@episodePlay": {
+    "placeholders": {
+      "season": {
+        "type": "int"
+      },
+      "episode": {
+        "type": "int"
+      }
+    }
+  },
   "episodesEmpty": "This series has no episodes.",
   "exitBackAgain": "Press Back again to exit",
   "favouriteAdd": "Add to favourites",
@@ -616,6 +638,14 @@
   "searchShowEarlier": "Show earlier",
   "searchUpcoming": "Upcoming",
   "searchVoice": "Search by voice",
+  "seasonN": "Season {n}",
+  "@seasonN": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "secondsShort": "{seconds} s",
   "@secondsShort": {
     "placeholders": {

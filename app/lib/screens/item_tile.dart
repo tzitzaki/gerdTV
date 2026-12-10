@@ -80,3 +80,78 @@ class WatchedButton extends StatelessWidget {
     );
   }
 }
+
+/// One episode on a series' page: TMDB's still (else the provider's picture) at 16:9, "E5 · name" (TMDB's name,
+/// else the provider's), two lines of plot, how far it got as a bar, and the watched check.
+class EpisodeTile extends StatelessWidget {
+  const EpisodeTile({
+    super.key,
+    required this.episode,
+    required this.onTap,
+    required this.watched,
+    required this.onWatched,
+  });
+  final EpisodeInfo episode;
+  final VoidCallback onTap;
+  final bool watched;
+  final VoidCallback onWatched;
+
+  @override
+  Widget build(BuildContext context) {
+    final e = episode;
+    final name = e.title.isNotEmpty ? e.title : e.item.label;
+    final text = Theme.of(context).textTheme;
+    return ListTile(
+      key: Key('episode.${e.item.key}'),
+      leading: ClipRRect(
+        borderRadius: BorderRadius.circular(Tokens.radius / 2),
+        child: SizedBox(
+          width: 112,
+          height: 63,
+          child: Logo(
+            url: e.still.isNotEmpty ? e.still : e.item.logo,
+            size: 112,
+            icon: Icons.movie_outlined,
+            fill: true,
+          ),
+        ),
+      ),
+      title: Text(
+        e.number > 0 ? 'E${e.number} · $name' : name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: e.plot.isEmpty && e.position == 0
+          ? null
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (e.plot.isNotEmpty)
+                  Text(
+                    e.plot,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.bodySmall,
+                  ),
+                if (e.position > 0 && e.duration > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: Tokens.space / 2),
+                    child: LinearProgressIndicator(
+                      value: e.position / e.duration,
+                    ),
+                  ),
+              ],
+            ),
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: Tokens.space * 2,
+        vertical: Tokens.space / 2,
+      ),
+      trailing: WatchedButton(
+        item: e.item,
+        watched: watched,
+        onPressed: onWatched,
+      ),
+      onTap: onTap,
+    );
+  }
+}

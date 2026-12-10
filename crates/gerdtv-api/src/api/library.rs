@@ -348,6 +348,19 @@ pub struct CountryInfo {
     pub hidden: bool,
 }
 
+/// One episode on a series' page: season and number (0 when the provider names none), where it was left and its
+/// length (seconds, 0 when not started or finished), and TMDB's name, plot and still (empty without).
+pub struct EpisodeInfo {
+    pub item: ItemInfo,
+    pub season: u32,
+    pub number: u32,
+    pub position: u32,
+    pub duration: u32,
+    pub title: String,
+    pub plot: String,
+    pub still: String,
+}
+
 /// A started movie or episode with where it was left (seconds).
 pub struct ResumeItem {
     pub item: ItemInfo,
@@ -591,6 +604,35 @@ impl Library {
             .map_err(err)?
             .into_iter()
             .map(Into::into)
+            .collect())
+    }
+
+    /// A series' page: its episodes with season, number, where each was left and, with a TMDB key, TMDB's name,
+    /// plot and still per episode (asked once per season; the series must have matched TMDB on its page first).
+    pub async fn episode_guide(
+        &self,
+        series_key: String,
+        tmdb_key: Option<String>,
+    ) -> Result<Vec<EpisodeInfo>, String> {
+        let tmdb = tmdb_key
+            .filter(|k| !k.trim().is_empty())
+            .map(|k| gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &k));
+        Ok(self
+            .0
+            .episode_guide(&series_key, tmdb.as_ref())
+            .await
+            .map_err(err)?
+            .into_iter()
+            .map(|e| EpisodeInfo {
+                item: e.hit.into(),
+                season: e.season,
+                number: e.number,
+                position: e.position,
+                duration: e.duration,
+                title: e.facts.title,
+                plot: e.facts.plot,
+                still: e.facts.still,
+            })
             .collect())
     }
 

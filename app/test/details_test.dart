@@ -9,11 +9,19 @@
 // watch page, with JustWatch credited.
 // Extended: "More like this" shows the catalogue's recommendations once the details loaded, and nothing without any;
 // a star toggled on one of them shows at once.
+// Extended: a series' page leads with Continue (the started episode, else the one after the last watched, else Play
+// S1 E1), picks the season Continue points into, and lists that season's episodes with TMDB's names and plots.
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/screens/browse_screen.dart'
-    show CollectionRow, PersonScreen, SimilarRow, WatchRow;
+    show
+        CollectionRow,
+        EpisodesScreen,
+        PersonScreen,
+        SimilarRow,
+        WatchRow,
+        nextEpisode;
 import 'package:gerdtv/screens/details_screen.dart';
 import 'package:gerdtv/screens/list_modes.dart' show ItemCard;
 import 'package:gerdtv/screens/trailer.dart';
@@ -74,7 +82,15 @@ class _Library implements Library {
   void setFavourite({required String key, required bool favourite}) {}
 
   @override
-  List<String> watchedKeys() => const [];
+  List<String> watchedKeys() => watchedList;
+  List<String> watchedList = const [];
+
+  /// The series' episodes: two seasons, S1 E2 started.
+  @override
+  Future<List<EpisodeInfo>> episodeGuide({
+    required String seriesKey,
+    String? tmdbKey,
+  }) async => [ep(1, 1), ep(1, 2, position: 600), ep(2, 1)];
 
   /// The page's collection: this film and the other one, for movie:1 only.
   @override
@@ -138,6 +154,25 @@ const movie2 = ItemInfo(
   logo: '',
   archiveDays: 0,
   group: '',
+);
+
+EpisodeInfo ep(int season, int number, {int position = 0}) => EpisodeInfo(
+  item: ItemInfo(
+    key: 'episode:$season$number',
+    kind: ItemKind.episode,
+    name: 'S$season E$number',
+    category: 'series:1',
+    logo: '',
+    archiveDays: 0,
+    group: '',
+  ),
+  season: season,
+  number: number,
+  position: position,
+  duration: position > 0 ? 2400 : 0,
+  title: 'Folge $season.$number',
+  plot: 'Plot $season.$number',
+  still: '',
 );
 
 void main() {
@@ -367,4 +402,59 @@ void main() {
       expect(tester.widget<ItemCard>(find.byType(ItemCard)).favourite, isTrue);
     });
   }
+
+  test('where a series goes on', () {
+    final eps = [ep(1, 1), ep(1, 2), ep(2, 1)];
+    String? next(Set<String> watched, [List<EpisodeInfo>? list]) =>
+        switch (nextEpisode(list ?? eps, watched)) {
+          (final e, final going) => '${e.item.key} $going',
+          null => null,
+        };
+    expect(
+      next({}),
+      'episode:11 false',
+      reason: 'nothing seen: play the first',
+    );
+    expect(next({'episode:11'}), 'episode:12 true');
+    expect(next({'episode:11', 'episode:12', 'episode:21'}), isNull);
+    expect(
+      next({'episode:11'}, [ep(1, 1), ep(1, 2), ep(2, 1, position: 60)]),
+      'episode:21 true',
+      reason: 'a started one wins',
+    );
+  });
+
+  testWidgets('a series page: Continue, seasons, episodes', (tester) async {
+    final lib = _Library(details())..watchedList = ['episode:11'];
+    final session = Session(appDir: 'unused-by-the-fake')..library = lib;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: EpisodesScreen(
+          session: session,
+          series: const ItemInfo(
+            key: 'series:1',
+            kind: ItemKind.series,
+            name: 'A show',
+            category: 'g',
+            logo: '',
+            archiveDays: 0,
+            group: '',
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Continue S1 E2'), findsOneWidget);
+    expect(find.text('E2 · Folge 1.2'), findsOneWidget);
+    expect(find.text('Plot 1.2'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('E1 · Folge 2.1'), findsNothing);
+    await tester.tap(find.byKey(const Key('season.2')));
+    await tester.pump();
+    expect(find.text('E1 · Folge 2.1'), findsOneWidget);
+    expect(find.text('E2 · Folge 1.2'), findsNothing);
+  });
 }

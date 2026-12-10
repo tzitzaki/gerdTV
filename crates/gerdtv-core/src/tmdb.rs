@@ -204,6 +204,16 @@ impl Tmdb {
         .await
     }
 
+    /// A season of a series (its episodes' names, plots and stills), cached under `season:<id>:<n>`.
+    pub async fn season(&self, conn: &crate::db::Db, id: u64, n: u32) -> Result<Value> {
+        self.cached_get(
+            conn,
+            &format!("season:{id}:{n}"),
+            &format!("tv/{id}/season/{n}"),
+        )
+        .await
+    }
+
     /// `path`'s answer from the cache under `key` while fresh, else asked and kept; TMDB's 404 is kept as `{}`.
     async fn cached_get(&self, conn: &crate::db::Db, key: &str, path: &str) -> Result<Value> {
         if let Some(v) = cached(conn, key)? {
@@ -238,6 +248,39 @@ fn store(conn: &crate::db::Db, key: &str, v: &Value) -> Result<()> {
         params![key, v.to_string(), now()],
     )?;
     Ok(())
+}
+
+/// An episode as TMDB knows it: its number in the season, name, plot and still (a frame, 16:9, empty when none).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct EpisodeFacts {
+    pub number: u32,
+    pub title: String,
+    pub plot: String,
+    pub still: String,
+}
+
+/// Stills are shown small, beside an episode's name.
+const STILLS: &str = "https://image.tmdb.org/t/p/w300";
+
+/// The episodes of a season answer ([Tmdb::season]); none for `{}`.
+pub fn season_episodes(v: &Value) -> Vec<EpisodeFacts> {
+    let text = |v: &Value| v.as_str().unwrap_or_default().trim().to_string();
+    v["episodes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| {
+            Some(EpisodeFacts {
+                number: e["episode_number"].as_u64()? as u32,
+                title: text(&e["name"]),
+                plot: text(&e["overview"]),
+                still: e["still_path"]
+                    .as_str()
+                    .map(|p| format!("{STILLS}{p}"))
+                    .unwrap_or_default(),
+            })
+        })
+        .collect()
 }
 
 /// Someone on a page: TMDB's person id, the name, and the role (the job for directors, else the character).

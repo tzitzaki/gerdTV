@@ -145,6 +145,13 @@ abstract class Library implements RustOpaqueInterface {
   /// for what the panel leaves empty.
   Future<ItemDetails> details({required String key, String? tmdbKey});
 
+  /// A series' page: its episodes with season, number, where each was left and, with a TMDB key, TMDB's name,
+  /// plot and still per episode (asked once per season; the series must have matched TMDB on its page first).
+  Future<List<EpisodeInfo>> episodeGuide({
+    required String seriesKey,
+    String? tmdbKey,
+  });
+
   /// A series' episodes in order (Xtream Codes fetches them now; M3U has them already).
   Future<List<ItemInfo>> episodes({required String seriesKey});
 
@@ -591,6 +598,55 @@ class CountryInfo {
           code == other.code &&
           groups == other.groups &&
           hidden == other.hidden;
+}
+
+/// One episode on a series' page: season and number (0 when the provider names none), where it was left and its
+/// length (seconds, 0 when not started or finished), and TMDB's name, plot and still (empty without).
+class EpisodeInfo {
+  final ItemInfo item;
+  final int season;
+  final int number;
+  final int position;
+  final int duration;
+  final String title;
+  final String plot;
+  final String still;
+
+  const EpisodeInfo({
+    required this.item,
+    required this.season,
+    required this.number,
+    required this.position,
+    required this.duration,
+    required this.title,
+    required this.plot,
+    required this.still,
+  });
+
+  @override
+  int get hashCode =>
+      item.hashCode ^
+      season.hashCode ^
+      number.hashCode ^
+      position.hashCode ^
+      duration.hashCode ^
+      title.hashCode ^
+      plot.hashCode ^
+      still.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EpisodeInfo &&
+          runtimeType == other.runtimeType &&
+          item == other.item &&
+          season == other.season &&
+          number == other.number &&
+          position == other.position &&
+          duration == other.duration &&
+          title == other.title &&
+          plot == other.plot &&
+          still == other.still;
 }
 
 /// A profile folded into another of the same account ([fold_duplicates]).

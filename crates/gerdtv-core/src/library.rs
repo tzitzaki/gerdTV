@@ -1370,6 +1370,66 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// A series' page: its episodes ([Library::episodes]) with season and number, where each was left (seconds, 0
+    /// when not started or finished) and, with TMDB, each one's name, plot and still from its season's answer (asked
+    /// once per season and 30 days, only for a series whose page matched TMDB; a season TMDB can't give stays
+    /// without, the list still shows).
+    pub async fn episode_guide(
+        &self,
+        series_key: &str,
+        tmdb: Option<&tmdb::Tmdb>,
+    ) -> Result<Vec<Episode>> {
+        self.episodes(series_key).await?;
+        let (mut out, id) = {
+            let conn = self.conn.lock();
+            let mut stmt = conn.prepare_cached(&format!(
+                "SELECT {}, coalesce(i.season, 0), coalesce(i.episode, 0), coalesce(r.position, 0),
+                        coalesce(r.duration, 0)
+                 FROM items i LEFT JOIN resume r ON r.key = i.key
+                 WHERE i.kind = 2 AND i.category = ?1 ORDER BY i.season, i.episode, i.position",
+                db::HIT_COLS
+            ))?;
+            let rows = stmt.query_map([series_key], |r| {
+                let n = db::HIT_LEN;
+                Ok(Episode {
+                    hit: db::hit(r)?,
+                    season: r.get(n)?,
+                    number: r.get(n + 1)?,
+                    position: r.get(n + 2)?,
+                    duration: r.get(n + 3)?,
+                    facts: tmdb::EpisodeFacts::default(),
+                })
+            })?;
+            let out = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            let id: Option<u64> = conn
+                .query_row(
+                    "SELECT json_extract(data, '$.id') FROM tmdb WHERE key = ?1",
+                    [series_key],
+                    |r| r.get::<_, Option<i64>>(0),
+                )
+                .optional()?
+                .flatten()
+                .map(|i| i as u64);
+            (out, id)
+        };
+        if let (Some(t), Some(id)) = (tmdb, id) {
+            let mut seasons: Vec<u32> = out.iter().map(|e| e.season).collect();
+            seasons.dedup();
+            for n in seasons {
+                let Ok(v) = t.season(&self.conn, id, n).await else {
+                    continue;
+                };
+                let facts = tmdb::season_episodes(&v);
+                for e in out.iter_mut().filter(|e| e.season == n) {
+                    if let Some(f) = facts.iter().find(|f| f.number == e.number) {
+                        e.facts = f.clone();
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// What watch tracking sends for a movie or episode; None for other kinds and unknown keys. An episode's show is its series' name (`category` is the series key).
     pub fn track_info(&self, key: &str) -> Result<Option<crate::tracking::TrackInfo>> {
         let conn = self.conn.lock();
@@ -1673,6 +1733,19 @@ pub const SETTING_XC_OFFSET: &str = "xc_time_offset";
 /// last sync read them, so Settings can show them before the next one.
 pub const SETTING_ACCOUNT_EXPIRES: &str = "account_expires";
 pub const SETTING_ACCOUNT_LIMIT: &str = "account_limit";
+/// One episode on a series' page ([Library::episode_guide]).
+#[derive(Debug, Clone)]
+pub struct Episode {
+    pub hit: Hit,
+    pub season: u32,
+    pub number: u32,
+    /// Where it was left and its length (seconds); 0 when not started or finished.
+    pub position: u32,
+    pub duration: u32,
+    /// TMDB's name, plot and still; empty without TMDB.
+    pub facts: tmdb::EpisodeFacts,
+}
+
 /// A genre's group id prefix ([Library::genres]): "genre:Drama".
 pub const GENRE: &str = "genre:";
 /// The content countries the user switched off, comma-separated ([Library::set_country_hidden]).
@@ -3153,6 +3226,36 @@ mod tests {
         assert!(
             lib.track_info(&archive.key).unwrap().is_none(),
             "live: nothing to track"
+        );
+
+        // The series' page: each episode with season and number, where it was left, and TMDB's name, plot and still
+        // once the series matched TMDB (here its cached answer names the mock's series 2001).
+        lib.save_progress(&eps[0].key, 600, 2400).unwrap();
+        let guide = lib.episode_guide(&series, None).await.unwrap();
+        assert_eq!(guide.len(), eps.len());
+        assert!(
+            guide[0].facts.title.is_empty(),
+            "nothing from TMDB without it"
+        );
+        assert_eq!((guide[0].position, guide[0].duration), (600, 2400));
+        lib.conn
+            .lock()
+            .execute(
+                "INSERT INTO tmdb (key, data, fetched_at) VALUES (?1, '{\"id\": 2001}', ?2)",
+                params![series, now()],
+            )
+            .unwrap();
+        let mock_tmdb = gerdtv_testkit::mock_tmdb::MockTmdb::start().await;
+        let t = tmdb::Tmdb::new(&mock_tmdb.base(), gerdtv_testkit::mock_tmdb::KEY);
+        let guide = lib.episode_guide(&series, Some(&t)).await.unwrap();
+        let e = &guide[0];
+        assert!(e.season > 0 && e.number > 0);
+        assert_eq!(e.facts.title, format!("Folge {}", e.number));
+        assert_eq!(e.facts.plot, format!("Plot {}", e.number));
+        assert!(
+            e.facts
+                .still
+                .starts_with("https://image.tmdb.org/t/p/w300/s2001")
         );
 
         // Cache-first: reopening without network shows the catalogue at once.

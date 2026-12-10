@@ -165,9 +165,9 @@ fn answer(req: &Request) -> (u16, Value) {
                 );
             };
             if let ["season", n] = rest {
-                let episodes: Vec<Value> = (1..=6)
+                let episodes: Vec<Value> = (1..=24)
                     .map(|e| {
-                        json!({"episode_number": e, "name": format!("Folge {e}"), "overview": "",
+                        json!({"episode_number": e, "name": format!("Folge {e}"), "overview": format!("Plot {e}"),
                                     "still_path": format!("/s{}{n}{e}.jpg", c.0)})
                     })
                     .collect();
