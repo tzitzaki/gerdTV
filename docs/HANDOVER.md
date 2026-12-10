@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261210.105: trailers with a sound toggle (remembered per device) and Replay, My list, cast & crew pages, collections, Home's spotlight.
+- Version 1.261210.106: the streaming hub: clean names, rows, where to watch, trending, search everything, Mediathek, series rules, multiview, widget.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (Apple's libmpv lookup, the player controls' patches: third_party/README.md); Apple libs from pub.dev.
 - CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
@@ -24,8 +24,7 @@
 ## Open work
 - [MAC] AirPlay: on AVPlayer's external playback, restart live with the local HLS on the network address (back to 127.0.0.1 after); needs a video receiver.
 - [DEVICE] Android recordings while gerdTV is closed: try a start by the exact alarm alone (a headless engine) once the notification path is checked.
-- Streaming hub, a session each: TMDB where to watch (Open in Prime and co.); the Mediathek after checking its API terms; unified search; web player My list.
-- Trakt: import its watch progress like Simkl's (only scrobbling, now with TMDB ids, is built for Trakt).
+- [MAC] iOS home-screen widget like Android's (HomeWidget.kt): a WidgetKit extension and an App Group; check the re-signing service keeps the group.
 - M3U catch-up when needed.
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
@@ -50,9 +49,10 @@
 - Android renders with Skia (Impeller off, the Shield garbled under it), TV video via a forced SurfaceTexture: recheck both on Flutter updates.
 - Apple's player's native view (GerdtvAvPlayerPlugin.swift) is only built by CI; a freeze on device: send the console lines starting with GerdtvAvPlayer.
 - flutter_secure_storage_linux crashes the app when deleting a key that was never written: delete only what exists (Session.removeProfile).
+- Mediathek uses MediathekViewWeb's unofficial API for personal use (like MediathekView); ARD's and ZDF's terms don't cover third-party apps.
 
 ## Ideas not chosen
-- Search across accounts, multiview, downloads, skip intro (session 7's comparison); a 32-bit Android build for older TV boxes.
+- Search across accounts, downloads (session 7's comparison), viewers and kids mode (dropped); a 32-bit Android build for older TV boxes.
 - Web player: an HTTPS relay for Firefox and .ts-only channels; a real offline PWA (needs HTTPS for the player page).
 - Apple Developer ID (99 USD a year): Keychain tied to the team ID, notarized; possible later step (docs/RELEASING.md).
 - The provider's short EPG per channel, an own iptv-org grabber, and seamless reconnect by a second player (costs a second connection).
