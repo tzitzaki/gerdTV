@@ -1312,6 +1312,56 @@ impl Library {
         self.0.forget_watched(&key).map_err(err)
     }
 
+    /// The Premiumize cloud as a library: every file (one listall), sorted into films and series, titles in a
+    /// language the user doesn't speak last.
+    pub async fn pm_library(
+        &self,
+        token: String,
+    ) -> Result<crate::api::premiumize::PmLibrary, String> {
+        let pm = gerdtv_core::premiumize::Premiumize::new(gerdtv_core::premiumize::BASE, &token);
+        let files = pm.all_files().await.map_err(crate::api::premiumize::err)?;
+        Ok(self.0.cloud_library(&files).map_err(err)?.into())
+    }
+
+    /// A cloud title's poster, backdrop and plot from TMDB (cached 30 days per title).
+    pub async fn pm_art(
+        &self,
+        tmdb_key: String,
+        title: String,
+        year: Option<u32>,
+        series: bool,
+    ) -> Result<crate::api::premiumize::PmArt, String> {
+        let tmdb = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+        let (poster, backdrop, plot) = self
+            .0
+            .cloud_art(&tmdb, &title, year, series)
+            .await
+            .map_err(err)?;
+        Ok(crate::api::premiumize::PmArt {
+            poster,
+            backdrop,
+            plot,
+        })
+    }
+
+    /// Started, unfinished cloud files, last watched first (the Premiumize page's and Home's Continue watching).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn pm_resume(&self) -> Result<Vec<crate::api::premiumize::PmResume>, String> {
+        Ok(self
+            .0
+            .cloud_resume()
+            .map_err(err)?
+            .into_iter()
+            .map(
+                |(key, position, duration)| crate::api::premiumize::PmResume {
+                    key,
+                    position,
+                    duration,
+                },
+            )
+            .collect())
+    }
+
     /// The languages the user speaks (ISO 639-1: the device's plus English): titles in others sink in the rows that
     /// rank (gerdtv_core::lang). Kept in memory; the app sets them on every open.
     #[flutter_rust_bridge::frb(sync)]

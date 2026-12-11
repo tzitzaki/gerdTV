@@ -534,6 +534,14 @@ pub struct Listed {
 /// Posters in Discover's grid.
 const POSTERS: &str = "https://image.tmdb.org/t/p/w342";
 
+/// The poster of a cached movie or series answer ([Tmdb::details]); "" without one.
+pub fn poster(v: &Value) -> String {
+    v["poster_path"]
+        .as_str()
+        .map(|p| format!("{POSTERS}{p}"))
+        .unwrap_or_default()
+}
+
 /// The films and series of a list answer in TMDB's order; `trending/all` names each one's `media_type` (people are
 /// left out), `discover` is of one kind ([series]).
 pub fn listed(v: &Value, series: bool) -> Vec<Listed> {

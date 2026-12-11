@@ -2591,6 +2591,63 @@ impl Library {
         Ok(db::surprise(&self.conn.lock(), kind)?)
     }
 
+    /// The Premiumize cloud as a library (premiumize::library), titles in a language the user doesn't speak (by
+    /// their letters: cloud files have no group) after the others, newest first otherwise.
+    pub fn cloud_library(
+        &self,
+        files: &[crate::premiumize::CloudFile],
+    ) -> Result<crate::premiumize::CloudLibrary> {
+        let mut lib = crate::premiumize::library(files);
+        let foreign = self.foreign(&self.conn.lock())?;
+        lib.movies.sort_by_key(|m| foreign.title("", &m.title));
+        lib.shows.sort_by_key(|s| foreign.title("", &s.title));
+        Ok(lib)
+    }
+
+    /// A cloud title's poster, backdrop and plot from TMDB by its release title and year, cached like a page's
+    /// answer (30 days) under `pm:movie:<title>:<year>` / `pm:series:<title>`; empty without a match.
+    pub async fn cloud_art(
+        &self,
+        tmdb: &tmdb::Tmdb,
+        title: &str,
+        year: Option<u32>,
+        series: bool,
+    ) -> Result<(String, String, String)> {
+        let folded = db::fold(title);
+        let key = match (series, year) {
+            (true, _) => format!("pm:series:{folded}"),
+            (false, Some(y)) => format!("pm:movie:{folded}:{y}"),
+            (false, None) => format!("pm:movie:{folded}:"),
+        };
+        // details() cleans the name like a provider's: "Title (Year)" hands it the year.
+        let name = match year {
+            Some(y) => format!("{title} ({y})"),
+            None => title.to_string(),
+        };
+        let w = tmdb::Wanted {
+            key: &key,
+            name: &name,
+            series,
+            id: None,
+        };
+        let d = tmdb.details(&self.conn, &w).await?;
+        let data: Option<String> = self
+            .conn
+            .lock()
+            .query_row("SELECT data FROM tmdb WHERE key = ?1", [&key], |r| r.get(0))
+            .optional()?;
+        let poster = data
+            .and_then(|d| serde_json::from_str(&d).ok())
+            .map(|v| tmdb::poster(&v))
+            .unwrap_or_default();
+        Ok((poster, d.backdrop, d.plot))
+    }
+
+    /// Started, unfinished cloud files (keys `premiumize:<file id>`), last watched first, with (position, duration).
+    pub fn cloud_resume(&self) -> Result<Vec<(String, u32, u32)>> {
+        Ok(db::resume_with_prefix(&self.conn.lock(), "premiumize:")?)
+    }
+
     /// Home's spotlight for the local `day` (db::spotlight).
     pub fn spotlight(&self, day: i64) -> Result<Option<db::Hit>> {
         let conn = self.conn.lock();
@@ -3345,6 +3402,16 @@ mod tests {
             let t = tmdb::Tmdb::new(&mock.base(), gerdtv_testkit::mock_tmdb::KEY);
             let hits = lib.person(500, &t, 40).await.unwrap();
             assert_eq!(lib.person(500, &t, 1).await.unwrap().len(), 1);
+            // Extended: a cloud file's release title finds its poster and plot the same way (cached per title).
+            let (poster, _, plot) = lib
+                .cloud_art(&t, "The Journey to Munich", Some(2019), false)
+                .await
+                .unwrap();
+            assert!(poster.ends_with("/p1001.jpg") && plot.contains("1001"), "{poster} {plot}");
+            assert_eq!(
+                lib.cloud_art(&t, "Nothing Like It", None, false).await.unwrap(),
+                Default::default()
+            );
             // A collection: its films that the catalogue has, oldest first, this one included (the page marks it);
             // none for a movie without one.
             let reise = key("DE - Die Reise nach München (2019) 4K");

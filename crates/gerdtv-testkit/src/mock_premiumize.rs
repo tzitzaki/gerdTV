@@ -1,5 +1,6 @@
 //! A mock of Premiumize's API (https://www.premiumize.me/api), enough for the cloud browser and the device login:
-//!   GET  /api/account/info   /api/folder/list[?id=]   /api/folder/search?q=   /api/transfer/list      (Authorization: Bearer <KEY>)
+//!   GET  /api/account/info   /api/folder/list[?id=]   /api/folder/search?q=   /api/transfer/list
+//!        /api/item/listall   /api/item/details?id=                                                 (Authorization: Bearer <KEY>)
 //!   POST /token   response_type=device_code | grant_type=device_code&code=…   (client_id = CLIENT_ID)
 //! Like the real service, a wrong key is HTTP 200 with `{"status":"error","message":…}`, and the device poll answers
 //! HTTP 400 `authorization_pending` until `confirm()`. The cloud is a fixed, synthetic tree; links point at
@@ -116,6 +117,20 @@ fn answer(req: &Request, confirmed: bool) -> (u16, Value) {
                 .collect();
             json!({ "status": "success", "name": "Search Results", "content": content })
         }
+        // The whole cloud as one flat list with paths and no links, like the real listall.
+        ("/api/item/listall", _) => json!({ "status": "success", "files": [
+            { "id": "f2", "name": "Notes.txt", "path": "Notes.txt", "size": 100, "created_at": 1_700_000_000,
+              "mime_type": "text/plain" },
+            { "id": "f1", "name": "Show.S01E01.mkv", "path": "Show.S01E01.mkv", "size": 1_000_000,
+              "created_at": 1_700_000_100, "mime_type": "video/x-matroska" },
+            { "id": "f3", "name": "A Film (2019).mp4", "path": "Films/A Film (2019).mp4", "size": 1_000_000,
+              "created_at": 1_700_000_200, "mime_type": "video/mp4" },
+        ]}),
+        ("/api/item/details", Some(id)) if ["f1", "f2", "f3"].contains(&id) => {
+            json!({ "status": "success", "id": id, "type": "file",
+                    "link": format!("https://dl.example.invalid/{id}/file") })
+        }
+        ("/api/item/details", _) => json!({ "status": "error", "message": "not_found" }),
         ("/api/transfer/list", _) => json!({ "status": "success", "transfers": [
             { "id": "t1", "name": "Another Film", "status": "running", "progress": 0.42, "message": "",
               "folder_id": null, "file_id": null },

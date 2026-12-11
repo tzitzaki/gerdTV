@@ -1710,6 +1710,17 @@ pub fn resume_position(conn: &Connection, key: &str) -> Result<Option<u32>> {
     .optional()
 }
 
+/// Started, unfinished entries whose key starts with `prefix` ("premiumize:": cloud files, which have no `items`
+/// row), last watched first: (key, position, duration) in seconds.
+pub fn resume_with_prefix(conn: &Connection, prefix: &str) -> Result<Vec<(String, u32, u32)>> {
+    let mut st = conn.prepare_cached(
+        "SELECT key, position, duration FROM resume WHERE substr(key, 1, length(?1)) = ?1
+         ORDER BY updated_at DESC, rowid DESC",
+    )?;
+    let rows = st.query_map([prefix], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    rows.collect()
+}
+
 /// Started, unfinished items of `kinds`, last watched first, with (position, duration) in seconds; at most `limit`.
 pub fn continue_watching(
     conn: &Connection,
@@ -2360,6 +2371,13 @@ http://h.example.invalid/live/alice/s3cret/404.ts
             );
         }
         assert_eq!(watched_keys(&c).unwrap(), ["movie:201"], "95 % marks it");
+        // Extended: a cloud file (no items row) keeps its place too and lists under its prefix.
+        save_progress(&c, "premiumize:f1", 600, 6000).unwrap();
+        save_progress(&c, "movie:202", 600, 6000).unwrap();
+        assert_eq!(
+            resume_with_prefix(&c, "premiumize:").unwrap(),
+            [("premiumize:f1".to_string(), 600, 6000)]
+        );
         set_watched(&c, "movie:201", false).unwrap();
         assert!(watched_keys(&c).unwrap().is_empty());
         // Extended: a series is finished once its last known episode is watched (by hand or at 95 %); a newer episode

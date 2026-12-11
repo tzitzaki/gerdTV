@@ -10,6 +10,7 @@ import 'hls.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'playback.dart';
+import 'premiumize.dart';
 import 'tracking.dart';
 
 // These functions are ignored because they are not marked as `pub`: `err`, `facet_id`, `from_core`, `listed`, `new`, `refs`, `search_for_subtitles`, `to_core`, `watch_info`
@@ -305,6 +306,21 @@ abstract class Library implements RustOpaqueInterface {
     required PlatformInt64 id,
     required String tmdbKey,
   });
+
+  /// A cloud title's poster, backdrop and plot from TMDB (cached 30 days per title).
+  Future<PmArt> pmArt({
+    required String tmdbKey,
+    required String title,
+    int? year,
+    required bool series,
+  });
+
+  /// The Premiumize cloud as a library: every file (one listall), sorted into films and series, titles in a
+  /// language the user doesn't speak last.
+  Future<PmLibrary> pmLibrary({required String token});
+
+  /// Started, unfinished cloud files, last watched first (the Premiumize page's and Home's Continue watching).
+  List<PmResume> pmResume();
 
   bool preferHls({required String key});
 

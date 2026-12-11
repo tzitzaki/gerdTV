@@ -8,6 +8,11 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `err`, `pm_entries`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`
+
+/// A cloud file's direct link, asked when it plays.
+Future<String> pmLink({required String token, required String id}) =>
+    RustLib.instance.api.crateApiPremiumizePmLink(token: token, id: id);
 
 /// Checks a key or token; Ok when Premiumize accepts it.
 Future<void> pmCheck({required String token}) =>
@@ -34,6 +39,31 @@ Future<PmPoll> pmDevicePoll({
   clientId: clientId,
   deviceCode: deviceCode,
 );
+
+/// A cloud title's pictures and plot from TMDB; empty strings without a match.
+class PmArt {
+  final String poster;
+  final String backdrop;
+  final String plot;
+
+  const PmArt({
+    required this.poster,
+    required this.backdrop,
+    required this.plot,
+  });
+
+  @override
+  int get hashCode => poster.hashCode ^ backdrop.hashCode ^ plot.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PmArt &&
+          runtimeType == other.runtimeType &&
+          poster == other.poster &&
+          backdrop == other.backdrop &&
+          plot == other.plot;
+}
 
 class PmDeviceCode {
   final String deviceCode;
@@ -110,6 +140,105 @@ class PmEntry {
           link == other.link;
 }
 
+class PmEpisode {
+  final int season;
+  final int episode;
+  final PmFile file;
+
+  const PmEpisode({
+    required this.season,
+    required this.episode,
+    required this.file,
+  });
+
+  @override
+  int get hashCode => season.hashCode ^ episode.hashCode ^ file.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PmEpisode &&
+          runtimeType == other.runtimeType &&
+          season == other.season &&
+          episode == other.episode &&
+          file == other.file;
+}
+
+/// A cloud file of the library (no link: [pm_link] asks for it when it plays); `created_at` in UTC seconds.
+class PmFile {
+  final String id;
+  final String name;
+  final String path;
+  final BigInt size;
+  final PlatformInt64 createdAt;
+
+  const PmFile({
+    required this.id,
+    required this.name,
+    required this.path,
+    required this.size,
+    required this.createdAt,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      path.hashCode ^
+      size.hashCode ^
+      createdAt.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PmFile &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          path == other.path &&
+          size == other.size &&
+          createdAt == other.createdAt;
+}
+
+/// The cloud as films and series, newest first (Library::pm_library).
+class PmLibrary {
+  final List<PmMovie> movies;
+  final List<PmShow> shows;
+
+  const PmLibrary({required this.movies, required this.shows});
+
+  @override
+  int get hashCode => movies.hashCode ^ shows.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PmLibrary &&
+          runtimeType == other.runtimeType &&
+          movies == other.movies &&
+          shows == other.shows;
+}
+
+class PmMovie {
+  final String title;
+  final int? year;
+  final PmFile file;
+
+  const PmMovie({required this.title, this.year, required this.file});
+
+  @override
+  int get hashCode => title.hashCode ^ year.hashCode ^ file.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PmMovie &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          year == other.year &&
+          file == other.file;
+}
+
 /// One poll: `token` once confirmed; `failed` names why it stopped (refused, expired); neither: ask again,
 /// `slow_down`: 5 s later than planned.
 class PmPoll {
@@ -130,6 +259,55 @@ class PmPoll {
           token == other.token &&
           failed == other.failed &&
           slowDown == other.slowDown;
+}
+
+/// How far a cloud file (`premiumize:<id>`) got, in seconds.
+class PmResume {
+  final String key;
+  final int position;
+  final int duration;
+
+  const PmResume({
+    required this.key,
+    required this.position,
+    required this.duration,
+  });
+
+  @override
+  int get hashCode => key.hashCode ^ position.hashCode ^ duration.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PmResume &&
+          runtimeType == other.runtimeType &&
+          key == other.key &&
+          position == other.position &&
+          duration == other.duration;
+}
+
+class PmShow {
+  final String title;
+  final PlatformInt64 added;
+  final List<PmEpisode> episodes;
+
+  const PmShow({
+    required this.title,
+    required this.added,
+    required this.episodes,
+  });
+
+  @override
+  int get hashCode => title.hashCode ^ added.hashCode ^ episodes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PmShow &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          added == other.added &&
+          episodes == other.episodes;
 }
 
 class PmTransfer {
