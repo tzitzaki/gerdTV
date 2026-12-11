@@ -2,7 +2,7 @@ name: gerdtv
 description: "gerdTV: a multi-platform IPTV player (Flutter + Rust + libmpv)."
 publish_to: 'none'
 # Set by each wrap-up release: 1.YYMMDD.<PR#>+<PR#> (docs/RELEASING.md).
-version: 1.261211.107+107
+version: 1.261211.108+108
 
 environment:
   sdk: ^3.14.0

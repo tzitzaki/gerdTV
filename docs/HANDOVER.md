@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261211.107: a media centre: library pages per group, Libraries tiles, A–Z rail, finished series, language ranking, Premiumize as a library.
+- Version 1.261211.108: channel quality tags (HD, FHD, 4K) back in the guide and the player, with a Settings → Guide switch; 107 brought the media centre.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README); CI builds GerdMpv when its script changes and plays a new libgerdmpv.so on an emulator first.
 
@@ -26,7 +26,7 @@
 - [MAC] iOS home-screen widget like Android's (HomeWidget.kt): a WidgetKit extension and an App Group; check the re-signing service keeps the group.
 - M3U catch-up when needed.
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
-- [DEVICE] Media centre on the Shield: a group's library page, Libraries tiles' focus, the A–Z rail by D-pad, Finished marks, Premiumize's library.
+- [DEVICE] Shield: a group's library page, Libraries tiles' focus, the A–Z rail by D-pad, Finished marks, Premiumize's library, guide quality tags.
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
 
 ## Things to watch
