@@ -27,7 +27,7 @@ void main() {
           body: Align(
             alignment: Alignment.bottomCenter,
             child: RemoteControls(
-              title: 'Channel 1',
+              title: const Text('Channel 1'),
               paused: paused,
               hideAfter: const Duration(seconds: 8),
               onHide: () => log.add('hide'),
@@ -110,6 +110,7 @@ void main() {
           home: DigitsPreview(
             digits: digits,
             channel: channelByNumber(numbered, int.parse(digits)),
+            tags: true,
           ),
         ),
       );

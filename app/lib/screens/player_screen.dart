@@ -527,6 +527,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       widget.session.library?.setting(key: bufferReadoutSetting) == 'on';
   late final bool _gestures =
       widget.session.library?.setting(key: playerGesturesSetting) != 'off';
+  late final bool _tags = widget.session.qualityTags;
   late final _subtitles = subtitleLook(
     size: widget.session.library?.setting(key: settingSubtitleSize),
     background: widget.session.library?.setting(key: settingSubtitleBackground),
@@ -1219,10 +1220,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                _current.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              // A channel's quality tags (HD, 4K) tell its copies apart; a film's show on its page.
+              ChannelName(
+                _current,
+                tags: _tags && _current.kind == ItemKind.live,
                 style: text.titleMedium?.copyWith(color: Colors.white),
               ),
               if (now != null)
@@ -1679,6 +1680,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                         showHint: _channels.length > 1,
                                         tv: _remoteKeys,
                                         translucency: percent,
+                                        tags: _tags,
                                       ),
                                 ),
                               ),
@@ -1752,6 +1754,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                     ),
                                     child: DigitsPreview(
                                       digits: _digits,
+                                      tags: _tags,
                                       channel: channelByNumber(
                                         _channels,
                                         int.parse(_digits),
@@ -1928,7 +1931,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
             },
           );
     return RemoteControls(
-      title: _current.label,
+      // The TV's controls carry the channel's name (no top bar there): its quality tags too.
+      title: ChannelName(
+        _current,
+        tags: _tags && _current.kind == ItemKind.live,
+      ),
       info: info,
       paused: _paused,
       onHide: _hideRemote,
@@ -2327,9 +2334,17 @@ class _StreamFactsLineState extends State<StreamFactsLine> {
 /// The digits typed so far, big, and the channel they'd switch to (its logo and name), so a wrong number shows
 /// before it is taken; digits alone while none matches.
 class DigitsPreview extends StatelessWidget {
-  const DigitsPreview({super.key, required this.digits, required this.channel});
+  const DigitsPreview({
+    super.key,
+    required this.digits,
+    required this.channel,
+    required this.tags,
+  });
   final String digits;
   final ItemInfo? channel;
+
+  /// The channel's quality tags after its name (Session.qualityTags).
+  final bool tags;
 
   @override
   Widget build(BuildContext context) {
@@ -2349,10 +2364,9 @@ class DigitsPreview extends StatelessWidget {
                 Logo.item(c, size: 32),
                 const SizedBox(width: Tokens.space),
                 Flexible(
-                  child: Text(
-                    c.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  child: ChannelName(
+                    c,
+                    tags: tags,
                     style: text.titleMedium?.copyWith(color: Colors.white),
                   ),
                 ),
@@ -2399,7 +2413,9 @@ class RemoteControls extends StatefulWidget {
     this.onDown,
     this.hideAfter = const Duration(seconds: 8),
   });
-  final String title;
+
+  /// The playing title's name, drawn in the headline style (a [ChannelName] for a channel's quality tags).
+  final Widget title;
 
   /// Under the title: how far a movie got, or nothing (live shows its now/next banner above).
   final Widget? info;
@@ -2483,11 +2499,9 @@ class _RemoteControlsState extends State<RemoteControls> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    widget.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  DefaultTextStyle.merge(
                     style: text.headlineSmall,
+                    child: widget.title,
                   ),
                   if (widget.info case final info?) ...[
                     const SizedBox(height: Tokens.space),
@@ -2590,11 +2604,15 @@ class NowNextBanner extends StatelessWidget {
     required this.nowNext,
     required this.showHint,
     required this.translucency,
+    required this.tags,
     this.tv = false,
   });
   final ItemInfo channel;
   final NowNext? nowNext;
   final bool showHint;
+
+  /// The channel's quality tags after its name (Session.qualityTags).
+  final bool tags;
 
   /// A remote drives the player: the hint names its keys (OK shows the controls, digits pick a channel).
   final bool tv;
@@ -2611,12 +2629,7 @@ class NowNextBanner extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          channel.label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: text.titleMedium,
-        ),
+        ChannelName(channel, tags: tags, style: text.titleMedium),
         if (now != null) ...[
           const SizedBox(height: Tokens.space / 2),
           Text(
@@ -2702,6 +2715,7 @@ class _ChannelPanelState extends State<_ChannelPanel> {
   /// A channel row: its name and what's on, two lines with compact density (scroll offset and itemExtent), grown
   /// with the system's text size so larger text isn't cut off.
   double get _rowExtent => MediaQuery.textScalerOf(context).scale(52);
+  late final bool _tags = widget.session.qualityTags;
 
   // Created once (opens at the playing channel), so a rebuild after now/next loads keeps the scroll position.
   late final _scroll = ScrollController(
@@ -2837,11 +2851,7 @@ class _ChannelPanelState extends State<_ChannelPanel> {
                   selected: c.key == current.key,
                   focusColor: Colors.transparent,
                   hoverColor: Colors.transparent,
-                  title: Text(
-                    c.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  title: ChannelName(c, tags: _tags),
                   subtitle: Text(
                     (_nowNext[c.key] ?? widget.nowNext[c.key])?.now?.title ??
                         '',

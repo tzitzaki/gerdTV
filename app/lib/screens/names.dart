@@ -57,6 +57,61 @@ class BadgeLine extends StatelessWidget {
   }
 }
 
+/// A channel's name in the guide and the player's overlays: the clean title, then its quality tags ("HD", "FHD 4K")
+/// a step smaller and dimmer, so "Das Erste" and "Das Erste HD" stay apart. A long name ellipsizes before the tags;
+/// the tags take at most half the width (a phone's narrow guide column with "4K HDR HEVC MULTI" cuts them too). [tags] off (Settings → Guide, Session.qualityTags) shows the clean title only; [lead] goes
+/// before the name (the channel number in the guide's details).
+class ChannelName extends StatelessWidget {
+  const ChannelName(
+    this.channel, {
+    super.key,
+    required this.tags,
+    this.style,
+    this.lead = '',
+  });
+  final ItemInfo channel;
+  final bool tags;
+  final TextStyle? style;
+  final String lead;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style.merge(this.style);
+    final name = Text(
+      '$lead${channel.label}',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+    if (!tags || channel.tags.isEmpty) return name;
+    return LayoutBuilder(
+      builder: (context, box) => Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Flexible(child: name),
+          const SizedBox(width: 6),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: box.maxWidth / 2),
+            child: Text(
+              channel.tags,
+              key: Key('channel.tags.${channel.key}'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style.copyWith(
+                // Smaller, but never below Material's smallest style (11, the screen check's readable size).
+                fontSize: ((style.fontSize ?? 14) * 0.8).clamp(11.0, 99.0),
+                color: style.color?.withValues(alpha: 0.7),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// One small outlined pill (a badge on a page, a group's country).
 class Pill extends StatelessWidget {
   const Pill(this.text, {super.key});

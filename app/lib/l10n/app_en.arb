@@ -295,6 +295,8 @@
     }
   },
   "guideProvider": "Provider guide",
+  "guideQualityTags": "Show quality tags",
+  "guideQualityTagsHint": "HD, FHD, 4K and the like after a channel's name, in the guide and the player, so channels of the same name stay apart.",
   "guideRefresh": "Refresh the guide now",
   "guideRefreshing": "Loading the guide…",
   "guideSourceStatus": "{matched} of your channels · {channels} in the guide, {programmes} programmes stored · updated {time}",
