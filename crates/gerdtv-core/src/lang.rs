@@ -18,8 +18,8 @@ const WORDS: &[(&str, &[&str])] = &[
     (
         "en",
         &[
-            "english", "englisch", "england", "uk", "gb", "us", "usa", "american", "british", "ca",
-            "au", "ie",
+            "english", "englisch", "england", "en", "uk", "gb", "us", "usa", "american", "british",
+            "ca", "au", "ie",
         ],
     ),
     (
@@ -141,23 +141,17 @@ pub fn language_of_group(name: &str) -> Option<&'static str> {
             .filter(|w| !w.is_empty())
             .map(str::to_lowercase),
     );
-    for w in words {
-        // Two-letter codes only as the group's own code or a whole word in upper case ("Movies DE"), never inside a
-        // title word: "it" or "in" in "Best of it" must not count.
+    for (i, w) in words.enumerate() {
+        // Two-letter codes only as the group's own prefix code ("PL | Filme", group_parts), never as a word of the
+        // title: "SCI-FI", "MADE IN USA", "NO SUBS" or "Best of it" name no language.
         if let Some((lang, _)) = WORDS
             .iter()
-            .find(|(_, ws)| ws.contains(&w.as_str()) && (w.len() > 2 || is_code(name, &w)))
+            .find(|(_, ws)| ws.contains(&w.as_str()) && (w.len() > 2 || i == 0))
         {
             return Some(lang);
         }
     }
     None
-}
-
-/// `w` (lower case) stands in `name` as an upper-case code: "DE", "PL".
-fn is_code(name: &str, w: &str) -> bool {
-    let up = w.to_uppercase();
-    name.split(|c: char| !c.is_alphanumeric()).any(|x| x == up)
 }
 
 /// Whether `lang` is one the user speaks; "nordic" counts when any Scandinavian language does.
@@ -166,12 +160,15 @@ fn preferred(lang: &str, prefer: &[String]) -> bool {
         "nordic" => prefer
             .iter()
             .any(|p| matches!(p.as_str(), "sv" | "no" | "nb" | "nn" | "da" | "fi")),
+        // Czech and Slovak share their groups and letters here.
+        "cs" => prefer.iter().any(|p| p == "cs" || p == "sk"),
         _ => prefer.iter().any(|p| p == lang),
     }
 }
 
 /// What counts as foreign for one profile: its groups named after a language the user doesn't speak, and the
 /// letters of those languages. Empty (nothing sinks) until the app names the preferred languages.
+/// Groups are "kind:id" (categories are keyed by both: a panel may number its film and series groups separately).
 #[derive(Debug, Default)]
 pub struct Foreign {
     groups: HashSet<String>,
@@ -179,16 +176,18 @@ pub struct Foreign {
 }
 
 impl Foreign {
-    /// From the preferred languages and the profile's groups (id, name).
-    pub fn new(prefer: &[String], groups: &[(String, String)]) -> Foreign {
+    /// From the preferred languages and the profile's groups (kind, id, name).
+    pub fn new(prefer: &[String], groups: &[(i64, String, String)]) -> Foreign {
         if prefer.is_empty() {
             return Foreign::default();
         }
         Foreign {
             groups: groups
                 .iter()
-                .filter(|(_, name)| language_of_group(name).is_some_and(|l| !preferred(l, prefer)))
-                .map(|(id, _)| id.clone())
+                .filter(|(_, _, name)| {
+                    language_of_group(name).is_some_and(|l| !preferred(l, prefer))
+                })
+                .map(|(kind, id, _)| format!("{kind}:{id}"))
                 .collect(),
             letters: LETTERS
                 .iter()
@@ -198,14 +197,14 @@ impl Foreign {
         }
     }
 
-    /// Whether a group (by id) is named after a foreign language.
-    pub fn group(&self, id: &str) -> bool {
-        self.groups.contains(id)
+    /// Whether a group (by kind and id) is named after a foreign language.
+    pub fn group(&self, kind: i64, id: &str) -> bool {
+        self.groups.contains(&format!("{kind}:{id}"))
     }
 
-    /// Whether a title (its group id and name) counts as foreign.
-    pub fn title(&self, category: &str, name: &str) -> bool {
-        self.group(category) || name.chars().any(|c| self.letters.contains(c))
+    /// Whether a title (its kind, group id and name) counts as foreign.
+    pub fn title(&self, kind: i64, category: &str, name: &str) -> bool {
+        self.group(kind, category) || name.chars().any(|c| self.letters.contains(c))
     }
 
     /// An ORDER BY term that puts foreign titles of the table alias `a` ("i.", or "" for none) last, with its comma;
@@ -220,7 +219,10 @@ impl Foreign {
                 .map(|id| format!("'{}'", id.replace('\'', "''")))
                 .collect();
             ids.sort(); // one statement text per set, so prepare_cached reuses it
-            terms.push(format!("{a}category IN ({})", ids.join(", ")));
+            terms.push(format!(
+                "({a}kind || ':' || {a}category) IN ({})",
+                ids.join(", ")
+            ));
         }
         if !self.letters.is_empty() {
             terms.push(format!("{a}name GLOB '*[{}]*'", self.letters));
@@ -253,33 +255,38 @@ mod tests {
             ("Series: Netflix", None),
             ("Movie: Multi Subtitles/Audio", None),
             ("Best of it", None), // "it" as a word, not a code
+            ("MOVIES | SCI-FI", None),
+            ("MADE IN USA", Some("en")),
+            ("EN | SCI-FI", Some("en")),
             ("Series: Other", None),
         ] {
             assert_eq!(language_of_group(group), lang, "{group}");
         }
-        let groups: Vec<(String, String)> = [
-            ("367", "Series: Poland"),
-            ("366", "Series: Germany"),
-            ("150", "Series: Netflix"),
+        let groups: Vec<(i64, String, String)> = [
+            (3, "367", "Series: Poland"),
+            (3, "366", "Series: Germany"),
+            (3, "150", "Series: Netflix"),
+            (1, "367", "Movie: Netflix"), // the same id in another kind
         ]
         .iter()
-        .map(|(i, n)| (i.to_string(), n.to_string()))
+        .map(|(k, i, n)| (*k, i.to_string(), n.to_string()))
         .collect();
         let de_en = Foreign::new(&["de".into(), "en".into()], &groups);
-        assert!(de_en.group("367") && !de_en.group("366") && !de_en.group("150"));
+        assert!(de_en.group(3, "367") && !de_en.group(3, "366") && !de_en.group(3, "150"));
+        assert!(!de_en.group(1, "367"), "kinds number their groups apart");
         assert!(
-            de_en.title("150", "Piękni i bezrobotni"),
+            de_en.title(3, "150", "Piękni i bezrobotni"),
             "Polish letters in Netflix"
         );
-        assert!(!de_en.title("150", "Dark"));
-        assert!(!de_en.title("150", "Über uns"), "German letters stay");
+        assert!(!de_en.title(3, "150", "Dark"));
+        assert!(!de_en.title(3, "150", "Über uns"), "German letters stay");
         assert!(
             de_en
                 .order_sql("i.")
-                .starts_with("(i.category IN ('367') OR i.name GLOB '*[")
+                .starts_with("((i.kind || ':' || i.category) IN ('3:367') OR i.name GLOB '*[")
         );
         let pl = Foreign::new(&["pl".into()], &groups);
-        assert!(!pl.title("367", "Piękni i bezrobotni") && pl.group("366"));
+        assert!(!pl.title(3, "367", "Piękni i bezrobotni") && pl.group(3, "366"));
         assert_eq!(
             Foreign::new(&[], &groups).order_sql(""),
             "",

@@ -1816,7 +1816,7 @@ pub fn spotlight(conn: &Connection, day: i64, first: &str) -> Result<Option<Hit>
         "SELECT {HIT_COLS} FROM (SELECT * FROM items i WHERE i.kind IN (1, 3) {}
             ORDER BY {first}i.added IS NULL, i.added DESC, i.position LIMIT 40) i
          WHERE (i.kind = 1 AND {}) OR (i.kind = 3 AND {})
-         ORDER BY coalesce(i.rating, 0) DESC, i.position LIMIT 5",
+         ORDER BY {first}coalesce(i.rating, 0) DESC, i.position LIMIT 5",
         // Hidden groups leave before the 40 are counted, so a hidden new group can't empty the banner.
         visible_and(conn, "i")?,
         unseen_sql(Kind::Movie),

@@ -638,9 +638,10 @@ impl Library {
         if prefer.is_empty() {
             return Ok(crate::lang::Foreign::default());
         }
-        let mut st = conn.prepare_cached("SELECT id, name FROM categories WHERE kind IN (1, 3)")?;
-        let groups: Vec<(String, String)> = st
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        let mut st =
+            conn.prepare_cached("SELECT kind, id, name FROM categories WHERE kind IN (1, 3)")?;
+        let groups: Vec<(i64, String, String)> = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(crate::lang::Foreign::new(&prefer, &groups))
     }
@@ -840,7 +841,7 @@ impl Library {
             .collect();
         // Groups named after a language the user doesn't speak go last (stable: their order otherwise stays).
         let foreign = self.foreign(&self.conn.lock())?;
-        provider.sort_by_key(|c| foreign.group(&c.id));
+        provider.sort_by_key(|c| foreign.group(kind as i64, &c.id));
         Ok(own
             .into_iter()
             .map(|(id, name, count)| Category { id, name, count })
@@ -1713,7 +1714,8 @@ impl Library {
         let foreign = self.foreign(&conn)?;
         Ok(sink(
             &foreign,
-            in_catalogue(&conn, &foreign, refs, key, limit)?,
+            in_catalogue(&conn, &foreign, refs, key, usize::MAX)?,
+            limit,
         ))
     }
 
@@ -1897,7 +1899,8 @@ impl Library {
         let foreign = self.foreign(&conn)?;
         Ok(sink(
             &foreign,
-            in_catalogue(&conn, &foreign, refs, "", limit)?,
+            in_catalogue(&conn, &foreign, refs, "", usize::MAX)?,
+            limit,
         ))
     }
 
@@ -1940,7 +1943,7 @@ impl Library {
         // Titles the catalogue has only in a foreign language go after the rest, TMDB's order otherwise.
         out.sort_by_key(|(_, h)| {
             h.as_ref()
-                .is_some_and(|h| foreign.title(&h.category, &h.name))
+                .is_some_and(|h| foreign.title(h.kind as i64, &h.category, &h.name))
         });
         Ok(out)
     }
@@ -2599,8 +2602,8 @@ impl Library {
     ) -> Result<crate::premiumize::CloudLibrary> {
         let mut lib = crate::premiumize::library(files);
         let foreign = self.foreign(&self.conn.lock())?;
-        lib.movies.sort_by_key(|m| foreign.title("", &m.title));
-        lib.shows.sort_by_key(|s| foreign.title("", &s.title));
+        lib.movies.sort_by_key(|m| foreign.title(-1, "", &m.title));
+        lib.shows.sort_by_key(|s| foreign.title(-1, "", &s.title));
         Ok(lib)
     }
 
@@ -2918,9 +2921,11 @@ fn in_catalogue(
     Ok(out)
 }
 
-/// Foreign titles (lang.rs) after the others, the order otherwise kept: TMDB-ranked rows.
-fn sink(foreign: &crate::lang::Foreign, mut hits: Vec<Hit>) -> Vec<Hit> {
-    hits.sort_by_key(|h| foreign.title(&h.category, &h.name));
+/// Foreign titles (lang.rs) after the others, the order otherwise kept, then the first `limit`: TMDB-ranked rows (all
+/// matches first, so foreign ones early in TMDB's list can't crowd out spoken ones later in it).
+fn sink(foreign: &crate::lang::Foreign, mut hits: Vec<Hit>, limit: usize) -> Vec<Hit> {
+    hits.sort_by_key(|h| foreign.title(h.kind as i64, &h.category, &h.name));
+    hits.truncate(limit);
     hits
 }
 
