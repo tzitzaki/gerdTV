@@ -676,10 +676,15 @@ void main() {
       // the whole group A–Z with its A–Z rail (on TV the D-pad walk must reach the rail too).
       Finder scrollIn(Finder of) =>
           find.descendant(of: of, matching: find.byType(Scrollable)).first;
-      // `f` may match several (no `.first`: a `.first` of nothing throws instead of letting the scroll go on, which
-      // broke TV, where the tiles are built only once scrolled to).
+      // Drags the list until `f` is built, then shows its first match. Not scrollUntilVisible: it needs a finder of
+      // exactly one widget at the end, and a `.first` of nothing throws mid-scroll (TV builds the tiles only once
+      // scrolled to).
       Future<void> reveal(Finder f, Finder list) async {
-        await tester.scrollUntilVisible(f, 300, scrollable: scrollIn(list));
+        for (var i = 0; f.evaluate().isEmpty; i++) {
+          if (i == 50) fail('never scrolled to $f');
+          await tester.drag(scrollIn(list), const Offset(0, -300));
+          await tester.pump();
+        }
         await tester.ensureVisible(f.first);
         await settle(tester);
       }

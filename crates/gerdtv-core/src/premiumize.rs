@@ -415,10 +415,21 @@ pub fn release(name: &str) -> Release {
             .flatten()
             .filter(|y| (1900..2100).contains(y))
     };
-    // The title ends at the last year after its first word ("1917 2019", "Blade Runner 2049 2017"); without one at
-    // the first tag or season marker ("S01" of a season pack). A first word ends it only as a technical tag
-    // ("1080p.mkv"), never as a word ("Web of Lies").
-    let year_at = words
+    // The title ends at the last year after its first word ("1917 2019", "Blade Runner 2049 2017") and before the
+    // first technical tag or season marker ("Dark S01 2017", "The Matrix 1999 1080p 2024"); without one at the first
+    // tag of any kind ("Charlotte's Web 2006" keeps its year: "Web" is no technical tag). A first word ends it only as
+    // a technical tag ("1080p.mkv"), never as a word ("Web of Lies").
+    let technical = |i: usize, w: &str| {
+        let b = bare(w);
+        (TAGS.contains(&b.as_str()) && b.contains(|c: char| c.is_ascii_digit()))
+            || (i > 0 && season_marker(&b))
+    };
+    let before = words
+        .iter()
+        .enumerate()
+        .position(|(i, w)| technical(i, w))
+        .unwrap_or(words.len());
+    let year_at = words[..before]
         .iter()
         .enumerate()
         .skip(1)
@@ -656,6 +667,13 @@ mod tests {
             ("Arrival.1080p-GRP.mkv", "Arrival", None, None),
             ("Dark.S01.1080p.mkv", "Dark", None, None),
             ("1080p.mkv", "", None, None),
+            ("Dark.S01.2017.mkv", "Dark", None, None),
+            (
+                "The.Matrix.1999.1080p.2024.mkv",
+                "The Matrix",
+                Some(1999),
+                None,
+            ),
         ] {
             assert_eq!(
                 release(name),
