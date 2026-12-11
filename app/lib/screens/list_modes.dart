@@ -689,18 +689,12 @@ class ItemCard extends StatefulWidget {
 
 /// A tile (owner decision: the cinematic look): movies and series as edge-to-edge posters with the name on a dark
 /// gradient at the bottom; channels as their logo on a plate with the name below. A focused (D-pad, Tab) or hovered
-/// tile lifts: 5 % larger with a shadow (with reduced motion instead a ring in the accent around it).
+/// tile lifts ([LiftCard]).
 class _ItemCardState extends State<ItemCard> with StarPop {
-  bool _lifted = false;
-
   @override
   void didUpdateWidget(ItemCard old) {
     super.didUpdateWidget(old);
     notePop(old.item.key, old.favourite, widget.item.key, widget.favourite);
-  }
-
-  void _lift(bool on) {
-    if (on != _lifted) setState(() => _lifted = on);
   }
 
   @override
@@ -710,7 +704,6 @@ class _ItemCardState extends State<ItemCard> with StarPop {
     final text = theme.textTheme;
     final current = widget.nowNext?.now;
     final poster = item.kind != ItemKind.live;
-    final still = MediaQuery.disableAnimationsOf(context);
     final star = widget.favourite
         ? Positioned(
             top: Tokens.space,
@@ -805,9 +798,14 @@ class _ItemCardState extends State<ItemCard> with StarPop {
             Positioned(
               top: Tokens.space,
               left: Tokens.space,
-              child: item.kind == ItemKind.series
-                  ? const FinishedMark()
-                  : const WatchedMark(),
+              // Room for the favourite's star at the right: a long "Finished" shortens instead of meeting it.
+              right: Tokens.space * 4,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: item.kind == ItemKind.series
+                    ? const FinishedMark()
+                    : const WatchedMark(),
+              ),
             )
           // New only to someone who hasn't watched it.
           else if (item.fresh)
@@ -855,6 +853,54 @@ class _ItemCardState extends State<ItemCard> with StarPop {
         ),
       );
     }
+    return LiftCard(
+      cardKey: Key('item.${item.key}'),
+      onTap: widget.onTap,
+      onLongPress: widget.onHold,
+      onSecondaryTap: widget.onMenu,
+      autofocus: widget.autofocus,
+      child: content,
+    );
+  }
+}
+
+/// A focusable card that lifts when focused (D-pad, Tab) or hovered: 5 % larger (10 % on a TV, seen from the
+/// couch, with the accent's edge as well) with a glow in its section's colour; with reduced motion instead a ring
+/// in the accent around it. Posters (ItemCard) and Libraries tiles (title_rows.dart) share it.
+class LiftCard extends StatefulWidget {
+  const LiftCard({
+    super.key,
+    this.cardKey,
+    required this.onTap,
+    this.onLongPress,
+    this.onSecondaryTap,
+    this.autofocus = false,
+    required this.child,
+  });
+
+  /// The inner Card's key (tests find tiles by it).
+  final Key? cardKey;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final VoidCallback? onSecondaryTap;
+  final bool autofocus;
+  final Widget child;
+
+  @override
+  State<LiftCard> createState() => _LiftCardState();
+}
+
+class _LiftCardState extends State<LiftCard> {
+  bool _lifted = false;
+
+  void _lift(bool on) {
+    if (on != _lifted) setState(() => _lifted = on);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final still = MediaQuery.disableAnimationsOf(context);
     // On a TV (seen from the couch) the lift is bigger and the tile gets the accent's edge as well.
     final tv = TvScope.of(context);
     final card = AnimatedScale(
@@ -862,7 +908,7 @@ class _ItemCardState extends State<ItemCard> with StarPop {
       duration: still ? Duration.zero : Tokens.motion,
       curve: Curves.easeOutCubic,
       child: Card(
-        key: Key('item.${item.key}'),
+        key: widget.cardKey,
         clipBehavior: Clip.antiAlias,
         elevation: _lifted ? 8 : 1,
         // Lifted, the tile glows in its section's colour (Lively motion); at rest the theme's shadow.
@@ -877,12 +923,12 @@ class _ItemCardState extends State<ItemCard> with StarPop {
             : null,
         child: InkWell(
           onTap: widget.onTap,
-          onLongPress: widget.onHold,
-          onSecondaryTap: widget.onMenu,
+          onLongPress: widget.onLongPress,
+          onSecondaryTap: widget.onSecondaryTap,
           autofocus: widget.autofocus,
           onFocusChange: _lift,
           onHover: _lift,
-          child: content,
+          child: widget.child,
         ),
       ),
     );
@@ -1018,10 +1064,14 @@ class FinishedMark extends StatelessWidget {
         children: [
           const Icon(Icons.check_circle, size: 20, color: Colors.white),
           const SizedBox(width: 4),
-          Text(
-            AppLocalizations.of(context).finishedLabel,
-            style: Theme.of(context).textTheme.labelMedium
-                ?.copyWith(color: Colors.white),
+          Flexible(
+            child: Text(
+              AppLocalizations.of(context).finishedLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelMedium
+                  ?.copyWith(color: Colors.white),
+            ),
           ),
         ],
       ),

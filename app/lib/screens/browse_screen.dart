@@ -735,14 +735,15 @@ class _ItemsScreenState extends State<ItemsScreen> {
   Future<void> _reload() async {
     if (widget.pinned != null || _loading) return;
     final sort = _sort;
+    final base = _base;
     final again = await widget.session.library!.items(
       kind: widget.kind,
       category: widget.group.id,
       sort: sort.value,
       limit: _items.length < page ? page : _items.length,
-      offset: _base,
+      offset: base,
     );
-    if (!mounted || sort != _sort) return;
+    if (!mounted || sort != _sort || base != _base) return;
     setState(() {
       _items
         ..clear()
@@ -769,6 +770,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
     setState(() => _loading = true);
     final lib = widget.session.library!;
     final sort = _sort;
+    final base = _base;
     final pinned = widget.pinned;
     final next = pinned != null
         ? await pinned.load(lib, widget.kind, sort.value)
@@ -779,8 +781,8 @@ class _ItemsScreenState extends State<ItemsScreen> {
             limit: page,
             offset: _base + _items.length,
           );
-    // The order changed while this page loaded: _setSort started over, this page belongs to the old order.
-    if (!mounted || sort != _sort) return;
+    // The order or the rail's letter changed while this page loaded: the list started over, this page is stale.
+    if (!mounted || sort != _sort || base != _base) return;
     setState(() {
       _items.addAll(next);
       _done = pinned != null || next.length < page;

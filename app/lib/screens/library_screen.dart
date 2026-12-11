@@ -64,8 +64,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Session get session => widget.session;
   final _spot = ValueNotifier<ItemInfo?>(null);
 
-  /// The group's genres (series) or decades (movies), each as a faceted group, most titles (newest decade) first.
-  late final Future<List<CategoryInfo>> _facets = () async {
+  /// The group's genres (series) or decades (movies), each as a faceted group, most titles (newest decade) first;
+  /// asked again after a sync (a new [Session.generation]).
+  late Future<List<CategoryInfo>> _facets = _loadFacets();
+  late int _generation = session.generation;
+
+  Future<List<CategoryInfo>> _facetsOf(int generation) {
+    if (generation != _generation) {
+      _generation = generation;
+      _facets = _loadFacets();
+    }
+    return _facets;
+  }
+
+  Future<List<CategoryInfo>> _loadFacets() async {
     final lib = session.library!;
     final facets = widget.kind == ItemKind.series
         ? await lib.groupGenres(
@@ -88,7 +100,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
     if (mounted && first.isNotEmpty) _spot.value ??= first.first;
     return facets;
-  }();
+  }
 
   /// Xtream Codes dates and rates its titles; an M3U list has neither, so no Newest or Top rated there.
   bool get _dated => session.profile?.source == SourceKind.xtream;
@@ -131,15 +143,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final rowSort = _dated ? ListSort.added.value : ListSort.provider.value;
     return Scaffold(
       appBar: AppBar(title: Text(group.label)),
-      // Marks, favourites and My list change the tiles; a sync replaces the rows (keyed by generation).
+      // Marks, favourites and My list change the tiles; a sync replaces the rows (keyed by generation) and the
+      // genres or decades.
       body: ListenableBuilder(
         listenable: Listenable.merge([
+          session,
           session.favouritesChanged,
           session.watchlistChanged,
           session.watchedChanged,
         ]),
         builder: (context, _) => FutureBuilder<List<CategoryInfo>>(
-          future: _facets,
+          future: _facetsOf(session.generation),
           builder: (context, snap) {
             final facets = snap.data;
             if (facets == null) {
@@ -209,9 +223,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     session: tv ? session : null,
                   ),
                 ),
-                ListView(
-                  key: Key('library.rows.${group.id}'),
-                  children: children,
+                // No poster Heroes here: one title stands in several rows (Newest, Top rated, its genre), and two
+                // Heroes with one tag in a route are an error.
+                HeroMode(
+                  enabled: false,
+                  child: ListView(
+                    key: Key('library.rows.${group.id}'),
+                    children: children,
+                  ),
                 ),
               ],
             );

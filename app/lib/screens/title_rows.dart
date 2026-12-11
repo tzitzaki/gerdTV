@@ -65,6 +65,7 @@ class _TitleRowsState extends State<TitleRows> {
         session,
         session.favouritesChanged,
         session.watchlistChanged,
+        session.watchedChanged, // the Finished marks and dimmed posters
         session.nowPlaying,
       ]),
       builder: (context, _) => FutureBuilder(
@@ -184,7 +185,16 @@ class _TitleRowsState extends State<TitleRows> {
             ],
             if (libraries.length > 1) ...[
               RowLabel(l10n.libraryServices),
-              _Libraries(session: session, kind: kind, groups: libraries),
+              _Libraries(
+                // A sync, a reorder or a hidden group: the logos are asked again for the groups now shown.
+                key: ValueKey((
+                  session.generation,
+                  [for (final g in libraries) g.id].join('\n'),
+                )),
+                session: session,
+                kind: kind,
+                groups: libraries,
+              ),
             ],
           ];
           return Stack(
@@ -198,28 +208,33 @@ class _TitleRowsState extends State<TitleRows> {
                 key: Key('rows.${kind.name}'),
                 padding: const EdgeInsets.only(bottom: Tokens.space * 4),
                 itemCount: fixed.length + groups.length,
+                // Group rows show no poster Hero: newest first, their titles also stand in Recently added, and two
+                // Heroes with one tag in a route are an error (the fixed rows keep the poster's flight to its page).
                 itemBuilder: (context, i) => i < fixed.length
                     ? fixed[i]
-                    : GroupRow(
-                        // Keyed: a reorder or a sync gives each group its own row state.
-                        key: ValueKey((
-                          session.generation,
-                          groups[i - fixed.length].id,
-                        )),
-                        session: session,
-                        kind: kind,
-                        group: groups[i - fixed.length],
-                        sort: sort,
-                        spot: _spot,
-                        // An own group is a plain list; a provider group opens its library page.
-                        onAll: isOwnGroup(groups[i - fixed.length].id)
-                            ? null
-                            : (context) => openLibrary(
-                                context,
-                                session,
-                                kind,
-                                groups[i - fixed.length],
-                              ),
+                    : HeroMode(
+                        enabled: false,
+                        child: GroupRow(
+                          // Keyed: a reorder or a sync gives each group its own row state.
+                          key: ValueKey((
+                            session.generation,
+                            groups[i - fixed.length].id,
+                          )),
+                          session: session,
+                          kind: kind,
+                          group: groups[i - fixed.length],
+                          sort: sort,
+                          spot: _spot,
+                          // An own group is a plain list; a provider group opens its library page.
+                          onAll: isOwnGroup(groups[i - fixed.length].id)
+                              ? null
+                              : (context) => openLibrary(
+                                  context,
+                                  session,
+                                  kind,
+                                  groups[i - fixed.length],
+                                ),
+                        ),
                       ),
               ),
             ],
@@ -273,7 +288,8 @@ class _GroupRowState extends State<GroupRow> {
               session: widget.session,
               kind: widget.kind,
               group: widget.group,
-              sort: widget.sort,
+              // A labelled row (Newest, Top rated, a genre) shows its order; a plain group keeps the section's.
+              sort: widget.label != null ? widget.sort : null,
             ),
           ),
         );
@@ -332,6 +348,7 @@ class _GroupRowState extends State<GroupRow> {
 /// its three newest posters, and how many titles it holds. A tile opens the group's library page.
 class _Libraries extends StatefulWidget {
   const _Libraries({
+    super.key,
     required this.session,
     required this.kind,
     required this.groups,
@@ -377,6 +394,7 @@ class _LibrariesState extends State<_Libraries> {
               Padding(
                 padding: const EdgeInsets.only(right: Tokens.space * 1.5),
                 child: LibraryTile(
+                  key: ValueKey(g.id),
                   session: widget.session,
                   kind: widget.kind,
                   group: g,
@@ -423,72 +441,70 @@ class _LibraryTileState extends State<LibraryTile> {
     final text = Theme.of(context).textTheme;
     return SizedBox(
       width: 240,
-      child: Card(
-        key: Key('library.${widget.group.id}'),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () =>
-              openLibrary(context, widget.session, widget.kind, widget.group),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              FutureBuilder<List<ItemInfo>>(
-                future: _posters,
-                builder: (context, snap) => Row(
-                  children: [
-                    for (final p in snap.data ?? const <ItemInfo>[])
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, c) =>
-                              Logo.item(p, size: c.maxWidth, fill: true),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const ColoredBox(color: Color(0xB3000000)),
-              Padding(
-                padding: const EdgeInsets.all(Tokens.space * 1.5),
-                child: Column(
-                  children: [
+      // Lifts like a poster when focused or hovered (the D-pad's mark on a TV).
+      child: LiftCard(
+        cardKey: Key('library.${widget.group.id}'),
+        onTap: () =>
+            openLibrary(context, widget.session, widget.kind, widget.group),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            FutureBuilder<List<ItemInfo>>(
+              future: _posters,
+              builder: (context, snap) => Row(
+                children: [
+                  for (final p in snap.data ?? const <ItemInfo>[])
                     Expanded(
-                      child: Center(
-                        child: widget.logo.isNotEmpty
-                            ? ClipRRect(
-                                borderRadius: BorderRadius.circular(
-                                  Tokens.radius,
-                                ),
-                                child: Logo(
-                                  url: widget.logo,
-                                  size: 64,
-                                  icon: Icons.video_library,
-                                ),
-                              )
-                            : Text(
-                                widget.group.label,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.center,
-                                style: text.titleLarge?.copyWith(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
+                      child: LayoutBuilder(
+                        builder: (context, c) =>
+                            Logo.item(p, size: c.maxWidth, fill: true),
                       ),
                     ),
-                    Text(
-                      widget.logo.isNotEmpty
-                          ? '${widget.group.label} · ${widget.group.count}'
-                          : '${widget.group.count}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.bodySmall?.copyWith(color: Colors.white70),
-                    ),
-                  ],
-                ),
+                ],
               ),
-            ],
-          ),
+            ),
+            const ColoredBox(color: Color(0xB3000000)),
+            Padding(
+              padding: const EdgeInsets.all(Tokens.space * 1.5),
+              child: Column(
+                children: [
+                  Expanded(
+                    child: Center(
+                      child: widget.logo.isNotEmpty
+                          ? ClipRRect(
+                              borderRadius: BorderRadius.circular(
+                                Tokens.radius,
+                              ),
+                              child: Logo(
+                                url: widget.logo,
+                                size: 64,
+                                icon: Icons.video_library,
+                              ),
+                            )
+                          : Text(
+                              widget.group.label,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: text.titleLarge?.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                    ),
+                  ),
+                  Text(
+                    widget.logo.isNotEmpty
+                        ? '${widget.group.label} · ${widget.group.count}'
+                        : '${widget.group.count}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.bodySmall?.copyWith(color: Colors.white70),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
