@@ -936,6 +936,13 @@ class Session extends ChangeNotifier {
     await _open(saved, const []);
   }
 
+  /// The languages the user speaks, for the core's language ranking (core lang.rs: titles in others sink in Newest,
+  /// Top rated, Recently added): the device's languages plus English, which most catalogues carry.
+  static List<String> preferredLanguages() => {
+    for (final l in PlatformDispatcher.instance.locales) l.languageCode,
+    'en',
+  }.toList();
+
   /// Whether [p] opens without asking.
   bool opensAlways(ProfileInfo p) =>
       appDir != null &&
@@ -951,6 +958,7 @@ class Session extends ChangeNotifier {
         profileId: p.id,
         secrets: s,
       );
+      library!.setPreferredLanguages(languages: preferredLanguages());
       final dbMs = clock.elapsedMilliseconds;
       profile = p;
       // The keychain answers each read separately (slow on some devices): all at once, not one after another.
@@ -1002,6 +1010,7 @@ class Session extends ChangeNotifier {
       profileId: saved.id,
       secrets: profileSecrets,
     );
+    lib.setPreferredLanguages(languages: preferredLanguages());
     try {
       lastSync = await lib.sync_();
     } catch (e) {

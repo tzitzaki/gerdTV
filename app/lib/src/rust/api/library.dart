@@ -12,7 +12,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'playback.dart';
 import 'tracking.dart';
 
-// These functions are ignored because they are not marked as `pub`: `err`, `from_core`, `listed`, `new`, `refs`, `search_for_subtitles`, `to_core`, `watch_info`
+// These functions are ignored because they are not marked as `pub`: `err`, `facet_id`, `from_core`, `listed`, `new`, `refs`, `search_for_subtitles`, `to_core`, `watch_info`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 Future<List<ProfileInfo>> listProfiles({required String dir}) =>
@@ -213,7 +213,7 @@ abstract class Library implements RustOpaqueInterface {
 
   /// The library page's genre rows: one group's genres with at least `min` titles, most titles first (Xtream
   /// Codes series; movies have none). Each as a group: `id` the faceted group id `items` lists
-  /// (`facet:genre:<name>:<group>`), `name` the genre, `count` its titles.
+  /// (core FACET), `name` the genre, `count` its titles.
   Future<List<CategoryInfo>> groupGenres({
     required ItemKind kind,
     required String category,
@@ -463,6 +463,10 @@ abstract class Library implements RustOpaqueInterface {
   });
 
   Future<void> setPreferHls({required String key, required bool hls});
+
+  /// The languages the user speaks (ISO 639-1: the device's plus English): titles in others sink in the rows that
+  /// rank (gerdtv_core::lang). Kept in memory; the app sets them on every open.
+  void setPreferredLanguages({required List<String> languages});
 
   Future<void> setReminder({required ReminderInfo reminder, required bool on_});
 

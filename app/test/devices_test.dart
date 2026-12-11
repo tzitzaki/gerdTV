@@ -177,6 +177,9 @@ class _Library extends Fake implements Library {
   @override
   Future<String> exportUserData() async => data;
 
+  @override
+  void setPreferredLanguages({required List<String> languages}) {}
+
   /// An open starts a sync in the background (Session.openProfile); its guide part asks this first.
   @override
   Future<bool> guideDue() async => false;

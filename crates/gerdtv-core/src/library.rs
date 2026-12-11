@@ -577,6 +577,8 @@ pub struct Library {
     recording: Mutex<std::collections::HashMap<i64, crate::recorder::Recording>>,
     secrets: Vec<String>,
     xc: Option<Xtream>,
+    /// The languages the user speaks (lang.rs; the app sets them on open): titles in others sink in ranked rows.
+    preferred: Mutex<Vec<String>>,
 }
 
 impl Library {
@@ -610,6 +612,7 @@ impl Library {
             recording: Mutex::default(),
             secrets,
             xc,
+            preferred: Mutex::default(),
         };
         // From now on the diagnostics log hides this profile's login: the same values stored URLs template (an M3U
         // URL's own username and password too, not only the URL as a whole).
@@ -620,6 +623,37 @@ impl Library {
 
     pub fn profile(&self) -> &Profile {
         &self.profile
+    }
+
+    /// The languages the user speaks (ISO 639-1, "de", "en"): the device's plus English, from the app.
+    pub fn set_preferred_languages(&self, languages: Vec<String>) {
+        tracing::info!("preferred languages: {languages:?}");
+        *self.preferred.lock().unwrap() = languages;
+    }
+
+    /// What counts as foreign now (lang::Foreign), from the preferred languages and the movie and series groups.
+    /// Built per query: a few dozen groups, and a sync or a language change needs no invalidation.
+    fn foreign(&self, conn: &rusqlite::Connection) -> rusqlite::Result<crate::lang::Foreign> {
+        let prefer = self.preferred.lock().unwrap().clone();
+        if prefer.is_empty() {
+            return Ok(crate::lang::Foreign::default());
+        }
+        let mut st = conn.prepare_cached("SELECT id, name FROM categories WHERE kind IN (1, 3)")?;
+        let groups: Vec<(String, String)> = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(crate::lang::Foreign::new(&prefer, &groups))
+    }
+
+    /// The ORDER BY term that sinks foreign titles for the sorts that rank (newest, rating, year); "" for the others
+    /// (A–Z, provider order and number keep their order).
+    fn sink_sql(&self, conn: &rusqlite::Connection, sort: Sort) -> rusqlite::Result<String> {
+        Ok(match sort {
+            Sort::Added | Sort::Rating | Sort::YearDesc | Sort::YearAsc => {
+                self.foreign(conn)?.order_sql("")
+            }
+            _ => String::new(),
+        })
     }
 
     fn secret_refs(&self) -> Vec<&str> {
@@ -798,11 +832,19 @@ impl Library {
     /// name), with their item counts (of the provider's, empty ones and the ones the user hid left out).
     pub fn categories(&self, kind: Kind, sort: Sort) -> Result<Vec<Category>> {
         let own = groups::list(&self.conn.lock(), kind)?;
-        let provider = self.all_categories(kind, sort)?;
+        let mut provider: Vec<Category> = self
+            .all_categories(kind, sort)?
+            .into_iter()
+            .filter(|(_, h)| !h)
+            .map(|(c, _)| c)
+            .collect();
+        // Groups named after a language the user doesn't speak go last (stable: their order otherwise stays).
+        let foreign = self.foreign(&self.conn.lock())?;
+        provider.sort_by_key(|c| foreign.group(&c.id));
         Ok(own
             .into_iter()
             .map(|(id, name, count)| Category { id, name, count })
-            .chain(provider.into_iter().filter(|(_, h)| !h).map(|(c, _)| c))
+            .chain(provider)
             .collect())
     }
 
@@ -1035,7 +1077,8 @@ impl Library {
             let conn = self.conn.lock();
             let mut stmt = conn.prepare_cached(&format!(
                 "SELECT key, kind, name, category, logo, number, archive_days, added, rating FROM items
-                 WHERE kind = ?1 AND category IN (SELECT value FROM json_each(?2)) ORDER BY {} LIMIT ?3 OFFSET ?4",
+                 WHERE kind = ?1 AND category IN (SELECT value FROM json_each(?2)) ORDER BY {}{} LIMIT ?3 OFFSET ?4",
+                self.sink_sql(&conn, sort)?,
                 sort.items_sql("")
             ))?;
             let rows = stmt.query_map(
@@ -1052,7 +1095,8 @@ impl Library {
         let (genre, decade) = facet.sql_params();
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT key, kind, name, category, logo, number, archive_days, added, rating FROM items
-             WHERE kind = ?1 AND category = ?2 AND {FACET_SQL} ORDER BY {} LIMIT ?3 OFFSET ?4",
+             WHERE kind = ?1 AND category = ?2 AND {FACET_SQL} ORDER BY {}{} LIMIT ?3 OFFSET ?4",
+            self.sink_sql(&conn, sort)?,
             sort.items_sql("")
         ))?;
         let rows = stmt.query_map(
@@ -1449,7 +1493,13 @@ impl Library {
     }
 
     pub fn recently_added(&self, kind: Kind, limit: usize) -> Result<Vec<Hit>> {
-        Ok(db::recently_added(&self.conn.lock(), kind, limit)?)
+        let conn = self.conn.lock();
+        Ok(db::recently_added(
+            &conn,
+            kind,
+            limit,
+            &self.foreign(&conn)?.order_sql("i."),
+        )?)
     }
 
     /// Adds watched seconds (db::add_watch_time; the app's tick while something plays).
@@ -1660,7 +1710,11 @@ impl Library {
             return Ok(Vec::new());
         };
         let refs = tmdb::recommendations(&v, item.kind == Kind::Series);
-        Ok(in_catalogue(&conn, refs, key, limit)?)
+        let foreign = self.foreign(&conn)?;
+        Ok(sink(
+            &foreign,
+            in_catalogue(&conn, &foreign, refs, key, limit)?,
+        ))
     }
 
     /// Where to watch a movie or series in `region` (tmdb::watch_providers) from the answer `details` cached: TMDB's
@@ -1696,7 +1750,14 @@ impl Library {
             return Ok(None);
         };
         let v = tmdb.collection(&self.conn, id).await?;
-        let parts = in_catalogue(&self.conn.lock(), tmdb::collection_parts(&v), "", 40)?;
+        let conn = self.conn.lock();
+        let parts = in_catalogue(
+            &conn,
+            &self.foreign(&conn)?,
+            tmdb::collection_parts(&v),
+            "",
+            40,
+        )?;
         Ok(parts.iter().any(|p| p.key != key).then_some((name, parts)))
     }
 
@@ -1832,7 +1893,12 @@ impl Library {
             .into_iter()
             .map(|l| l.title)
             .collect();
-        Ok(in_catalogue(&self.conn.lock(), refs, "", limit)?)
+        let conn = self.conn.lock();
+        let foreign = self.foreign(&conn)?;
+        Ok(sink(
+            &foreign,
+            in_catalogue(&conn, &foreign, refs, "", limit)?,
+        ))
     }
 
     /// Discover: TMDB's popular films or [series] of a genre (None: this week's trending of that kind), each with the
@@ -1855,7 +1921,10 @@ impl Library {
                 .collect(),
         };
         let conn = self.conn.lock();
-        list.into_iter()
+        let foreign = self.foreign(&conn)?;
+        let first = foreign.order_sql("i.");
+        let mut out = list
+            .into_iter()
             .map(|l| {
                 let kind = if series { Kind::Series } else { Kind::Movie };
                 let hit = db::find_title(
@@ -1863,10 +1932,17 @@ impl Library {
                     kind,
                     &[&l.title.title, &l.title.original],
                     l.title.year,
+                    &first,
                 )?;
                 Ok((l, hit))
             })
-            .collect()
+            .collect::<Result<Vec<_>>>()?;
+        // Titles the catalogue has only in a foreign language go after the rest, TMDB's order otherwise.
+        out.sort_by_key(|(_, h)| {
+            h.as_ref()
+                .is_some_and(|h| foreign.title(&h.category, &h.name))
+        });
+        Ok(out)
     }
 
     /// TMDB's genres of films or [series] for Discover's chips: (id, name in `language`).
@@ -1913,7 +1989,8 @@ impl Library {
     pub async fn person(&self, id: u64, tmdb: &tmdb::Tmdb, limit: usize) -> Result<Vec<Hit>> {
         let v = tmdb.person(&self.conn, id).await?;
         let refs = tmdb::person_titles(&v);
-        Ok(in_catalogue(&self.conn.lock(), refs, "", limit)?)
+        let conn = self.conn.lock();
+        Ok(in_catalogue(&conn, &self.foreign(&conn)?, refs, "", limit)?)
     }
 
     /// The URL to play an item (live: `.ts` by default, `m3u8` when the watchdog asks; VOD: its container).
@@ -2516,7 +2593,12 @@ impl Library {
 
     /// Home's spotlight for the local `day` (db::spotlight).
     pub fn spotlight(&self, day: i64) -> Result<Option<db::Hit>> {
-        Ok(db::spotlight(&self.conn.lock(), day)?)
+        let conn = self.conn.lock();
+        Ok(db::spotlight(
+            &conn,
+            day,
+            &self.foreign(&conn)?.order_sql("i."),
+        )?)
     }
 
     pub fn guide_window(
@@ -2750,9 +2832,10 @@ impl Library {
 
 /// The catalogue's items for titles TMDB named (recommendations, a person's credits), in their order, each once and
 /// never `skip` (the page's own item), at most `limit`; matched by cleaned title and year (db::find_title), hidden
-/// groups left out.
+/// groups left out. Of several copies the one in a language the user speaks wins (`foreign`).
 fn in_catalogue(
     conn: &rusqlite::Connection,
+    foreign: &crate::lang::Foreign,
     refs: Vec<tmdb::TitleRef>,
     skip: &str,
     limit: usize,
@@ -2763,14 +2846,25 @@ fn in_catalogue(
             break;
         }
         let kind = if r.series { Kind::Series } else { Kind::Movie };
-        if let Some(h) = db::find_title(conn, kind, &[&r.title, &r.original], r.year)?
-            && h.key != skip
+        if let Some(h) = db::find_title(
+            conn,
+            kind,
+            &[&r.title, &r.original],
+            r.year,
+            &foreign.order_sql("i."),
+        )? && h.key != skip
             && !out.iter().any(|o| o.key == h.key)
         {
             out.push(h);
         }
     }
     Ok(out)
+}
+
+/// Foreign titles (lang.rs) after the others, the order otherwise kept: TMDB-ranked rows.
+fn sink(foreign: &crate::lang::Foreign, mut hits: Vec<Hit>) -> Vec<Hit> {
+    hits.sort_by_key(|h| foreign.title(&h.category, &h.name));
+    hits
 }
 
 #[cfg(test)]
@@ -2993,6 +3087,94 @@ mod tests {
     /// New, because nothing owns the library page's facets: a group's genre rows (by size, from a minimum), its
     /// decades, one genre or decade as a group id that lists, sorts and pages like the group, and the A–Z rail's
     /// letters with the offset each starts at in name order.
+    /// New, because nothing owns language ranking at the library level: groups named after a language the user
+    /// doesn't speak go last, their titles and names with its letters sink in Newest, Recently added and the
+    /// spotlight; A–Z keeps its order; the preferred set decides; nothing is hidden.
+    #[test]
+    fn foreign_content_sinks_but_stays() {
+        let dir = tempdir("foreign");
+        std::fs::create_dir_all(&dir).unwrap();
+        let list = dir.join("list.m3u");
+        // (group, name, added): the Polish title in Netflix is the newest of all.
+        let films = [
+            ("Netflix", "Alpha", 3),
+            ("Netflix", "Piękni", 5),
+            ("Movie: Poland", "Gamma", 4),
+            ("Movie: German", "Delta", 1),
+        ];
+        let mut m3u = String::from("#EXTM3U\n");
+        for (i, (group, name, _)) in films.iter().enumerate() {
+            m3u += &format!(
+                "#EXTINF:-1 group-title=\"{group}\",{name}\nhttp://example.invalid/movie/u/p/{i}.mkv\n"
+            );
+        }
+        std::fs::write(&list, m3u).unwrap();
+        let p = save_profile(&dir, profile(SourceKind::M3uFile, list.to_str().unwrap())).unwrap();
+        let lib = Library::open(&dir, &p.id, vec![]).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(lib.sync())
+            .unwrap();
+        for (_, name, added) in films {
+            lib.conn
+                .lock()
+                .execute(
+                    "UPDATE items SET added = ?2 WHERE name = ?1",
+                    params![name, added],
+                )
+                .unwrap();
+        }
+        let names = |hits: Vec<Hit>| -> Vec<String> { hits.into_iter().map(|h| h.name).collect() };
+        let newest = || names(lib.recently_added(Kind::Movie, 10).unwrap());
+        let groups = || -> Vec<String> {
+            lib.categories(Kind::Movie, Sort::Provider)
+                .unwrap()
+                .into_iter()
+                .map(|c| c.name)
+                .collect()
+        };
+        assert_eq!(
+            newest(),
+            ["Piękni", "Gamma", "Alpha", "Delta"],
+            "no languages named yet"
+        );
+        assert_eq!(groups(), ["Netflix", "Movie: Poland", "Movie: German"]);
+
+        lib.set_preferred_languages(vec!["de".into(), "en".into()]);
+        assert_eq!(newest(), ["Alpha", "Delta", "Piękni", "Gamma"]);
+        assert_eq!(groups(), ["Netflix", "Movie: German", "Movie: Poland"]);
+        assert_eq!(
+            names(
+                lib.items(Kind::Movie, "Netflix", Sort::Added, 10, 0)
+                    .unwrap()
+            ),
+            ["Alpha", "Piękni"]
+        );
+        assert_eq!(
+            names(
+                lib.items(Kind::Movie, "Netflix", Sort::NameAsc, 10, 0)
+                    .unwrap()
+            ),
+            ["Alpha", "Piękni"],
+            "A–Z keeps its order"
+        );
+        assert_eq!(
+            lib.spotlight(0).unwrap().unwrap().name,
+            "Alpha",
+            "the newest unforeign title"
+        );
+
+        lib.set_preferred_languages(vec!["pl".into(), "en".into()]);
+        assert_eq!(
+            newest(),
+            ["Piękni", "Gamma", "Alpha", "Delta"],
+            "German is foreign now"
+        );
+        assert_eq!(groups(), ["Netflix", "Movie: Poland", "Movie: German"]);
+    }
+
     #[test]
     fn a_group_narrows_to_genres_decades_and_letters() {
         let dir = tempdir("facets");

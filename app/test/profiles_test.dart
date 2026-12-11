@@ -19,6 +19,13 @@ class _Library extends Fake implements Library {
   /// An open starts a sync in the background (Session.openProfile); its guide part asks this first.
   @override
   Future<bool> guideDue() async => false;
+
+  /// The languages the open handed to the core's ranking (core lang.rs).
+  List<String>? languages;
+
+  @override
+  void setPreferredLanguages({required List<String> languages}) =>
+      this.languages = languages;
 }
 
 /// A login refused at the first sync (the add form's typo'd password).
@@ -140,10 +147,12 @@ void main() {
   test('skip: a profile without provider opens, only Settings shows', () async {
     final s = await start([]);
     expect(s.state, SessionState.needsSetup);
-    core.openLibrary = _Library.new;
+    late _Library lib;
+    core.openLibrary = () => lib = _Library();
     await s.skipSetup('No provider yet');
     core.openLibrary = null;
     expect(s.state, SessionState.ready);
+    expect(lib.languages, contains('en'), reason: 'English always counts');
     expect(s.hasProvider, isFalse);
     expect(core.saved.last.source, SourceKind.none);
     expect(shellPages(provider: s.hasProvider, premiumize: false), [

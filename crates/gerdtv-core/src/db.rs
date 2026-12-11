@@ -935,11 +935,13 @@ pub fn fts_query(input: &str) -> Option<String> {
 /// The first visible item of `kind` (in provider order: of HD and SD twins the first) whose cleaned name
 /// (tracking::clean_title) is one of `titles`, ignoring case, diacritics and punctuation, and whose year, where
 /// both name one, is `year`. Matches TMDB's recommendations to the catalogue ("More like this").
+/// `first` is an ORDER BY term picking among copies (lang::Foreign::order_sql: the copy in a language the user speaks).
 pub fn find_title(
     conn: &Connection,
     kind: Kind,
     titles: &[&str],
     year: Option<u32>,
+    first: &str,
 ) -> Result<Option<Hit>> {
     let norm = |s: &str| words(&fold(s)).join(" ");
     let want: Vec<String> = titles
@@ -950,7 +952,7 @@ pub fn find_title(
     let mut st = conn.prepare_cached(&format!(
         "SELECT {HIT_COLS} FROM items i
          WHERE i.rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?1) AND i.kind = ?2 {}
-         ORDER BY i.position LIMIT 50",
+         ORDER BY {first}i.position LIMIT 50",
         visible_and(conn, "i")?
     ))?;
     for t in titles {
@@ -1797,10 +1799,11 @@ fn unseen_sql(kind: Kind) -> String {
 /// movies and series (the provider's order without dates), the five best rated the user hasn't watched or started,
 /// one of them per day in turn. The same all day, so the banner doesn't change at every visit. None when nothing is
 /// left (hidden groups left out).
-pub fn spotlight(conn: &Connection, day: i64) -> Result<Option<Hit>> {
+/// `first` is an ORDER BY term that sinks titles before the 40 newest are counted (lang::Foreign::order_sql).
+pub fn spotlight(conn: &Connection, day: i64, first: &str) -> Result<Option<Hit>> {
     let mut st = conn.prepare(&format!(
         "SELECT {HIT_COLS} FROM (SELECT * FROM items i WHERE i.kind IN (1, 3) {}
-            ORDER BY i.added IS NULL, i.added DESC, i.position LIMIT 40) i
+            ORDER BY {first}i.added IS NULL, i.added DESC, i.position LIMIT 40) i
          WHERE (i.kind = 1 AND {}) OR (i.kind = 3 AND {})
          ORDER BY coalesce(i.rating, 0) DESC, i.position LIMIT 5",
         // Hidden groups leave before the 40 are counted, so a hidden new group can't empty the banner.
@@ -1888,11 +1891,17 @@ pub fn forget_watched(conn: &Connection, key: &str) -> Result<()> {
 
 /// A section's newest titles by the provider's date added, across groups (hidden ones left out), for the Android
 /// TV rows' "Recently added". Items without a date (M3U) never show.
-pub fn recently_added(conn: &Connection, kind: Kind, limit: usize) -> Result<Vec<Hit>> {
+/// `first`: an ORDER BY term that sinks titles (lang::Foreign::order_sql), "" for plain newest first.
+pub fn recently_added(
+    conn: &Connection,
+    kind: Kind,
+    limit: usize,
+    first: &str,
+) -> Result<Vec<Hit>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days, i.added, i.rating
          FROM items i WHERE i.kind = ?1 AND i.added IS NOT NULL {}
-         ORDER BY i.added DESC, i.position LIMIT ?2",
+         ORDER BY {first}i.added DESC, i.position LIMIT ?2",
         visible_and(conn, "i")?
     ))?;
     let rows = st.query_map(params![kind as i64, limit as i64], hit)?;
@@ -2218,7 +2227,7 @@ http://h.example.invalid/live/alice/s3cret/404.ts
         s.item(Kind::Movie, b);
         s.finish(&mut c).unwrap();
         // Recently added: across groups, newest first, undated ones left out.
-        let newest: Vec<_> = recently_added(&c, Kind::Movie, 2)
+        let newest: Vec<_> = recently_added(&c, Kind::Movie, 2, "")
             .unwrap()
             .into_iter()
             .map(|h| h.key)
@@ -2466,7 +2475,7 @@ http://h.example.invalid/live/alice/s3cret/404.ts
         assert_eq!(surprise(&c, Kind::Movie).as_deref(), Some("movie:201"));
         assert_eq!(surprise(&c, Kind::Series).as_deref(), Some("series:9"));
         // Home's spotlight: the same unseen titles, one per day in turn.
-        let spot = |day| spotlight(&c, day).unwrap().map(|h| h.key);
+        let spot = |day| spotlight(&c, day, "").unwrap().map(|h| h.key);
         let days: std::collections::BTreeSet<_> = (0..4).map(spot).collect();
         assert_eq!(
             days,

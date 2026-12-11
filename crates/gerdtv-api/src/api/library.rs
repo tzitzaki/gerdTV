@@ -1312,6 +1312,13 @@ impl Library {
         self.0.forget_watched(&key).map_err(err)
     }
 
+    /// The languages the user speaks (ISO 639-1: the device's plus English): titles in others sink in the rows that
+    /// rank (gerdtv_core::lang). Kept in memory; the app sets them on every open.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn set_preferred_languages(&self, languages: Vec<String>) {
+        self.0.set_preferred_languages(languages)
+    }
+
     /// A section's newest titles by the provider's date added (the Android TV rows' "Recently added").
     pub fn recently_added(&self, kind: ItemKind, limit: u32) -> Result<Vec<ItemInfo>, String> {
         Ok(self
