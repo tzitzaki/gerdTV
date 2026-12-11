@@ -58,8 +58,8 @@ class BadgeLine extends StatelessWidget {
 }
 
 /// A channel's name in the guide and the player's overlays: the clean title, then its quality tags ("HD", "FHD 4K")
-/// a step smaller and dimmer, so "Das Erste" and "Das Erste HD" stay apart. The tags never get cut: a long name
-/// ellipsizes before them. [tags] off (Settings → Guide, Session.qualityTags) shows the clean title only; [lead] goes
+/// a step smaller and dimmer, so "Das Erste" and "Das Erste HD" stay apart. A long name ellipsizes before the tags;
+/// the tags take at most half the width (a phone's narrow guide column with "4K HDR HEVC MULTI" cuts them too). [tags] off (Settings → Guide, Session.qualityTags) shows the clean title only; [lead] goes
 /// before the name (the channel number in the guide's details).
 class ChannelName extends StatelessWidget {
   const ChannelName(
@@ -84,23 +84,29 @@ class ChannelName extends StatelessWidget {
       style: style,
     );
     if (!tags || channel.tags.isEmpty) return name;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.baseline,
-      textBaseline: TextBaseline.alphabetic,
-      children: [
-        Flexible(child: name),
-        const SizedBox(width: 6),
-        Text(
-          channel.tags,
-          key: Key('channel.tags.${channel.key}'),
-          maxLines: 1,
-          style: style.copyWith(
-            fontSize: (style.fontSize ?? 14) * 0.8,
-            color: style.color?.withValues(alpha: 0.7),
+    return LayoutBuilder(
+      builder: (context, box) => Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Flexible(child: name),
+          const SizedBox(width: 6),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: box.maxWidth / 2),
+            child: Text(
+              channel.tags,
+              key: Key('channel.tags.${channel.key}'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style.copyWith(
+                fontSize: (style.fontSize ?? 14) * 0.8,
+                color: style.color?.withValues(alpha: 0.7),
+              ),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

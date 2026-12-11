@@ -1931,7 +1931,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
             },
           );
     return RemoteControls(
-      title: _current.label,
+      // The TV's controls carry the channel's name (no top bar there): its quality tags too.
+      title: ChannelName(
+        _current,
+        tags: _tags && _current.kind == ItemKind.live,
+      ),
       info: info,
       paused: _paused,
       onHide: _hideRemote,
@@ -2409,7 +2413,9 @@ class RemoteControls extends StatefulWidget {
     this.onDown,
     this.hideAfter = const Duration(seconds: 8),
   });
-  final String title;
+
+  /// The playing title's name, drawn in the headline style (a [ChannelName] for a channel's quality tags).
+  final Widget title;
 
   /// Under the title: how far a movie got, or nothing (live shows its now/next banner above).
   final Widget? info;
@@ -2493,11 +2499,9 @@ class _RemoteControlsState extends State<RemoteControls> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    widget.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  DefaultTextStyle.merge(
                     style: text.headlineSmall,
+                    child: widget.title,
                   ),
                   if (widget.info case final info?) ...[
                     const SizedBox(height: Tokens.space),
