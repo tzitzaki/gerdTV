@@ -222,12 +222,21 @@ class PmLibrary {
 class PmMovie {
   final String title;
   final int? year;
+
+  /// In a language the user doesn't speak: after the others in mixed rows too (Recently added).
+  final bool foreign;
   final PmFile file;
 
-  const PmMovie({required this.title, this.year, required this.file});
+  const PmMovie({
+    required this.title,
+    this.year,
+    required this.foreign,
+    required this.file,
+  });
 
   @override
-  int get hashCode => title.hashCode ^ year.hashCode ^ file.hashCode;
+  int get hashCode =>
+      title.hashCode ^ year.hashCode ^ foreign.hashCode ^ file.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -236,6 +245,7 @@ class PmMovie {
           runtimeType == other.runtimeType &&
           title == other.title &&
           year == other.year &&
+          foreign == other.foreign &&
           file == other.file;
 }
 
@@ -288,17 +298,20 @@ class PmResume {
 
 class PmShow {
   final String title;
+  final bool foreign;
   final PlatformInt64 added;
   final List<PmEpisode> episodes;
 
   const PmShow({
     required this.title,
+    required this.foreign,
     required this.added,
     required this.episodes,
   });
 
   @override
-  int get hashCode => title.hashCode ^ added.hashCode ^ episodes.hashCode;
+  int get hashCode =>
+      title.hashCode ^ foreign.hashCode ^ added.hashCode ^ episodes.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -306,6 +319,7 @@ class PmShow {
       other is PmShow &&
           runtimeType == other.runtimeType &&
           title == other.title &&
+          foreign == other.foreign &&
           added == other.added &&
           episodes == other.episodes;
 }

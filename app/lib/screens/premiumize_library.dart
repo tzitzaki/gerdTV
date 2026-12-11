@@ -34,17 +34,25 @@ class CloudEntry {
     required this.file,
     this.show,
     this.episode,
+    this.foreign = false,
   });
   final String title;
   final int? year;
+
+  /// In a language the user doesn't speak (the core's language ranking): after the others in Recently added.
+  final bool foreign;
 
   /// What plays (a series: its newest episode, for the date only).
   final PmFile file;
   final PmShow? show;
   final PmEpisode? episode;
 
-  factory CloudEntry.movie(PmMovie m) =>
-      CloudEntry(title: m.title, year: m.year, file: m.file);
+  factory CloudEntry.movie(PmMovie m) => CloudEntry(
+    title: m.title,
+    year: m.year,
+    file: m.file,
+    foreign: m.foreign,
+  );
 
   factory CloudEntry.series(PmShow s) => CloudEntry(
     title: s.title,
@@ -53,7 +61,11 @@ class CloudEntry {
         .reduce((a, b) => a.file.createdAt >= b.file.createdAt ? a : b)
         .file,
     show: s,
+    foreign: s.foreign,
   );
+
+  /// When it came: a series by its newest episode (the core's date, so the rows agree).
+  int get added => show?.added ?? file.createdAt;
 
   /// A series' page, unless this is one of its episodes.
   bool get opensShow => show != null && episode == null;
@@ -74,8 +86,8 @@ class CloudEntry {
   );
 }
 
-/// TMDB's poster for a cloud title, once per title and run (the core caches the answers for 30 days); null without
-/// a TMDB key, a library or a match.
+/// TMDB's poster for a cloud title, once per title, TMDB key and run (the core caches the answers for 30 days; a key
+/// entered later asks again); null without a TMDB key, a library or a match, or when TMDB failed.
 final _art = <String, Future<PmArt?>>{};
 Future<PmArt?> cloudArt(Session session, CloudEntry e) {
   final key = session.tmdbKey;
@@ -83,7 +95,7 @@ Future<PmArt?> cloudArt(Session session, CloudEntry e) {
   if (key == null || lib == null) return Future.value();
   final series = e.show != null;
   return _art.putIfAbsent(
-    '$series|${e.title}|${e.year}',
+    '$key|$series|${e.title}|${e.year}',
     () => lib
         .pmArt(tmdbKey: key, title: e.title, year: e.year, series: series)
         .then<PmArt?>((a) => a, onError: (_) => null),
@@ -112,14 +124,25 @@ List<(CloudEntry, double?)> cloudResume(Session session, PmLibrary cloud) {
   ];
 }
 
-/// Plays a cloud file: its link first (listall names none), then like any file of the cloud.
+/// Plays a cloud file: its link first (listall names none), then like any file of the cloud. A link Premiumize
+/// refuses (the file gone, the key no longer valid) shows its reason.
 Future<void> playCloudFile(
   BuildContext context,
   Session session,
   PmFile file,
   String name,
 ) async {
-  final link = await pmLink(token: session.premiumizeToken ?? '', id: file.id);
+  final String link;
+  try {
+    link = await pmLink(token: session.premiumizeToken ?? '', id: file.id);
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(AppLocalizations.of(context).syncFailed('$e'))),
+      );
+    }
+    return;
+  }
   if (!context.mounted) return;
   await playPremiumize(context, session, id: file.id, name: name, link: link);
 }
@@ -166,7 +189,8 @@ class CloudCard extends StatelessWidget {
           } else {
             await playCloudFile(context, session, entry.file, item.name);
           }
-          onPlayed?.call();
+          // A tile still shown means its page is too (Home or the library page may have gone meanwhile).
+          if (context.mounted) onPlayed?.call();
         },
       );
     },
@@ -227,9 +251,11 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
           future: _cloud,
           builder: (context, snap) {
             if (snap.hasError) {
-              return EmptyState(
-                l10n.syncFailed('${snap.error}'),
-                icon: Icons.cloud_off,
+              return _pullable(
+                EmptyState(
+                  l10n.syncFailed('${snap.error}'),
+                  icon: Icons.cloud_off,
+                ),
               );
             }
             final cloud = snap.data;
@@ -239,9 +265,8 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
               );
             }
             if (cloud.movies.isEmpty && cloud.shows.isEmpty) {
-              return EmptyState(
-                l10n.premiumizeEmpty,
-                icon: Icons.cloud_outlined,
+              return _pullable(
+                EmptyState(l10n.premiumizeEmpty, icon: Icons.cloud_outlined),
               );
             }
             return _rows(context, cloud);
@@ -251,12 +276,25 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
     );
   }
 
+  /// A message the pull still reaches (a failed or empty cloud: pulling asks again).
+  Widget _pullable(Widget child) => LayoutBuilder(
+    builder: (context, c) => ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [SizedBox(height: c.maxHeight, child: child)],
+    ),
+  );
+
   Widget _rows(BuildContext context, PmLibrary cloud) {
     final l10n = AppLocalizations.of(context);
     final movies = [for (final m in cloud.movies) CloudEntry.movie(m)];
     final shows = [for (final s in cloud.shows) CloudEntry.series(s)];
+    // Newest first, titles in a language the user doesn't speak after the others (as the core sorts each kind).
     final newest = [...movies, ...shows]
-      ..sort((a, b) => b.file.createdAt.compareTo(a.file.createdAt));
+      ..sort(
+        (a, b) => a.foreign != b.foreign
+            ? (a.foreign ? 1 : -1)
+            : b.added.compareTo(a.added),
+      );
     _spot.value ??= newest.first.item('');
     Widget card(CloudEntry e, [double? progress]) => CloudCard(
       key: ValueKey(e.item('').key),
@@ -266,6 +304,11 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
       progress: progress,
       onPlayed: () => setState(() {}),
     );
+    // A page closing may have moved the progress: the rows read it again.
+    void reread(void _) {
+      if (mounted) setState(() {});
+    }
+
     // A row of at most _rowMax tiles; more open the whole list as a grid.
     List<Widget> row(String label, List<CloudEntry> list, String id) => [
       if (list.isNotEmpty) ...[
@@ -276,15 +319,17 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
             Center(
               child: TextButton(
                 key: Key('premiumize.all.$id'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => _CloudGrid(
-                      session: session,
-                      title: label,
-                      entries: list,
-                    ),
-                  ),
-                ),
+                onPressed: () => Navigator.of(context)
+                    .push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => _CloudGrid(
+                          session: session,
+                          title: label,
+                          entries: list,
+                        ),
+                      ),
+                    )
+                    .then(reread),
                 child: Text(l10n.searchShowAll(list.length)),
               ),
             ),
@@ -300,6 +345,7 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
         HeroMode(
           enabled: false,
           child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.only(bottom: Tokens.space * 4),
             children: [
               SpotHeader(spot: _spot, greet: false),
@@ -321,7 +367,7 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
 }
 
 /// A whole row as a poster grid (its Show all).
-class _CloudGrid extends StatelessWidget {
+class _CloudGrid extends StatefulWidget {
   const _CloudGrid({
     required this.session,
     required this.title,
@@ -332,23 +378,38 @@ class _CloudGrid extends StatelessWidget {
   final List<CloudEntry> entries;
 
   @override
-  Widget build(BuildContext context) {
-    final spot = ValueNotifier<ItemInfo?>(null);
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: GridView.extent(
-        maxCrossAxisExtent: 160,
-        childAspectRatio: 140 / 240,
-        padding: const EdgeInsets.all(Tokens.space * 2),
-        mainAxisSpacing: Tokens.space * 1.5,
-        crossAxisSpacing: Tokens.space * 1.5,
-        children: [
-          for (final e in entries)
-            CloudCard(session: session, spot: spot, entry: e),
-        ],
-      ),
-    );
+  State<_CloudGrid> createState() => _CloudGridState();
+}
+
+class _CloudGridState extends State<_CloudGrid> {
+  final _spot = ValueNotifier<ItemInfo?>(null);
+
+  @override
+  void dispose() {
+    _spot.dispose();
+    super.dispose();
   }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.title)),
+    body: GridView.extent(
+      maxCrossAxisExtent: 160,
+      childAspectRatio: 140 / 240,
+      padding: const EdgeInsets.all(Tokens.space * 2),
+      mainAxisSpacing: Tokens.space * 1.5,
+      crossAxisSpacing: Tokens.space * 1.5,
+      children: [
+        for (final e in widget.entries)
+          CloudCard(
+            session: widget.session,
+            spot: _spot,
+            entry: e,
+            onPlayed: () => setState(() {}),
+          ),
+      ],
+    ),
+  );
 }
 
 /// A cloud series: its episodes by season, each with how far it got; a tap plays it.

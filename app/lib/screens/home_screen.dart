@@ -227,19 +227,22 @@ class _HomeScreenState extends State<HomeScreen> {
       missed: results[10] as List<OnNow>,
       added: [...results[7] as List<ItemInfo>, ...results[8] as List<ItemInfo>],
       newEpisodes: lib.newEpisodes(limit: 20),
-      cloud: await _cloudResume(),
+      cloud: await _cloudResume(lib),
     );
   }
 
   /// Started Premiumize files for Continue watching (after the provider's): the cloud's list is asked only when one
-  /// was started (one listall, shared with the Premiumize page); a cloud that can't answer leaves them out.
-  Future<List<(CloudEntry, double?)>> _cloudResume() async {
-    if (session.premiumizeToken == null ||
-        session.library!.pmResume().isEmpty) {
+  /// was started (one listall, shared with the Premiumize page); a cloud that can't answer within 5 s is left out,
+  /// so it never holds up Home's other rows.
+  Future<List<(CloudEntry, double?)>> _cloudResume(Library lib) async {
+    if (session.premiumizeToken == null || lib.pmResume().isEmpty) {
       return const [];
     }
     try {
-      return cloudResume(session, await session.cloudLibrary());
+      final cloud = await session.cloudLibrary().timeout(
+        const Duration(seconds: 5),
+      );
+      return cloudResume(session, cloud);
     } catch (_) {
       return const [];
     }
@@ -557,6 +560,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ]);
           }
           if (rows.resume.isEmpty &&
+              rows.cloud.isEmpty &&
               rows.watchlist.isEmpty &&
               rows.channels.isEmpty &&
               rows.recent.isEmpty &&

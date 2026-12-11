@@ -9755,12 +9755,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PmMovie dco_decode_pm_movie(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return PmMovie(
       title: dco_decode_String(arr[0]),
       year: dco_decode_opt_box_autoadd_u_32(arr[1]),
-      file: dco_decode_pm_file(arr[2]),
+      foreign: dco_decode_bool(arr[2]),
+      file: dco_decode_pm_file(arr[3]),
     );
   }
 
@@ -9794,12 +9795,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PmShow dco_decode_pm_show(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return PmShow(
       title: dco_decode_String(arr[0]),
-      added: dco_decode_i_64(arr[1]),
-      episodes: dco_decode_list_pm_episode(arr[2]),
+      foreign: dco_decode_bool(arr[1]),
+      added: dco_decode_i_64(arr[2]),
+      episodes: dco_decode_list_pm_episode(arr[3]),
     );
   }
 
@@ -12318,8 +12320,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_title = sse_decode_String(deserializer);
     var var_year = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_foreign = sse_decode_bool(deserializer);
     var var_file = sse_decode_pm_file(deserializer);
-    return PmMovie(title: var_title, year: var_year, file: var_file);
+    return PmMovie(
+      title: var_title,
+      year: var_year,
+      foreign: var_foreign,
+      file: var_file,
+    );
   }
 
   @protected
@@ -12348,9 +12356,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PmShow sse_decode_pm_show(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_title = sse_decode_String(deserializer);
+    var var_foreign = sse_decode_bool(deserializer);
     var var_added = sse_decode_i_64(deserializer);
     var var_episodes = sse_decode_list_pm_episode(deserializer);
-    return PmShow(title: var_title, added: var_added, episodes: var_episodes);
+    return PmShow(
+      title: var_title,
+      foreign: var_foreign,
+      added: var_added,
+      episodes: var_episodes,
+    );
   }
 
   @protected
@@ -14706,6 +14720,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.title, serializer);
     sse_encode_opt_box_autoadd_u_32(self.year, serializer);
+    sse_encode_bool(self.foreign, serializer);
     sse_encode_pm_file(self.file, serializer);
   }
 
@@ -14729,6 +14744,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_pm_show(PmShow self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.title, serializer);
+    sse_encode_bool(self.foreign, serializer);
     sse_encode_i_64(self.added, serializer);
     sse_encode_list_pm_episode(self.episodes, serializer);
   }

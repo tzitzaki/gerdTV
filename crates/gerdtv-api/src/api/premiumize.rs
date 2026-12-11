@@ -51,6 +51,8 @@ pub struct PmFile {
 pub struct PmMovie {
     pub title: String,
     pub year: Option<u32>,
+    /// In a language the user doesn't speak: after the others in mixed rows too (Recently added).
+    pub foreign: bool,
     pub file: PmFile,
 }
 
@@ -62,6 +64,7 @@ pub struct PmEpisode {
 
 pub struct PmShow {
     pub title: String,
+    pub foreign: bool,
     pub added: i64,
     pub episodes: Vec<PmEpisode>,
 }
@@ -107,6 +110,7 @@ impl From<core::CloudLibrary> for PmLibrary {
                 .map(|m| PmMovie {
                     title: m.title,
                     year: m.year,
+                    foreign: m.foreign,
                     file: m.file.into(),
                 })
                 .collect(),
@@ -115,6 +119,7 @@ impl From<core::CloudLibrary> for PmLibrary {
                 .into_iter()
                 .map(|s| PmShow {
                     title: s.title,
+                    foreign: s.foreign,
                     added: s.added,
                     episodes: s
                         .episodes

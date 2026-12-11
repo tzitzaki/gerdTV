@@ -34,12 +34,20 @@ class _Cloud extends Fake implements Library {
         PmMovie(
           title: 'A Film',
           year: 2019,
+          foreign: false,
           file: _file('f1', 'A.Film.2019.mkv', 30),
+        ),
+        // The newest, but in a language the user doesn't speak.
+        PmMovie(
+          title: 'Piękni',
+          foreign: true,
+          file: _file('f9', 'Piekni.mkv', 40),
         ),
       ],
       shows: [
         PmShow(
           title: 'Dark',
+          foreign: false,
           added: 20,
           episodes: [
             PmEpisode(
@@ -69,7 +77,6 @@ class _Cloud extends Fake implements Library {
 
   @override
   List<String> favouriteKeys() => const [];
-
 }
 
 void main() {
@@ -98,13 +105,12 @@ void main() {
       expect(find.byKey(Key('premiumize.row.$row')), findsOneWidget);
     }
     expect(find.text('Continue watching'), findsOneWidget);
-    // Recently added: the film (30) before the series (its newest episode, 20); Continue watching: episode 2.
-    expect(
-      tester.getTopLeft(find.byKey(const ValueKey('premiumize:f1')).at(1)).dx,
-      lessThan(
-        tester.getTopLeft(find.byKey(const ValueKey('pmshow:Dark')).first).dx,
-      ),
-    );
+    // Recently added (each tile's first copy): the film (30) before the series (its newest episode, 20), the
+    // foreign film (40) last; Continue watching: episode 2.
+    double x(String key) =>
+        tester.getTopLeft(find.byKey(ValueKey(key)).first).dx;
+    expect(x('premiumize:f1'), lessThan(x('pmshow:Dark')));
+    expect(x('pmshow:Dark'), lessThan(x('premiumize:f9')));
     expect(find.byKey(const ValueKey('premiumize:e2')), findsOneWidget);
     expect(find.byKey(const ValueKey('premiumize:gone')), findsNothing);
 

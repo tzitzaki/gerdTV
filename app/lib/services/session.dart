@@ -1143,10 +1143,7 @@ class Session extends ChangeNotifier {
     nextUp.cancel();
     _saveProgress(); // the one playing until now
     _track('stop');
-    _progressTimer ??= Timer.periodic(const Duration(seconds: 10), (_) {
-      _saveProgress();
-      _tickWatch();
-    });
+    _startProgressTimer();
     if (item.kind == ItemKind.live && item.key != _channel?.key) {
       lastChannel = _channel;
       _channel = item;
@@ -1415,11 +1412,13 @@ class Session extends ChangeNotifier {
     if (fresh || _cloud == null || _cloudToken != token) {
       _cloudToken = token;
       // Future(): a library that can't answer (a test's fake) fails this future, not the caller's build.
-      _cloud = Future(() => library!.pmLibrary(token: token))
-        ..catchError((_) {
-          _cloud = null;
-          return const PmLibrary(movies: [], shows: []);
-        });
+      final asked = Future(() => library!.pmLibrary(token: token));
+      _cloud = asked;
+      asked.catchError((_) {
+        // Forgotten, so the next caller asks again; unless a newer pull replaced it meanwhile.
+        if (identical(_cloud, asked)) _cloud = null;
+        return const PmLibrary(movies: [], shows: []);
+      });
     }
     return _cloud!;
   }
@@ -1457,6 +1456,7 @@ class Session extends ChangeNotifier {
     final lib = library;
     if (lib == null || nowPlaying.value?.key == item.key) return;
     _saveProgress();
+    _startProgressTimer(); // a cloud file keeps its place while it plays
     await _useMpv();
     _mpvPip(true);
     nowPlaying.value = item;
@@ -1914,15 +1914,24 @@ class Session extends ChangeNotifier {
     );
   }
 
-  /// Continue watching: how far the playing movie or episode got (the core keeps it from 2 min, drops it at 95 %).
-  /// Catch-up archives play as movies but aren't kept.
+  /// Every 10 s while something plays: its progress and the watch time (Your week).
+  void _startProgressTimer() =>
+      _progressTimer ??= Timer.periodic(const Duration(seconds: 10), (_) {
+        _saveProgress();
+        _tickWatch();
+      });
+
+  /// Continue watching: how far the playing movie, episode or Premiumize cloud file got (the core keeps it from
+  /// 2 min, drops it at 95 %). Catch-up archives, recordings and Mediathek films play as movies but aren't kept.
   void _saveProgress({bool ended = false}) {
     final it = nowPlaying.value;
     final lib = library;
     if (it == null ||
         lib == null ||
         !(it.kind == ItemKind.movie || it.kind == ItemKind.episode) ||
-        it.key.startsWith('catchup:')) {
+        it.key.startsWith('catchup:') ||
+        it.key.startsWith('recording:') ||
+        it.key.startsWith('mediathek:')) {
       return;
     }
     final duration = player.state.duration.inSeconds;

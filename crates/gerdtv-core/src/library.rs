@@ -2595,15 +2595,21 @@ impl Library {
     }
 
     /// The Premiumize cloud as a library (premiumize::library), titles in a language the user doesn't speak (by
-    /// their letters: cloud files have no group) after the others, newest first otherwise.
+    /// their letters: cloud files have no group) marked and after the others, newest first otherwise.
     pub fn cloud_library(
         &self,
         files: &[crate::premiumize::CloudFile],
     ) -> Result<crate::premiumize::CloudLibrary> {
         let mut lib = crate::premiumize::library(files);
         let foreign = self.foreign(&self.conn.lock())?;
-        lib.movies.sort_by_key(|m| foreign.title(-1, "", &m.title));
-        lib.shows.sort_by_key(|s| foreign.title(-1, "", &s.title));
+        for m in &mut lib.movies {
+            m.foreign = foreign.title(-1, "", &m.title);
+        }
+        for s in &mut lib.shows {
+            s.foreign = foreign.title(-1, "", &s.title);
+        }
+        lib.movies.sort_by_key(|m| m.foreign);
+        lib.shows.sort_by_key(|s| s.foreign);
         Ok(lib)
     }
 

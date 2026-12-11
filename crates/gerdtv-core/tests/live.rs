@@ -114,6 +114,30 @@ async fn live_library_and_one_playback_probe() {
     .unwrap();
     let r = lib.sync().await.expect("sync");
     println!("library sync: {} entries", r.stats.entries);
+    // Language ranking (lang.rs): with German and English spoken, the groups named after another language come
+    // after all the others; counted, not named (provider names stay out of logs that get pasted).
+    lib.set_preferred_languages(vec!["de".into(), "en".into()]);
+    for kind in [Kind::Movie, Kind::Series] {
+        let foreign: Vec<bool> = lib
+            .categories(kind, Sort::Provider)
+            .unwrap()
+            .iter()
+            .map(|c| {
+                gerdtv_core::lang::language_of_group(&c.name)
+                    .is_some_and(|l| l != "de" && l != "en")
+            })
+            .collect();
+        let first = foreign.iter().position(|f| *f).unwrap_or(foreign.len());
+        println!(
+            "{kind:?}: {} of {} groups foreign, from place {first}",
+            foreign.iter().filter(|f| **f).count(),
+            foreign.len()
+        );
+        assert!(
+            foreign[first..].iter().all(|f| *f),
+            "a spoken group after a foreign one"
+        );
+    }
     let series_cat = &lib.categories(Kind::Series, Sort::Provider).unwrap()[0];
     let series = &lib
         .items(Kind::Series, &series_cat.id, Sort::Provider, 1, 0)

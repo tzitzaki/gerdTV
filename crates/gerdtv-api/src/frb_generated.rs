@@ -11526,10 +11526,12 @@ impl SseDecode for crate::api::premiumize::PmMovie {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_title = <String>::sse_decode(deserializer);
         let mut var_year = <Option<u32>>::sse_decode(deserializer);
+        let mut var_foreign = <bool>::sse_decode(deserializer);
         let mut var_file = <crate::api::premiumize::PmFile>::sse_decode(deserializer);
         return crate::api::premiumize::PmMovie {
             title: var_title,
             year: var_year,
+            foreign: var_foreign,
             file: var_file,
         };
     }
@@ -11567,10 +11569,12 @@ impl SseDecode for crate::api::premiumize::PmShow {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_foreign = <bool>::sse_decode(deserializer);
         let mut var_added = <i64>::sse_decode(deserializer);
         let mut var_episodes = <Vec<crate::api::premiumize::PmEpisode>>::sse_decode(deserializer);
         return crate::api::premiumize::PmShow {
             title: var_title,
+            foreign: var_foreign,
             added: var_added,
             episodes: var_episodes,
         };
@@ -13699,6 +13703,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::premiumize::PmMovie {
         [
             self.title.into_into_dart().into_dart(),
             self.year.into_into_dart().into_dart(),
+            self.foreign.into_into_dart().into_dart(),
             self.file.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -13764,6 +13769,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::premiumize::PmShow {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.title.into_into_dart().into_dart(),
+            self.foreign.into_into_dart().into_dart(),
             self.added.into_into_dart().into_dart(),
             self.episodes.into_into_dart().into_dart(),
         ]
@@ -15923,6 +15929,7 @@ impl SseEncode for crate::api::premiumize::PmMovie {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.title, serializer);
         <Option<u32>>::sse_encode(self.year, serializer);
+        <bool>::sse_encode(self.foreign, serializer);
         <crate::api::premiumize::PmFile>::sse_encode(self.file, serializer);
     }
 }
@@ -15949,6 +15956,7 @@ impl SseEncode for crate::api::premiumize::PmShow {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.title, serializer);
+        <bool>::sse_encode(self.foreign, serializer);
         <i64>::sse_encode(self.added, serializer);
         <Vec<crate::api::premiumize::PmEpisode>>::sse_encode(self.episodes, serializer);
     }
