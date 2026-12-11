@@ -258,7 +258,13 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
                     ListTile(
                       leading: const Icon(Icons.cloud_outlined),
                       title: Text(e.name, maxLines: 2),
-                      onTap: () => playPremiumize(context, session, e),
+                      onTap: () => playPremiumize(
+                        context,
+                        session,
+                        id: e.id,
+                        name: e.name,
+                        link: e.link,
+                      ),
                     ),
                 ],
                 if (_films.isNotEmpty) ...[

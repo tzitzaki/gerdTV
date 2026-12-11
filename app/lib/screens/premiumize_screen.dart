@@ -26,27 +26,29 @@ String sizeLabel(int bytes) => bytes >= 1000000000
     ? '${(bytes / 1e9).toStringAsFixed(1)} GB'
     : '${(bytes / 1e6).round()} MB';
 
-/// One folder of the cloud ([folderId] null: the root, with Transfers in its bar).
-/// Plays a cloud file (here, and from the search everywhere page): started here (the URL isn't the library's), then
-/// the player shows the running stream.
+/// Plays a cloud file by its [link] (here, the library page and the search everywhere page): started here (the URL
+/// isn't the library's), then the player shows the running stream; it resumes where it stopped (Session.playUrl).
 Future<void> playPremiumize(
   BuildContext context,
-  Session session,
-  PmEntry e,
-) async {
+  Session session, {
+  required String id,
+  required String name,
+  required String link,
+}) async {
   final item = ItemInfo(
-    key: 'premiumize:${e.id}',
+    key: 'premiumize:$id',
     kind: ItemKind.movie,
-    name: e.name,
+    name: name,
     category: '',
     logo: '',
     archiveDays: 0,
     group: '',
   );
-  unawaited(session.playUrl(item, e.link));
+  unawaited(session.playUrl(item, link));
   await Navigator.of(context).push(PlayerScreen.route(session, item));
 }
 
+/// One folder of the cloud ([folderId] null: the root, with Transfers in its bar); the library page's Folders.
 class PremiumizeScreen extends StatefulWidget {
   const PremiumizeScreen({
     super.key,
@@ -136,7 +138,13 @@ class _PremiumizeScreenState extends State<PremiumizeScreen> {
                         ),
                       )
                     : e.playable
-                    ? () => playPremiumize(context, session, e)
+                    ? () => playPremiumize(
+                        context,
+                        session,
+                        id: e.id,
+                        name: e.name,
+                        link: e.link,
+                      )
                     : null,
               );
             },

@@ -236,6 +236,7 @@
   "favouriteAdd": "Add to favourites",
   "favouriteRemove": "Remove from favourites",
   "favourites": "Favourites",
+  "finishedLabel": "Finished",
   "genres": "Genres",
   "goLive": "Live",
   "groupAdd": "Add to a group",
@@ -375,6 +376,33 @@
   },
   "homeTrending": "Trending this week",
   "lastChannel": "Last channel",
+  "libraryAll": "All {count} titles",
+  "@libraryAll": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "libraryDecade": "{decade}s",
+  "@libraryDecade": {
+    "placeholders": {
+      "decade": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryJump": "Jump to {letter}",
+  "@libraryJump": {
+    "placeholders": {
+      "letter": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryNewest": "Newest",
+  "libraryServices": "Libraries",
+  "libraryTopRated": "Top rated",
   "linkCodeHint": "Open this address on another device and enter the code:",
   "listModeCompact": "Compact list",
   "listModeLargeTiles": "Large tiles",
@@ -518,6 +546,7 @@
   "premiumizeCloud": "Premiumize cloud",
   "premiumizeCode": "Sign in with a code",
   "premiumizeEmpty": "Nothing here yet.",
+  "premiumizeFolders": "Folders",
   "premiumizeKey": "Premiumize API key",
   "premiumizeKeyHint": "On premiumize.me under Account → API key.",
   "premiumizeLink": "Link",

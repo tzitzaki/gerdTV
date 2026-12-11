@@ -41,6 +41,56 @@ pub struct Entry {
     pub link: String,
 }
 
+/// A file anywhere in the cloud (`item/listall`, one answer for the whole cloud): no link there, [Premiumize::link]
+/// asks for it when the file plays.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CloudFile {
+    pub id: String,
+    pub name: String,
+    /// From the cloud's root, with the name: "Films/A Film (2019).mp4".
+    pub path: String,
+    pub size: u64,
+    /// UTC seconds.
+    pub created_at: i64,
+    pub mime: String,
+}
+
+/// The cloud's playable files as a library (owner request: Premiumize as a media centre): films and series by
+/// their release names, newest first.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct CloudLibrary {
+    pub movies: Vec<CloudMovie>,
+    pub shows: Vec<CloudShow>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CloudMovie {
+    pub title: String,
+    pub year: Option<u32>,
+    /// In a language the user doesn't speak (lang.rs, set by Library::cloud_library): sorts after the others.
+    pub foreign: bool,
+    /// Of several copies the largest (the best quality, usually).
+    pub file: CloudFile,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CloudShow {
+    pub title: String,
+    /// As [CloudMovie::foreign].
+    pub foreign: bool,
+    /// Its newest episode's upload (the show's place in "newest first").
+    pub added: i64,
+    /// By season, then episode; of several copies the largest.
+    pub episodes: Vec<CloudEpisode>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CloudEpisode {
+    pub season: u32,
+    pub episode: u32,
+    pub file: CloudFile,
+}
+
 /// A transfer (a download into the cloud).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Transfer {
@@ -235,6 +285,33 @@ impl Premiumize {
         entries(&self.get("folder/search", &[("q", q)]).await?)
     }
 
+    /// Every file of the cloud, all folders down (`item/listall`; the library page reads it once per open and pull).
+    pub async fn all_files(&self) -> Result<Vec<CloudFile>> {
+        let v = self.get("item/listall", &[]).await?;
+        Ok(v["files"]
+            .as_array()
+            .ok_or(PmError::Parse)?
+            .iter()
+            .map(|f| CloudFile {
+                id: text(&f["id"]),
+                name: text(&f["name"]),
+                path: text(&f["path"]),
+                size: f["size"].as_u64().unwrap_or(0),
+                created_at: f["created_at"].as_i64().unwrap_or(0),
+                mime: text(&f["mime_type"]),
+            })
+            .collect())
+    }
+
+    /// A cloud file's direct link (`item/details`), asked when it plays: listall names none.
+    pub async fn link(&self, id: &str) -> Result<String> {
+        let link = text(&self.get("item/details", &[("id", id)]).await?["link"]);
+        if link.is_empty() {
+            return Err(PmError::Parse);
+        }
+        Ok(link)
+    }
+
     /// The transfers, newest first.
     pub async fn transfers(&self) -> Result<Vec<Transfer>> {
         let v = self.get("transfer/list", &[]).await?;
@@ -276,17 +353,223 @@ fn entries(v: &Value) -> Result<Vec<Entry>> {
 
 /// Whether a cloud file is something to play (video or audio by MIME type, or by extension when that's missing).
 pub fn playable(e: &Entry) -> bool {
-    if e.folder || e.link.is_empty() {
-        return false;
-    }
-    if e.mime.starts_with("video/") || e.mime.starts_with("audio/") {
+    !e.folder && !e.link.is_empty() && playable_file(&e.name, &e.mime)
+}
+
+fn playable_file(name: &str, mime: &str) -> bool {
+    if mime.starts_with("video/") || mime.starts_with("audio/") {
         return true;
     }
-    let ext = e.name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     [
         "mkv", "mp4", "avi", "mov", "m4v", "ts", "webm", "mp3", "flac", "m4a",
     ]
     .contains(&ext.as_str())
+}
+
+/// A release name taken apart: "The.Matrix.1999.1080p.BluRay.x264-GRP.mkv" is "The Matrix" from 1999,
+/// "Dark.S02E03.German.720p.WEB.mkv" is episode 3 of season 2 of "Dark". The title ends at the year, the episode or
+/// the first quality or source tag; dots and underscores are spaces. An empty title means the name holds none
+/// ("S01E02.mkv"): [library] then takes the folder's.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Release {
+    pub title: String,
+    pub year: Option<u32>,
+    pub episode: Option<(u32, u32)>,
+}
+
+pub fn release(name: &str) -> Release {
+    // The extension goes ("mkv", "mp4"), a dot inside a title stays a space.
+    let stem = match name.rsplit_once('.') {
+        Some((stem, ext))
+            if (2..=4).contains(&ext.len()) && ext.chars().all(|c| c.is_ascii_alphanumeric()) =>
+        {
+            stem
+        }
+        _ => name,
+    };
+    // Dots and underscores become spaces first, so "Show.S01.E02" reads like "Show S01 E02".
+    let spaced = stem.replace(['.', '_'], " ");
+    let episode = crate::m3u::episode_of(&spaced);
+    let words: Vec<&str> = crate::m3u::before_episode(&spaced)
+        .split_whitespace()
+        .collect();
+    // Tags that end a title: resolutions, sources, codecs, languages of releases.
+    const TAGS: [&str; 23] = [
+        "2160p", "1080p", "1080i", "720p", "576p", "480p", "4k", "uhd", "bluray", "blu", "bdrip",
+        "brrip", "web", "webrip", "hdtv", "dvdrip", "x264", "x265", "h264", "h265", "hevc",
+        "remux", "german",
+    ];
+    // A word without brackets and a release group's suffix ("2016-GRP", "WEB-DL"), lower case.
+    let bare = |w: &str| {
+        w.trim_matches(|c: char| "()[]".contains(c))
+            .split('-')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+    };
+    let year_of = |w: &str| {
+        let b = bare(w);
+        (b.len() == 4)
+            .then(|| b.parse::<u32>().ok())
+            .flatten()
+            .filter(|y| (1900..2100).contains(y))
+    };
+    // The title ends at the last year after its first word ("1917 2019", "Blade Runner 2049 2017") and before the
+    // first technical tag or season marker ("Dark S01 2017", "The Matrix 1999 1080p 2024"); without one at the first
+    // tag of any kind ("Charlotte's Web 2006" keeps its year: "Web" is no technical tag). A first word ends it only as
+    // a technical tag ("1080p.mkv"), never as a word ("Web of Lies").
+    let technical = |i: usize, w: &str| {
+        let b = bare(w);
+        (TAGS.contains(&b.as_str()) && b.contains(|c: char| c.is_ascii_digit()))
+            || (i > 0 && season_marker(&b))
+    };
+    let before = words
+        .iter()
+        .enumerate()
+        .position(|(i, w)| technical(i, w))
+        .unwrap_or(words.len());
+    let year_at = words[..before]
+        .iter()
+        .enumerate()
+        .skip(1)
+        .rev()
+        .find_map(|(i, w)| year_of(w).map(|y| (i, y)));
+    let end = match year_at {
+        Some((i, _)) => i,
+        None => words
+            .iter()
+            .enumerate()
+            .position(|(i, w)| {
+                let b = bare(w);
+                let tag = TAGS.contains(&b.as_str());
+                (tag && (i > 0 || b.contains(|c: char| c.is_ascii_digit())))
+                    || (i > 0 && season_marker(&b))
+            })
+            .unwrap_or(words.len()),
+    };
+    Release {
+        title: words[..end]
+            .join(" ")
+            .trim_matches(|c: char| c == '-' || c.is_whitespace())
+            .to_string(),
+        year: year_at.map(|(_, y)| y),
+        episode,
+    }
+}
+
+/// "s01", "s2": a season pack's marker (lower case).
+fn season_marker(b: &str) -> bool {
+    b.len() > 1 && b.len() <= 3 && b.starts_with('s') && b[1..].chars().all(|c| c.is_ascii_digit())
+}
+
+/// A folder named after a season only ("Season 1", "Staffel 2", "S01"): not the show's name ("Season of the Witch"
+/// is one).
+fn season_folder(title: &str) -> bool {
+    let t = title.to_ascii_lowercase();
+    let number = |rest: &str| rest.trim().chars().all(|c| c.is_ascii_digit());
+    t.strip_prefix("season").is_some_and(number)
+        || t.strip_prefix("staffel").is_some_and(number)
+        || season_marker(&t)
+}
+
+/// The cloud's playable files sorted into films and series ([release] names), newest first; samples left out, and
+/// of several copies of a film or an episode the largest kept.
+pub fn library(files: &[CloudFile]) -> CloudLibrary {
+    use std::collections::HashMap;
+    let mut movies: HashMap<(String, Option<u32>), CloudMovie> = HashMap::new();
+    let mut shows: HashMap<String, CloudShow> = HashMap::new();
+    for f in files
+        .iter()
+        .filter(|f| playable_file(&f.name, &f.mime) && !sample(f))
+    {
+        let mut r = release(&f.name);
+        if r.title.is_empty() {
+            // "Show/Season 1/S01E02.mkv", "Arrival.2016/1080p.mkv": the nearest folder that names something, with its
+            // year. A stand-in extension, so release() strips it instead of a part of the folder's name.
+            match f
+                .path
+                .rsplit('/')
+                .skip(1)
+                .map(|folder| release(&format!("{folder}.mkv")))
+                .find(|d| !d.title.is_empty() && !season_folder(&d.title))
+            {
+                Some(d) => {
+                    r.title = d.title;
+                    r.year = r.year.or(d.year);
+                }
+                None => r.title = f.name.clone(),
+            }
+        }
+        let key = crate::db::fold(&r.title);
+        match r.episode {
+            Some((season, episode)) => {
+                let show = shows.entry(key).or_insert_with(|| CloudShow {
+                    title: r.title.clone(),
+                    foreign: false,
+                    added: 0,
+                    episodes: Vec::new(),
+                });
+                match show
+                    .episodes
+                    .iter_mut()
+                    .find(|e| (e.season, e.episode) == (season, episode))
+                {
+                    Some(e) if e.file.size >= f.size => {}
+                    Some(e) => e.file = f.clone(),
+                    None => show.episodes.push(CloudEpisode {
+                        season,
+                        episode,
+                        file: f.clone(),
+                    }),
+                }
+            }
+            None => {
+                let m = movies.entry((key, r.year)).or_insert_with(|| CloudMovie {
+                    title: r.title.clone(),
+                    year: r.year,
+                    foreign: false,
+                    file: f.clone(),
+                });
+                if f.size > m.file.size {
+                    m.file = f.clone();
+                }
+            }
+        }
+    }
+    let mut movies: Vec<CloudMovie> = movies.into_values().collect();
+    // Newest first, ties by title: HashMap order must not leak into the rows.
+    movies.sort_by(|a, b| {
+        b.file
+            .created_at
+            .cmp(&a.file.created_at)
+            .then_with(|| a.title.cmp(&b.title))
+    });
+    let mut shows: Vec<CloudShow> = shows.into_values().collect();
+    for s in &mut shows {
+        s.episodes.sort_by_key(|e| (e.season, e.episode));
+        // From the copies kept, so the show's date matches its newest episode tile.
+        s.added = s
+            .episodes
+            .iter()
+            .map(|e| e.file.created_at)
+            .max()
+            .unwrap_or(0);
+    }
+    shows.sort_by(|a, b| b.added.cmp(&a.added).then_with(|| a.title.cmp(&b.title)));
+    CloudLibrary { movies, shows }
+}
+
+/// A release's sample clip ("Sample/x-sample.mkv"): not a title of its own.
+fn sample(f: &CloudFile) -> bool {
+    f.path.split('/').any(|part| {
+        let p = part.to_ascii_lowercase();
+        p == "sample"
+            || p == "samples"
+            || p.starts_with("sample.")
+            || p.contains("-sample.")
+            || p.contains(".sample.")
+    })
 }
 
 #[cfg(test)]
@@ -321,11 +604,140 @@ mod tests {
             found.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
             ["Films", "A Film (2019).mp4"]
         );
+        // The whole cloud at once, then a file's link when it plays.
+        let all = pm.all_files().await.unwrap();
+        assert_eq!(all[2].path, "Films/A Film (2019).mp4");
+        let lib = library(&all);
+        assert_eq!(
+            (
+                lib.movies[0].title.as_str(),
+                lib.movies[0].year,
+                lib.shows[0].title.as_str()
+            ),
+            ("A Film", Some(2019), "Show"),
+            "Notes.txt is no title"
+        );
+        assert!(pm.link("f3").await.unwrap().starts_with("https://"));
+        assert!(pm.link("gone").await.is_err());
         let t = pm.transfers().await.unwrap();
         assert_eq!((t[0].status.as_str(), t[0].progress), ("running", 0.42));
         // A wrong key is Premiumize's error, by its message.
         let bad = Premiumize::new(&mock.base(), "wrong");
         assert!(matches!(bad.folder(None).await, Err(PmError::Api(m)) if m.contains("auth")));
+    }
+
+    /// New, because nothing owns release names: films and episodes by name, the title ending at the year, the
+    /// episode or a tag, and the folder's name when the file's names none.
+    #[test]
+    fn release_names_become_films_and_series() {
+        for (name, title, year, episode) in [
+            (
+                "The.Matrix.1999.1080p.BluRay.x264-GRP.mkv",
+                "The Matrix",
+                Some(1999),
+                None,
+            ),
+            ("A Film (2019).mp4", "A Film", Some(2019), None),
+            ("1917.2019.2160p.UHD.mkv", "1917", Some(2019), None),
+            (
+                "Dark.S02E03.German.720p.WEB.mkv",
+                "Dark",
+                None,
+                Some((2, 3)),
+            ),
+            (
+                "the_office_s01e02_hdtv.avi",
+                "the office",
+                None,
+                Some((1, 2)),
+            ),
+            ("Arrival.WEBRip.mkv", "Arrival", None, None),
+            ("S01E02.mkv", "", None, Some((1, 2))),
+            ("Show.S01.E02.mkv", "Show", None, Some((1, 2))),
+            (
+                "Charlotte's.Web.2006.mkv",
+                "Charlotte's Web",
+                Some(2006),
+                None,
+            ),
+            ("Web.of.Lies.S01E01.mkv", "Web of Lies", None, Some((1, 1))),
+            (
+                "Blade.Runner.2049.2017.mkv",
+                "Blade Runner 2049",
+                Some(2017),
+                None,
+            ),
+            ("Arrival.2016-GRP.mkv", "Arrival", Some(2016), None),
+            ("Arrival.1080p-GRP.mkv", "Arrival", None, None),
+            ("Dark.S01.1080p.mkv", "Dark", None, None),
+            ("1080p.mkv", "", None, None),
+            ("Dark.S01.2017.mkv", "Dark", None, None),
+            (
+                "The.Matrix.1999.1080p.2024.mkv",
+                "The Matrix",
+                Some(1999),
+                None,
+            ),
+        ] {
+            assert_eq!(
+                release(name),
+                Release {
+                    title: title.into(),
+                    year,
+                    episode
+                },
+                "{name}"
+            );
+        }
+        let f = |id: &str, path: &str, size: u64, at: i64| CloudFile {
+            id: id.into(),
+            name: path.rsplit('/').next().unwrap().into(),
+            path: path.into(),
+            size,
+            created_at: at,
+            mime: String::new(),
+        };
+        let lib = library(&[
+            f("1", "Dark/Season 1/S01E02.mkv", 5, 10),
+            f("2", "Dark.S01E01.720p.mkv", 5, 20),
+            f("3", "Dark.S01E01.1080p.mkv", 9, 5),
+            f("4", "Arrival.2016.mkv", 7, 30),
+            f("5", "Arrival.2016/Sample/arrival-sample.mkv", 1, 40),
+            f("6", "Old.Film.1950.mkv", 7, 1),
+            f("8", "Other/S01/S01E01.mkv", 5, 2),
+            f("9", "Heat.1995/1080p.mkv", 5, 3),
+            f("10", "Season.of.the.Witch.2011/1080p.mkv", 5, 4),
+            f("7", "readme.nfo", 1, 50),
+        ]);
+        let movies: Vec<_> = lib
+            .movies
+            .iter()
+            .map(|m| (m.title.as_str(), m.file.id.as_str()))
+            .collect();
+        assert_eq!(
+            movies,
+            [
+                ("Arrival", "4"),
+                ("Season of the Witch", "10"),
+                ("Heat", "9"),
+                ("Old Film", "6")
+            ],
+            "newest first, no sample, no .nfo"
+        );
+        assert_eq!(lib.movies[2].year, Some(1995), "the folder's year");
+        let shows: Vec<_> = lib.shows.iter().map(|s| s.title.as_str()).collect();
+        assert_eq!(
+            shows,
+            ["Dark", "Other"],
+            "folders name the shows of S01E02.mkv, past season folders"
+        );
+        let eps: Vec<_> = lib.shows[0]
+            .episodes
+            .iter()
+            .map(|e| (e.season, e.episode, e.file.id.as_str()))
+            .collect();
+        assert_eq!(eps, [(1, 1, "3"), (1, 2, "1")], "the larger copy of S01E01");
+        assert_eq!(lib.shows[0].added, 10, "from the copies kept");
     }
 
     #[tokio::test]

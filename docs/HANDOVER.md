@@ -1,10 +1,9 @@
 # Handover
 
 ## State
-- Version 1.261210.106: the streaming hub: clean names, rows, where to watch, trending, search everything, Mediathek, series rules, multiview, widget.
+- Version 1.261211.107: a media centre: library pages per group, Libraries tiles, A–Z rail, finished series, language ranking, Premiumize as a library.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
-- media_kit_video is vendored in third_party/ (Apple's libmpv lookup, the player controls' patches: third_party/README.md); Apple libs from pub.dev.
-- CI: a libmpv-apple job builds GerdMpv when its script changes; the android job plays a new libgerdmpv.so on an x86_64 emulator before caching it.
+- media_kit_video is vendored in third_party/ (README); CI builds GerdMpv when its script changes and plays a new libgerdmpv.so on an emulator first.
 
 ## Owner decisions
 - Session 7's questions are answered; standing decisions (including no secret in the repo or the app) are in docs/DECISIONS.md.
@@ -27,6 +26,7 @@
 - [MAC] iOS home-screen widget like Android's (HomeWidget.kt): a WidgetKit extension and an App Group; check the re-signing service keeps the group.
 - M3U catch-up when needed.
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
+- [DEVICE] Media centre on the Shield: a group's library page, Libraries tiles' focus, the A–Z rail by D-pad, Finished marks, Premiumize's library.
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
 
 ## Things to watch

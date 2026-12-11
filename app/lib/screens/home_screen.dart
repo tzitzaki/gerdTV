@@ -41,6 +41,7 @@ import 'now_playing_bar.dart';
 import 'remote_sheet.dart';
 import 'section_search.dart' show sectionKinds, SearchSection;
 import 'names.dart';
+import 'premiumize_library.dart' show CloudCard, CloudEntry, cloudResume;
 
 /// A Jump in tile: a section to go to, in its colours.
 typedef HomeJump = ({
@@ -71,6 +72,7 @@ class HomeScreen extends StatefulWidget {
 /// The rows' contents, loaded together (one rebuild when they arrive).
 typedef _Rows = ({
   List<ResumeItem> resume,
+  List<(CloudEntry, double?)> cloud,
   List<ItemInfo> watchlist,
   List<ItemInfo> channels,
   List<ItemInfo> recent,
@@ -225,7 +227,25 @@ class _HomeScreenState extends State<HomeScreen> {
       missed: results[10] as List<OnNow>,
       added: [...results[7] as List<ItemInfo>, ...results[8] as List<ItemInfo>],
       newEpisodes: lib.newEpisodes(limit: 20),
+      cloud: await _cloudResume(lib),
     );
+  }
+
+  /// Started Premiumize files for Continue watching (after the provider's): the cloud's list is asked only when one
+  /// was started (one listall, shared with the Premiumize page); a cloud that can't answer within 5 s is left out,
+  /// so it never holds up Home's other rows.
+  Future<List<(CloudEntry, double?)>> _cloudResume(Library lib) async {
+    if (session.premiumizeToken == null || lib.pmResume().isEmpty) {
+      return const [];
+    }
+    try {
+      final cloud = await session.cloudLibrary().timeout(
+        const Duration(seconds: 5),
+      );
+      return cloudResume(session, cloud);
+    } catch (_) {
+      return const [];
+    }
   }
 
   Future<void> _surprise() async {
@@ -364,7 +384,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ];
         if (rows != null) {
-          if (rows.resume.isNotEmpty) {
+          if (rows.resume.isNotEmpty || rows.cloud.isNotEmpty) {
             children.addAll([
               RowLabel(l10n.continueWatching),
               spotRow(poster: true, [
@@ -377,6 +397,14 @@ class _HomeScreenState extends State<HomeScreen> {
                     poster: true,
                     page: false,
                     progress: r.duration > 0 ? r.position / r.duration : null,
+                  ),
+                for (final (e, p) in rows.cloud)
+                  CloudCard(
+                    session: session,
+                    spot: _spot,
+                    entry: e,
+                    progress: p,
+                    onPlayed: _reload,
                   ),
               ]),
             ]);
@@ -532,6 +560,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ]);
           }
           if (rows.resume.isEmpty &&
+              rows.cloud.isEmpty &&
               rows.watchlist.isEmpty &&
               rows.channels.isEmpty &&
               rows.recent.isEmpty &&
@@ -608,7 +637,8 @@ class _DragRow extends MaterialScrollBehavior {
 }
 
 /// A tile whose focus fills [spot] (the header and backdrop): OK opens (a movie its page unless [page] is false: Continue watching plays on), a channel plays with
-/// [channels] to zap through, or [onTap] instead; held OK or ≡ the menu or the favourite. [progress]: how far it got.
+/// [channels] to zap through, or [onTap] instead; held OK or ≡ the menu or the favourite ([hold] false: neither).
+/// [progress]: how far it got.
 Widget spotCard(
   BuildContext context,
   Session session,
@@ -621,12 +651,13 @@ Widget spotCard(
   double? progress,
   VoidCallback? onTap,
   String? caption,
+  bool hold = true,
 }) {
   final open =
       onTap ??
       () => openItem(context, session, item, channels: channels, page: page);
   final favourite = session.favourites.contains(item.key);
-  void hold() => item.kind == ItemKind.live
+  void onHold() => item.kind == ItemKind.live
       ? showChannelMenu(
           context,
           item,
@@ -642,36 +673,41 @@ Widget spotCard(
     onTap: open,
     favourite: favourite,
     watched: session.watched.contains(item.key),
-    onHold: hold,
-    onMenu: hold,
+    // [hold] false: no menu and no favourite (a cloud file has no place on the lists).
+    onHold: hold ? onHold : null,
+    onMenu: hold ? onHold : null,
     caption: caption,
   );
+  // The focus (remote, keys) or the mouse pointer over it fills the spot (the hero on every form factor).
   return Focus(
     canRequestFocus: false,
     skipTraversal: true,
     onFocusChange: (on) {
       if (on) spot.value = item;
     },
-    child: LongOk(
-      onTap: open,
-      onLong: hold,
-      child: progress == null
-          ? card
-          : Stack(
-              children: [
-                Positioned.fill(child: card),
-                Positioned(
-                  left: Tokens.space,
-                  right: Tokens.space,
-                  bottom: Tokens.space,
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 4,
-                    borderRadius: BorderRadius.circular(2),
+    child: MouseRegion(
+      onEnter: (_) => spot.value = item,
+      child: LongOk(
+        onTap: open,
+        onLong: hold ? onHold : () {},
+        child: progress == null
+            ? card
+            : Stack(
+                children: [
+                  Positioned.fill(child: card),
+                  Positioned(
+                    left: Tokens.space,
+                    right: Tokens.space,
+                    bottom: Tokens.space,
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 4,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
+      ),
     ),
   );
 }

@@ -179,6 +179,18 @@ pub struct CategoryInfo {
     pub country: String,
 }
 
+/// A group narrowed to one genre or decade, as the group id `items` takes (core library.rs FACET).
+fn facet_id(facet: &str, value: &str, category: &str) -> String {
+    let sep = core::FACET_SEP;
+    format!("{}{facet}{sep}{value}{sep}{category}", core::FACET)
+}
+
+/// One letter of the A–Z rail ([Library::group_letters]).
+pub struct LetterInfo {
+    pub letter: String,
+    pub offset: u32,
+}
+
 impl CategoryInfo {
     fn new(id: String, name: String, count: u32) -> Self {
         let (title, country) = gerdtv_core::tracking::group_parts(&name);
@@ -1300,6 +1312,63 @@ impl Library {
         self.0.forget_watched(&key).map_err(err)
     }
 
+    /// The Premiumize cloud as a library: every file (one listall), sorted into films and series, titles in a
+    /// language the user doesn't speak last.
+    pub async fn pm_library(
+        &self,
+        token: String,
+    ) -> Result<crate::api::premiumize::PmLibrary, String> {
+        let pm = gerdtv_core::premiumize::Premiumize::new(gerdtv_core::premiumize::BASE, &token);
+        let files = pm.all_files().await.map_err(crate::api::premiumize::err)?;
+        Ok(self.0.cloud_library(&files).map_err(err)?.into())
+    }
+
+    /// A cloud title's poster, backdrop and plot from TMDB (cached 30 days per title).
+    pub async fn pm_art(
+        &self,
+        tmdb_key: String,
+        title: String,
+        year: Option<u32>,
+        series: bool,
+    ) -> Result<crate::api::premiumize::PmArt, String> {
+        let tmdb = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+        let (poster, backdrop, plot) = self
+            .0
+            .cloud_art(&tmdb, &title, year, series)
+            .await
+            .map_err(err)?;
+        Ok(crate::api::premiumize::PmArt {
+            poster,
+            backdrop,
+            plot,
+        })
+    }
+
+    /// Started, unfinished cloud files, last watched first (the Premiumize page's and Home's Continue watching).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn pm_resume(&self) -> Result<Vec<crate::api::premiumize::PmResume>, String> {
+        Ok(self
+            .0
+            .cloud_resume()
+            .map_err(err)?
+            .into_iter()
+            .map(
+                |(key, position, duration)| crate::api::premiumize::PmResume {
+                    key,
+                    position,
+                    duration,
+                },
+            )
+            .collect())
+    }
+
+    /// The languages the user speaks (ISO 639-1: the device's plus English): titles in others sink in the rows that
+    /// rank (gerdtv_core::lang). Kept in memory; the app sets them on every open.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn set_preferred_languages(&self, languages: Vec<String>) {
+        self.0.set_preferred_languages(languages)
+    }
+
     /// A section's newest titles by the provider's date added (the Android TV rows' "Recently added").
     pub fn recently_added(&self, kind: ItemKind, limit: u32) -> Result<Vec<ItemInfo>, String> {
         Ok(self
@@ -1354,6 +1423,79 @@ impl Library {
             .into_iter()
             .map(|c| CategoryInfo::new(c.id, c.name, c.count as u32))
             .collect())
+    }
+
+    /// The library page's genre rows: one group's genres with at least `min` titles, most titles first (Xtream
+    /// Codes series; movies have none). Each as a group: `id` the faceted group id `items` lists
+    /// (core FACET), `name` the genre, `count` its titles.
+    pub fn group_genres(
+        &self,
+        kind: ItemKind,
+        category: String,
+        min: u32,
+    ) -> Result<Vec<CategoryInfo>, String> {
+        Ok(self
+            .0
+            .group_genres(to_core(kind), &category, min as usize)
+            .map_err(err)?
+            .into_iter()
+            .map(|(g, n)| CategoryInfo::new(facet_id("genre", &g, &category), g, n as u32))
+            .collect())
+    }
+
+    /// The library page's decade rows (movies): `name` the decade's first year ("1990"), newest first.
+    pub fn group_decades(
+        &self,
+        kind: ItemKind,
+        category: String,
+        min: u32,
+    ) -> Result<Vec<CategoryInfo>, String> {
+        Ok(self
+            .0
+            .group_decades(to_core(kind), &category, min as usize)
+            .map_err(err)?
+            .into_iter()
+            .map(|(d, n)| {
+                CategoryInfo::new(
+                    facet_id("decade", &d.to_string(), &category),
+                    d.to_string(),
+                    n as u32,
+                )
+            })
+            .collect())
+    }
+
+    /// The A–Z rail beside a group's titles sorted by name: each first letter ("#" for digits and signs) and the
+    /// offset its titles start at.
+    pub fn group_letters(
+        &self,
+        kind: ItemKind,
+        category: String,
+    ) -> Result<Vec<LetterInfo>, String> {
+        Ok(self
+            .0
+            .group_letters(to_core(kind), &category)
+            .map_err(err)?
+            .into_iter()
+            .map(|(letter, offset)| LetterInfo {
+                letter,
+                offset: offset as u32,
+            })
+            .collect())
+    }
+
+    /// The service tiles' logos: per group name the streaming service's logo URL it is named after, '' for none.
+    pub async fn service_logos(
+        &self,
+        tmdb_key: String,
+        region: String,
+        groups: Vec<String>,
+    ) -> Result<Vec<String>, String> {
+        let t = gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &tmdb_key);
+        self.0
+            .service_logos(&t, &region, &groups)
+            .await
+            .map_err(err)
     }
 
     /// The countries the groups name, A–Z (Settings → Content countries).

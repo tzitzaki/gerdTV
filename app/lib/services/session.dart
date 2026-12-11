@@ -184,7 +184,7 @@ class Session extends ChangeNotifier {
     if (lib == null) return;
     final on = !watched.contains(item.key);
     lib.setWatched(key: item.key, watched: on);
-    _reloadWatched();
+    reloadWatched();
     unawaited(tracking.history(lib, item.key, on));
   }
 
@@ -203,13 +203,15 @@ class Session extends ChangeNotifier {
       any |= n != null;
     }
     if (any && identical(lib, library)) {
-      _reloadWatched();
+      reloadWatched();
       favouritesChanged.value++; // continue watching reloads with it
     }
     return n;
   }
 
-  void _reloadWatched() {
+  /// The check marks and Finished marks read again (after the core changed them: a toggle, an import, a series page
+  /// that found its last episode watched or a new one).
+  void reloadWatched() {
     _watchedOf = null;
     watchedChanged.value++;
   }
@@ -936,6 +938,13 @@ class Session extends ChangeNotifier {
     await _open(saved, const []);
   }
 
+  /// The languages the user speaks, for the core's language ranking (core lang.rs: titles in others sink in Newest,
+  /// Top rated, Recently added): the device's languages plus English, which most catalogues carry.
+  static List<String> preferredLanguages() => {
+    for (final l in PlatformDispatcher.instance.locales) l.languageCode,
+    'en',
+  }.toList();
+
   /// Whether [p] opens without asking.
   bool opensAlways(ProfileInfo p) =>
       appDir != null &&
@@ -951,6 +960,7 @@ class Session extends ChangeNotifier {
         profileId: p.id,
         secrets: s,
       );
+      library!.setPreferredLanguages(languages: preferredLanguages());
       final dbMs = clock.elapsedMilliseconds;
       profile = p;
       // The keychain answers each read separately (slow on some devices): all at once, not one after another.
@@ -1002,6 +1012,7 @@ class Session extends ChangeNotifier {
       profileId: saved.id,
       secrets: profileSecrets,
     );
+    lib.setPreferredLanguages(languages: preferredLanguages());
     try {
       lastSync = await lib.sync_();
     } catch (e) {
@@ -1134,10 +1145,7 @@ class Session extends ChangeNotifier {
     nextUp.cancel();
     _saveProgress(); // the one playing until now
     _track('stop');
-    _progressTimer ??= Timer.periodic(const Duration(seconds: 10), (_) {
-      _saveProgress();
-      _tickWatch();
-    });
+    _startProgressTimer();
     if (item.kind == ItemKind.live && item.key != _channel?.key) {
       lastChannel = _channel;
       _channel = item;
@@ -1399,6 +1407,27 @@ class Session extends ChangeNotifier {
   /// The open profile's Premiumize key or token (premiumize_screen.dart), null when not linked.
   String? premiumizeToken;
 
+  /// The cloud as films and series (core pm_library: one listall), kept per token so the Premiumize page and Home's
+  /// Continue watching share one answer; [fresh] (a pull) asks again. A failed answer is asked again next time.
+  Future<PmLibrary> cloudLibrary({bool fresh = false}) {
+    final token = premiumizeToken ?? '';
+    if (fresh || _cloud == null || _cloudToken != token) {
+      _cloudToken = token;
+      // Future(): a library that can't answer (a test's fake) fails this future, not the caller's build.
+      final asked = Future(() => library!.pmLibrary(token: token));
+      _cloud = asked;
+      asked.catchError((_) {
+        // Forgotten, so the next caller asks again; unless a newer pull replaced it meanwhile.
+        if (identical(_cloud, asked)) _cloud = null;
+        return const PmLibrary(movies: [], shows: []);
+      });
+    }
+    return _cloud!;
+  }
+
+  Future<PmLibrary>? _cloud;
+  String? _cloudToken;
+
   /// The open profile's own Premiumize client id for the code login (premiumize.me/registerclient; none ships with
   /// gerdTV), null when none is set.
   String? premiumizeApp;
@@ -1423,11 +1452,13 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Plays a file by its own URL (a Premiumize cloud file): like a recording, seekable, no progress kept.
+  /// Plays a file by its own URL (a recording, a Mediathek film, a Premiumize cloud file): seekable; a cloud file
+  /// keeps where it got to under its `premiumize:` key and resumes there (the others keep nothing).
   Future<void> playUrl(ItemInfo item, String url) async {
     final lib = library;
     if (lib == null || nowPlaying.value?.key == item.key) return;
     _saveProgress();
+    _startProgressTimer(); // a cloud file keeps its place while it plays
     await _useMpv();
     _mpvPip(true);
     nowPlaying.value = item;
@@ -1444,6 +1475,12 @@ class Session extends ChangeNotifier {
       adaptive: false,
       preferHls: false,
       extraOptions: [..._trackOptions(lib), ...await _deinterlaceOptions(lib)],
+      start: switch (item.key.startsWith('premiumize:')
+          ? lib.resumePosition(key: item.key)
+          : null) {
+        final secs? => Duration(seconds: secs),
+        null => null,
+      },
     );
   }
 
@@ -1879,8 +1916,15 @@ class Session extends ChangeNotifier {
     );
   }
 
-  /// Continue watching: how far the playing movie or episode got (the core keeps it from 2 min, drops it at 95 %).
-  /// Catch-up archives play as movies but aren't kept.
+  /// Every 10 s while something plays: its progress and the watch time (Your week).
+  void _startProgressTimer() =>
+      _progressTimer ??= Timer.periodic(const Duration(seconds: 10), (_) {
+        _saveProgress();
+        _tickWatch();
+      });
+
+  /// Continue watching: how far the playing movie, episode or Premiumize cloud file got (the core keeps it from
+  /// 2 min, drops it at 95 %). Catch-up archives, recordings and Mediathek films play as movies but aren't kept.
   void _saveProgress({bool ended = false}) {
     final it = nowPlaying.value;
     final lib = library;
@@ -1888,7 +1932,8 @@ class Session extends ChangeNotifier {
         lib == null ||
         !(it.kind == ItemKind.movie || it.kind == ItemKind.episode) ||
         it.key.startsWith('catchup:') ||
-        it.key.startsWith('premiumize:')) {
+        it.key.startsWith('recording:') ||
+        it.key.startsWith('mediathek:')) {
       return;
     }
     final duration = player.state.duration.inSeconds;
@@ -1897,7 +1942,7 @@ class Session extends ChangeNotifier {
     lib.saveProgress(key: it.key, position: pos, duration: duration);
     // The core marks it from 95 %; the check marks follow.
     if (!watched.contains(it.key) && lib.watchedKeys().contains(it.key)) {
-      _reloadWatched();
+      reloadWatched();
     }
   }
 

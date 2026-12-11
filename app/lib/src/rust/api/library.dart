@@ -10,9 +10,10 @@ import 'hls.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'playback.dart';
+import 'premiumize.dart';
 import 'tracking.dart';
 
-// These functions are ignored because they are not marked as `pub`: `err`, `from_core`, `listed`, `new`, `refs`, `search_for_subtitles`, `to_core`, `watch_info`
+// These functions are ignored because they are not marked as `pub`: `err`, `facet_id`, `from_core`, `listed`, `new`, `refs`, `search_for_subtitles`, `to_core`, `watch_info`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 Future<List<ProfileInfo>> listProfiles({required String dir}) =>
@@ -204,6 +205,29 @@ abstract class Library implements RustOpaqueInterface {
   /// (`items` lists it); above Movies' and Series' rows.
   Future<List<CategoryInfo>> genres({required ItemKind kind});
 
+  /// The library page's decade rows (movies): `name` the decade's first year ("1990"), newest first.
+  Future<List<CategoryInfo>> groupDecades({
+    required ItemKind kind,
+    required String category,
+    required int min,
+  });
+
+  /// The library page's genre rows: one group's genres with at least `min` titles, most titles first (Xtream
+  /// Codes series; movies have none). Each as a group: `id` the faceted group id `items` lists
+  /// (core FACET), `name` the genre, `count` its titles.
+  Future<List<CategoryInfo>> groupGenres({
+    required ItemKind kind,
+    required String category,
+    required int min,
+  });
+
+  /// The A–Z rail beside a group's titles sorted by name: each first letter ("#" for digits and signs) and the
+  /// offset its titles start at.
+  Future<List<LetterInfo>> groupLetters({
+    required ItemKind kind,
+    required String category,
+  });
+
   /// Seconds since the oldest successful import (None: never); the app refreshes when it is over 12 h.
   Future<bool> guideDue();
 
@@ -282,6 +306,21 @@ abstract class Library implements RustOpaqueInterface {
     required PlatformInt64 id,
     required String tmdbKey,
   });
+
+  /// A cloud title's poster, backdrop and plot from TMDB (cached 30 days per title).
+  Future<PmArt> pmArt({
+    required String tmdbKey,
+    required String title,
+    int? year,
+    required bool series,
+  });
+
+  /// The Premiumize cloud as a library: every file (one listall), sorted into films and series, titles in a
+  /// language the user doesn't speak last.
+  Future<PmLibrary> pmLibrary({required String token});
+
+  /// Started, unfinished cloud files, last watched first (the Premiumize page's and Home's Continue watching).
+  List<PmResume> pmResume();
 
   bool preferHls({required String key});
 
@@ -388,6 +427,13 @@ abstract class Library implements RustOpaqueInterface {
   /// The series rules with their channels, by title.
   List<SeriesRuleRow> seriesRules();
 
+  /// The service tiles' logos: per group name the streaming service's logo URL it is named after, '' for none.
+  Future<List<String>> serviceLogos({
+    required String tmdbKey,
+    required String region,
+    required List<String> groups,
+  });
+
   void setBitrate({required String key, required BigInt bps});
 
   /// Sets the item's own buffer; `preset` None clears it (back to the profile's preset).
@@ -433,6 +479,10 @@ abstract class Library implements RustOpaqueInterface {
   });
 
   Future<void> setPreferHls({required String key, required bool hls});
+
+  /// The languages the user speaks (ISO 639-1: the device's plus English): titles in others sink in the rows that
+  /// rank (gerdtv_core::lang). Kept in memory; the app sets them on every open.
+  void setPreferredLanguages({required List<String> languages});
 
   Future<void> setReminder({required ReminderInfo reminder, required bool on_});
 
@@ -1183,6 +1233,25 @@ class KindCount {
           runtimeType == other.runtimeType &&
           kind == other.kind &&
           count == other.count;
+}
+
+/// One letter of the A–Z rail ([Library::group_letters]).
+class LetterInfo {
+  final String letter;
+  final int offset;
+
+  const LetterInfo({required this.letter, required this.offset});
+
+  @override
+  int get hashCode => letter.hashCode ^ offset.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LetterInfo &&
+          runtimeType == other.runtimeType &&
+          letter == other.letter &&
+          offset == other.offset;
 }
 
 /// A live channel mapped to a guide channel by hand.

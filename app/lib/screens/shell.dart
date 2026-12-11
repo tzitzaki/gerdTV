@@ -25,7 +25,7 @@ import 'guide_screen.dart';
 import 'home_screen.dart';
 import 'list_modes.dart' show ListSort, sortSetting;
 import 'now_playing_bar.dart';
-import 'premiumize_screen.dart';
+import 'premiumize_library.dart';
 import 'section_search.dart';
 import 'recordings_screen.dart';
 import 'remote_sheet.dart';
@@ -621,7 +621,7 @@ class _ShellState extends State<Shell> {
         _showsGuide ? guide : browse(SearchSection.live, ItemKind.live),
       ShellPage.movies => browse(SearchSection.movies, ItemKind.movie),
       ShellPage.series => browse(SearchSection.series, ItemKind.series),
-      ShellPage.premiumize => PremiumizeScreen(session: s),
+      ShellPage.premiumize => PremiumizeLibraryScreen(session: s),
       ShellPage.settings => SettingsScreen(session: s, focus: _settingsFocus),
     };
     final section = _section;

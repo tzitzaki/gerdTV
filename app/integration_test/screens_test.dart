@@ -15,8 +15,10 @@ import 'package:gerdtv/main.dart';
 import 'package:gerdtv/screens/browse_screen.dart' show ItemsScreen;
 import 'package:gerdtv/screens/guide_screen.dart' show GroupColumn;
 import 'package:gerdtv/screens/guide_settings.dart';
+import 'package:gerdtv/screens/library_screen.dart' show LibraryScreen;
 import 'package:gerdtv/screens/list_modes.dart';
 import 'package:gerdtv/screens/player_screen.dart';
+import 'package:gerdtv/screens/title_rows.dart' show LibraryTile;
 import 'package:gerdtv/theme.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
@@ -670,6 +672,48 @@ void main() {
       await waitFor(tester, find.byKey(const Key('rows.movie')));
       await waitFor(tester, find.byType(ItemCard));
       await checkScreen(tester, form, 'movies-rows', size);
+      // A group's library page (library_screen.dart): the hero, Newest, Top rated, decade rows and All titles; then
+      // the whole group A–Z with its A–Z rail (on TV the D-pad walk must reach the rail too).
+      Finder scrollIn(Finder of) =>
+          find.descendant(of: of, matching: find.byType(Scrollable)).first;
+      // Drags the list until `f` is built, then shows its first match. Not scrollUntilVisible: it needs a finder of
+      // exactly one widget at the end, and a `.first` of nothing throws mid-scroll (TV builds the tiles only once
+      // scrolled to).
+      Future<void> reveal(Finder f, Finder list) async {
+        for (var i = 0; f.evaluate().isEmpty; i++) {
+          if (i == 50) fail('never scrolled to $f');
+          await tester.drag(scrollIn(list), const Offset(0, -300));
+          await tester.pump();
+        }
+        await tester.ensureVisible(f.first);
+        await settle(tester);
+      }
+
+      // TV's D-pad walk over the rows ends elsewhere (the menu): back to Movies' rows first.
+      if (form == 'tv') {
+        await section(tester, form, 'Movies');
+        await waitFor(tester, find.byKey(const Key('rows.movie')));
+      }
+      await reveal(
+        find.byType(LibraryTile),
+        find.byKey(const Key('rows.movie')),
+      );
+      await tapReady(tester, find.byType(LibraryTile));
+      await waitFor(tester, find.text('Top rated'));
+      await waitFor(tester, find.byType(ItemCard));
+      await checkScreen(tester, form, 'movie-library', size);
+      await reveal(
+        find.byKey(const Key('library.all')),
+        find.byType(LibraryScreen),
+      );
+      await tapReady(tester, find.byKey(const Key('library.all')));
+      await waitFor(tester, find.byKey(const Key('items.rail')));
+      await waitFor(tester, find.byType(ItemCard));
+      await checkScreen(tester, form, 'movie-library-all', size);
+      for (var i = 0; i < 2; i++) {
+        await tester.pageBack();
+        await settle(tester);
+      }
       await tester.enterText(find.byKey(const Key('search.movies')), 'sport');
       // TV: the rows give way to the results only in the next frame, and waitFor looks before it pumps, so the rows'
       // own tiles passed it and the walk started on them (Right from the menu then found nothing: flaky on main too).

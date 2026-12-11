@@ -10,6 +10,7 @@ pub mod epg;
 pub mod free;
 pub mod groups;
 pub mod hls;
+pub mod lang;
 pub mod library;
 pub mod logos;
 pub mod m3u;

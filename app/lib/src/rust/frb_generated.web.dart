@@ -351,6 +351,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   KindCount dco_decode_kind_count(dynamic raw);
 
   @protected
+  LetterInfo dco_decode_letter_info(dynamic raw);
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
@@ -408,6 +411,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<KindCount> dco_decode_list_kind_count(dynamic raw);
 
   @protected
+  List<LetterInfo> dco_decode_list_letter_info(dynamic raw);
+
+  @protected
   List<MappedChannel> dco_decode_list_mapped_channel(dynamic raw);
 
   @protected
@@ -430,6 +436,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PmEntry> dco_decode_list_pm_entry(dynamic raw);
+
+  @protected
+  List<PmEpisode> dco_decode_list_pm_episode(dynamic raw);
+
+  @protected
+  List<PmMovie> dco_decode_list_pm_movie(dynamic raw);
+
+  @protected
+  List<PmResume> dco_decode_list_pm_resume(dynamic raw);
+
+  @protected
+  List<PmShow> dco_decode_list_pm_show(dynamic raw);
 
   @protected
   List<PmTransfer> dco_decode_list_pm_transfer(dynamic raw);
@@ -600,13 +618,34 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PersonInfo dco_decode_person_info(dynamic raw);
 
   @protected
+  PmArt dco_decode_pm_art(dynamic raw);
+
+  @protected
   PmDeviceCode dco_decode_pm_device_code(dynamic raw);
 
   @protected
   PmEntry dco_decode_pm_entry(dynamic raw);
 
   @protected
+  PmEpisode dco_decode_pm_episode(dynamic raw);
+
+  @protected
+  PmFile dco_decode_pm_file(dynamic raw);
+
+  @protected
+  PmLibrary dco_decode_pm_library(dynamic raw);
+
+  @protected
+  PmMovie dco_decode_pm_movie(dynamic raw);
+
+  @protected
   PmPoll dco_decode_pm_poll(dynamic raw);
+
+  @protected
+  PmResume dco_decode_pm_resume(dynamic raw);
+
+  @protected
+  PmShow dco_decode_pm_show(dynamic raw);
 
   @protected
   PmTransfer dco_decode_pm_transfer(dynamic raw);
@@ -1049,6 +1088,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   KindCount sse_decode_kind_count(SseDeserializer deserializer);
 
   @protected
+  LetterInfo sse_decode_letter_info(SseDeserializer deserializer);
+
+  @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
@@ -1118,6 +1160,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<KindCount> sse_decode_list_kind_count(SseDeserializer deserializer);
 
   @protected
+  List<LetterInfo> sse_decode_list_letter_info(SseDeserializer deserializer);
+
+  @protected
   List<MappedChannel> sse_decode_list_mapped_channel(
     SseDeserializer deserializer,
   );
@@ -1144,6 +1189,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PmEntry> sse_decode_list_pm_entry(SseDeserializer deserializer);
+
+  @protected
+  List<PmEpisode> sse_decode_list_pm_episode(SseDeserializer deserializer);
+
+  @protected
+  List<PmMovie> sse_decode_list_pm_movie(SseDeserializer deserializer);
+
+  @protected
+  List<PmResume> sse_decode_list_pm_resume(SseDeserializer deserializer);
+
+  @protected
+  List<PmShow> sse_decode_list_pm_show(SseDeserializer deserializer);
 
   @protected
   List<PmTransfer> sse_decode_list_pm_transfer(SseDeserializer deserializer);
@@ -1364,13 +1421,34 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PersonInfo sse_decode_person_info(SseDeserializer deserializer);
 
   @protected
+  PmArt sse_decode_pm_art(SseDeserializer deserializer);
+
+  @protected
   PmDeviceCode sse_decode_pm_device_code(SseDeserializer deserializer);
 
   @protected
   PmEntry sse_decode_pm_entry(SseDeserializer deserializer);
 
   @protected
+  PmEpisode sse_decode_pm_episode(SseDeserializer deserializer);
+
+  @protected
+  PmFile sse_decode_pm_file(SseDeserializer deserializer);
+
+  @protected
+  PmLibrary sse_decode_pm_library(SseDeserializer deserializer);
+
+  @protected
+  PmMovie sse_decode_pm_movie(SseDeserializer deserializer);
+
+  @protected
   PmPoll sse_decode_pm_poll(SseDeserializer deserializer);
+
+  @protected
+  PmResume sse_decode_pm_resume(SseDeserializer deserializer);
+
+  @protected
+  PmShow sse_decode_pm_show(SseDeserializer deserializer);
 
   @protected
   PmTransfer sse_decode_pm_transfer(SseDeserializer deserializer);
@@ -1906,6 +1984,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_kind_count(KindCount self, SseSerializer serializer);
 
   @protected
+  void sse_encode_letter_info(LetterInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
@@ -1999,6 +2080,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_letter_info(
+    List<LetterInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_mapped_channel(
     List<MappedChannel> self,
     SseSerializer serializer,
@@ -2033,6 +2120,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_pm_entry(List<PmEntry> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_pm_episode(
+    List<PmEpisode> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_pm_movie(List<PmMovie> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_pm_resume(List<PmResume> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_pm_show(List<PmShow> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_pm_transfer(
@@ -2308,13 +2410,34 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_person_info(PersonInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_pm_art(PmArt self, SseSerializer serializer);
+
+  @protected
   void sse_encode_pm_device_code(PmDeviceCode self, SseSerializer serializer);
 
   @protected
   void sse_encode_pm_entry(PmEntry self, SseSerializer serializer);
 
   @protected
+  void sse_encode_pm_episode(PmEpisode self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pm_file(PmFile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pm_library(PmLibrary self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pm_movie(PmMovie self, SseSerializer serializer);
+
+  @protected
   void sse_encode_pm_poll(PmPoll self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pm_resume(PmResume self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pm_show(PmShow self, SseSerializer serializer);
 
   @protected
   void sse_encode_pm_transfer(PmTransfer self, SseSerializer serializer);

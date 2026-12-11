@@ -219,6 +219,9 @@ const MIGRATIONS: &[&str] = &[
     // device that records, and the reminders a rule sets travel anyway.
     "CREATE TABLE series_rules (item_key TEXT NOT NULL, title TEXT NOT NULL, record INTEGER NOT NULL,
                                 updated_at INTEGER NOT NULL, PRIMARY KEY (item_key, title, record));",
+    // 15 → 16: a series' genres from the provider's list ("Drama, Crime"; Xtream Codes series only, '' otherwise),
+    // for the library page's genre rows and chips (library.rs group_genres). The next sync fills it.
+    "ALTER TABLE items ADD COLUMN genre TEXT NOT NULL DEFAULT ''",
 ];
 const SCHEMA_VERSION: i64 = 1 + MIGRATIONS.len() as i64;
 
@@ -555,6 +558,8 @@ pub struct NewItem {
     pub added: Option<i64>,
     /// Xtream Codes movies and series: the provider's rating (0–10; a 0 counts as "no rating").
     pub rating: Option<f64>,
+    /// Xtream Codes series: the provider's genres, normalised to "Drama, Crime" ([genre_text]); '' otherwise.
+    pub genre: String,
 }
 
 /// Where the free TV groups start in the categories' order: after any provider's (no provider has a million groups).
@@ -705,16 +710,16 @@ impl Sync {
             let alt = format!("{} {}", clean_name(&it.name), clean_name(&it.alt));
             let rowid: i64 = tx.prepare_cached(
                 "INSERT INTO items (key, kind, name, category, logo, epg_id, number, url, season, episode, year, position, seen, ext,
-                   archive_days, folded, added, rating)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+                   archive_days, folded, added, rating, genre)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
                  ON CONFLICT (key) DO UPDATE SET kind = ?2, name = ?3, category = ?4, logo = ?5, epg_id = ?6,
                    number = ?7, url = ?8, season = ?9, episode = ?10, year = ?11, position = ?12, seen = ?13, ext = ?14,
-                   archive_days = ?15, folded = ?16, added = ?17, rating = ?18
+                   archive_days = ?15, folded = ?16, added = ?17, rating = ?18, genre = ?19
                  RETURNING rowid",
             )?.query_row(
                 params![it.key, kind as i64, it.name, it.category, it.logo, it.epg_id, it.number, it.url, it.season,
                         it.episode, it.year, self.position, self.generation, it.ext, it.archive_days, fold(&alt),
-                        it.added, it.rating],
+                        it.added, it.rating, it.genre],
                 |r| r.get(0),
             )?;
             let fresh = tx.last_insert_rowid() != before && tx.last_insert_rowid() == rowid;
@@ -834,6 +839,7 @@ pub fn import_m3u(
             ext: String::new(),
             added: None, // M3U has no date added and no rating
             rating: None,
+            genre: String::new(),
             // A catchup attribute without catchup-days says nothing about the reach: no catch-up then.
             archive_days: if e.catchup.is_empty() {
                 0
@@ -929,11 +935,13 @@ pub fn fts_query(input: &str) -> Option<String> {
 /// The first visible item of `kind` (in provider order: of HD and SD twins the first) whose cleaned name
 /// (tracking::clean_title) is one of `titles`, ignoring case, diacritics and punctuation, and whose year, where
 /// both name one, is `year`. Matches TMDB's recommendations to the catalogue ("More like this").
+/// `first` is an ORDER BY term picking among copies (lang::Foreign::order_sql: the copy in a language the user speaks).
 pub fn find_title(
     conn: &Connection,
     kind: Kind,
     titles: &[&str],
     year: Option<u32>,
+    first: &str,
 ) -> Result<Option<Hit>> {
     let norm = |s: &str| words(&fold(s)).join(" ");
     let want: Vec<String> = titles
@@ -944,7 +952,7 @@ pub fn find_title(
     let mut st = conn.prepare_cached(&format!(
         "SELECT {HIT_COLS} FROM items i
          WHERE i.rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?1) AND i.kind = ?2 {}
-         ORDER BY i.position LIMIT 50",
+         ORDER BY {first}i.position LIMIT 50",
         visible_and(conn, "i")?
     ))?;
     for t in titles {
@@ -1583,14 +1591,82 @@ pub fn save_progress(conn: &Connection, key: &str, position: u32, duration: u32)
     Ok(())
 }
 
-/// Marks a movie or episode as watched or not (by hand, or at 95 %).
+/// Marks a movie or episode as watched or not (by hand, or at 95 %). An Xtream Codes episode also updates its
+/// series' finished mark ([refresh_finished]).
 pub fn set_watched(conn: &Connection, key: &str, watched: bool) -> Result<()> {
+    write_watched(conn, key, watched)?;
+    refresh_finished_of(conn, key)
+}
+
+/// [refresh_finished] for the series of the Xtream Codes episode `key` (anything else: nothing to do).
+pub fn refresh_finished_of(conn: &Connection, key: &str) -> Result<()> {
+    let series: Option<String> = conn
+        .query_row(
+            "SELECT category FROM items WHERE key = ?1 AND kind = 2 AND category LIKE 'series:%'",
+            [key],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match series {
+        Some(s) => refresh_finished(conn, &s),
+        None => Ok(()),
+    }
+}
+
+fn write_watched(conn: &Connection, key: &str, watched: bool) -> Result<()> {
     conn.execute(
         "INSERT INTO watched (key, watched, updated_at) VALUES (?1, ?2, ?3)
          ON CONFLICT (key) DO UPDATE SET watched = ?2, updated_at = ?3",
         params![key, watched, unix_now()],
     )?;
     Ok(())
+}
+
+/// A series is finished when its last known episode is watched (owner request: finished series stay in the lists
+/// but show it). Stored as a watched mark on the series' own key, so it outlives the episodes (every sync drops
+/// Xtream Codes episodes until the series opens again) and travels with the other marks (userdata.rs). Called when
+/// an episode's mark changes (by hand, at 95 %, from Simkl or Trakt) and when a series' episodes arrive; a newer
+/// episode makes it unfinished again. The last episode may come in several copies (qualities): any one watched
+/// counts. Writes only on a change, and a 0 only over an existing 1, so opening a series leaves no row behind.
+/// Debugging: a series without the mark although watched to the end: is its last episode in `items`?
+pub fn refresh_finished(conn: &Connection, series: &str) -> Result<()> {
+    let last: Option<bool> = conn
+        .query_row(
+            "SELECT max(EXISTS (SELECT 1 FROM watched w WHERE w.key = i.key AND w.watched = 1)) FROM items i
+             WHERE i.kind = 2 AND i.category = ?1
+               AND (i.season, i.episode) IS (SELECT season, episode FROM items WHERE kind = 2 AND category = ?1
+                                            ORDER BY season DESC, episode DESC LIMIT 1)
+             HAVING count(*) > 0",
+            [series],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(finished) = last else {
+        return Ok(()); // no episodes known: nothing to judge
+    };
+    let marked: Option<bool> = conn
+        .query_row(
+            "SELECT watched FROM watched WHERE key = ?1",
+            [series],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if finished != marked.unwrap_or(false) {
+        write_watched(conn, series, finished)?;
+    }
+    Ok(())
+}
+
+/// The provider's genre text normalised for storage and matching: "Drama,Crime / Mystery" → "Drama, Crime, Mystery".
+/// A genre named twice counts once.
+pub fn genre_text(raw: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for g in raw.split([',', '/']).map(str::trim) {
+        if !g.is_empty() && !out.contains(&g) {
+            out.push(g);
+        }
+    }
+    out.join(", ")
 }
 
 /// Every watched item's key (the lists' check marks).
@@ -1632,6 +1708,17 @@ pub fn resume_position(conn: &Connection, key: &str) -> Result<Option<u32>> {
         r.get(0)
     })
     .optional()
+}
+
+/// Started, unfinished entries whose key starts with `prefix` ("premiumize:": cloud files, which have no `items`
+/// row), last watched first: (key, position, duration) in seconds.
+pub fn resume_with_prefix(conn: &Connection, prefix: &str) -> Result<Vec<(String, u32, u32)>> {
+    let mut st = conn.prepare_cached(
+        "SELECT key, position, duration FROM resume WHERE substr(key, 1, length(?1)) = ?1
+         ORDER BY updated_at DESC, rowid DESC",
+    )?;
+    let rows = st.query_map([prefix], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    rows.collect()
 }
 
 /// Started, unfinished items of `kinds`, last watched first, with (position, duration) in seconds; at most `limit`.
@@ -1723,12 +1810,13 @@ fn unseen_sql(kind: Kind) -> String {
 /// movies and series (the provider's order without dates), the five best rated the user hasn't watched or started,
 /// one of them per day in turn. The same all day, so the banner doesn't change at every visit. None when nothing is
 /// left (hidden groups left out).
-pub fn spotlight(conn: &Connection, day: i64) -> Result<Option<Hit>> {
+/// `first` is an ORDER BY term that sinks titles before the 40 newest are counted (lang::Foreign::order_sql).
+pub fn spotlight(conn: &Connection, day: i64, first: &str) -> Result<Option<Hit>> {
     let mut st = conn.prepare(&format!(
         "SELECT {HIT_COLS} FROM (SELECT * FROM items i WHERE i.kind IN (1, 3) {}
-            ORDER BY i.added IS NULL, i.added DESC, i.position LIMIT 40) i
+            ORDER BY {first}i.added IS NULL, i.added DESC, i.position LIMIT 40) i
          WHERE (i.kind = 1 AND {}) OR (i.kind = 3 AND {})
-         ORDER BY coalesce(i.rating, 0) DESC, i.position LIMIT 5",
+         ORDER BY {first}coalesce(i.rating, 0) DESC, i.position LIMIT 5",
         // Hidden groups leave before the 40 are counted, so a hidden new group can't empty the banner.
         visible_and(conn, "i")?,
         unseen_sql(Kind::Movie),
@@ -1814,11 +1902,17 @@ pub fn forget_watched(conn: &Connection, key: &str) -> Result<()> {
 
 /// A section's newest titles by the provider's date added, across groups (hidden ones left out), for the Android
 /// TV rows' "Recently added". Items without a date (M3U) never show.
-pub fn recently_added(conn: &Connection, kind: Kind, limit: usize) -> Result<Vec<Hit>> {
+/// `first`: an ORDER BY term that sinks titles (lang::Foreign::order_sql), "" for plain newest first.
+pub fn recently_added(
+    conn: &Connection,
+    kind: Kind,
+    limit: usize,
+    first: &str,
+) -> Result<Vec<Hit>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days, i.added, i.rating
          FROM items i WHERE i.kind = ?1 AND i.added IS NOT NULL {}
-         ORDER BY i.added DESC, i.position LIMIT ?2",
+         ORDER BY {first}i.added DESC, i.position LIMIT ?2",
         visible_and(conn, "i")?
     ))?;
     let rows = st.query_map(params![kind as i64, limit as i64], hit)?;
@@ -2144,7 +2238,7 @@ http://h.example.invalid/live/alice/s3cret/404.ts
         s.item(Kind::Movie, b);
         s.finish(&mut c).unwrap();
         // Recently added: across groups, newest first, undated ones left out.
-        let newest: Vec<_> = recently_added(&c, Kind::Movie, 2)
+        let newest: Vec<_> = recently_added(&c, Kind::Movie, 2, "")
             .unwrap()
             .into_iter()
             .map(|h| h.key)
@@ -2277,8 +2371,53 @@ http://h.example.invalid/live/alice/s3cret/404.ts
             );
         }
         assert_eq!(watched_keys(&c).unwrap(), ["movie:201"], "95 % marks it");
+        // Extended: a cloud file (no items row) keeps its place too and lists under its prefix.
+        save_progress(&c, "premiumize:f1", 600, 6000).unwrap();
+        save_progress(&c, "movie:202", 600, 6000).unwrap();
+        assert_eq!(
+            resume_with_prefix(&c, "premiumize:").unwrap(),
+            [("premiumize:f1".to_string(), 600, 6000)]
+        );
         set_watched(&c, "movie:201", false).unwrap();
         assert!(watched_keys(&c).unwrap().is_empty());
+        // Extended: a series is finished once its last known episode is watched (by hand or at 95 %); a newer episode
+        // arriving makes it unfinished again, and opening an unwatched series leaves no mark. Either copy of the last
+        // episode (another quality) counts.
+        c.execute_batch(
+            "INSERT INTO items (key, kind, name, category, season, episode, position, seen) VALUES
+                ('series:9', 3, 'Show', 's', NULL, NULL, 90, 1),
+                ('episode:91', 2, 'Show E1', 'series:9', 1, 1, 91, 1),
+                ('episode:92', 2, 'Show E2', 'series:9', 1, 2, 92, 1),
+                ('episode:192', 2, 'Show E2 4K', 'series:9', 1, 2, 192, 1);",
+        )
+        .unwrap();
+        refresh_finished(&c, "series:9").unwrap();
+        assert!(
+            watched_keys(&c).unwrap().is_empty(),
+            "nothing watched: no mark"
+        );
+        set_watched(&c, "episode:91", true).unwrap();
+        assert_eq!(
+            watched_keys(&c).unwrap(),
+            ["episode:91"],
+            "not the last one"
+        );
+        save_progress(&c, "episode:92", 2600, 2700).unwrap();
+        let mut keys = watched_keys(&c).unwrap();
+        keys.sort();
+        assert_eq!(keys, ["episode:91", "episode:92", "series:9"]);
+        c.execute_batch(
+            "INSERT INTO items (key, kind, name, category, season, episode, position, seen)
+             VALUES ('episode:101', 2, 'Show S2E1', 'series:9', 2, 1, 93, 1);",
+        )
+        .unwrap();
+        refresh_finished(&c, "series:9").unwrap();
+        assert!(
+            !watched_keys(&c).unwrap().contains(&"series:9".to_string()),
+            "a new season"
+        );
+        c.execute_batch("DELETE FROM watched; DELETE FROM items WHERE category = 'series:9' OR key = 'series:9';")
+            .unwrap();
         save_progress(&c, "episode:301", 900, 2700).unwrap();
         let row = continue_watching(&c, &[Kind::Movie, Kind::Episode], 10).unwrap();
         assert_eq!(
@@ -2354,7 +2493,7 @@ http://h.example.invalid/live/alice/s3cret/404.ts
         assert_eq!(surprise(&c, Kind::Movie).as_deref(), Some("movie:201"));
         assert_eq!(surprise(&c, Kind::Series).as_deref(), Some("series:9"));
         // Home's spotlight: the same unseen titles, one per day in turn.
-        let spot = |day| spotlight(&c, day).unwrap().map(|h| h.key);
+        let spot = |day| spotlight(&c, day, "").unwrap().map(|h| h.key);
         let days: std::collections::BTreeSet<_> = (0..4).map(spot).collect();
         assert_eq!(
             days,

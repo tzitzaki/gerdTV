@@ -39,7 +39,112 @@ pub struct PmPoll {
     pub slow_down: bool,
 }
 
-fn err(e: core::PmError) -> String {
+/// A cloud file of the library (no link: [pm_link] asks for it when it plays); `created_at` in UTC seconds.
+pub struct PmFile {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub size: u64,
+    pub created_at: i64,
+}
+
+pub struct PmMovie {
+    pub title: String,
+    pub year: Option<u32>,
+    /// In a language the user doesn't speak: after the others in mixed rows too (Recently added).
+    pub foreign: bool,
+    pub file: PmFile,
+}
+
+pub struct PmEpisode {
+    pub season: u32,
+    pub episode: u32,
+    pub file: PmFile,
+}
+
+pub struct PmShow {
+    pub title: String,
+    pub foreign: bool,
+    pub added: i64,
+    pub episodes: Vec<PmEpisode>,
+}
+
+/// The cloud as films and series, newest first (Library::pm_library).
+pub struct PmLibrary {
+    pub movies: Vec<PmMovie>,
+    pub shows: Vec<PmShow>,
+}
+
+/// A cloud title's pictures and plot from TMDB; empty strings without a match.
+pub struct PmArt {
+    pub poster: String,
+    pub backdrop: String,
+    pub plot: String,
+}
+
+/// How far a cloud file (`premiumize:<id>`) got, in seconds.
+pub struct PmResume {
+    pub key: String,
+    pub position: u32,
+    pub duration: u32,
+}
+
+impl From<core::CloudFile> for PmFile {
+    fn from(f: core::CloudFile) -> Self {
+        PmFile {
+            id: f.id,
+            name: f.name,
+            path: f.path,
+            size: f.size,
+            created_at: f.created_at,
+        }
+    }
+}
+
+impl From<core::CloudLibrary> for PmLibrary {
+    fn from(l: core::CloudLibrary) -> Self {
+        PmLibrary {
+            movies: l
+                .movies
+                .into_iter()
+                .map(|m| PmMovie {
+                    title: m.title,
+                    year: m.year,
+                    foreign: m.foreign,
+                    file: m.file.into(),
+                })
+                .collect(),
+            shows: l
+                .shows
+                .into_iter()
+                .map(|s| PmShow {
+                    title: s.title,
+                    foreign: s.foreign,
+                    added: s.added,
+                    episodes: s
+                        .episodes
+                        .into_iter()
+                        .map(|e| PmEpisode {
+                            season: e.season,
+                            episode: e.episode,
+                            file: e.file.into(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// A cloud file's direct link, asked when it plays.
+pub async fn pm_link(token: String, id: String) -> Result<String, String> {
+    core::Premiumize::new(core::BASE, &token)
+        .link(&id)
+        .await
+        .map_err(err)
+}
+
+pub(crate) fn err(e: core::PmError) -> String {
     e.to_string()
 }
 
