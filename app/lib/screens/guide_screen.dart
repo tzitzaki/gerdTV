@@ -488,6 +488,8 @@ class _GuideScreenState extends State<GuideScreen> {
     final columnWidth = narrow ? 112.0 : 200.0;
     final rowHeight = _rowHeight(context);
     final tv = TvScope.of(context);
+    // Read once per build, not per row: the channel names' quality tags (Settings → Guide).
+    final tags = widget.session.qualityTags;
     final width = (_to - _from) / 60 * px;
     final days = guideDays(DateTime.now(), ahead: Session.guideDaysAhead);
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
@@ -693,10 +695,9 @@ class _GuideScreenState extends State<GuideScreen> {
                   Logo.item(c, size: 24),
                   const SizedBox(width: _cellPadding),
                   Expanded(
-                    child: Text(
-                      c.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    child: ChannelName(
+                      c,
+                      tags: tags,
                       style: guideText(context),
                     ),
                   ),
@@ -790,6 +791,7 @@ class _GuideScreenState extends State<GuideScreen> {
                       focused: _focused ?? _firstRunning(now),
                       locale: locale,
                       now: now,
+                      tags: tags,
                     ),
                   ),
                   if (picture != null)
@@ -975,10 +977,14 @@ class GuideDetails extends StatelessWidget {
     required this.focused,
     required this.locale,
     required this.now,
+    required this.tags,
   });
   final (ProgrammeInfo?, ItemInfo)? focused;
   final String locale;
   final int now;
+
+  /// The channel's quality tags after its name (Session.qualityTags).
+  final bool tags;
 
   @override
   Widget build(BuildContext context) {
@@ -998,13 +1004,10 @@ class GuideDetails extends StatelessWidget {
             Logo.item(channel, size: 28),
             const SizedBox(width: Tokens.space),
             Flexible(
-              child: Text(
-                [
-                  if (channel.number case final n?) '$n',
-                  channel.label,
-                ].join('  '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              child: ChannelName(
+                channel,
+                tags: tags,
+                lead: channel.number == null ? '' : '${channel.number}  ',
                 style: text.titleSmall?.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),

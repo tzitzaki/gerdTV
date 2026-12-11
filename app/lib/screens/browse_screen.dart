@@ -1048,6 +1048,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
                             focused: (nn?.now, channel),
                             locale: locale,
                             now: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+                            tags: widget.session.qualityTags,
                           ),
                         ),
                         if (next != null) ...[

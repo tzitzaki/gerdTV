@@ -332,6 +332,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
               build: (_) => GuideOffset(session: session),
             ),
             SettingsEntry(
+              id: 'guideQualityTags',
+              section: l10n.settingsGuide,
+              title: l10n.guideQualityTags,
+              keywords: 'HD FHD 4K UHD HEVC',
+              build: (_) => StatefulBuilder(
+                builder: (context, setState) => SwitchListTile(
+                  key: const Key('settings.guideQualityTags'),
+                  title: Text(l10n.guideQualityTags),
+                  subtitle: Text(l10n.guideQualityTagsHint),
+                  value: session.qualityTags,
+                  onChanged: (on) {
+                    lib.setSetting(
+                      key: Session.settingQualityTags,
+                      value: on ? '1' : '0',
+                    );
+                    setState(() {});
+                  },
+                ),
+              ),
+            ),
+            SettingsEntry(
               id: 'guideRefresh',
               section: l10n.settingsGuideSources,
               title: l10n.guideRefresh,

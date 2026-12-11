@@ -246,6 +246,11 @@ class Session extends ChangeNotifier {
   /// Opening gerdTV plays the channel that played last (off by default; Shell starts it).
   static const settingStartLastChannel = 'start_last_channel';
 
+  /// The guide and the player's overlays show a channel's quality tags (HD, FHD, 4K) after its name (on by default;
+  /// Settings → Guide). A profile setting: each provider names its channels differently.
+  static const settingQualityTags = 'channel_quality_tags';
+  bool get qualityTags => library?.setting(key: settingQualityTags) != '0';
+
   /// The player ran to the end: an episode is followed by its next one, unless that is switched off.
   Future<void> _onCompleted(bool done) async {
     final it = nowPlaying.value;

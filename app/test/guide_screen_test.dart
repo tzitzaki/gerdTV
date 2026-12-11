@@ -275,6 +275,7 @@ void main() {
                   ),
                   locale: 'en',
                   now: now,
+                  tags: true,
                 ),
               ),
             ),
@@ -454,6 +455,9 @@ void main() {
       logo: '',
       archiveDays: 0,
       group: '',
+      tags: key == 'live:3'
+          ? 'FHD'
+          : '', // its quality tag shows after its name
     );
     final lib = _Library()
       ..channels = [channel('live:1'), channel('live:2'), channel('live:3')]
@@ -483,6 +487,8 @@ void main() {
     );
     // Its rows are the favourites, and their programmes are asked for.
     expect(lib.windows.last, ['live:2', 'live:3']);
+    expect(find.byKey(const Key('channel.tags.live:3')), findsOneWidget);
+    expect(find.byKey(const Key('channel.tags.live:2')), findsNothing);
     expect(
       shown.value,
       isNull,
@@ -494,11 +500,14 @@ void main() {
     await tester.tap(find.text('Group').last);
     await tester.pumpAndSettle();
     expect(value()?.name, 'Group');
+    // Settings → Guide switched the tags off: the next build shows the name alone.
+    lib.settings[Session.settingQualityTags] = '0';
     await tester.tap(find.byKey(const Key('guide.more')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('guide.tonight')));
     await tester.pumpAndSettle();
     expect(value()?.name, 'Favourites');
+    expect(find.byKey(const Key('channel.tags.live:3')), findsNothing);
     // Unstarred, a channel leaves at once; the last one takes the group with it.
     session.toggleFavourite(channel('live:2'));
     await tester.pumpAndSettle();

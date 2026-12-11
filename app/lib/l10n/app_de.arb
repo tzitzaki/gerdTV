@@ -140,6 +140,8 @@
   "guideOffsetHours": "{hours} h",
   "guidePickChannel": "Programm für {name}",
   "guideProvider": "Programm des Anbieters",
+  "guideQualityTags": "Qualität anzeigen",
+  "guideQualityTagsHint": "HD, FHD, 4K und Ähnliches hinter dem Sendernamen, im Programmführer und im Player, damit gleichnamige Sender unterscheidbar bleiben.",
   "guideRefresh": "Programm jetzt aktualisieren",
   "guideRefreshing": "Programm wird geladen…",
   "guideSourceStatus": "{matched} deiner Sender · {channels} im Programmführer, {programmes} Sendungen gespeichert · aktualisiert {time}",

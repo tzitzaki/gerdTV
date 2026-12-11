@@ -110,6 +110,7 @@ void main() {
           home: DigitsPreview(
             digits: digits,
             channel: channelByNumber(numbered, int.parse(digits)),
+            tags: true,
           ),
         ),
       );
