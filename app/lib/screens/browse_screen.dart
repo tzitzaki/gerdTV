@@ -671,6 +671,9 @@ class _ItemsScreenState extends State<ItemsScreen> {
   List<LetterInfo> _letters = const [];
   int _base = 0;
 
+  /// Counts the rail's jumps: a page asked before one is stale even when the same letter was picked again.
+  int _jumps = 0;
+
   bool get _rail =>
       widget.pinned == null &&
       !widget.embedded &&
@@ -691,6 +694,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
   void _jump(LetterInfo l) {
     setState(() {
       _base = l.offset;
+      _jumps++;
       _items.clear();
       _done = false;
       _loading = false;
@@ -735,6 +739,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
   Future<void> _reload() async {
     if (widget.pinned != null || _loading) return;
     final sort = _sort;
+    final jumps = _jumps;
     final base = _base;
     final again = await widget.session.library!.items(
       kind: widget.kind,
@@ -743,7 +748,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
       limit: _items.length < page ? page : _items.length,
       offset: base,
     );
-    if (!mounted || sort != _sort || base != _base) return;
+    if (!mounted || sort != _sort || jumps != _jumps) return;
     setState(() {
       _items
         ..clear()
@@ -770,7 +775,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
     setState(() => _loading = true);
     final lib = widget.session.library!;
     final sort = _sort;
-    final base = _base;
+    final jumps = _jumps;
     final pinned = widget.pinned;
     final next = pinned != null
         ? await pinned.load(lib, widget.kind, sort.value)
@@ -782,7 +787,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
             offset: _base + _items.length,
           );
     // The order or the rail's letter changed while this page loaded: the list started over, this page is stale.
-    if (!mounted || sort != _sort || base != _base) return;
+    if (!mounted || sort != _sort || jumps != _jumps) return;
     setState(() {
       _items.addAll(next);
       _done = pinned != null || next.length < page;
@@ -1133,7 +1138,15 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
         seriesKey: series.key,
         tmdbKey: tmdb ? session.tmdbKey : null,
       );
-      if (mounted) setState(() => _eps = eps);
+      if (!mounted) return;
+      setState(() => _eps = eps);
+      // Loading the guide settles the series' Finished mark (core refresh_finished: new episodes, imported marks):
+      // the rows behind follow when it moved.
+      final lib = session.library!;
+      if (lib.watchedKeys().contains(series.key) !=
+          session.watched.contains(series.key)) {
+        session.reloadWatched();
+      }
     } catch (e) {
       // A later load that fails keeps the list already shown.
       if (mounted && _eps == null) setState(() => _error = e);

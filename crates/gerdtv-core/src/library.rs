@@ -839,9 +839,19 @@ impl Library {
             .filter(|(_, h)| !h)
             .map(|(c, _)| c)
             .collect();
-        // Groups named after a language the user doesn't speak go last (stable: their order otherwise stays).
-        let foreign = self.foreign(&self.conn.lock())?;
-        provider.sort_by_key(|c| foreign.group(kind as i64, &c.id));
+        // Groups named after a language the user doesn't speak go last (stable: their order otherwise stays), in the
+        // provider's order only: sorted by name, or put in order by the user, the groups stay as they are.
+        let conn = self.conn.lock();
+        let ordered: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM group_prefs WHERE kind = ?1 AND position IS NOT NULL)",
+            [kind as i64],
+            |r| r.get(0),
+        )?;
+        if sort == Sort::Provider && !ordered {
+            let foreign = self.foreign(&conn)?;
+            provider.sort_by_key(|c| foreign.group(kind as i64, &c.id));
+        }
+        drop(conn);
         Ok(own
             .into_iter()
             .map(|(id, name, count)| Category { id, name, count })
@@ -3241,6 +3251,17 @@ mod tests {
             "German is foreign now"
         );
         assert_eq!(groups(), ["Netflix", "Movie: Poland", "Movie: German"]);
+        // Sorted by name, or put in order by the user, the groups stay as they are.
+        let named: Vec<String> = lib
+            .categories(Kind::Movie, Sort::NameAsc)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+        assert_eq!(named, ["Movie: German", "Movie: Poland", "Netflix"]);
+        let mine = ["Movie: German", "Netflix", "Movie: Poland"].map(String::from);
+        lib.set_group_order(Kind::Movie, &mine).unwrap();
+        assert_eq!(groups(), mine, "the user's own order wins");
     }
 
     #[test]

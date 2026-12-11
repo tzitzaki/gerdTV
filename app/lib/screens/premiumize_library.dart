@@ -170,6 +170,12 @@ class CloudCard extends StatelessWidget {
     future: cloudArt(session, entry),
     builder: (context, art) {
       final item = entry.item(art.data?.poster ?? '');
+      // The hero shows this tile without its poster while TMDB was still answering: it gets the poster now.
+      if (spot.value?.key == item.key && spot.value?.logo != item.logo) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (spot.value?.key == item.key) spot.value = item;
+        });
+      }
       return spotCard(
         context,
         session,
@@ -213,9 +219,23 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
   final _spot = ValueNotifier<ItemInfo?>(null);
 
   @override
+  void initState() {
+    super.initState();
+    // A file played here, from Folders or the mini player moves Continue watching and the watched marks.
+    session.watchedChanged.addListener(_reread);
+    session.nowPlaying.addListener(_reread);
+  }
+
+  @override
   void dispose() {
+    session.watchedChanged.removeListener(_reread);
+    session.nowPlaying.removeListener(_reread);
     _spot.dispose();
     super.dispose();
+  }
+
+  void _reread() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _refresh() async {
@@ -234,14 +254,16 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
             key: const Key('premiumize.folders'),
             icon: const Icon(Icons.folder_outlined),
             label: Text(l10n.premiumizeFolders),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => PremiumizeScreen(
-                  session: session,
-                  title: l10n.premiumizeFolders,
-                ),
-              ),
-            ),
+            onPressed: () => Navigator.of(context)
+                .push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => PremiumizeScreen(
+                      session: session,
+                      title: l10n.premiumizeFolders,
+                    ),
+                  ),
+                )
+                .then((_) => _reread()),
           ),
         ],
       ),
@@ -302,13 +324,8 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
       spot: _spot,
       entry: e,
       progress: progress,
-      onPlayed: () => setState(() {}),
+      onPlayed: _reread,
     );
-    // A page closing may have moved the progress: the rows read it again.
-    void reread(void _) {
-      if (mounted) setState(() {});
-    }
-
     // A row of at most _rowMax tiles; more open the whole list as a grid.
     List<Widget> row(String label, List<CloudEntry> list, String id) => [
       if (list.isNotEmpty) ...[
@@ -329,7 +346,7 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
                         ),
                       ),
                     )
-                    .then(reread),
+                    .then((_) => _reread()),
                 child: Text(l10n.searchShowAll(list.length)),
               ),
             ),
@@ -423,6 +440,25 @@ class CloudShowScreen extends StatefulWidget {
 }
 
 class _CloudShowScreenState extends State<CloudShowScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // An episode reaching 95 % (watched) or the player stopping moves the marks and progress here.
+    widget.session.watchedChanged.addListener(_reread);
+    widget.session.nowPlaying.addListener(_reread);
+  }
+
+  @override
+  void dispose() {
+    widget.session.watchedChanged.removeListener(_reread);
+    widget.session.nowPlaying.removeListener(_reread);
+    super.dispose();
+  }
+
+  void _reread() {
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);

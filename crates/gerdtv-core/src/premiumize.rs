@@ -463,10 +463,14 @@ fn season_marker(b: &str) -> bool {
     b.len() > 1 && b.len() <= 3 && b.starts_with('s') && b[1..].chars().all(|c| c.is_ascii_digit())
 }
 
-/// A folder named after a season only ("Season 1", "Staffel 2", "S01"): not the show's name.
+/// A folder named after a season only ("Season 1", "Staffel 2", "S01"): not the show's name ("Season of the Witch"
+/// is one).
 fn season_folder(title: &str) -> bool {
     let t = title.to_ascii_lowercase();
-    t.starts_with("season") || t.starts_with("staffel") || season_marker(&t)
+    let number = |rest: &str| rest.trim().chars().all(|c| c.is_ascii_digit());
+    t.strip_prefix("season").is_some_and(number)
+        || t.strip_prefix("staffel").is_some_and(number)
+        || season_marker(&t)
 }
 
 /// The cloud's playable files sorted into films and series ([release] names), newest first; samples left out, and
@@ -702,6 +706,7 @@ mod tests {
             f("6", "Old.Film.1950.mkv", 7, 1),
             f("8", "Other/S01/S01E01.mkv", 5, 2),
             f("9", "Heat.1995/1080p.mkv", 5, 3),
+            f("10", "Season.of.the.Witch.2011/1080p.mkv", 5, 4),
             f("7", "readme.nfo", 1, 50),
         ]);
         let movies: Vec<_> = lib
@@ -711,10 +716,15 @@ mod tests {
             .collect();
         assert_eq!(
             movies,
-            [("Arrival", "4"), ("Heat", "9"), ("Old Film", "6")],
+            [
+                ("Arrival", "4"),
+                ("Season of the Witch", "10"),
+                ("Heat", "9"),
+                ("Old Film", "6")
+            ],
             "newest first, no sample, no .nfo"
         );
-        assert_eq!(lib.movies[1].year, Some(1995), "the folder's year");
+        assert_eq!(lib.movies[2].year, Some(1995), "the folder's year");
         let shows: Vec<_> = lib.shows.iter().map(|s| s.title.as_str()).collect();
         assert_eq!(
             shows,

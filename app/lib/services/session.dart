@@ -184,7 +184,7 @@ class Session extends ChangeNotifier {
     if (lib == null) return;
     final on = !watched.contains(item.key);
     lib.setWatched(key: item.key, watched: on);
-    _reloadWatched();
+    reloadWatched();
     unawaited(tracking.history(lib, item.key, on));
   }
 
@@ -203,13 +203,15 @@ class Session extends ChangeNotifier {
       any |= n != null;
     }
     if (any && identical(lib, library)) {
-      _reloadWatched();
+      reloadWatched();
       favouritesChanged.value++; // continue watching reloads with it
     }
     return n;
   }
 
-  void _reloadWatched() {
+  /// The check marks and Finished marks read again (after the core changed them: a toggle, an import, a series page
+  /// that found its last episode watched or a new one).
+  void reloadWatched() {
     _watchedOf = null;
     watchedChanged.value++;
   }
@@ -1940,7 +1942,7 @@ class Session extends ChangeNotifier {
     lib.saveProgress(key: it.key, position: pos, duration: duration);
     // The core marks it from 95 %; the check marks follow.
     if (!watched.contains(it.key) && lib.watchedKeys().contains(it.key)) {
-      _reloadWatched();
+      reloadWatched();
     }
   }
 
