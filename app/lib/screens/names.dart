@@ -100,7 +100,8 @@ class ChannelName extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: style.copyWith(
-                fontSize: (style.fontSize ?? 14) * 0.8,
+                // Smaller, but never below Material's smallest style (11, the screen check's readable size).
+                fontSize: ((style.fontSize ?? 14) * 0.8).clamp(11.0, 99.0),
                 color: style.color?.withValues(alpha: 0.7),
               ),
             ),
