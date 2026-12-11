@@ -1408,6 +1408,25 @@ class Session extends ChangeNotifier {
   /// The open profile's Premiumize key or token (premiumize_screen.dart), null when not linked.
   String? premiumizeToken;
 
+  /// The cloud as films and series (core pm_library: one listall), kept per token so the Premiumize page and Home's
+  /// Continue watching share one answer; [fresh] (a pull) asks again. A failed answer is asked again next time.
+  Future<PmLibrary> cloudLibrary({bool fresh = false}) {
+    final token = premiumizeToken ?? '';
+    if (fresh || _cloud == null || _cloudToken != token) {
+      _cloudToken = token;
+      // Future(): a library that can't answer (a test's fake) fails this future, not the caller's build.
+      _cloud = Future(() => library!.pmLibrary(token: token))
+        ..catchError((_) {
+          _cloud = null;
+          return const PmLibrary(movies: [], shows: []);
+        });
+    }
+    return _cloud!;
+  }
+
+  Future<PmLibrary>? _cloud;
+  String? _cloudToken;
+
   /// The open profile's own Premiumize client id for the code login (premiumize.me/registerclient; none ships with
   /// gerdTV), null when none is set.
   String? premiumizeApp;
@@ -1432,7 +1451,8 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Plays a file by its own URL (a Premiumize cloud file): like a recording, seekable, no progress kept.
+  /// Plays a file by its own URL (a recording, a Mediathek film, a Premiumize cloud file): seekable; a cloud file
+  /// keeps where it got to under its `premiumize:` key and resumes there (the others keep nothing).
   Future<void> playUrl(ItemInfo item, String url) async {
     final lib = library;
     if (lib == null || nowPlaying.value?.key == item.key) return;
@@ -1453,6 +1473,12 @@ class Session extends ChangeNotifier {
       adaptive: false,
       preferHls: false,
       extraOptions: [..._trackOptions(lib), ...await _deinterlaceOptions(lib)],
+      start: switch (item.key.startsWith('premiumize:')
+          ? lib.resumePosition(key: item.key)
+          : null) {
+        final secs? => Duration(seconds: secs),
+        null => null,
+      },
     );
   }
 
@@ -1896,8 +1922,7 @@ class Session extends ChangeNotifier {
     if (it == null ||
         lib == null ||
         !(it.kind == ItemKind.movie || it.kind == ItemKind.episode) ||
-        it.key.startsWith('catchup:') ||
-        it.key.startsWith('premiumize:')) {
+        it.key.startsWith('catchup:')) {
       return;
     }
     final duration = player.state.duration.inSeconds;
