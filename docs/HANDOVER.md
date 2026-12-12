@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261211.108: channel quality tags (HD, FHD, 4K) back in the guide and the player, with a Settings → Guide switch; 107 brought the media centre.
+- Version 1.261212.109: a Sport page (which of your channels shows the match, from the guide plus free fixture lists) and gerdtv://play links.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README); CI builds GerdMpv when its script changes and plays a new libgerdmpv.so on an emulator first.
 
@@ -9,14 +9,13 @@
 - Session 7's questions are answered; standing decisions (including no secret in the repo or the app) are in docs/DECISIONS.md.
 - Open: Licences: full licence texts per Rust crate, one page grouped by kind, native flags from the build outputs: which of these do you want?
 - Open: "lazy VOD details" (details already load on opening): meant what, or drop? The remote's reach is now a CI check on every TV screen.
-- Open: start mpv with load-scripts=no in the vendored media_kit (fixes the Linux CI hang for the standard engine)?
 - Open: reorder channels inside the provider's groups too, or only inside your own groups as now?
 - Open: Samsung TV Plus plays only through a third-party redirector (jmp2.uk), no official source: add it that way or leave it out?
 
 ## Owner one-off jobs
 - Own client ids into Settings: a Simkl app (simkl.com/settings/developer, TV type), a Trakt app (trakt.tv API Apps, redirect urn:ietf:wg:oauth:2.0:oob).
 - Enter your TMDB key and, if you want subtitles online, an OpenSubtitles key (opensubtitles.com → API consumers) in Settings → Services.
-- Move the signing files from the private config folder into the password manager, then delete them there.
+- For European football on the Sport page, enter a free football-data.org token in Settings → Services (Bundesliga and DEL need none).
 - Update the host to this release (by hand or nightly): one account, sync away from home and the 6-digit code need it; then pair each device once.
 - Install this release on the Shield, Mac and iPhone; Shield: 30 min of live TV; frozen: send About → Diagnostics log; then DEVICE_CHECKS.md.
 
@@ -28,6 +27,7 @@
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
 - [DEVICE] Shield: a group's library page, Libraries tiles' focus, the A–Z rail by D-pad, Finished marks, Premiumize's library, guide quality tags.
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
+- [DEVICE] Sport page and play links on Shield, phone and Mac: steps in PR #109; DEVICE_CHECKS.md is full, so tell me which seen lines can go.
 
 ## Things to watch
 - On a Flutter bump: once it contains flutter PR 192522 (resize crash), remove FLTEnableImpeller from macos/Runner/Info.plist and its repo rule.
@@ -45,11 +45,11 @@
 - Guide names are judged by country code; a provider without codes in its names falls back to the sources' order.
 - Apple's player: a channel starts after three local HLS segments (~6 s, slower zapping); German public channels' segments start on recovery points (open GOP).
 - Background PiP switches mpv to software rendering and decoding: a short freeze on leaving and returning; 4K HEVC may stutter there.
-- One media_kit Player per process: a second one misbehaved, and one per screen-check size hung CI's Linux job (#26).
 - Android renders with Skia (Impeller off, the Shield garbled under it), TV video via a forced SurfaceTexture: recheck both on Flutter updates.
 - Apple's player's native view (GerdtvAvPlayerPlugin.swift) is only built by CI; a freeze on device: send the console lines starting with GerdtvAvPlayer.
 - flutter_secure_storage_linux crashes the app when deleting a key that was never written: delete only what exists (Session.removeProfile).
 - Mediathek uses MediathekViewWeb's unofficial API for personal use (like MediathekView); ARD's and ZDF's terms don't cover third-party apps.
+- Sport: fixtures exist for football only (OpenLigaDB, football-data.org); other sports and unnamed matches come from the guide's titles alone.
 
 ## Ideas not chosen
 - Search across accounts, downloads (session 7's comparison), viewers and kids mode (dropped); a 32-bit Android build for older TV boxes.
