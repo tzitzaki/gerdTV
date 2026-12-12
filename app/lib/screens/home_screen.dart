@@ -32,6 +32,7 @@ import 'mediathek_screen.dart' show MediathekScreen;
 import 'multiview_screen.dart' show MultiviewScreen;
 import 'search_all_screen.dart';
 import 'settings_screen.dart' show YourWeek;
+import 'sport_screen.dart' show SportScreen;
 import 'details_screen.dart'
     show DetailsBackdrop, WatchlistButton, detailsFacts;
 import 'programme_sheet.dart' show showProgrammeSheet;
@@ -364,6 +365,18 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ),
                       ),
+                    ),
+                  ),
+                )),
+                // Sport now and in the next days on the profile's channels, with the free fixture lists.
+                _JumpTile((
+                  icon: Icons.sports_soccer,
+                  label: l10n.sport,
+                  key: const Key('home.sport.page'),
+                  section: Section.home,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SportScreen(session: session),
                     ),
                   ),
                 )),

@@ -84,6 +84,18 @@ Future<List<ItemInfo>> liveChannels(
         offset: 0,
       );
 
+/// A day's name as the guide's day picker and the Sport page show it: Yesterday, Today, Tomorrow, else "Sa 12.12."
+/// ([day] is local midnight).
+String dayLabel(AppLocalizations l10n, String locale, DateTime day) {
+  final n = DateTime.now();
+  return switch (day.difference(DateTime(n.year, n.month, n.day)).inDays) {
+    -1 => l10n.dayYesterday,
+    0 => l10n.dayToday,
+    1 => l10n.dayTomorrow,
+    _ => DateFormat('E d.M.', locale).format(day),
+  };
+}
+
 /// The groups as a narrow list left of the channels (TiviMate): the guide overlay and the player's channel list.
 /// [selected] is highlighted; [onFocus] (when given) is told each row that gets the focus, [focusNode] gives a row
 /// its node (where Left from the channels comes back).
@@ -469,16 +481,6 @@ class _GuideScreenState extends State<GuideScreen> {
     });
   }
 
-  String _dayLabel(AppLocalizations l10n, String locale, DateTime d) {
-    final diff = d.difference(_today()).inDays;
-    return switch (diff) {
-      -1 => l10n.dayYesterday,
-      0 => l10n.dayToday,
-      1 => l10n.dayTomorrow,
-      _ => DateFormat('E d.M.', locale).format(d),
-    };
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -544,7 +546,7 @@ class _GuideScreenState extends State<GuideScreen> {
                 DropdownMenuItem(
                   value: d,
                   child: Text(
-                    _dayLabel(l10n, locale, d),
+                    dayLabel(l10n, locale, d),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),

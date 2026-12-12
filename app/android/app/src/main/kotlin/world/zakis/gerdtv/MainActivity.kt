@@ -42,6 +42,9 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
+    /** A gerdtv:// link that came while Dart was starting, and whether Dart has asked for the start link (takeLink). */
+    private var pendingLink: String? = null
+    private var dartAsked = false
     private var playing = false
     private var multicast: android.net.wifi.WifiManager.MulticastLock? = null
     private var playingTitle = ""
@@ -184,9 +187,11 @@ class MainActivity : FlutterActivity() {
                         )
                         result.success(true)
                     }
-                    // The pairing link gerdTV was started with (once; null without one).
-                    "takePairLink" -> {
-                        result.success(pairLink(intent))
+                    // The gerdtv:// link gerdTV was started with (once; null without one).
+                    "takeLink" -> {
+                        dartAsked = true
+                        result.success(pendingLink ?: link(intent))
+                        pendingLink = null
                         intent.data = null
                     }
                     "takeOpenItem" -> {
@@ -424,12 +429,14 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         openItem(intent)?.let { channel?.invokeMethod("openItem", it) }
-        pairLink(intent)?.let { channel?.invokeMethod("pairLink", it) }
+        // Before Dart asked for the start link, its handler may not be there yet: kept for takeLink (the newest wins),
+        // as on iOS, macOS and Linux.
+        link(intent)?.let { if (dartAsked) channel?.invokeMethod("link", it) else pendingLink = it }
     }
 
-    /** A gerdtv://pair link (the camera scanned another device's pairing QR), or null. */
-    private fun pairLink(intent: Intent): String? =
-        intent.data?.takeIf { it.scheme == "gerdtv" && it.host == "pair" }?.toString()
+    /** A gerdtv://pair link (the camera scanned another device's pairing QR) or gerdtv://play link, or null. */
+    private fun link(intent: Intent): String? =
+        intent.data?.takeIf { it.scheme == "gerdtv" && (it.host == "pair" || it.host == "play") }?.toString()
 
     private fun isTv() = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
 

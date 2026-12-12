@@ -45,6 +45,19 @@
 	<string>$(FLUTTER_BUILD_NAME)</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<!-- gerdtv:// links open gerdTV (AppDelegate.swift): a channel to play from a browser or another app
+	     (gerdtv://play?…). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>gerdtv</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>gerdtv</string>
+			</array>
+		</dict>
+	</array>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSHumanReadableCopyright</key>

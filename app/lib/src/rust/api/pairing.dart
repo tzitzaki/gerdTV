@@ -33,6 +33,14 @@ String pairLinkText({
 PairLink? pairParseLink({required String link}) =>
     RustLib.instance.api.crateApiPairingPairParseLink(link: link);
 
+/// A `gerdtv://play?…` link (a browser or another app opened gerdTV with it), or None.
+PlayLink? playParseLink({required String link}) =>
+    RustLib.instance.api.crateApiPairingPlayParseLink(link: link);
+
+/// The gerdtv://play link to a channel (Copy link in its menu).
+String playLinkText({required String key}) =>
+    RustLib.instance.api.crateApiPairingPlayLinkText(key: key);
+
 QrInfo pairQr({required String text}) =>
     RustLib.instance.api.crateApiPairingPairQr(text: text);
 
@@ -472,6 +480,25 @@ class PeerInfo {
           key == other.key &&
           addr == other.addr &&
           web == other.web;
+}
+
+/// A `gerdtv://play` link: the channel's key (`id`) or a name to search (`channel`); exactly one is set.
+class PlayLink {
+  final String? id;
+  final String? channel;
+
+  const PlayLink({this.id, this.channel});
+
+  @override
+  int get hashCode => id.hashCode ^ channel.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlayLink &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          channel == other.channel;
 }
 
 class ProfileSecretsInfo {

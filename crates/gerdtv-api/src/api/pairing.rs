@@ -246,6 +246,33 @@ pub fn pair_parse_link(link: String) -> Option<PairLink> {
     })
 }
 
+/// A `gerdtv://play` link: the channel's key (`id`) or a name to search (`channel`); exactly one is set.
+pub struct PlayLink {
+    pub id: Option<String>,
+    pub channel: Option<String>,
+}
+
+/// A `gerdtv://play?…` link (a browser or another app opened gerdTV with it), or None.
+#[flutter_rust_bridge::frb(sync)]
+pub fn play_parse_link(link: String) -> Option<PlayLink> {
+    core::parse_play_link(&link).map(|l| match l {
+        core::PlayLink::Id(id) => PlayLink {
+            id: Some(id),
+            channel: None,
+        },
+        core::PlayLink::Channel(name) => PlayLink {
+            id: None,
+            channel: Some(name),
+        },
+    })
+}
+
+/// The gerdtv://play link to a channel (Copy link in its menu).
+#[flutter_rust_bridge::frb(sync)]
+pub fn play_link_text(key: String) -> String {
+    core::play_link_text(&key)
+}
+
 #[flutter_rust_bridge::frb(sync)]
 pub fn pair_qr(text: String) -> QrInfo {
     let (width, modules) = core::qr_modules(&text);

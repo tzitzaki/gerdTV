@@ -46,10 +46,10 @@ import media_kit_video
 
 /// The "gerdtv/platform" channel on iOS: setPlaying (audio session), nowPlaying(…), clearNowPlaying (→ mediaCommand), preparePip(on), setFloating(on), pipState(playing, position,
 /// duration, live), startPip → Bool, stopPip, setLogo(name), openUrl(url) → Bool, brightness → Double,
-/// setBrightness(value), resetBrightness, takePairLink → String?, setQuickActions(profile, items), takeOpenItem →
+/// setBrightness(value), resetBrightness, takeLink → String?, setQuickActions(profile, items), takeOpenItem →
 /// {profile, key}?; → openItem({profile, key}: a quick action on the app icon), pipCommand(action "play"/"pause"/"skip", secs),
 /// pip(Bool: the window shows), pipRestore (its restore button, or back in the app while it floats), pipClosed (the
-/// user closed it: playback ends), pairLink(String).
+/// user closed it: playback ends), link(String).
 final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
   AVPictureInPictureSampleBufferPlaybackDelegate
 {
@@ -72,11 +72,11 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
   /// The screen's brightness before the player's swipe changed it (nil: unchanged).
   private var ownBrightness: CGFloat?
 
-  /// The one instance (SceneDelegate reaches it for pairing links).
+  /// The one instance (SceneDelegate reaches it for gerdtv:// links).
   private static weak var shared: GerdtvPlatform?
-  /// A pairing link that came before Dart asked (cold start).
+  /// A gerdtv:// link that came before Dart asked (cold start).
   private static var pendingLink: String?
-  /// Dart asked once (takePairLink), so its handler is set: later links go to it at once. Until then a link is kept,
+  /// Dart asked once (takeLink), so its handler is set: later links go to it at once. Until then a link is kept,
   /// even if the channel already exists (at a cold start it does, long before Dart listens).
   private static var dartAsked = false
 
@@ -96,11 +96,11 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
     }
   }
 
-  /// A gerdtv://pair link from SceneDelegate: to Dart now if it listens, else kept for takePairLink.
-  static func pairLink(_ url: URL) {
-    guard url.scheme == "gerdtv", url.host == "pair" else { return }
+  /// A gerdtv://pair or gerdtv://play link from SceneDelegate: to Dart now if it listens, else kept for takeLink.
+  static func link(_ url: URL) {
+    guard url.scheme == "gerdtv", url.host == "pair" || url.host == "play" else { return }
     if dartAsked, let p = shared {
-      p.channel.invokeMethod("pairLink", arguments: url.absoluteString)
+      p.channel.invokeMethod("link", arguments: url.absoluteString)
     } else {
       pendingLink = url.absoluteString
     }
@@ -135,7 +135,7 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
       guard let self else { return }
       let args = call.arguments as? [String: Any] ?? [:]
       switch call.method {
-      case "takePairLink":
+      case "takeLink":
         GerdtvPlatform.dartAsked = true
         result(GerdtvPlatform.pendingLink)
         GerdtvPlatform.pendingLink = nil

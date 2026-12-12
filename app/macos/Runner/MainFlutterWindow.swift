@@ -10,7 +10,8 @@ import Vision
 // app/lib/platform/menu_bar.dart); its menu calls back "menuBar" with "toggle", "stop" or "play:<key>" (a channel it
 // lists). nowPlaying(…) and clearNowPlaying drive the media keys and
 // Control Center (NowPlaying below), which call back "mediaCommand" with "play" or "pause". scanQr(title) opens the
-// webcam and answers with the first QR code's text, or nil (QrScanner below; Devices & sync on the Mac).
+// webcam and answers with the first QR code's text, or nil (QrScanner below; Devices & sync on the Mac). takeLink
+// answers with the gerdtv:// link gerdTV was opened with (AppDelegate.swift's Links), later ones come as "link".
 class MainFlutterWindow: NSWindow {
   private var channel: FlutterMethodChannel?
 
@@ -37,6 +38,7 @@ class MainFlutterWindow: NSWindow {
       name: "gerdtv/platform", binaryMessenger: flutterViewController.engine.binaryMessenger)
     MenuBar.shared.channel = channel
     NowPlaying.shared.channel = channel
+    Links.shared.channel = channel
     channel?.setMethodCallHandler { call, result in
       if call.method == "setMenuBar", let args = call.arguments as? [String: Any] {
         MenuBar.shared.configure(
@@ -54,6 +56,8 @@ class MainFlutterWindow: NSWindow {
       } else if call.method == "clearNowPlaying" {
         NowPlaying.shared.clear()
         result(nil)
+      } else if call.method == "takeLink" {
+        result(Links.shared.take())
       } else if call.method == "scanQr" {
         let title = (call.arguments as? [String: Any])?["title"] as? String ?? ""
         QrScanner.scan(title: title) { text in result(text) }

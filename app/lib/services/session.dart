@@ -32,6 +32,7 @@ import '../screens/list_modes.dart' show ListSort;
 import '../player/watchdog_adapter.dart';
 import '../src/rust/api/hls.dart';
 import '../src/rust/api/library.dart';
+import '../src/rust/api/pairing.dart' show PlayLink, playParseLink;
 import '../src/rust/api/subtitles.dart';
 import '../src/rust/api/playback.dart';
 import '../src/rust/api/premiumize.dart';
@@ -641,6 +642,47 @@ class Session extends ChangeNotifier {
   /// Plays an item by its key in the player (main.dart's openKey: reminders, the Mac's menu bar channels).
   Future<void> Function(String key)? openKey;
 
+  /// A gerdtv://play link from a browser or another app (devices.dart hands over every gerdtv:// link that isn't a
+  /// pairing one): plays its channel by key, or the best live search hit for its name, in the open profile. True
+  /// when [raw] is such a link, matched or not; a name nothing matches only leaves a line in the diagnostics log.
+  bool openPlayLink(String raw) {
+    final link = playParseLink(link: raw);
+    if (link == null) return false;
+    startedByLink = true;
+    if (_playLink == null) addListener(_playWaitingLink);
+    _playLink = link;
+    _playWaitingLink();
+    return true;
+  }
+
+  /// A play link that came before a profile was open (a cold start, the profile chooser): played once one is (the
+  /// newest link wins). Debugging a link that never plays: no profile got opened, or nothing matched (Diagnostics).
+  PlayLink? _playLink;
+
+  /// A play link came (Shell's Start with the last channel then leaves the player to it: no second player on top).
+  bool startedByLink = false;
+
+  void _playWaitingLink() {
+    final link = _playLink;
+    final lib = library;
+    if (link == null || lib == null) return;
+    _playLink = null;
+    removeListener(_playWaitingLink);
+    unawaited(() async {
+      final key =
+          link.id ??
+          (await lib.search(
+            seq: BigInt.zero,
+            query: link.channel!,
+            kinds: const [ItemKind.live],
+            limit: 1,
+            offset: 0,
+          )).hits.firstOrNull?.key;
+      if (key == null) return Diagnostics.log('play link: no channel matched');
+      await openKey?.call(key);
+    }());
+  }
+
   Timer? _menuBarTimer;
 
   /// macOS: the menu bar mode with the menu's channels (favourites, then recently watched, with what's on). Sent again
@@ -975,6 +1017,7 @@ class Session extends ChangeNotifier {
         secrets.readService(_appSecrets, 'tmdb'),
         secrets.readService(_appSecrets, 'opensubtitles'),
         secrets.readService(_appSecrets, 'opensubtitles-login'),
+        secrets.readService(_appSecrets, 'football-data'),
         tracking.load(p.id).then((_) => null),
       ]);
       premiumizeToken = keys[0];
@@ -982,6 +1025,7 @@ class Session extends ChangeNotifier {
       tmdbKey = keys[2];
       subtitlesKey = keys[3];
       _subtitlesLogin = keys[4];
+      footballDataToken = keys[5];
       Diagnostics.log(
         'start: database $dbMs ms, keys ${clock.elapsedMilliseconds - dbMs} ms',
       );
@@ -1209,6 +1253,21 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The user's own football-data.org token (app-wide, free plan): the Sport page then also lists the big European
+  /// leagues' fixtures; null: OpenLigaDB's German leagues only (core: fixtures.rs).
+  String? footballDataToken;
+
+  Future<void> setFootballDataToken(String? token) async {
+    final t = token?.trim();
+    final value = t == null || t.isEmpty ? null : t;
+    // Nothing saved and nothing to save: no delete (libsecret crashes deleting a key never written, see removeProfile).
+    if (value == null && footballDataToken == null) return;
+    await secrets.writeService(_appSecrets, 'football-data', value);
+    footballDataToken = value;
+    devices.keysChanged();
+    notifyListeners();
+  }
+
   /// OpenSubtitles (app-wide, the user's own): the API key, and optionally a login for the account's download quota
   /// (without one, a free key allows 5 a day). The login's token is kept for this run only: logging in is
   /// rate-limited (core: opensubtitles.rs).
@@ -1281,6 +1340,10 @@ class Session extends ChangeNotifier {
       _subtitlesLogin = await secrets.readService(
         _appSecrets,
         'opensubtitles-login',
+      );
+      footballDataToken = await secrets.readService(
+        _appSecrets,
+        'football-data',
       );
       _subtitlesSession = null; // a synced login logs in again at its first use
     }

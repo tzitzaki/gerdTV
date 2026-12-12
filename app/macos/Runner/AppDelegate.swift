@@ -21,4 +21,36 @@ class AppDelegate: FlutterAppDelegate {
   override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
     return true
   }
+
+  // A gerdtv:// link from a browser or another app (CFBundleURLTypes in Info.plist): the window comes to the front
+  // (also out of the menu bar mode's hiding) and Dart gets the link.
+  override func application(_ application: NSApplication, open urls: [URL]) {
+    MenuBar.shared.open()
+    urls.forEach { Links.shared.open($0) }
+  }
+}
+
+/// gerdtv:// links to Dart over "gerdtv/platform" ("link"); one that comes before Dart asked (a cold start: macOS
+/// opens the link before the Flutter view exists) is kept for its takeLink. Dart sorts them (devices.dart).
+final class Links {
+  static let shared = Links()
+  var channel: FlutterMethodChannel?
+  private var pending: String?
+  private var dartAsked = false
+
+  func open(_ url: URL) {
+    guard url.scheme == "gerdtv" else { return }
+    if dartAsked, let channel {
+      channel.invokeMethod("link", arguments: url.absoluteString)
+    } else {
+      pending = url.absoluteString
+    }
+  }
+
+  /// The link that started gerdTV, once; later ones go to Dart at once.
+  func take() -> String? {
+    dartAsked = true
+    defer { pending = nil }
+    return pending
+  }
 }

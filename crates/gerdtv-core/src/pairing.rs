@@ -382,6 +382,78 @@ pub fn parse_pair_link(link: &str) -> Option<PairLink> {
     })
 }
 
+/// A `gerdtv://play` link: a channel by its key (`?id=live:123`, what Copy link in a channel's menu makes) or by its
+/// name (`?channel=Sport%20Kanal%201`, for a bookmark or a page one writes by hand; the best live search hit plays).
+/// It arrives the same way as a pairing link (the system hands gerdTV any gerdtv:// link).
+#[derive(Debug, Clone, PartialEq)]
+pub enum PlayLink {
+    Id(String),
+    Channel(String),
+}
+
+/// The link Copy link puts on the clipboard for a channel's key.
+pub fn play_link_text(key: &str) -> String {
+    format!("gerdtv://play?id={}", percent_encode(key))
+}
+
+/// `gerdtv://play?id=…` or `gerdtv://play?channel=…` (percent-escapes and `+` as a space decoded); None otherwise or
+/// when the value is empty.
+pub fn parse_play_link(link: &str) -> Option<PlayLink> {
+    let query = link
+        .strip_prefix("gerdtv://play?")
+        .or_else(|| link.strip_prefix("gerdtv://play/?"))?;
+    for kv in query.split('&') {
+        // A bare or empty segment ("?&id=…", "?foo&channel=…") is skipped, as in parse_pair_link.
+        let Some((k, v)) = kv.split_once('=') else {
+            continue;
+        };
+        let v = percent_decode(&v.replace('+', " "));
+        let v = v.trim();
+        if v.is_empty() {
+            continue;
+        }
+        match k {
+            "id" => return Some(PlayLink::Id(v.to_string())),
+            "channel" => return Some(PlayLink::Channel(v.to_string())),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Escapes everything but unreserved URL characters and `:` (keys look like `live:123`).
+fn percent_encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b':' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// `%XX` escapes back to bytes, read as UTF-8 (a broken escape stays as it is).
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2]))
+        {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 // ---- sealed frames ----
 
 /// How frames travel: a TCP stream on the LAN (length-prefixed), or the host's relay (one message per frame).
@@ -1666,6 +1738,33 @@ mod tests {
         let link = qr_text("192.0.2.7:4100", &code, Some(&relay));
         assert_eq!(parse_pair_link(&link).unwrap().relay, Some(relay));
         assert_eq!(parse_pair_link("https://example.invalid/?a=1&c=2"), None);
+        // Play links: a key round-trips, a name is decoded (escapes, `+`), anything else isn't one.
+        for key in ["live:123", "live:a b&c=ü"] {
+            assert_eq!(
+                parse_play_link(&play_link_text(key)),
+                Some(PlayLink::Id(key.into()))
+            );
+        }
+        for (link, want) in [
+            (
+                "gerdtv://play?channel=Sport%20Kanal%201",
+                Some(PlayLink::Channel("Sport Kanal 1".into())),
+            ),
+            (
+                "gerdtv://play?channel=Sport+Kan%C3%A4l",
+                Some(PlayLink::Channel("Sport Kanäl".into())),
+            ),
+            (
+                "gerdtv://play/?&x&id=live:1",
+                Some(PlayLink::Id("live:1".into())),
+            ),
+            ("gerdtv://play?channel=", None),
+            ("gerdtv://pair?a=1&c=2", None),
+            ("https://example.invalid/play?id=live:1", None),
+        ] {
+            assert_eq!(parse_play_link(link), want, "{link}");
+        }
+        assert_eq!(parse_pair_link("gerdtv://play?id=live:1"), None);
         let (w, m) = qr_modules(&link);
         assert_eq!(m.len(), w * w);
     }

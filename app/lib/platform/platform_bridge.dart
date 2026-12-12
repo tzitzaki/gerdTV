@@ -58,8 +58,8 @@ class PlatformBridge {
       } else if (call.method == 'openItem') {
         final m = call.arguments as Map;
         onOpenItem?.call(m['profile'] as String, m['key'] as String);
-      } else if (call.method == 'pairLink') {
-        onPairLink?.call(call.arguments as String);
+      } else if (call.method == 'link') {
+        onLink?.call(call.arguments as String);
       } else if (call.method == 'mediaCommand') {
         onMediaCommand?.call(call.arguments as String);
       } else if (call.method == 'menuBar') {
@@ -90,8 +90,9 @@ class PlatformBridge {
   /// An entry of the Android TV home screen was picked while gerdTV runs (services/tv_home.dart).
   static void Function(String profile, String key)? onOpenItem;
 
-  /// A gerdtv://pair link arrived while gerdTV runs (Android, iOS: the camera scanned a pairing QR).
-  static void Function(String link)? onPairLink;
+  /// A gerdtv:// link arrived while gerdTV runs: a pairing QR the camera scanned (Android, iOS), or a
+  /// gerdtv://play link from a browser or another app (every platform but Windows; devices.dart sorts them).
+  static void Function(String link)? onLink;
 
   /// Whether this platform scans a pairing QR with its own camera window ([scanQr]): the Mac. Phones and tablets
   /// use the system camera, which opens the gerdtv://pair link. A test turns it on.
@@ -107,15 +108,11 @@ class PlatformBridge {
     }
   }
 
-  /// The gerdtv://pair link that started gerdTV, once (Android, iOS); null without one.
-  static Future<String?> takePairLink() async {
-    if (kIsWeb ||
-        !(defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.iOS)) {
-      return null;
-    }
+  /// The gerdtv:// link that started gerdTV, once; null without one (or on the web).
+  static Future<String?> takeLink() async {
+    if (kIsWeb) return null;
     try {
-      return await channel.invokeMethod<String>('takePairLink');
+      return await channel.invokeMethod<String>('takeLink');
     } on MissingPluginException {
       return null;
     }

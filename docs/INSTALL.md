@@ -17,6 +17,19 @@ Needs iOS/iPadOS 26. Download `gerdTV-ios-unsigned-<version>.ipa` and re-sign an
 ## Linux (x64)
 Unpack `gerdTV-linux-x64-<version>.tar.gz` anywhere and run `gerdTV/gerdtv`. Needs libmpv, GTK 3, libsecret (the login is kept in the desktop keyring) and (for the tray icon) AppIndicator. To update, replace the folder.
 
+For gerdtv://play links (Copy link in a channel's menu, or a bookmark) to open gerdTV, add a desktop file once, with the folder's real path in `Exec`, and make gerdTV the handler:
+
+```
+cat > ~/.local/share/applications/world.zakis.gerdtv.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=gerdTV
+Exec=/path/to/gerdTV/gerdtv %u
+MimeType=x-scheme-handler/gerdtv;
+EOF
+xdg-mime default world.zakis.gerdtv.desktop x-scheme-handler/gerdtv
+```
+
 ## Web player host (a Linux machine of yours)
 `gerdTV-host-linux-x64-<version>` is one binary: it keeps one profile in sync and serves the web player to browsers. It needs two public names on a tunnel or reverse proxy of yours, both pointed at it: the front door over HTTPS (login links only) and the player over plain HTTP (so the browser may play the provider's http:// streams itself; the video never passes the host or the tunnel). Run it as its own user with a state folder only that user can read.
 - What it gives: all your devices keep in step by themselves, at home and away (favourites, where you left off, the provider and its login, keys, settings, removals); gerdTV plays in any browser (the web player); devices on other networks pair and sync through it.

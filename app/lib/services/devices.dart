@@ -75,7 +75,12 @@ class Devices {
   static const _app = 'app';
 
   /// The app keys that travel, by their secure-storage name.
-  static const appKeyNames = ['tmdb', 'opensubtitles', 'opensubtitles-login'];
+  static const appKeyNames = [
+    'tmdb',
+    'opensubtitles',
+    'opensubtitles-login',
+    'football-data',
+  ];
 
   /// A profile's linked services' secrets that travel: the tokens, and the own apps (tracking.dart, Premiumize's).
   static const serviceNames = [
@@ -207,8 +212,8 @@ class Devices {
         value: '$now',
       );
     };
-    PlatformBridge.onPairLink = _onLink;
-    final first = await PlatformBridge.takePairLink();
+    PlatformBridge.onLink = _onLink;
+    final first = await PlatformBridge.takeLink();
     if (first != null) _onLink(first);
     _updateRelay();
     final paired = appSetting(dir: _session.appDir!, key: settingPaired);
@@ -258,7 +263,8 @@ class Devices {
     _listener?.setRelay(web: relay.value);
   }
 
-  void _onLink(String raw) => openLink(raw);
+  /// Any gerdtv:// link the system handed over: a pairing one opens its confirmation, a play link its channel.
+  void _onLink(String raw) => openLink(raw) || _session.openPlayLink(raw);
 
   /// A pairing link from the system camera or the Mac's webcam: opens its confirmation; false when [raw] isn't one.
   bool openLink(String raw) {

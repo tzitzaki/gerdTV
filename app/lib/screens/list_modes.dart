@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../services/session.dart' show isDesktop;
 import '../src/rust/api/library.dart';
+import '../src/rust/api/pairing.dart' show playLinkText;
 import '../theme.dart';
 import 'group_menus.dart' show MenuEntry;
 import 'logo.dart';
@@ -516,6 +517,17 @@ Future<void> showChannelMenu(
               onFavourite,
             ),
             for (final e in extra) entry(e.key, e.icon, e.label, e.run),
+            // A gerdtv://play link to this channel, for a bookmark or a page of one's own (not on a TV: no clipboard
+            // to paste it anywhere). The link opens the channel in the profile open on the device that follows it.
+            if (channel.kind == ItemKind.live && !TvScope.of(context))
+              entry(
+                'copyLink',
+                Icons.link,
+                l10n.channelCopyLink,
+                () => Clipboard.setData(
+                  ClipboardData(text: playLinkText(key: channel.key)),
+                ),
+              ),
           ],
         ),
       ),
