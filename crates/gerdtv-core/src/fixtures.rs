@@ -39,6 +39,10 @@ const FD_COMPETITIONS: &str = "CL,PL,PD,SA,FL1,DED,PPL,ELC,BSA,WC,EC";
 /// How long an answer is used before asking again.
 const KEEP: i64 = 6 * 3600;
 
+/// After a failed request, how long until the source is asked again (its last answer, if any, is used meanwhile):
+/// a wrong token or a rate limit shouldn't be asked on every page open.
+const RETRY: i64 = 10 * 60;
+
 /// A season's file is ~300 KB; anything far bigger is not a fixture list.
 const MAX_BYTES: usize = 8 << 20;
 
@@ -70,7 +74,8 @@ pub async fn upcoming(
         .iter()
         .map(|(l, ..)| format!("{openligadb}|{l}"))
         .collect();
-    if let Some(t) = token.filter(|t| !t.trim().is_empty()) {
+    // Trimmed: a pasted token's newline would be an invalid header.
+    if let Some(t) = token.map(str::trim).filter(|t| !t.is_empty()) {
         // The token is part of the key: another token may see other competitions.
         sources.push(format!("{football_data}|fd|{t}"));
     }
@@ -83,11 +88,12 @@ pub async fn upcoming(
             .get(&key)
             .cloned();
         let list = match cached {
-            Some((at, list)) if now - at < KEEP => list,
+            // (0..KEEP): a clock set back doesn't keep an answer forever.
+            Some((at, list)) if (0..KEEP).contains(&(now - at)) => list,
             old => {
                 let fetched = if let Some(rest) = key.strip_prefix(&format!("{football_data}|fd|"))
                 {
-                    football_data_matches(football_data, rest, now).await
+                    football_data_matches(football_data, rest, from, to).await
                 } else {
                     let league = key.rsplit('|').next().unwrap_or_default();
                     openligadb_season(openligadb, league, season_of(now)).await
@@ -103,7 +109,14 @@ pub async fn upcoming(
                     }
                     Err(e) => {
                         tracing::warn!("fixtures: {e}");
-                        old.map(|(_, l)| l).unwrap_or_default()
+                        let list = old.map(|(_, l)| l).unwrap_or_default();
+                        // Stamped so the next request waits RETRY, not KEEP.
+                        CACHE
+                            .lock()
+                            .unwrap()
+                            .get_or_insert_with(HashMap::new)
+                            .insert(key, (now - KEEP + RETRY, list.clone()));
+                        list
                     }
                 }
             }
@@ -198,11 +211,13 @@ async fn openligadb_season(
         .collect())
 }
 
-/// football-data.org's free competitions from today for 7 days, the ones still to be played or running.
+/// football-data.org's free competitions on the UTC days from `from` to `to` (whole days, one more at the end in case
+/// `dateTo` is exclusive), the ones still to be played or running.
 async fn football_data_matches(
     base: &str,
     token: &str,
-    now: i64,
+    from: i64,
+    to: i64,
 ) -> Result<Vec<Fixture>, FixturesError> {
     let date = |t: i64| {
         let (y, m, d) = crate::epg::civil_from_days(t.div_euclid(86_400));
@@ -212,8 +227,8 @@ async fn football_data_matches(
         &format!(
             "{}/v4/matches?competitions={FD_COMPETITIONS}&dateFrom={}&dateTo={}",
             base.trim_end_matches('/'),
-            date(now),
-            date(now + 7 * 86_400)
+            date(from),
+            date(to + 86_400)
         ),
         Some(token),
     )

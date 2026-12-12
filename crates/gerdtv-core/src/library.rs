@@ -2609,13 +2609,13 @@ impl Library {
     ) -> Result<Vec<crate::sport::Event>> {
         let now = now();
         let to = now + days * 86_400;
-        // From 3 h back: a match that kicked off then may still run.
+        // From 2 h back: a match that kicked off then may still run (sport::listing keeps it until kick-off + 2 h).
         let fixtures = crate::fixtures::upcoming(
             crate::fixtures::OPENLIGADB,
             crate::fixtures::FOOTBALL_DATA,
             football_data,
             now,
-            now - 3 * 3600,
+            now - 2 * 3600,
             to,
         )
         .await;

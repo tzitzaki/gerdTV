@@ -414,11 +414,12 @@ pub fn listing(
     use crate::epg::{COLS, COLS_LEN, row};
     let fixtures: Vec<&Fixture> = fixtures
         .iter()
-        .filter(|f| f.kickoff + 2 * HOUR >= from && f.kickoff < to)
+        .filter(|f| f.kickoff + 2 * HOUR > from && f.kickoff < to)
         .collect();
     // SQL prefilter, so a big guide's window gives few rows: what the rules below can possibly take. A categorised
-    // programme (genre_of runs in Rust), a pairing-like title, a sport channel's programme; descriptions only when
-    // there are fixtures to find (the sport rules never read them). Rust decides; this only narrows.
+    // programme (genre_of runs in Rust), a pairing-like title, a sport channel's programme, and any programme starting
+    // in a fixture's window (fixture_matches reads sub-titles and prose descriptions too: "… empfängt …"). Rust
+    // decides; this only narrows. The kick-offs are numbers from the fixture lists, never text.
     let mut any = vec!["p.category <> ''".to_string()];
     any.extend(SEPARATORS.iter().map(|s| format!("p.title LIKE '%{s}%'")));
     any.extend(
@@ -426,11 +427,15 @@ pub fn listing(
             .iter()
             .map(|w| format!("i.name LIKE '%{w}%'")),
     );
-    if !fixtures.is_empty() {
-        any.extend(SEPARATORS.iter().map(|s| format!("p.descr LIKE '%{s}%'")));
-    }
+    let kickoffs: std::collections::BTreeSet<i64> = fixtures.iter().map(|f| f.kickoff).collect();
+    any.extend(
+        kickoffs
+            .iter()
+            .map(|k| format!("p.start BETWEEN {} AND {}", k - 45 * 60, k + 15 * 60)),
+    );
     // p.start > from − 6 h keeps the channel index's range bounded (no programme is longer than 6 h here, as on_at).
-    let mut st = conn.prepare_cached(&format!(
+    // Not prepare_cached: the kick-offs make each call's statement its own.
+    let mut st = conn.prepare(&format!(
         "SELECT {COLS}, {}, (i.key IN (SELECT key FROM favourites)) AS fav, i.position
          FROM items i JOIN item_epg e ON e.item_key = i.key
          JOIN programmes p ON p.channel = e.channel AND p.stop > ?1 AND p.start < ?2 AND p.start > ?1 - 21600
@@ -483,12 +488,19 @@ pub fn listing(
     // Programme events by (folded title, start): the same match on several channels is one event.
     let mut by_title: HashMap<(String, i64), usize> = HashMap::new();
     for (p, h) in &found {
-        // A repeat or studio show naming both teams (a "Vorbericht" before kickoff) isn't the match.
+        // A repeat or studio show naming both teams (a "Vorbericht" before kickoff) isn't the match. A conference
+        // naming several pairings shows each of them.
         let event = !not_an_event(&format!("{} {}", p.title, p.sub_title));
-        if event && let Some(i) = fixtures.iter().position(|f| fixture_matches(f, p)) {
-            if !events[i].on.iter().any(|(q, _)| q.channel == p.channel) {
-                events[i].on.push((p.clone(), h.clone()));
+        let mut shown = false;
+        for (i, f) in fixtures.iter().enumerate() {
+            if event && fixture_matches(f, p) {
+                shown = true;
+                if !events[i].on.iter().any(|(q, _)| q.channel == p.channel) {
+                    events[i].on.push((p.clone(), h.clone()));
+                }
             }
+        }
+        if shown {
             continue;
         }
         if !is_sport_programme(p, h) {
@@ -511,18 +523,28 @@ pub fn listing(
             maybe: vec![],
         });
     }
-    // Fixtures nobody named: what may show them (a conference, "Bundesliga live"), never repeats or studio shows.
+    // Fixtures nobody named: what may show them (a conference, "Bundesliga live"), never repeats or studio shows,
+    // never a programme that already shows another fixture or names another pairing. The competition counts as a
+    // whole ("3. liga") or by a word of its own (from 3 letters, "del" as a whole word; the generic ones left out,
+    // so "UEFA Champions League" looks for "champions", not "uefa").
+    let claimed: HashSet<(String, i64)> = events[..fixtures.len()]
+        .iter()
+        .flat_map(|e| e.on.iter().map(|(p, _)| (p.channel.clone(), p.start)))
+        .collect();
+    const GENERIC: [&str; 9] = [
+        "uefa", "fifa", "league", "liga", "cup", "pokal", "the", "der", "die",
+    ];
     for (i, f) in fixtures.iter().enumerate() {
         if !events[i].on.is_empty() {
             continue;
         }
         let comp = fold(&f.competition);
-        let mut words: Vec<&str> = comp
+        let words: Vec<&str> = comp
             .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| w.chars().filter(|c| c.is_alphabetic()).count() >= 4)
-            .take(1)
+            .filter(|w| {
+                w.chars().filter(|c| c.is_alphabetic()).count() >= 3 && !GENERIC.contains(w)
+            })
             .collect();
-        words.push("konferenz");
         events[i].maybe = found
             .iter()
             .filter(|(p, h)| {
@@ -530,7 +552,11 @@ pub fn listing(
                 p.start <= f.kickoff
                     && f.kickoff < p.stop
                     && sporty(p, h)
-                    && words.iter().any(|w| title.contains(w))
+                    && !claimed.contains(&(p.channel.clone(), p.start))
+                    && pairing(&p.title).is_none()
+                    && ((!comp.is_empty() && title.contains(&comp))
+                        || title.contains("konferenz")
+                        || words.iter().any(|w| keyword(&title, w)))
             })
             .cloned()
             .collect();
@@ -699,19 +725,37 @@ mod tests {
                 "",
                 "",
             ),
-            // Fixture 2 only in the description, on a channel that isn't a sport channel.
+            // Fixture 2 only in the description's prose, on a channel that isn't a sport channel.
             (
                 "e1",
                 t - 10 * m,
                 t + 2 * HOUR,
                 "Fußball live",
-                "Premier League: Northbridge United - Southport Rovers.",
+                "Northbridge United empfängt die Southport Rovers.",
                 "",
             ),
             // A hidden group's channel: never listed.
             ("s3", t, t + 2 * HOUR, "Eishockey live", "", ""),
-            // Fixture 3 isn't named anywhere; "Bundesliga live" runs at its kickoff (and is a programme event).
+            // Fixture 3 isn't named anywhere; "Bundesliga live" runs at its kickoff (and is a programme event), and
+            // another pairing at the same time isn't a "maybe".
             ("s4", t + 150 * m, t + 5 * HOUR, "Bundesliga live", "", ""),
+            (
+                "s2",
+                t + 150 * m,
+                t + 5 * HOUR,
+                "Bundesliga: Gamma - Delta",
+                "",
+                "",
+            ),
+            // A conference names fixtures 5 and 6: it shows both.
+            (
+                "s1",
+                t + 9 * HOUR,
+                t + 11 * HOUR,
+                "Konferenz",
+                "Omega Stadt - Psi Dorf, Rho Berg - Tau Tal",
+                "",
+            ),
             // A repeat at the same time: neither an event nor a "maybe".
             (
                 "s1",
@@ -769,6 +813,8 @@ mod tests {
                 "Alpha Kickers",
                 "Beta Wanderers",
             ),
+            fixture("5", "Bundesliga", t + 9 * HOUR, "Omega Stadt", "Psi Dorf"),
+            fixture("6", "Bundesliga", t + 9 * HOUR, "Rho Berg", "Tau Tal"),
             // Long over before the window: skipped.
             fixture(
                 "4",
@@ -778,7 +824,7 @@ mod tests {
                 "SV Musterdorf",
             ),
         ];
-        let events = listing(&c, t - HOUR, t + 8 * HOUR, &fixtures).unwrap();
+        let events = listing(&c, t - HOUR, t + 12 * HOUR, &fixtures).unwrap();
         let keys = |v: &[(Programme, crate::db::Hit)]| -> Vec<String> {
             v.iter().map(|(_, h)| h.key.clone()).collect()
         };
@@ -803,6 +849,7 @@ mod tests {
                     k(&[])
                 ),
                 ("Bundesliga live", false, k(&["live:5"]), k(&[])),
+                ("Gamma – Delta", false, k(&["live:2"]), k(&[])),
                 (
                     "Alpha Kickers – Beta Wanderers",
                     true,
@@ -815,9 +862,11 @@ mod tests {
                     k(&["live:1", "live:5"]),
                     k(&[])
                 ),
+                ("Omega Stadt – Psi Dorf", true, k(&["live:1"]), k(&[])),
+                ("Rho Berg – Tau Tal", true, k(&["live:1"]), k(&[])),
             ]
         );
-        let tennis = &events[4];
+        let tennis = &events[5];
         assert_eq!(
             (tennis.kind, tennis.competition.as_str()),
             (SportKind::Tennis, "ATP Finals")
