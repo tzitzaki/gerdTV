@@ -2599,6 +2599,34 @@ impl Library {
         Ok(epg::missed(&self.conn.lock(), now(), limit)?)
     }
 
+    /// The Sport page (sport::listing): what is on now and in the next `days`, with the fixtures of the free lists
+    /// (fixtures.rs; football-data.org only with the user's `football_data` token) placed on the channels whose guide
+    /// names both teams. The fixtures are fetched before the database is locked, so a slow API never blocks it.
+    pub async fn sport(
+        &self,
+        football_data: Option<&str>,
+        days: i64,
+    ) -> Result<Vec<crate::sport::Event>> {
+        let now = now();
+        let to = now + days * 86_400;
+        // From 3 h back: a match that kicked off then may still run.
+        let fixtures = crate::fixtures::upcoming(
+            crate::fixtures::OPENLIGADB,
+            crate::fixtures::FOOTBALL_DATA,
+            football_data,
+            now,
+            now - 3 * 3600,
+            to,
+        )
+        .await;
+        Ok(crate::sport::listing(
+            &self.conn.lock(),
+            now,
+            to,
+            &fixtures,
+        )?)
+    }
+
     /// A random unwatched pick of `kind` leaning to the better rated (db::surprise): "Surprise me".
     pub fn surprise(&self, kind: db::Kind) -> Result<Option<db::Hit>> {
         Ok(db::surprise(&self.conn.lock(), kind)?)

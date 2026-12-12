@@ -1011,10 +1011,10 @@ pub struct Programme {
 }
 
 /// The columns [row] reads, in its order; [COLS_LEN] of them.
-const COLS: &str = "p.id, p.channel, p.start, p.stop, p.title, p.sub_title, p.descr, p.category, p.episode, p.icon";
-const COLS_LEN: usize = 10;
+pub(crate) const COLS: &str = "p.id, p.channel, p.start, p.stop, p.title, p.sub_title, p.descr, p.category, p.episode, p.icon";
+pub(crate) const COLS_LEN: usize = 10;
 
-fn row(r: &rusqlite::Row) -> rusqlite::Result<Programme> {
+pub(crate) fn row(r: &rusqlite::Row) -> rusqlite::Result<Programme> {
     Ok(Programme {
         id: r.get(0)?,
         channel: r.get(1)?,
@@ -1052,8 +1052,10 @@ pub fn genre_of(category: &str) -> Option<Genre> {
 
 /// What runs at `at` on the profile's live channels (hidden groups left out), favourites first, then in provider
 /// order; one channel per guide channel (an HD and an SD twin show one), at most `limit`; with `genre` only that
-/// kind. Home's "on now" rows (now, or tonight's 20:15). Debugging an empty row: the channels' guide has no
-/// categories (genre_of), or nothing matched a guide (item_epg).
+/// kind. Home's "on now" rows (now, or tonight's 20:15). Sport is the category's genre, or, for guides without
+/// categories, a channel named like a sport channel showing no repeat or studio show (the Sport page's rule,
+/// crate::sport). Debugging an empty row: the channels' guide has no categories (genre_of) and no channel name looks
+/// like a sport channel (sport::sport_channel), or nothing matched a guide (item_epg).
 pub fn on_at(
     conn: &Connection,
     at: i64,
@@ -1074,12 +1076,20 @@ pub fn on_at(
     let mut rows = st.query([at])?;
     while let Some(r) = rows.next()? {
         let p = row(r)?;
-        if genre.is_some_and(|g| genre_of(&p.category) != Some(g))
-            || !seen.insert(p.channel.clone())
-        {
+        let hit = crate::db::hit_at(r, COLS_LEN)?;
+        let wanted = match genre {
+            None => true,
+            Some(Genre::Sport) => {
+                genre_of(&p.category) == Some(Genre::Sport)
+                    || (crate::sport::sport_channel(&hit.name)
+                        && !crate::sport::not_an_event(&format!("{} {}", p.title, p.sub_title)))
+            }
+            Some(g) => genre_of(&p.category) == Some(g),
+        };
+        if !wanted || !seen.insert(p.channel.clone()) {
             continue;
         }
-        out.push((p, crate::db::hit_at(r, COLS_LEN)?));
+        out.push((p, hit));
         if out.len() == limit {
             break;
         }
@@ -1623,6 +1633,13 @@ mod tests {
         c.execute(
             "UPDATE programmes SET category = 'Fußball' WHERE title LIKE 'Tagesschau%'",
             [],
+        )
+        .unwrap();
+        assert_eq!(on(Some(Genre::Sport)).len(), 1);
+        // Without a category, a channel named like a sport channel counts as sport (guides without categories).
+        c.execute_batch(
+            "UPDATE programmes SET category = '' WHERE title LIKE 'Tagesschau%';
+             UPDATE items SET name = 'Sport Kanal 1' WHERE key = 'live:3';",
         )
         .unwrap();
         assert_eq!(on(Some(Genre::Sport)).len(), 1);
