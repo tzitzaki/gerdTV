@@ -105,9 +105,11 @@ class _SportScreenState extends State<SportScreen> {
           }
           // Only the sports that have something get a chip, in the order they first come.
           final kinds = {for (final e in all) e.kind}.toList();
+          // The picked sport's last event ended: back to all, not a blank list under no chip.
+          final kind = kinds.contains(_kind) ? _kind : null;
           final shown = [
             for (final e in all)
-              if (_kind == null || e.kind == _kind) e,
+              if (kind == null || e.kind == kind) e,
           ];
           return Column(
             children: [
@@ -127,7 +129,7 @@ class _SportScreenState extends State<SportScreen> {
                           label: Text(
                             k == null ? l10n.sportAll : sportLabel(l10n, k),
                           ),
-                          selected: _kind == k,
+                          selected: kind == k,
                           onSelected: (_) => setState(() => _kind = k),
                         ),
                       ),

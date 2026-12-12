@@ -554,6 +554,9 @@ pub fn listing(
                     && sporty(p, h)
                     && !claimed.contains(&(p.channel.clone(), p.start))
                     && pairing(&p.title).is_none()
+                    // Another sport's programme never ("Handball-Bundesliga live", a "PENNY DEL Konferenz" for a
+                    // football fixture); a title naming no sport ("Konferenz") may.
+                    && matches!(kind_of(&p.title), k if k == f.kind || k == SportKind::Other)
                     && ((!comp.is_empty() && title.contains(&comp))
                         || title.contains("konferenz")
                         || words.iter().any(|w| keyword(&title, w)))
@@ -746,6 +749,16 @@ mod tests {
             ("s4", t + 150 * m, t + 5 * HOUR, "Bundesliga live", "", ""),
             // An overlapping programme on that channel (a broken guide): still one "maybe" chip.
             ("s4", t + 170 * m, t + 5 * HOUR, "Bundesliga live", "", ""),
+            // Another sport's league of the same name (a programme event of its own): no "maybe" for the football
+            // fixture.
+            (
+                "s1",
+                t + 150 * m,
+                t + 5 * HOUR,
+                "Handball-Bundesliga live",
+                "",
+                "",
+            ),
             (
                 "s2",
                 t + 150 * m,
@@ -857,6 +870,7 @@ mod tests {
                 ),
                 ("Bundesliga live", false, k(&["live:5"]), k(&[])),
                 ("Gamma – Delta", false, k(&["live:2"]), k(&[])),
+                ("Handball-Bundesliga live", false, k(&["live:1"]), k(&[])),
                 ("Bundesliga live", false, k(&["live:5"]), k(&[])),
                 (
                     "Alpha Kickers – Beta Wanderers",
@@ -874,7 +888,7 @@ mod tests {
                 ("Rho Berg – Tau Tal", true, k(&["live:1"]), k(&[])),
             ]
         );
-        let tennis = &events[6];
+        let tennis = &events[7];
         assert_eq!(
             (tennis.kind, tennis.competition.as_str()),
             (SportKind::Tennis, "ATP Finals")

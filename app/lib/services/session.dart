@@ -1259,8 +1259,11 @@ class Session extends ChangeNotifier {
 
   Future<void> setFootballDataToken(String? token) async {
     final t = token?.trim();
-    footballDataToken = t == null || t.isEmpty ? null : t;
-    await secrets.writeService(_appSecrets, 'football-data', footballDataToken);
+    final value = t == null || t.isEmpty ? null : t;
+    // Nothing saved and nothing to save: no delete (libsecret crashes deleting a key never written, see removeProfile).
+    if (value == null && footballDataToken == null) return;
+    await secrets.writeService(_appSecrets, 'football-data', value);
+    footballDataToken = value;
     devices.keysChanged();
     notifyListeners();
   }
