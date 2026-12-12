@@ -42,6 +42,9 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
+    /** A gerdtv:// link that came while Dart was starting, and whether Dart has asked for the start link (takeLink). */
+    private var pendingLink: String? = null
+    private var dartAsked = false
     private var playing = false
     private var multicast: android.net.wifi.WifiManager.MulticastLock? = null
     private var playingTitle = ""
@@ -186,7 +189,9 @@ class MainActivity : FlutterActivity() {
                     }
                     // The gerdtv:// link gerdTV was started with (once; null without one).
                     "takeLink" -> {
-                        result.success(link(intent))
+                        dartAsked = true
+                        result.success(pendingLink ?: link(intent))
+                        pendingLink = null
                         intent.data = null
                     }
                     "takeOpenItem" -> {
@@ -423,11 +428,10 @@ class MainActivity : FlutterActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // Kept as the activity's intent too: a link that comes while Dart is still starting (no onLink yet) is then
-        // what its takeLink reads.
-        setIntent(intent)
         openItem(intent)?.let { channel?.invokeMethod("openItem", it) }
-        link(intent)?.let { channel?.invokeMethod("link", it) }
+        // Before Dart asked for the start link, its handler may not be there yet: kept for takeLink (the newest wins),
+        // as on iOS, macOS and Linux.
+        link(intent)?.let { if (dartAsked) channel?.invokeMethod("link", it) else pendingLink = it }
     }
 
     /** A gerdtv://pair link (the camera scanned another device's pairing QR) or gerdtv://play link, or null. */

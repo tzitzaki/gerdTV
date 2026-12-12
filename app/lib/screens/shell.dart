@@ -198,7 +198,8 @@ class _ShellState extends State<Shell> {
     final lib = s.library;
     if (lib == null ||
         lib.setting(key: Session.settingStartLastChannel) != '1' ||
-        s.nowPlaying.value != null) {
+        s.nowPlaying.value != null ||
+        s.startedByLink) {
       return;
     }
     final last = (await lib.recentChannels(limit: 1)).firstOrNull;
@@ -212,8 +213,8 @@ class _ShellState extends State<Shell> {
       limit: 1000,
       offset: 0,
     );
-    // A gerdtv://play link (or a reminder) that opened the player meanwhile wins: no second player on top.
-    if (!mounted || s.playerOpen.value) return;
+    // A gerdtv://play link (or a reminder) that came meanwhile wins: no second player on top.
+    if (!mounted || s.playerOpen.value || s.startedByLink) return;
     openItem(context, s, last, channels: group);
   }
 

@@ -91,7 +91,10 @@ class _SportScreenState extends State<SportScreen> {
               action: (l10n.retry, () => setState(() => _events = _load())),
             );
           }
-          final all = snap.data;
+          // An event that ended since the list loaded goes (its sport chip too): Live now stays one block above the
+          // days (the list is by start), and a page whose events all ended shows the empty state.
+          final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+          final all = snap.data?.where((e) => e.stop > now).toList();
           if (all == null) {
             return ListView(
               children: [for (var i = 0; i < 6; i++) const SkeletonRow()],
@@ -146,8 +149,7 @@ class _SportScreenState extends State<SportScreen> {
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final children = <Widget>[];
     String? heading;
-    // An event that ended since the list loaded goes: Live now stays one block above the days (the list is by start).
-    for (final e in events.where((e) => e.stop > now)) {
+    for (final e in events) {
       final at = DateTime.fromMillisecondsSinceEpoch(e.start * 1000);
       final h = e.start <= now && now < e.stop
           ? l10n.searchLiveNow

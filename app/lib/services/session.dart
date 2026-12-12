@@ -648,6 +648,7 @@ class Session extends ChangeNotifier {
   bool openPlayLink(String raw) {
     final link = playParseLink(link: raw);
     if (link == null) return false;
+    startedByLink = true;
     if (_playLink == null) addListener(_playWaitingLink);
     _playLink = link;
     _playWaitingLink();
@@ -657,6 +658,9 @@ class Session extends ChangeNotifier {
   /// A play link that came before a profile was open (a cold start, the profile chooser): played once one is (the
   /// newest link wins). Debugging a link that never plays: no profile got opened, or nothing matched (Diagnostics).
   PlayLink? _playLink;
+
+  /// A play link came (Shell's Start with the last channel then leaves the player to it: no second player on top).
+  bool startedByLink = false;
 
   void _playWaitingLink() {
     final link = _playLink;

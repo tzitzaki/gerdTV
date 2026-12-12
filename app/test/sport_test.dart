@@ -142,6 +142,8 @@ void main() {
         ).millisecondsSinceEpoch ~/
         1000;
     final lib = _Library([
+      // Ended since the core listed it (the page stayed open): gone, its sport's chip too.
+      event('Golf Open', SportKind.golf, now - 3 * 3600, fixture: false),
       event('Nordstadt – Südhafen', SportKind.football, now - 600, on: [1, 2]),
       event('Altdorf – Neuberg', SportKind.football, later, maybe: [3]),
       event('Weststadt – Oststadt', SportKind.iceHockey, later + 60),
@@ -176,6 +178,7 @@ void main() {
     expect(find.text('Sport Kanal 3?'), findsOneWidget);
     expect(find.text('Not in your guide'), findsOneWidget);
     // Chips only for the sports that have something; one narrows the list.
+    expect(find.text('Golf Open'), findsNothing);
     expect(find.byKey(const Key('sport.kind.golf')), findsNothing);
     await tester.tap(find.byKey(const Key('sport.kind.tennis')));
     await tester.pumpAndSettle();
