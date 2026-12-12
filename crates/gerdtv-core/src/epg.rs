@@ -1045,10 +1045,12 @@ pub fn programme_genre(
     if p.category.is_empty() {
         (sport_channel() && !crate::sport::not_an_event(&format!("{} {}", p.title, p.sub_title)))
             .then_some(Genre::Sport)
+    } else if let Some(&g) = memo.get(&p.category) {
+        g // no copy of the category for a lookup: the guide window asks for every programme (bench window_50ch_3h)
     } else {
-        *memo
-            .entry(p.category.clone())
-            .or_insert_with(|| genre_of(&p.category))
+        let g = genre_of(&p.category);
+        memo.insert(p.category.clone(), g);
+        g
     }
 }
 
