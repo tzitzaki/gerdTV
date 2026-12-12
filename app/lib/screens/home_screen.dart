@@ -237,19 +237,24 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// Followed sport events in the next [sportDays] days that have a channel (first of `channels`, else `maybe`):
-  /// skipped when nothing is followed (no fixture network fetch), and a failure empties only this row.
+  /// skipped when nothing is followed (no fixture network fetch), and a failure or a slow network empties only this
+  /// row.
   Future<List<OnNow>> _followedSport(Library lib, int nowSecs) async {
     if (lib.followed().isEmpty) return const [];
     try {
-      final events = await lib.sport(
-        footballData: session.footballDataToken,
-        days: sportDays,
-      );
+      // At most 5 s: the fixture lists come from the network (cached 6 h), and every Home row waits for this one.
+      // A slow answer still fills the cache, so the next reload shows the row.
+      final events = await lib
+          .sport(footballData: session.footballDataToken, days: sportDays)
+          .timeout(const Duration(seconds: 5));
+      // One tile per programme on a channel: league follows put several fixtures on one conference programme.
+      final seen = <String>{};
       return [
         for (final e in events)
           if (e.followed && e.stop > nowSecs)
             if (e.channels.firstOrNull ?? e.maybe.firstOrNull case final o?)
-              OnNow(programme: o.programme, channel: o.channel),
+              if (seen.add('${o.channel.key} ${o.programme.start}'))
+                OnNow(programme: o.programme, channel: o.channel),
       ];
     } catch (_) {
       return const [];
@@ -497,8 +502,8 @@ class _HomeScreenState extends State<HomeScreen> {
             ]);
           }
           // Films and sport play at a tap; tonight's and missed tiles open the programme (a reminder, a recording or the
-          // archive from there); a followed match plays while its programme runs, else opens the programme.
-          final nowSecs = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+          // archive from there); a followed match (later: null) plays while its programme runs, else opens the
+          // programme, judged at the tap (Home may stay open across a kick-off).
           for (final (label, list, key, later) in [
             (l10n.homeFilmsOnNow, rows.films, 'home.films', false),
             (l10n.homeYourMatches, rows.followed, 'home.followed', null),
@@ -508,7 +513,10 @@ class _HomeScreenState extends State<HomeScreen> {
             (l10n.homeMissed, rows.missed, 'home.missed', true),
           ]) {
             if (list.isEmpty) continue;
-            final channels = [for (final o in list) o.channel];
+            // Once per channel: several followed matches may share one, and zapping steps to the next channel.
+            final channels = {for (final o in list) o.channel.key: o.channel}
+                .values
+                .toList();
             children.addAll([
               RowLabel(label, key: Key(key)),
               spotRow(poster: false, [
@@ -520,18 +528,26 @@ class _HomeScreenState extends State<HomeScreen> {
                     o.channel,
                     channels: channels,
                     nowNext: NowNext(now: o.programme),
-                    onTap:
-                        (later ??
-                            !(o.programme.start <= nowSecs &&
-                                nowSecs < o.programme.stop))
-                        ? () => showProgrammeSheet(
-                            context,
-                            session,
-                            o.programme,
-                            o.channel,
-                            channels: channels,
-                          )
-                        : null,
+                    onTap: () {
+                      final n = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+                      final running =
+                          o.programme.start <= n && n < o.programme.stop;
+                      if (!(later ?? !running)) {
+                        return openItem(
+                          context,
+                          session,
+                          o.channel,
+                          channels: channels,
+                        );
+                      }
+                      showProgrammeSheet(
+                        context,
+                        session,
+                        o.programme,
+                        o.channel,
+                        channels: channels,
+                      );
+                    },
                   ),
               ]),
             ]);

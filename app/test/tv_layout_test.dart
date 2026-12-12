@@ -764,6 +764,36 @@ void main() {
           ],
           maybe: const [],
         ),
+        // Another followed fixture on the same programme (a league follow, a conference): no second tile.
+        SportEvent(
+          kind: SportKind.football,
+          competition: 'Bundesliga',
+          title: 'Weststadt – Ostdorf',
+          home: 'Weststadt',
+          away: 'Ostdorf',
+          start: soon,
+          stop: soon + 7200,
+          fixture: true,
+          followed: true,
+          channels: [
+            OnNow(
+              programme: ProgrammeInfo(
+                id: 3,
+                channel: 'ch',
+                start: soon,
+                stop: soon + 7200,
+                title: 'Nordstadt – Südhafen',
+                subTitle: '',
+                desc: '',
+                category: 'Sport',
+                episode: '',
+                icon: '',
+              ),
+              channel: _item('live:6', ItemKind.live),
+            ),
+          ],
+          maybe: const [],
+        ),
         // Followed without a channel: skipped on Home.
         SportEvent(
           kind: SportKind.football,
@@ -819,7 +849,7 @@ void main() {
         if (key == 'home.followed') {
           expect(
             find.text('Nordstadt – Südhafen', skipOffstage: false),
-            findsWidgets,
+            findsOneWidget,
           );
           expect(
             find.text('No Channel Match', skipOffstage: false),
