@@ -489,7 +489,7 @@ fn take_removal(tx: &Connection, r: &Removed) -> rusqlite::Result<usize> {
     // the removal kept below holds back every spelling too.
     let folded;
     let k2 = if r.table == "followed" {
-        folded = crate::db::fold(&r.key2);
+        folded = crate::db::fold(r.key2.trim());
         &folded
     } else {
         &r.key2
@@ -988,8 +988,22 @@ mod tests {
         );
         // Spellings that fold alike are one follow: following "BUNDESLIGA" adds nothing, and unfollowing either
         // spelling removes it, so a fixture's menu can always unfollow.
+        ours.execute(
+            "UPDATE followed SET updated_at = 5 WHERE key = 'bundesliga'",
+            [],
+        )
+        .unwrap();
         crate::db::set_followed(&ours, crate::db::Follow::Competition, "BUNDESLIGA", true).unwrap();
         assert_eq!(crate::db::followed(&ours).unwrap().len(), 3);
+        // Following again moves its time on, so an older removal elsewhere doesn't take it.
+        let at: i64 = ours
+            .query_row(
+                "SELECT updated_at FROM followed WHERE key = 'bundesliga'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(at > 5);
         assert!(crate::db::follows(&ours, crate::db::Follow::Competition, "bundesliga").unwrap());
         crate::db::set_followed(&ours, crate::db::Follow::Competition, "BUNDESLIGA", false)
             .unwrap();
@@ -1032,13 +1046,14 @@ mod tests {
                 .contains(&(crate::db::Follow::Word, "Darts".to_string()))
         );
         // A later removal of any spelling removes it, and holds back an older follow of another spelling.
-        import(&mut ours, &removal("followed", "2", "DARTS", 60)).unwrap();
+        import(&mut ours, &removal("followed", "2", " DARTS ", 60)).unwrap();
         assert_eq!(crate::db::followed(&ours).unwrap().len(), 2);
         let theirs = db();
         follow(&theirs, 2, "DARTS", 55);
         import(&mut ours, &export(&theirs).unwrap()).unwrap();
         assert_eq!(crate::db::followed(&ours).unwrap().len(), 2);
         // Following again in another spelling clears the removal, so it can't take the new follow elsewhere.
+        crate::db::set_followed(&ours, crate::db::Follow::Word, "Darts", true).unwrap();
         crate::db::set_followed(&ours, crate::db::Follow::Word, "dårts", false).unwrap();
         crate::db::set_followed(&ours, crate::db::Follow::Word, "DARTS", true).unwrap();
         let kept: i64 = ours

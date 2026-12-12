@@ -1611,10 +1611,11 @@ pub fn set_followed(conn: &Connection, kind: Follow, name: &str, on: bool) -> Re
     }
     let k1 = kind.code().to_string();
     if on {
-        // Already followed in another spelling: that one stays (its name and time).
+        // Already followed in another spelling: that name stays, the time moves on (newer-wins in a sync, as
+        // set_listed does).
         conn.execute(
             "INSERT INTO followed (kind, key, name, updated_at) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (kind, key) DO NOTHING",
+             ON CONFLICT (kind, key) DO UPDATE SET updated_at = ?4",
             params![kind.code(), key, name, unix_now()],
         )?;
         unmark_removed(conn, "followed", &k1, &key)?;
