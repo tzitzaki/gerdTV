@@ -2619,12 +2619,19 @@ impl Library {
             to,
         )
         .await;
-        Ok(crate::sport::listing(
-            &self.conn.lock(),
-            now,
-            to,
-            &fixtures,
-        )?)
+        let conn = self.conn.lock();
+        let follow = db::followed(&conn)?;
+        Ok(crate::sport::listing(&conn, now, to, &fixtures, &follow)?)
+    }
+
+    /// Follows (`on`) or unfollows a team, competition or word on the Sport page (db::set_followed).
+    pub fn set_followed(&self, kind: db::Follow, name: &str, on: bool) -> Result<()> {
+        Ok(db::set_followed(&self.conn.lock(), kind, name, on)?)
+    }
+
+    /// What the user follows on the Sport page, by kind and name (db::followed).
+    pub fn followed(&self) -> Result<Vec<(db::Follow, String)>> {
+        Ok(db::followed(&self.conn.lock())?)
     }
 
     /// A random unwatched pick of `kind` leaning to the better rated (db::surprise): "Surprise me".
@@ -3623,11 +3630,12 @@ mod tests {
             lib.set_listed(UserList::Favourites, fav, true).unwrap();
         }
         {
-            // pa as version 11 left it: no `removed` table yet (12 adds it), nor `watch_time` (13), `watchlist` (14)
-            // or `series_rules` (15), nor the items' `genre` (16).
+            // pa as version 11 left it: no `removed` table yet (12 adds it), nor `watch_time` (13), `watchlist` (14),
+            // `series_rules` (15), the items' `genre` (16) or `followed` (17).
             let c = rusqlite::Connection::open(dir.join("profiles/pa.db")).unwrap();
             c.execute_batch(
                 "DROP TABLE removed; DROP TABLE watch_time; DROP TABLE watchlist; DROP TABLE series_rules;
+                 DROP TABLE followed;
                  ALTER TABLE items DROP COLUMN genre;
                  UPDATE meta SET value = '11' WHERE key = 'schema'",
             )

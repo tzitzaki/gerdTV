@@ -17,7 +17,7 @@
 //! before / 15 min after kickoff; a sport programme missing from the page usually means its channel name has none of
 //! [SPORT_CHANNELS]' words and its guide has no category, or its title has a marker of [not_an_event].
 
-use crate::db::fold;
+use crate::db::{Follow, fold};
 use crate::epg::{Genre, Programme, genre_of};
 use rusqlite::Connection;
 use std::collections::{HashMap, HashSet};
@@ -370,15 +370,42 @@ pub struct Event {
     pub competition: String,
     /// "Home – Away" (en dash) for fixtures and pairings, else the programme title.
     pub title: String,
+    /// Fixture: the home and away teams' full names; pairing programme: the two sides from the title; else "".
+    pub home: String,
+    pub away: String,
     /// Fixture: kickoff and kickoff + 2 h (also when programmes matched); programme: its own times.
     pub start: i64,
     pub stop: i64,
     pub fixture: bool,
+    /// Matches one of the user's followed teams, competitions or words (db::followed).
+    pub followed: bool,
     /// Programmes showing it, with the live channel that plays each (favourites first, one per guide channel).
     pub on: Vec<(Programme, crate::db::Hit)>,
     /// A fixture not found by name: programmes of a sport channel running at kickoff whose title names the competition
     /// (e.g. "Bundesliga live", "Konferenz"). Empty for programme events.
     pub maybe: Vec<(Programme, crate::db::Hit)>,
+}
+
+/// Whether `e` matches any pre-folded, non-empty entry in `follow`:
+/// - Team: equals, or appears as a whole word in, `home`, `away` or a fixture's `short` team names (whole words so
+///   "Bayer" doesn't match "Bayern", as in [team_in]).
+/// - Competition: equals `e.competition` (folded).
+/// - Word: [keyword] in `e.title + " " + e.competition` (folded).
+fn is_followed(e: &Event, shorts: (&str, &str), follow: &[(Follow, String)]) -> bool {
+    let sides: Vec<String> = [e.home.as_str(), e.away.as_str(), shorts.0, shorts.1]
+        .into_iter()
+        .map(|s| fold(s.trim()))
+        .filter(|s| !s.is_empty())
+        .collect();
+    let comp = fold(e.competition.trim());
+    let text = fold(&format!("{} {}", e.title, e.competition));
+    follow.iter().any(|(kind, needle)| match kind {
+        Follow::Team => sides
+            .iter()
+            .any(|s| s == needle || has_word(s, needle, true)),
+        Follow::Competition => !comp.is_empty() && comp == *needle,
+        Follow::Word => keyword(&text, needle),
+    })
 }
 
 /// A programme of a sport channel or with a sport category, not a repeat or studio show: may show a match. The base
@@ -410,6 +437,7 @@ pub fn listing(
     from: i64,
     to: i64,
     fixtures: &[Fixture],
+    follow: &[(Follow, String)],
 ) -> rusqlite::Result<Vec<Event>> {
     use crate::epg::{COLS, COLS_LEN, row};
     let fixtures: Vec<&Fixture> = fixtures
@@ -478,9 +506,12 @@ pub fn listing(
             kind: f.kind,
             competition: f.competition.clone(),
             title: format!("{} – {}", side(&f.home), side(&f.away)),
+            home: f.home.name.clone(),
+            away: f.away.name.clone(),
             start: f.kickoff,
             stop: f.kickoff + 2 * HOUR,
             fixture: true,
+            followed: false,
             on: vec![],
             maybe: vec![],
         })
@@ -512,13 +543,20 @@ pub fn listing(
             continue;
         }
         by_title.insert(key, events.len());
+        let (title, home, away) = match pairing(&p.title) {
+            Some((a, b)) => (format!("{a} – {b}"), a, b),
+            None => (p.title.clone(), String::new(), String::new()),
+        };
         events.push(Event {
             kind: kind_of(&format!("{} {} {}", p.category, p.title, h.name)),
             competition: competition(&p.title).unwrap_or_default(),
-            title: pairing(&p.title).map_or_else(|| p.title.clone(), |(a, b)| format!("{a} – {b}")),
+            title,
+            home,
+            away,
             start: p.start,
             stop: p.stop,
             fixture: false,
+            followed: false,
             on: vec![(p.clone(), h.clone())],
             maybe: vec![],
         });
@@ -568,6 +606,21 @@ pub fn listing(
         events[i]
             .maybe
             .retain(|(p, _)| seen.insert(p.channel.clone()));
+    }
+    // Mark followed events before sorting (while `events[..fixtures.len()]` still lines up with `fixtures` so we
+    // also match a fixture's `short` team names). Empty names never match.
+    let follow: Vec<(Follow, String)> = follow
+        .iter()
+        .map(|(k, name)| (*k, fold(name.trim())))
+        .filter(|(_, name)| !name.is_empty())
+        .collect();
+    if !follow.is_empty() {
+        for (i, e) in events.iter_mut().enumerate() {
+            let shorts = fixtures
+                .get(i)
+                .map_or(("", ""), |f| (f.home.short.as_str(), f.away.short.as_str()));
+            e.followed = is_followed(e, shorts, &follow);
+        }
     }
     for e in &mut events {
         e.on.sort_by_key(|(_, h)| rank[&h.key]);
@@ -819,13 +872,19 @@ mod tests {
         };
         let fixtures = [
             fixture("1", "Bundesliga", t, "FC Beispielstadt", "SV Musterdorf"),
-            fixture(
-                "2",
-                "Premier League",
-                t,
-                "Northbridge United",
-                "Southport Rovers",
-            ),
+            Fixture {
+                away: Team {
+                    name: "Southport Rovers".into(),
+                    short: "SPR".into(),
+                },
+                ..fixture(
+                    "2",
+                    "Premier League",
+                    t,
+                    "Northbridge United",
+                    "Southport Rovers",
+                )
+            },
             fixture(
                 "3",
                 "1. Bundesliga",
@@ -844,7 +903,17 @@ mod tests {
                 "SV Musterdorf",
             ),
         ];
-        let events = listing(&c, t - HOUR, t + 12 * HOUR, &fixtures).unwrap();
+        // A team matching Fixture 2's away side by short name, a competition matching Bundesliga fixtures and the
+        // pairing programme "Gamma – Delta", a word matching only the tennis title, a partial word that must not match
+        // "Alpha Kickers", and an empty entry that never matches.
+        let follow = [
+            (Follow::Team, "spr".to_string()),
+            (Follow::Team, "Alph".to_string()),
+            (Follow::Competition, "Bundesliga".to_string()),
+            (Follow::Word, "Spieler".to_string()),
+            (Follow::Word, "  ".to_string()),
+        ];
+        let events = listing(&c, t - HOUR, t + 12 * HOUR, &fixtures, &follow).unwrap();
         let keys = |v: &[(Programme, crate::db::Hit)]| -> Vec<String> {
             v.iter().map(|(_, h)| h.key.clone()).collect()
         };
@@ -862,12 +931,7 @@ mod tests {
                     k(&["live:2", "live:1"]),
                     k(&[])
                 ),
-                (
-                    "Northbridge United – Southport Rovers",
-                    true,
-                    k(&["live:3"]),
-                    k(&[])
-                ),
+                ("Northbridge United – SPR", true, k(&["live:3"]), k(&[])),
                 ("Bundesliga live", false, k(&["live:5"]), k(&[])),
                 ("Gamma – Delta", false, k(&["live:2"]), k(&[])),
                 ("Handball-Bundesliga live", false, k(&["live:1"]), k(&[])),
@@ -888,6 +952,33 @@ mod tests {
                 ("Rho Berg – Tau Tal", true, k(&["live:1"]), k(&[])),
             ]
         );
+        let followed: Vec<&str> = events
+            .iter()
+            .filter(|e| e.followed)
+            .map(|e| e.title.as_str())
+            .collect();
+        assert_eq!(
+            followed,
+            [
+                "FC Beispielstadt – SV Musterdorf",
+                "Northbridge United – SPR",
+                "Gamma – Delta",
+                "Spieler Eins – Spieler Zwei",
+                "Omega Stadt – Psi Dorf",
+                "Rho Berg – Tau Tal",
+            ]
+        );
+        // Fixture keeps the full team names even when `short` is shown in `title`.
+        assert_eq!(
+            (events[1].home.as_str(), events[1].away.as_str()),
+            ("Northbridge United", "Southport Rovers")
+        );
+        // Pairing programme splits the two sides; non-pairing programme leaves them empty.
+        assert_eq!(
+            (events[3].home.as_str(), events[3].away.as_str()),
+            ("Gamma", "Delta")
+        );
+        assert_eq!((events[2].home.as_str(), events[2].away.as_str()), ("", ""));
         let tennis = &events[7];
         assert_eq!(
             (tennis.kind, tennis.competition.as_str()),

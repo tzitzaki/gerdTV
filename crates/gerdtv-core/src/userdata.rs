@@ -56,6 +56,9 @@ struct File {
     resume: Vec<Resume>,
     #[serde(default)]
     hidden_groups: Vec<HiddenGroup>,
+    /// Sport page follows (db::Follow); missing in files from before it existed.
+    #[serde(default)]
+    followed: Vec<Followed>,
     #[serde(default)]
     search_history: Vec<Search>,
     #[serde(default)]
@@ -145,6 +148,14 @@ struct HiddenGroup {
     updated_at: i64,
 }
 
+/// A team, competition or word followed on the Sport page (kind as stored: 0 team, 1 competition, 2 word).
+#[derive(Debug, Serialize, Deserialize)]
+struct Followed {
+    kind: i64,
+    name: String,
+    updated_at: i64,
+}
+
 /// A recent search, per section.
 #[derive(Debug, Serialize, Deserialize)]
 struct Search {
@@ -211,6 +222,7 @@ pub struct ImportCounts {
     pub guide_urls: usize,
     pub resume: usize,
     pub hidden_groups: usize,
+    pub followed: usize,
     pub search_history: usize,
     pub watched: usize,
     pub own_groups: usize,
@@ -348,6 +360,17 @@ pub fn export(conn: &Connection) -> rusqlite::Result<String> {
                 })
             },
         )?,
+        followed: rows(
+            conn,
+            "SELECT kind, name, updated_at FROM followed ORDER BY kind, name",
+            |r| {
+                Ok(Followed {
+                    kind: r.get(0)?,
+                    name: r.get(1)?,
+                    updated_at: r.get(2)?,
+                })
+            },
+        )?,
         search_history: rows(
             conn,
             "SELECT section, query, updated_at FROM search_history ORDER BY section, query",
@@ -479,6 +502,10 @@ fn take_removal(tx: &Connection, r: &Removed) -> rusqlite::Result<usize> {
         )?,
         "hidden_groups" => tx.execute(
             "DELETE FROM hidden_groups WHERE kind = CAST(?1 AS INTEGER) AND category = ?2 AND updated_at <= ?3",
+            params![k1, k2, at],
+        )?,
+        "followed" => tx.execute(
+            "DELETE FROM followed WHERE kind = CAST(?1 AS INTEGER) AND name = ?2 AND updated_at <= ?3",
             params![k1, k2, at],
         )?,
         "reminders" => tx.execute(
@@ -615,6 +642,16 @@ pub fn import(conn: &mut Connection, json: &str) -> Result<ImportCounts, UserDat
             params![g.kind, g.category, g.updated_at],
         )?;
     }
+    for f in &file.followed {
+        if !not_removed(&tx, "followed", &f.kind.to_string(), &f.name, f.updated_at)? {
+            continue;
+        }
+        n.followed += tx.execute(
+            "INSERT INTO followed (kind, name, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (kind, name) DO UPDATE SET updated_at = ?3 WHERE ?3 > updated_at",
+            params![f.kind, f.name, f.updated_at],
+        )?;
+    }
     for h in &file.search_history {
         n.search_history += tx.execute(
             "INSERT INTO search_history (section, query, updated_at) VALUES (?1, ?2, ?3)
@@ -702,6 +739,7 @@ mod tests {
                 ('builtin', 1, 110);
              INSERT INTO resume VALUES ('movie:7', 1200, 5400, 170);
              INSERT INTO hidden_groups VALUES (0, '12', 180);
+             INSERT INTO followed VALUES (0, 'FC Beispielstadt', 185);
              INSERT INTO search_history VALUES ('live', 'sport', 190);
              INSERT INTO watched VALUES ('movie:7', 1, 200), ('movie:8', 0, 210);
              INSERT INTO custom_groups VALUES ('ab', 0, 'Mine', 0, 0, 220);
@@ -739,6 +777,7 @@ mod tests {
             guide_urls: 1,
             resume: 1,
             hidden_groups: 1,
+            followed: 1,
             search_history: 1,
             watched: 2,
             own_groups: 3,
@@ -795,6 +834,7 @@ mod tests {
             "INSERT INTO favourites VALUES ('live:9', 10), ('live:8', 50), ('live:6', 40);
              INSERT INTO watchlist VALUES ('movie:5', 10);
              INSERT INTO hidden_groups VALUES (0, '12', 10);
+             INSERT INTO followed VALUES (0, 'FC Beispielstadt', 10), (2, 'Tennis', 10);
              INSERT INTO reminders VALUES ('live:1', 6000, 8600, 'News', 10);
              INSERT INTO removed VALUES ('favourites', 'movie:7', '', 150), ('resume', 'movie:7', '', 100),
                 ('recents', 'live:1', '', 200);",
@@ -807,6 +847,7 @@ mod tests {
                 "INSERT INTO removed VALUES ('favourites', 'live:9', '', 20), ('favourites', 'live:8', '', 40),
                     ('favourites', 'live:6', '', 40), ('reminders', 'live:1', '6000', 30),
                     ('watchlist', 'movie:5', '', 20),
+                    ('followed', '2', 'Tennis', 25),
                     ('a_table_from_later', 'x', '', 99);",
             )
             .unwrap();
@@ -849,6 +890,13 @@ mod tests {
             "theirs, never removed"
         );
         assert!(has("SELECT 1 FROM hidden_groups WHERE updated_at = 180"));
+        assert!(has(
+            "SELECT 1 FROM followed WHERE kind = 0 AND name = 'FC Beispielstadt' AND updated_at = 185"
+        ));
+        assert!(
+            !has("SELECT 1 FROM followed WHERE kind = 2 AND name = 'Tennis'"),
+            "removed there later"
+        );
         // A tie goes to the removal, on both sides (take_removal and not_removed), so two devices never differ.
         assert!(
             !has("SELECT 1 FROM favourites WHERE key = 'live:6'"),
@@ -871,8 +919,8 @@ mod tests {
             .unwrap();
         assert!(!back_has, "the other direction doesn't bring it back");
         assert_eq!(
-            n.removed, 4,
-            "live:9, live:6, the reminder and My list's movie:5"
+            n.removed, 5,
+            "live:9, live:6, the reminder, My list's movie:5 and followed Tennis"
         );
         // The removals are kept here, so a third side that still has the rows loses them too.
         let mut third = db();
@@ -901,6 +949,27 @@ mod tests {
         assert!(!has(
             "SELECT 1 FROM removed WHERE tbl = 'favourites' AND k1 = 'live:8'"
         ));
+        crate::db::set_followed(&ours, crate::db::Follow::Team, "FC Beispielstadt", false).unwrap();
+        assert!(has(
+            "SELECT 1 FROM removed WHERE tbl = 'followed' AND k1 = '0' AND k2 = 'FC Beispielstadt'"
+        ));
+        crate::db::set_followed(&ours, crate::db::Follow::Team, "  FC Beispielstadt  ", true)
+            .unwrap();
+        assert!(!has(
+            "SELECT 1 FROM removed WHERE tbl = 'followed' AND k1 = '0' AND k2 = 'FC Beispielstadt'"
+        ));
+        // Empty trimmed names are ignored; `followed` orders by kind, then name (case-insensitive).
+        crate::db::set_followed(&ours, crate::db::Follow::Word, "   ", true).unwrap();
+        crate::db::set_followed(&ours, crate::db::Follow::Competition, "Bundesliga", true).unwrap();
+        crate::db::set_followed(&ours, crate::db::Follow::Team, "alpha", true).unwrap();
+        assert_eq!(
+            crate::db::followed(&ours).unwrap(),
+            [
+                (crate::db::Follow::Team, "alpha".to_string()),
+                (crate::db::Follow::Team, "FC Beispielstadt".to_string()),
+                (crate::db::Follow::Competition, "Bundesliga".to_string()),
+            ]
+        );
     }
 
     /// Search history stays at the newest 20 per section, as the app keeps it, however many a file brings.

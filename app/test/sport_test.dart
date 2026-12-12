@@ -47,9 +47,12 @@ SportEvent event(
   kind: kind,
   competition: fixture ? 'Bundesliga' : '',
   title: title,
+  home: '',
+  away: '',
   start: start,
   stop: start + 7200,
   fixture: fixture,
+  followed: false,
   channels: [
     for (final i in on)
       OnNow(

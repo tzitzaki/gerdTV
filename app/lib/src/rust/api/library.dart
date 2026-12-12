@@ -14,7 +14,7 @@ import 'premiumize.dart';
 import 'tracking.dart';
 
 // These functions are ignored because they are not marked as `pub`: `err`, `facet_id`, `from_core`, `listed`, `new`, `refs`, `search_for_subtitles`, `to_core`, `watch_info`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 Future<List<ProfileInfo>> listProfiles({required String dir}) =>
     RustLib.instance.api.crateApiLibraryListProfiles(dir: dir);
@@ -197,6 +197,9 @@ abstract class Library implements RustOpaqueInterface {
     required String query,
     required int limit,
   });
+
+  /// What the user follows on the Sport page, by kind and name.
+  List<Followed> followed();
 
   /// Takes an item (a series with its episodes) out of Your week, Continue watching and the recent channels.
   void forgetWatched({required String key});
@@ -448,6 +451,13 @@ abstract class Library implements RustOpaqueInterface {
 
   /// Marks or unmarks a favourite (the star, a long press, a long OK).
   void setFavourite({required String key, required bool favourite});
+
+  /// Follows (`on`) or unfollows a team, competition or word on the Sport page.
+  void setFollowed({
+    required FollowKind kind,
+    required String name,
+    required bool on_,
+  });
 
   /// Hides a group everywhere (lists, search, the guide, favourites, continue watching) or shows it again.
   void setGroupHidden({
@@ -896,6 +906,28 @@ class FoldedProfile {
           from == other.from &&
           into == other.into &&
           newest == other.newest;
+}
+
+/// What a Sport page follow entry matches (core `db::Follow`).
+enum FollowKind { team, competition, word }
+
+/// One team, competition or word followed on the Sport page.
+class Followed {
+  final FollowKind kind;
+  final String name;
+
+  const Followed({required this.kind, required this.name});
+
+  @override
+  int get hashCode => kind.hashCode ^ name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Followed &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          name == other.name;
 }
 
 /// A group whose name matches a search (opens like a group in the browse list).
@@ -1419,7 +1451,8 @@ class ProgrammeInfo {
   /// The guide's picture URL (`<icon src>`), empty when it has none.
   final String icon;
 
-  /// Film or sport by its category (epg::genre_of; the guide's colours and filter), None for anything else.
+  /// Film or sport by its category (epg::genre_of); in the guide's window by epg::programme_genre (a sport channel's
+  /// programme without a category too). None for anything else.
   final ProgrammeGenre? genre;
 
   const ProgrammeInfo({
@@ -1699,9 +1732,16 @@ class SportEvent {
 
   /// "Home – Away" for fixtures and pairings, else the programme's title.
   final String title;
+
+  /// Fixture: the home and away teams' full names; pairing programme: the two sides from the title; else "".
+  final String home;
+  final String away;
   final PlatformInt64 start;
   final PlatformInt64 stop;
   final bool fixture;
+
+  /// Matches one of the user's followed teams, competitions or words.
+  final bool followed;
   final List<OnNow> channels;
   final List<OnNow> maybe;
 
@@ -1709,9 +1749,12 @@ class SportEvent {
     required this.kind,
     required this.competition,
     required this.title,
+    required this.home,
+    required this.away,
     required this.start,
     required this.stop,
     required this.fixture,
+    required this.followed,
     required this.channels,
     required this.maybe,
   });
@@ -1721,9 +1764,12 @@ class SportEvent {
       kind.hashCode ^
       competition.hashCode ^
       title.hashCode ^
+      home.hashCode ^
+      away.hashCode ^
       start.hashCode ^
       stop.hashCode ^
       fixture.hashCode ^
+      followed.hashCode ^
       channels.hashCode ^
       maybe.hashCode;
 
@@ -1735,9 +1781,12 @@ class SportEvent {
           kind == other.kind &&
           competition == other.competition &&
           title == other.title &&
+          home == other.home &&
+          away == other.away &&
           start == other.start &&
           stop == other.stop &&
           fixture == other.fixture &&
+          followed == other.followed &&
           channels == other.channels &&
           maybe == other.maybe;
 }
