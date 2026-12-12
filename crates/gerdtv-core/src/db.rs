@@ -223,10 +223,11 @@ const MIGRATIONS: &[&str] = &[
     // for the library page's genre rows and chips (library.rs group_genres). The next sync fills it.
     "ALTER TABLE items ADD COLUMN genre TEXT NOT NULL DEFAULT ''",
     // 16 → 17: Sport page follows (sport.rs): a team (0), competition (1) or word (2) the user follows so matching
-    // events surface first. `name` is stored trimmed as the user saw or typed it; matching folds it. User data that
-    // travels with removals like `hidden_groups` (userdata.rs).
-    "CREATE TABLE followed (kind INTEGER NOT NULL, name TEXT NOT NULL, updated_at INTEGER NOT NULL,
-        PRIMARY KEY (kind, name));",
+    // events surface first. `key` is the folded name (db::fold), so "Darts", "DARTS" and "darts" are one follow on
+    // every device and one removal (`removed.k2` is the key) unfollows them all; `name` is the spelling first followed
+    // here, trimmed, for display. User data that travels with removals like `hidden_groups` (userdata.rs).
+    "CREATE TABLE followed (kind INTEGER NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL,
+        updated_at INTEGER NOT NULL, PRIMARY KEY (kind, key));",
 ];
 const SCHEMA_VERSION: i64 = 1 + MIGRATIONS.len() as i64;
 
@@ -1599,48 +1600,40 @@ impl Follow {
 }
 
 /// Follows (`on`) or unfollows a team, competition or word on the Sport page. `name` is stored trimmed as the user
-/// saw or typed it; matching folds it (sport.rs), so this does too: following "BUNDESLIGA" when "Bundesliga" is
-/// followed adds nothing, and unfollowing removes every spelling that folds alike (else a variant from an all-caps
-/// guide title could never be unfollowed from a fixture's menu). An empty trimmed name is ignored.
+/// saw or typed it, keyed by its folded form as matching folds it (sport.rs): following "BUNDESLIGA" when
+/// "Bundesliga" is followed adds nothing, and unfollowing either spelling removes the follow (so a fixture's menu can
+/// unfollow what an all-caps guide title followed). An empty name is ignored.
 pub fn set_followed(conn: &Connection, kind: Follow, name: &str, on: bool) -> Result<()> {
     let name = name.trim();
-    if name.is_empty() {
+    let key = fold(name);
+    if key.is_empty() {
         return Ok(());
     }
-    let code = kind.code();
-    let k1 = code.to_string();
-    let alike = followed_alike(conn, kind, name)?;
+    let k1 = kind.code().to_string();
     if on {
-        if alike.is_empty() {
-            conn.execute(
-                "INSERT INTO followed (kind, name, updated_at) VALUES (?1, ?2, ?3)",
-                params![code, name, unix_now()],
-            )?;
-            unmark_removed(conn, "followed", &k1, name)?;
-        }
+        // Already followed in another spelling: that one stays (its name and time).
+        conn.execute(
+            "INSERT INTO followed (kind, key, name, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (kind, key) DO NOTHING",
+            params![kind.code(), key, name, unix_now()],
+        )?;
+        unmark_removed(conn, "followed", &k1, &key)?;
     } else {
-        for n in &alike {
-            remove_user_row(
-                conn,
-                "DELETE FROM followed WHERE kind = CAST(?1 AS INTEGER) AND name = ?2",
-                "followed",
-                &k1,
-                Some(n),
-            )?;
-        }
+        remove_user_row(
+            conn,
+            "DELETE FROM followed WHERE kind = CAST(?1 AS INTEGER) AND key = ?2",
+            "followed",
+            &k1,
+            Some(&key),
+        )?;
     }
     Ok(())
 }
 
-/// The followed names of `kind` that fold like `name`: one follow per folded spelling (set_followed, the Sport page's
-/// Follow/Unfollow, and the sync in userdata.rs, where another device may hold another spelling).
-pub fn followed_alike(conn: &Connection, kind: Follow, name: &str) -> Result<Vec<String>> {
-    let target = fold(name.trim());
-    Ok(followed(conn)?
-        .into_iter()
-        .filter(|(k, n)| *k == kind && fold(n) == target)
-        .map(|(_, n)| n)
-        .collect())
+/// Whether `name`, in any spelling that folds alike, is followed as `kind` (the Sport page's Follow/Unfollow).
+pub fn follows(conn: &Connection, kind: Follow, name: &str) -> Result<bool> {
+    conn.prepare_cached("SELECT 1 FROM followed WHERE kind = ?1 AND key = ?2")?
+        .exists(params![kind.code(), fold(name.trim())])
 }
 
 /// Every team, competition or word followed on the Sport page, ordered by kind and name (case-insensitive).
