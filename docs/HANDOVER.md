@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261212.109: a Sport page (which of your channels shows the match, from the guide plus free fixture lists) and gerdtv://play links.
+- Version 1.261212.110: follow teams, leagues and words (Sport page's Following, Home's Your matches); sport and day names right without guide categories.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README); CI builds GerdMpv when its script changes and plays a new libgerdmpv.so on an emulator first.
 
@@ -27,7 +27,7 @@
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
 - [DEVICE] Shield: a group's library page, Libraries tiles' focus, the A–Z rail by D-pad, Finished marks, Premiumize's library, guide quality tags.
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
-- [DEVICE] Sport page and play links on Shield, phone and Mac: steps in PR #109; DEVICE_CHECKS.md is full, so tell me which seen lines can go.
+- [DEVICE] Sport page, play links and follows on Shield, phone and Mac: steps in PRs #109 and #110; DEVICE_CHECKS.md is full, so tell me what can go.
 
 ## Things to watch
 - On a Flutter bump: once it contains flutter PR 192522 (resize crash), remove FLTEnableImpeller from macos/Runner/Info.plist and its repo rule.
