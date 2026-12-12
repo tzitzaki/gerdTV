@@ -504,10 +504,19 @@ fn take_removal(tx: &Connection, r: &Removed) -> rusqlite::Result<usize> {
             "DELETE FROM hidden_groups WHERE kind = CAST(?1 AS INTEGER) AND category = ?2 AND updated_at <= ?3",
             params![k1, k2, at],
         )?,
-        "followed" => tx.execute(
-            "DELETE FROM followed WHERE kind = CAST(?1 AS INTEGER) AND name = ?2 AND updated_at <= ?3",
-            params![k1, k2, at],
-        )?,
+        // Every spelling that folds alike: this device may follow "darts" where the other unfollowed "Darts".
+        "followed" => {
+            let mut n = 0;
+            if let Some(kind) = k1.parse().ok().and_then(crate::db::Follow::from_code) {
+                for name in crate::db::followed_alike(tx, kind, k2)? {
+                    n += tx.execute(
+                        "DELETE FROM followed WHERE kind = ?1 AND name = ?2 AND updated_at <= ?3",
+                        params![kind.code(), name, at],
+                    )?;
+                }
+            }
+            n
+        }
         "reminders" => tx.execute(
             "DELETE FROM reminders WHERE item_key = ?1 AND start = CAST(?2 AS INTEGER) AND updated_at <= ?3",
             params![k1, k2, at],
@@ -649,6 +658,13 @@ pub fn import(conn: &mut Connection, json: &str) -> Result<ImportCounts, UserDat
             || !not_removed(&tx, "followed", &f.kind.to_string(), name, f.updated_at)?
         {
             continue;
+        }
+        // Another spelling of it is followed here ("Darts" here, "darts" there): one follow, this side's spelling.
+        if let Some(kind) = crate::db::Follow::from_code(f.kind) {
+            let alike = crate::db::followed_alike(&tx, kind, name)?;
+            if !alike.is_empty() && !alike.iter().any(|n| n == name) {
+                continue;
+            }
         }
         n.followed += tx.execute(
             "INSERT INTO followed (kind, name, updated_at) VALUES (?1, ?2, ?3)
@@ -993,6 +1009,20 @@ mod tests {
         let now = crate::db::followed(&ours).unwrap();
         assert!(now.contains(&(crate::db::Follow::Word, "Darts".to_string())));
         assert_eq!(now.len(), 3);
+        // Spellings across devices: their "darts" is the follow this side has as "Darts" (no second one), and
+        // their later unfollow of "DARTS" removes it here.
+        let theirs = db();
+        theirs
+            .execute_batch("INSERT INTO followed VALUES (2, 'darts', 50);")
+            .unwrap();
+        import(&mut ours, &export(&theirs).unwrap()).unwrap();
+        assert_eq!(crate::db::followed(&ours).unwrap().len(), 3);
+        let theirs = db();
+        theirs
+            .execute_batch("INSERT INTO removed VALUES ('followed', '2', 'DARTS', 60);")
+            .unwrap();
+        import(&mut ours, &export(&theirs).unwrap()).unwrap();
+        assert_eq!(crate::db::followed(&ours).unwrap().len(), 2);
     }
 
     /// Search history stays at the newest 20 per section, as the app keeps it, however many a file brings.

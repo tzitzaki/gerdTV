@@ -201,6 +201,10 @@ abstract class Library implements RustOpaqueInterface {
   /// What the user follows on the Sport page, by kind and name.
   List<Followed> followed();
 
+  /// Whether `name` is followed as `kind`, in any spelling that folds alike (the core matches folded names, so the
+  /// Sport page's menu asks here rather than comparing strings itself).
+  bool follows({required FollowKind kind, required String name});
+
   /// Takes an item (a series with its episodes) out of Your week, Continue watching and the recent channels.
   void forgetWatched({required String key});
 

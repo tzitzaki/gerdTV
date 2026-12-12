@@ -2629,6 +2629,11 @@ impl Library {
         Ok(db::set_followed(&self.conn.lock(), kind, name, on)?)
     }
 
+    /// Whether `name` (in any spelling that folds alike) is followed as `kind`: the Sport page's Follow/Unfollow.
+    pub fn follows(&self, kind: db::Follow, name: &str) -> Result<bool> {
+        Ok(!db::followed_alike(&self.conn.lock(), kind, name)?.is_empty())
+    }
+
     /// What the user follows on the Sport page, by kind and name (db::followed).
     pub fn followed(&self) -> Result<Vec<(db::Follow, String)>> {
         Ok(db::followed(&self.conn.lock())?)

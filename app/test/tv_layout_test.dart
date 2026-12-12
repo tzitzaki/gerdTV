@@ -292,12 +292,12 @@ class _Library extends Fake implements Library {
   Future<List<OnNow>> missed({required int limit}) async => missedFilms;
 
   /// Followed sport on Home ("Your matches"): empty by default so no fixture fetch runs when nothing is followed.
-  List<Followed> follows = const [];
+  List<Followed> list = const [];
   List<SportEvent> sportEvents = const [];
   var sportCalls = 0;
 
   @override
-  List<Followed> followed() => follows;
+  List<Followed> followed() => list;
 
   @override
   Future<List<SportEvent>> sport({
@@ -733,7 +733,7 @@ void main() {
       // "Because you watched" named after the title, trending (with a TMDB key), only the air date ahead, and
       // Recently added last.
       final soon = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600;
-      lib.follows = const [Followed(kind: FollowKind.team, name: 'Nordstadt')];
+      lib.list = const [Followed(kind: FollowKind.team, name: 'Nordstadt')];
       lib.sportEvents = [
         SportEvent(
           kind: SportKind.football,

@@ -70,9 +70,6 @@ class SportScreen extends StatefulWidget {
 class _SportScreenState extends State<SportScreen> {
   late Future<List<SportEvent>> _events = _load();
 
-  /// What the user follows right now (re-read after each toggle so the menu's Follow/Unfollow labels stay current).
-  late List<Followed> _followed = widget.session.library!.followed();
-
   /// The sport chip picked; null shows all.
   SportKind? _kind;
 
@@ -86,8 +83,8 @@ class _SportScreenState extends State<SportScreen> {
     lib.setFollowed(kind: kind, name: name, on_: on);
     widget.session.followedChanged.value++; // Home's Your matches row
 
+    // A block, not an arrow: setState must not get the Future back.
     setState(() {
-      _followed = lib.followed();
       _events = _load();
     });
   }
@@ -107,7 +104,6 @@ class _SportScreenState extends State<SportScreen> {
               action: (
                 l10n.retry,
                 () => setState(() {
-                  _followed = widget.session.library!.followed();
                   _events = _load();
                 }),
               ),
@@ -181,11 +177,11 @@ class _SportScreenState extends State<SportScreen> {
       ),
       child: Text(text, style: Theme.of(context).textTheme.titleSmall),
     );
-    Widget row(SportEvent e) => _EventRow(
+    Widget row(SportEvent e, {bool day = false}) => _EventRow(
       session: widget.session,
       event: e,
       now: now,
-      followed: _followed,
+      day: day,
       onToggle: _toggleFollow,
     );
     final children = <Widget>[];
@@ -196,7 +192,7 @@ class _SportScreenState extends State<SportScreen> {
     if (following.isNotEmpty) {
       children.add(sectionHeading(l10n.sportFollowing));
       for (final e in following) {
-        children.add(row(e));
+        children.add(row(e, day: true));
       }
     }
     String? heading;
@@ -223,13 +219,15 @@ class _EventRow extends StatelessWidget {
     required this.session,
     required this.event,
     required this.now,
-    required this.followed,
+    this.day = false,
     required this.onToggle,
   });
   final Session session;
   final SportEvent event;
   final int now;
-  final List<Followed> followed;
+
+  /// The Following block has no day headings: the row names its day (or Live now) above the time.
+  final bool day;
   final void Function(FollowKind kind, String name, bool on) onToggle;
 
   @override
@@ -238,6 +236,7 @@ class _EventRow extends StatelessWidget {
     final locale = Localizations.localeOf(context).toString();
     final theme = Theme.of(context);
     final e = event;
+    final at = DateTime.fromMillisecondsSinceEpoch(e.start * 1000);
     final facts = [
       if (e.competition.isNotEmpty) e.competition,
       sportLabel(l10n, e.kind),
@@ -261,13 +260,9 @@ class _EventRow extends StatelessWidget {
             builder: (sheet) {
               final l10n = AppLocalizations.of(sheet);
               Widget entry(FollowKind kind, String name) {
-                // Ignoring case, as the core folds names: "BUNDESLIGA" followed from a guide title shows Unfollow
-                // on a "Bundesliga" fixture too (and unfollowing removes every spelling, db::set_followed).
-                final on = followed.any(
-                  (f) =>
-                      f.kind == kind &&
-                      f.name.toLowerCase() == name.toLowerCase(),
-                );
+                // The core decides, folding names as its matching does ("BUNDESLIGA" or "Munchen" from a guide
+                // title is the same follow as a fixture's "Bundesliga" or "München").
+                final on = session.library!.follows(kind: kind, name: name);
                 return ListTile(
                   key: Key('sport.follow.${kind.name}.$name'),
                   leading: Icon(on ? Icons.favorite : Icons.favorite_border),
@@ -339,10 +334,25 @@ class _EventRow extends StatelessWidget {
         children: [
           SizedBox(
             width: 56,
-            child: Text(
-              DateFormat.Hm(locale)
-                  .format(DateTime.fromMillisecondsSinceEpoch(e.start * 1000)),
-              style: theme.textTheme.titleMedium,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (day)
+                  Text(
+                    e.start <= now && now < e.stop
+                        ? l10n.searchLiveNow
+                        : dayLabel(
+                            l10n,
+                            locale,
+                            DateTime(at.year, at.month, at.day),
+                          ),
+                    style: theme.textTheme.bodySmall,
+                  ),
+                Text(
+                  DateFormat.Hm(locale).format(at),
+                  style: theme.textTheme.titleMedium,
+                ),
+              ],
             ),
           ),
           Icon(sportIcon(e.kind), size: 20),

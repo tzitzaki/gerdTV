@@ -33,10 +33,10 @@ class _WeekLibrary extends Fake implements Library {
   final List<int> days;
   int? asked;
   final forgotten = <String>[];
-  final follows = <Followed>[];
+  final list = <Followed>[];
 
   @override
-  List<Followed> followed() => List.of(follows);
+  List<Followed> followed() => List.of(list);
 
   @override
   void setFollowed({
@@ -44,8 +44,8 @@ class _WeekLibrary extends Fake implements Library {
     required String name,
     required bool on_,
   }) {
-    follows.removeWhere((f) => f.kind == kind && f.name == name);
-    if (on_) follows.add(Followed(kind: kind, name: name));
+    list.removeWhere((f) => f.kind == kind && f.name == name);
+    if (on_) list.add(Followed(kind: kind, name: name));
   }
 
   @override
@@ -249,7 +249,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('settings.followWord.save')));
     await tester.pumpAndSettle();
-    expect(lib.follows, [const Followed(kind: FollowKind.word, name: 'Darts')]);
+    expect(lib.list, [const Followed(kind: FollowKind.word, name: 'Darts')]);
     expect(changed, 1);
     expect(find.text('Darts'), findsOneWidget);
     expect(find.text('Word'), findsOneWidget);
@@ -265,7 +265,7 @@ void main() {
       find.byKey(const Key('settings.follow.remove.word.Darts')),
     );
     await tester.pumpAndSettle();
-    expect(lib.follows, isEmpty);
+    expect(lib.list, isEmpty);
     expect(changed, 2);
     expect(find.textContaining('You follow nothing yet'), findsOneWidget);
   });

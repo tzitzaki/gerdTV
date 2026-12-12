@@ -1609,12 +1609,7 @@ pub fn set_followed(conn: &Connection, kind: Follow, name: &str, on: bool) -> Re
     }
     let code = kind.code();
     let k1 = code.to_string();
-    let target = fold(name);
-    let alike: Vec<String> = followed(conn)?
-        .into_iter()
-        .filter(|(k, n)| *k == kind && fold(n) == target)
-        .map(|(_, n)| n)
-        .collect();
+    let alike = followed_alike(conn, kind, name)?;
     if on {
         if alike.is_empty() {
             conn.execute(
@@ -1635,6 +1630,17 @@ pub fn set_followed(conn: &Connection, kind: Follow, name: &str, on: bool) -> Re
         }
     }
     Ok(())
+}
+
+/// The followed names of `kind` that fold like `name`: one follow per folded spelling (set_followed, the Sport page's
+/// Follow/Unfollow, and the sync in userdata.rs, where another device may hold another spelling).
+pub fn followed_alike(conn: &Connection, kind: Follow, name: &str) -> Result<Vec<String>> {
+    let target = fold(name.trim());
+    Ok(followed(conn)?
+        .into_iter()
+        .filter(|(k, n)| *k == kind && fold(n) == target)
+        .map(|(_, n)| n)
+        .collect())
 }
 
 /// Every team, competition or word followed on the Sport page, ordered by kind and name (case-insensitive).

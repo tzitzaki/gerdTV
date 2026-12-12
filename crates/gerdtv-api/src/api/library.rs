@@ -1914,6 +1914,13 @@ impl Library {
         self.0.set_followed(kind.into(), &name, on).map_err(err)
     }
 
+    /// Whether `name` is followed as `kind`, in any spelling that folds alike (the core matches folded names, so the
+    /// Sport page's menu asks here rather than comparing strings itself).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn follows(&self, kind: FollowKind, name: String) -> Result<bool, String> {
+        self.0.follows(kind.into(), &name).map_err(err)
+    }
+
     /// What the user follows on the Sport page, by kind and name.
     #[flutter_rust_bridge::frb(sync)]
     pub fn followed(&self) -> Result<Vec<Followed>, String> {
