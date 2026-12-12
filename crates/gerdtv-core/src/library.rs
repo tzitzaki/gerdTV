@@ -2705,12 +2705,7 @@ impl Library {
         )?)
     }
 
-    pub fn guide_window(
-        &self,
-        keys: &[String],
-        from: i64,
-        to: i64,
-    ) -> Result<Vec<Vec<epg::Programme>>> {
+    pub fn guide_window(&self, keys: &[String], from: i64, to: i64) -> Result<Vec<epg::GuideRow>> {
         Ok(epg::window(&self.conn.lock(), keys, from, to)?)
     }
 
@@ -3888,7 +3883,12 @@ mod tests {
         .await;
         lib.map_channel(key, Some("own")).unwrap();
         lib.add_guide_url(&url).unwrap();
-        let show = || lib.guide_window(&[key.to_string()], 0, i64::MAX).unwrap()[0].clone();
+        let show = || {
+            lib.guide_window(&[key.to_string()], 0, i64::MAX).unwrap()[0]
+                .iter()
+                .map(|(p, _)| p.clone())
+                .collect::<Vec<_>>()
+        };
         let own = || lib.guide_sources().unwrap().pop().unwrap();
         lib.refresh_guide(7, true).await.unwrap();
         let first = show().last().unwrap().clone();
@@ -4052,11 +4052,11 @@ mod tests {
         let (i, first) = w
             .iter()
             .enumerate()
-            .find_map(|(i, v)| v.first().map(|p| (i, p.clone())))
+            .find_map(|(i, v)| v.first().map(|(p, _)| (i, p.clone())))
             .unwrap();
         lib.set_setting(SETTING_GUIDE_OFFSET, "1").unwrap();
         lib.refresh_guide(7, true).await.unwrap();
-        let shifted = &lib.guide_window(&live[i..=i], 0, i64::MAX).unwrap()[0][0];
+        let shifted = &lib.guide_window(&live[i..=i], 0, i64::MAX).unwrap()[0][0].0;
         assert_eq!(
             (shifted.title.as_str(), shifted.start),
             (first.title.as_str(), first.start + 3600)

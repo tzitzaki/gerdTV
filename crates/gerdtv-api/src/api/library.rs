@@ -539,16 +539,14 @@ pub struct ProgrammeInfo {
     pub episode: String,
     /// The guide's picture URL (`<icon src>`), empty when it has none.
     pub icon: String,
-    /// Film or sport by its category (epg::genre_of; the guide's colours and filter), None for anything else.
+    /// Film or sport by its category (epg::genre_of); in the guide's window by epg::programme_genre (a sport channel's
+    /// programme without a category too). None for anything else.
     pub genre: Option<ProgrammeGenre>,
 }
 
 impl From<gerdtv_core::epg::Programme> for ProgrammeInfo {
     fn from(p: gerdtv_core::epg::Programme) -> Self {
-        let genre = gerdtv_core::epg::genre_of(&p.category).map(|g| match g {
-            gerdtv_core::epg::Genre::Film => ProgrammeGenre::Film,
-            gerdtv_core::epg::Genre::Sport => ProgrammeGenre::Sport,
-        });
+        let genre = gerdtv_core::epg::genre_of(&p.category).map(Into::into);
         ProgrammeInfo {
             id: p.id,
             channel: p.channel,
@@ -575,6 +573,15 @@ pub struct NowNext {
 pub enum ProgrammeGenre {
     Film,
     Sport,
+}
+
+impl From<gerdtv_core::epg::Genre> for ProgrammeGenre {
+    fn from(g: gerdtv_core::epg::Genre) -> Self {
+        match g {
+            gerdtv_core::epg::Genre::Film => ProgrammeGenre::Film,
+            gerdtv_core::epg::Genre::Sport => ProgrammeGenre::Sport,
+        }
+    }
 }
 
 /// A programme running on one of the profile's channels (Home's "on now" rows).
@@ -1934,7 +1941,14 @@ impl Library {
             .map_err(err)?
             .into_iter()
             .map(|v| GuideRow {
-                programmes: v.into_iter().map(Into::into).collect(),
+                // The stripe and filter's genre on the channel (epg::programme_genre), not the category's alone.
+                programmes: v
+                    .into_iter()
+                    .map(|(p, g)| ProgrammeInfo {
+                        genre: g.map(Into::into),
+                        ..p.into()
+                    })
+                    .collect(),
             })
             .collect())
     }

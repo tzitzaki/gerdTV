@@ -7,7 +7,8 @@
 // On TV the focused programme's details sit above the grid (title, time, how far it got, what it's about), as in
 // TiviMate. The player's guide overlay (Guide in a live channel's controls, TV) is this screen with [GuideScreen.played]: the groups
 // as a list one step Left, opened on the playing channel's running programme, and a running programme plays here.
-// Films and sport carry a stripe in their genre's colour (the core reads the genre from the guide's category); the ⋮
+// Films and sport carry a stripe in their genre's colour (the core's epg::programme_genre: the guide's category, or
+// sport on a sport channel's programme without one); the ⋮
 // filters to one of them (the others dim) and has Tonight: the favourites at 20:15.
 // Debugging: an empty grid means no guide match for the group (Settings → Guide lists the unmatched channels); no
 // stripes mean the guide gives no categories.
@@ -85,10 +86,21 @@ Future<List<ItemInfo>> liveChannels(
       );
 
 /// A day's name as the guide's day picker and the Sport page show it: Yesterday, Today, Tomorrow, else "Sa 12.12."
-/// ([day] is local midnight).
-String dayLabel(AppLocalizations l10n, String locale, DateTime day) {
-  final n = DateTime.now();
-  return switch (day.difference(DateTime(n.year, n.month, n.day)).inDays) {
+/// ([day] is local midnight; [now] for tests). Days are counted on UTC dates: local midnights are 23 or 25 hours apart
+/// around a clock change, which made the Monday after spring's change "Today".
+String dayLabel(
+  AppLocalizations l10n,
+  String locale,
+  DateTime day, {
+  DateTime? now,
+}) {
+  final n = now ?? DateTime.now();
+  final days = DateTime.utc(
+    day.year,
+    day.month,
+    day.day,
+  ).difference(DateTime.utc(n.year, n.month, n.day)).inDays;
+  return switch (days) {
     -1 => l10n.dayYesterday,
     0 => l10n.dayToday,
     1 => l10n.dayTomorrow,
