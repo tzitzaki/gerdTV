@@ -291,6 +291,23 @@ class _Library extends Fake implements Library {
   @override
   Future<List<OnNow>> missed({required int limit}) async => missedFilms;
 
+  /// Followed sport on Home ("Your matches"): empty by default so no fixture fetch runs when nothing is followed.
+  List<Followed> follows = const [];
+  List<SportEvent> sportEvents = const [];
+  var sportCalls = 0;
+
+  @override
+  List<Followed> followed() => follows;
+
+  @override
+  Future<List<SportEvent>> sport({
+    String? footballData,
+    required int days,
+  }) async {
+    sportCalls++;
+    return sportEvents;
+  }
+
   /// A search finds one movie (the TV search's results replace the rows).
   @override
   Future<SearchPage> search({
@@ -682,6 +699,11 @@ void main() {
         findsNothing,
       );
       expect(
+        find.byKey(const Key('home.followed'), skipOffstage: false),
+        findsNothing,
+      );
+      expect(lib.sportCalls, 0);
+      expect(
         find.byKey(const Key('home.tonight'), skipOffstage: false),
         evening ? findsOneWidget : findsNothing,
       );
@@ -707,8 +729,56 @@ void main() {
           const Offset(-150, 0),
         );
       }
-      // Down the rows: new episodes (after a sync found some), "Because you watched" named after the title,
-      // trending (with a TMDB key), only the air date ahead, and Recently added last.
+      // Down the rows: new episodes (after a sync found some), "Your matches" (only once something is followed),
+      // "Because you watched" named after the title, trending (with a TMDB key), only the air date ahead, and
+      // Recently added last.
+      final soon = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600;
+      lib.follows = const [Followed(kind: FollowKind.team, name: 'Nordstadt')];
+      lib.sportEvents = [
+        SportEvent(
+          kind: SportKind.football,
+          competition: 'Bundesliga',
+          title: 'Nordstadt – Südhafen',
+          home: 'Nordstadt',
+          away: 'Südhafen',
+          start: soon,
+          stop: soon + 7200,
+          fixture: true,
+          followed: true,
+          channels: [
+            OnNow(
+              programme: ProgrammeInfo(
+                id: 3,
+                channel: 'ch',
+                start: soon,
+                stop: soon + 7200,
+                title: 'Nordstadt – Südhafen',
+                subTitle: '',
+                desc: '',
+                category: 'Sport',
+                episode: '',
+                icon: '',
+              ),
+              channel: _item('live:6', ItemKind.live),
+            ),
+          ],
+          maybe: const [],
+        ),
+        // Followed without a channel: skipped on Home.
+        SportEvent(
+          kind: SportKind.football,
+          competition: 'Bundesliga',
+          title: 'No Channel Match',
+          home: 'Nordstadt',
+          away: 'Oststadt',
+          start: soon,
+          stop: soon + 7200,
+          fixture: true,
+          followed: true,
+          channels: const [],
+          maybe: const [],
+        ),
+      ];
       lib.fresh = [_item('episode:5', ItemKind.episode)];
       lib.missedFilms = [
         OnNow(
@@ -731,8 +801,10 @@ void main() {
       // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
       session.notifyListeners();
       await tester.pumpAndSettle();
+      expect(lib.sportCalls, greaterThan(0));
       for (final key in [
         'home.newEpisodes',
+        'home.followed',
         'home.missed',
         'home.because',
         'home.trending',
@@ -744,6 +816,16 @@ void main() {
           find.byKey(const Key('home')),
           const Offset(0, -300),
         );
+        if (key == 'home.followed') {
+          expect(
+            find.text('Nordstadt – Südhafen', skipOffstage: false),
+            findsWidgets,
+          );
+          expect(
+            find.text('No Channel Match', skipOffstage: false),
+            findsNothing,
+          );
+        }
         if (key == 'home.missed') {
           expect(find.text('Missed film', skipOffstage: false), findsWidgets);
         }

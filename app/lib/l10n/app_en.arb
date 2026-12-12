@@ -238,6 +238,13 @@
   "favouriteRemove": "Remove from favourites",
   "favourites": "Favourites",
   "finishedLabel": "Finished",
+  "followCompetition": "League",
+  "followNone": "You follow nothing yet: a match's ⋮ on the Sport page follows its teams or league.",
+  "followRemove": "Unfollow",
+  "followTeam": "Team",
+  "followWord": "Word",
+  "followWordAdd": "Follow a word",
+  "followWordHint": "Any word in a title, e.g. Darts or Formula 1",
   "footballDataToken": "football-data.org token",
   "footballDataTokenHint": "Optional, your own free token (football-data.org → Register): the Sport page then also lists the Champions League, Premier League, LaLiga, Serie A, Ligue 1 and more. Press Enter to save; empty removes it.",
   "genres": "Genres",
@@ -380,6 +387,7 @@
     "description": "Home row before 20:15: what starts on the channels at 20:15 (German prime time)."
   },
   "homeTrending": "Trending this week",
+  "homeYourMatches": "Your matches",
   "lastChannel": "Last channel",
   "libraryAll": "All {count} titles",
   "@libraryAll": {
@@ -745,6 +753,7 @@
   "settingsKeywordsDevices": "devices sync pair qr code transfer phone tv computer",
   "settingsKeywordsDiagnostics": "log debug problem freeze report",
   "settingsKeywordsEngine": "engine mpv ffmpeg libmpv decoder player",
+  "settingsKeywordsFollowing": "follow, team, club, league, sport",
   "settingsKeywordsFootballData": "football soccer fixtures sport league token",
   "settingsKeywordsFrameRate": "hz fps judder refresh rate afr",
   "settingsKeywordsGestures": "swipe touch seek volume double tap",
@@ -867,6 +876,16 @@
   "sportCycling": "Cycling",
   "sportDarts": "Darts",
   "sportEmpty": "No sport in your guide for the next days",
+  "sportFollow": "Follow {name}",
+  "@sportFollow": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "sportFollowMenu": "Follow",
+  "sportFollowing": "Following",
   "sportFootball": "Football",
   "sportGolf": "Golf",
   "sportHandball": "Handball",
@@ -876,6 +895,14 @@
   "sportNotInGuide": "Not in your guide",
   "sportOther": "Other",
   "sportTennis": "Tennis",
+  "sportUnfollow": "Unfollow {name}",
+  "@sportUnfollow": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "sportWinter": "Winter sports",
   "spotlightMore": "More info",
   "startLastChannel": "Start with the last channel",

@@ -427,6 +427,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           ),
+          // Teams, leagues and free words followed on the Sport page (Home's "Your matches" row uses the same list).
+          if (lib != null)
+            SettingsEntry(
+              id: 'sportFollowing',
+              section: l10n.sport,
+              title: l10n.sportFollowing,
+              keywords: l10n.settingsKeywordsFollowing,
+              build: (_) => SportFollowing(
+                library: lib,
+                onChanged: () => session.followedChanged.value++,
+              ),
+            ),
           SettingsEntry(
             id: 'opensubtitles',
             section: 'OpenSubtitles',
@@ -2055,6 +2067,89 @@ class _ContentCountriesScreenState extends State<ContentCountriesScreen> {
                   ),
               ],
             ),
+    );
+  }
+}
+
+/// Settings → Services → Sport: the teams, leagues and words followed on the Sport page, with unfollow and a field to
+/// add a free word. Reads from [library] on every build so changes from elsewhere show at once.
+class SportFollowing extends StatefulWidget {
+  const SportFollowing({super.key, required this.library, this.onChanged});
+  final Library library;
+
+  /// After adding or removing an entry: Home's "Your matches" row reloads (Session.followedChanged).
+  final VoidCallback? onChanged;
+
+  @override
+  State<SportFollowing> createState() => _SportFollowingState();
+}
+
+class _SportFollowingState extends State<SportFollowing> {
+  /// Bumped after each saved word so [SaveTextField] remounts empty without adding a one-off mode to it.
+  int _fieldKey = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final items = widget.library.followed();
+    String kindLabel(FollowKind k) => switch (k) {
+      FollowKind.team => l10n.followTeam,
+      FollowKind.competition => l10n.followCompetition,
+      FollowKind.word => l10n.followWord,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (items.isEmpty)
+          ListTile(title: Text(l10n.followNone))
+        else
+          for (final f in items)
+            ListTile(
+              title: Text(f.name),
+              subtitle: Text(kindLabel(f.kind)),
+              trailing: IconButton(
+                key: Key('settings.follow.remove.${f.kind.name}.${f.name}'),
+                tooltip: l10n.followRemove,
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () {
+                  widget.library.setFollowed(
+                    kind: f.kind,
+                    name: f.name,
+                    on_: false,
+                  );
+                  widget.onChanged?.call();
+                  setState(() {});
+                },
+              ),
+            ),
+        Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: Tokens.space * 2,
+            vertical: Tokens.space,
+          ),
+          child: SaveTextField(
+            key: ValueKey(_fieldKey),
+            id: 'settings.followWord',
+            saved: '',
+            decoration: InputDecoration(
+              labelText: l10n.followWordAdd,
+              helperText: l10n.followWordHint,
+              helperMaxLines: 4,
+            ),
+            onSave: (v) {
+              if (v.isEmpty) return null;
+              widget.library.setFollowed(
+                kind: FollowKind.word,
+                name: v,
+                on_: true,
+              );
+              widget.onChanged?.call();
+              setState(() => _fieldKey++);
+              return null;
+            },
+          ),
+        ),
+      ],
     );
   }
 }

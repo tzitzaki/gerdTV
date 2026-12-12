@@ -147,6 +147,10 @@ class Session extends ChangeNotifier {
   ValueNotifier<int> get watchlistChanged => _watchlist.changed;
   Set<String> get watchlist => _watchlist.keys(library);
 
+  /// Bumped when a Sport follow is added or removed (the Sport page's menu, Settings): Home's Your matches row
+  /// reloads on it.
+  final followedChanged = ValueNotifier<int>(0);
+
   /// A page's My list button, an item's menu: on or off My list.
   void toggleWatchlist(ItemInfo item) => _watchlist.toggle(library, item.key);
 
