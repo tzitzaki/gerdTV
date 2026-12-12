@@ -32,7 +32,7 @@ import '../screens/list_modes.dart' show ListSort;
 import '../player/watchdog_adapter.dart';
 import '../src/rust/api/hls.dart';
 import '../src/rust/api/library.dart';
-import '../src/rust/api/pairing.dart' show playParseLink;
+import '../src/rust/api/pairing.dart' show PlayLink, playParseLink;
 import '../src/rust/api/subtitles.dart';
 import '../src/rust/api/playback.dart';
 import '../src/rust/api/premiumize.dart';
@@ -648,9 +648,23 @@ class Session extends ChangeNotifier {
   bool openPlayLink(String raw) {
     final link = playParseLink(link: raw);
     if (link == null) return false;
+    if (_playLink == null) addListener(_playWaitingLink);
+    _playLink = link;
+    _playWaitingLink();
+    return true;
+  }
+
+  /// A play link that came before a profile was open (a cold start, the profile chooser): played once one is (the
+  /// newest link wins). Debugging a link that never plays: no profile got opened, or nothing matched (Diagnostics).
+  PlayLink? _playLink;
+
+  void _playWaitingLink() {
+    final link = _playLink;
+    final lib = library;
+    if (link == null || lib == null) return;
+    _playLink = null;
+    removeListener(_playWaitingLink);
     unawaited(() async {
-      final lib = library;
-      if (lib == null) return;
       final key =
           link.id ??
           (await lib.search(
@@ -663,7 +677,6 @@ class Session extends ChangeNotifier {
       if (key == null) return Diagnostics.log('play link: no channel matched');
       await openKey?.call(key);
     }());
-    return true;
   }
 
   Timer? _menuBarTimer;

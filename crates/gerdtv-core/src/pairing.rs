@@ -403,7 +403,10 @@ pub fn parse_play_link(link: &str) -> Option<PlayLink> {
         .strip_prefix("gerdtv://play?")
         .or_else(|| link.strip_prefix("gerdtv://play/?"))?;
     for kv in query.split('&') {
-        let (k, v) = kv.split_once('=')?;
+        // A bare or empty segment ("?&id=…", "?foo&channel=…") is skipped, as in parse_pair_link.
+        let Some((k, v)) = kv.split_once('=') else {
+            continue;
+        };
         let v = percent_decode(&v.replace('+', " "));
         let v = v.trim();
         if v.is_empty() {
@@ -1750,6 +1753,10 @@ mod tests {
             (
                 "gerdtv://play?channel=Sport+Kan%C3%A4l",
                 Some(PlayLink::Channel("Sport Kanäl".into())),
+            ),
+            (
+                "gerdtv://play/?&x&id=live:1",
+                Some(PlayLink::Id("live:1".into())),
             ),
             ("gerdtv://play?channel=", None),
             ("gerdtv://pair?a=1&c=2", None),

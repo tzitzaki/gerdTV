@@ -146,7 +146,8 @@ class _SportScreenState extends State<SportScreen> {
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final children = <Widget>[];
     String? heading;
-    for (final e in events) {
+    // An event that ended since the list loaded goes: Live now stays one block above the days (the list is by start).
+    for (final e in events.where((e) => e.stop > now)) {
       final at = DateTime.fromMillisecondsSinceEpoch(e.start * 1000);
       final h = e.start <= now && now < e.stop
           ? l10n.searchLiveNow
@@ -211,7 +212,6 @@ class _EventRow extends StatelessWidget {
           key: Key('sport.channel.${e.start}.${ch.key}'),
           avatar: Logo.item(ch, size: 20),
           label: Text(maybe ? '${ch.label}?' : ch.label),
-          tooltip: maybe ? l10n.sportMaybe : null,
           onPressed: running
               ? () => openItem(context, session, ch, channels: channels)
               : () => showProgrammeSheet(

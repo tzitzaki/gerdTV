@@ -122,7 +122,9 @@ static void my_application_activate(GApplication* application) {
   // gtk_header_bar_set_show_close_button(header_bar, TRUE);
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
+  // Cleared by GTK when the window goes, so a late activate or open never presents a freed window.
   self->window = window;
+  g_object_add_weak_pointer(G_OBJECT(window), reinterpret_cast<gpointer*>(&self->window));
   gtk_window_set_title(window, "gerdTV");
   g_signal_connect(window, "delete-event", G_CALLBACK(delete_event_cb), nullptr);
 
@@ -236,6 +238,10 @@ static void my_application_dispose(GObject* object) {
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   g_clear_pointer(&self->pending_link, g_free);
   g_clear_object(&self->channel);
+  if (self->window != nullptr) {
+    g_object_remove_weak_pointer(G_OBJECT(self->window), reinterpret_cast<gpointer*>(&self->window));
+    self->window = nullptr;
+  }
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 

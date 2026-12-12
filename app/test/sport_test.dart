@@ -1,7 +1,7 @@
 // New, because nothing owns the Sport page or gerdtv://play links: the page lists the core's events under Live now
 // and per day, with chips only for the sports that have something, a fixture's channels (a later one opens the
 // programme), "possibly" channels, and "Not in your guide"; a play link plays its channel by key, or the best live
-// search hit for its name, and a name nothing matches plays nothing.
+// search hit for its name (also when it came before a profile was open), and a name nothing matches plays nothing.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
@@ -192,8 +192,17 @@ void main() {
     final lib = _Library(const []);
     final played = <String>[];
     final session = Session(appDir: 'unused-by-the-fake')
-      ..library = lib
       ..openKey = (key) async => played.add(key);
+    // Before a profile is open (a cold start, the profile chooser) the link waits for one.
+    expect(session.openPlayLink('gerdtv://play?id=live:5'), isTrue);
+    await pumpEventQueue();
+    expect(played, isEmpty);
+    session.library = lib;
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    session.notifyListeners();
+    await pumpEventQueue();
+    expect(played, ['live:5']);
+    played.clear();
     expect(session.openPlayLink('gerdtv://play?id=live:7'), isTrue);
     expect(session.openPlayLink('gerdtv://play?channel=Sport Kanal 2'), isTrue);
     expect(session.openPlayLink('gerdtv://play?channel=Nichts'), isTrue);

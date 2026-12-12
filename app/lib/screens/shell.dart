@@ -212,7 +212,8 @@ class _ShellState extends State<Shell> {
       limit: 1000,
       offset: 0,
     );
-    if (!mounted) return;
+    // A gerdtv://play link (or a reminder) that opened the player meanwhile wins: no second player on top.
+    if (!mounted || s.playerOpen.value) return;
     openItem(context, s, last, channels: group);
   }
 

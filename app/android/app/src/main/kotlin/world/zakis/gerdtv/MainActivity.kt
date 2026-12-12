@@ -423,6 +423,9 @@ class MainActivity : FlutterActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // Kept as the activity's intent too: a link that comes while Dart is still starting (no onLink yet) is then
+        // what its takeLink reads.
+        setIntent(intent)
         openItem(intent)?.let { channel?.invokeMethod("openItem", it) }
         link(intent)?.let { channel?.invokeMethod("link", it) }
     }

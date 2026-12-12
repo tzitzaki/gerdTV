@@ -560,6 +560,11 @@ pub fn listing(
             })
             .cloned()
             .collect();
+        // One chip per channel, also where the guide has overlapping programmes on it.
+        let mut seen = HashSet::new();
+        events[i]
+            .maybe
+            .retain(|(p, _)| seen.insert(p.channel.clone()));
     }
     for e in &mut events {
         e.on.sort_by_key(|(_, h)| rank[&h.key]);
@@ -739,6 +744,8 @@ mod tests {
             // Fixture 3 isn't named anywhere; "Bundesliga live" runs at its kickoff (and is a programme event), and
             // another pairing at the same time isn't a "maybe".
             ("s4", t + 150 * m, t + 5 * HOUR, "Bundesliga live", "", ""),
+            // An overlapping programme on that channel (a broken guide): still one "maybe" chip.
+            ("s4", t + 170 * m, t + 5 * HOUR, "Bundesliga live", "", ""),
             (
                 "s2",
                 t + 150 * m,
@@ -850,6 +857,7 @@ mod tests {
                 ),
                 ("Bundesliga live", false, k(&["live:5"]), k(&[])),
                 ("Gamma – Delta", false, k(&["live:2"]), k(&[])),
+                ("Bundesliga live", false, k(&["live:5"]), k(&[])),
                 (
                     "Alpha Kickers – Beta Wanderers",
                     true,
@@ -866,7 +874,7 @@ mod tests {
                 ("Rho Berg – Tau Tal", true, k(&["live:1"]), k(&[])),
             ]
         );
-        let tennis = &events[5];
+        let tennis = &events[6];
         assert_eq!(
             (tennis.kind, tennis.competition.as_str()),
             (SportKind::Tennis, "ATP Finals")

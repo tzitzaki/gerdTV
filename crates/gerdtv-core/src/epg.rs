@@ -1052,8 +1052,8 @@ pub fn genre_of(category: &str) -> Option<Genre> {
 
 /// What runs at `at` on the profile's live channels (hidden groups left out), favourites first, then in provider
 /// order; one channel per guide channel (an HD and an SD twin show one), at most `limit`; with `genre` only that
-/// kind. Home's "on now" rows (now, or tonight's 20:15). Sport is the category's genre, or, for guides without
-/// categories, a channel named like a sport channel showing no repeat or studio show (the Sport page's rule,
+/// kind. Home's "on now" rows (now, or tonight's 20:15). Sport is the category's genre, or, for a programme without a
+/// category, a channel named like a sport channel showing no repeat or studio show (the Sport page's rule,
 /// crate::sport). Debugging an empty row: the channels' guide has no categories (genre_of) and no channel name looks
 /// like a sport channel (sport::sport_channel), or nothing matched a guide (item_epg).
 pub fn on_at(
@@ -1079,10 +1079,11 @@ pub fn on_at(
         let hit = crate::db::hit_at(r, COLS_LEN)?;
         let wanted = match genre {
             None => true,
-            Some(Genre::Sport) => {
-                genre_of(&p.category) == Some(Genre::Sport)
-                    || (crate::sport::sport_channel(&hit.name)
-                        && !crate::sport::not_an_event(&format!("{} {}", p.title, p.sub_title)))
+            // The name rule only where the guide has no category: it costs a fold and a keyword scan per channel,
+            // which a guide with categories doesn't need (bench guide/on_now_600).
+            Some(Genre::Sport) if p.category.is_empty() => {
+                crate::sport::sport_channel(&hit.name)
+                    && !crate::sport::not_an_event(&format!("{} {}", p.title, p.sub_title))
             }
             Some(g) => genre_of(&p.category) == Some(g),
         };
@@ -1643,6 +1644,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(on(Some(Genre::Sport)).len(), 1);
+        // A category, where there is one, decides even on a sport channel.
+        c.execute(
+            "UPDATE programmes SET category = 'Nachrichten' WHERE title LIKE 'Tagesschau%'",
+            [],
+        )
+        .unwrap();
+        assert!(on(Some(Genre::Sport)).is_empty());
         crate::db::set_group_hidden(&c, crate::db::Kind::Live, "", true).unwrap();
         assert!(on(None).is_empty());
     }
