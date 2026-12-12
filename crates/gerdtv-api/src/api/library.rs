@@ -583,6 +583,38 @@ pub struct OnNow {
     pub channel: ItemInfo,
 }
 
+/// A sport as the Sport page groups it (core: sport::SportKind, from the programme's words or the fixture's league).
+pub enum SportKind {
+    Football,
+    Tennis,
+    Motorsport,
+    IceHockey,
+    Basketball,
+    Handball,
+    WinterSports,
+    Darts,
+    AmericanFootball,
+    Combat,
+    Cycling,
+    Golf,
+    Other,
+}
+
+/// One event on the Sport page: a fixture of the free lists or a sport programme of the guide, with the channels
+/// that show it (`channels`, favourites first) and, for a fixture no programme names, the channels that may show it
+/// (`maybe`: a sport channel running a programme named after the competition at kick-off).
+pub struct SportEvent {
+    pub kind: SportKind,
+    pub competition: String,
+    /// "Home – Away" for fixtures and pairings, else the programme's title.
+    pub title: String,
+    pub start: i64,
+    pub stop: i64,
+    pub fixture: bool,
+    pub channels: Vec<OnNow>,
+    pub maybe: Vec<OnNow>,
+}
+
 /// One channel's programmes in a time window (the guide grid's row).
 pub struct GuideRow {
     pub programmes: Vec<ProgrammeInfo>,
@@ -1775,6 +1807,55 @@ impl Library {
             .map(|(now, next)| NowNext {
                 now: now.map(Into::into),
                 next: next.map(Into::into),
+            })
+            .collect())
+    }
+
+    /// The Sport page: sport now and in the next `days`, with the free fixture lists placed on the channels
+    /// (`football_data`: the user's football-data.org token, or None for OpenLigaDB's leagues only).
+    pub async fn sport(
+        &self,
+        football_data: Option<String>,
+        days: u32,
+    ) -> Result<Vec<SportEvent>, String> {
+        use gerdtv_core::sport::SportKind as K;
+        let pairs = |v: Vec<(gerdtv_core::epg::Programme, gerdtv_core::db::Hit)>| {
+            v.into_iter()
+                .map(|(p, h)| OnNow {
+                    programme: p.into(),
+                    channel: h.into(),
+                })
+                .collect()
+        };
+        Ok(self
+            .0
+            .sport(football_data.as_deref(), i64::from(days))
+            .await
+            .map_err(err)?
+            .into_iter()
+            .map(|e| SportEvent {
+                kind: match e.kind {
+                    K::Football => SportKind::Football,
+                    K::Tennis => SportKind::Tennis,
+                    K::Motorsport => SportKind::Motorsport,
+                    K::IceHockey => SportKind::IceHockey,
+                    K::Basketball => SportKind::Basketball,
+                    K::Handball => SportKind::Handball,
+                    K::WinterSports => SportKind::WinterSports,
+                    K::Darts => SportKind::Darts,
+                    K::AmericanFootball => SportKind::AmericanFootball,
+                    K::Combat => SportKind::Combat,
+                    K::Cycling => SportKind::Cycling,
+                    K::Golf => SportKind::Golf,
+                    K::Other => SportKind::Other,
+                },
+                competition: e.competition,
+                title: e.title,
+                start: e.start,
+                stop: e.stop,
+                fixture: e.fixture,
+                channels: pairs(e.on),
+                maybe: pairs(e.maybe),
             })
             .collect())
     }

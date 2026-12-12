@@ -10,6 +10,11 @@ struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
   FlMethodChannel* channel;  // "gerdtv/platform" (lib/platform/platform_bridge.dart)
+  GtkWindow* window;         // the one window; a second activation (another launch) only brings it forward
+  // gerdtv:// links (a browser opening gerdtv://play?…, the .desktop file's x-scheme-handler): one that comes before
+  // Dart asked (takeLink) waits here; afterwards they go to Dart at once as "link". devices.dart sorts them.
+  char* pending_link;
+  gboolean dart_asked;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -48,11 +53,12 @@ static gboolean delete_event_cb(GtkWidget* window, GdkEvent* event, gpointer use
 
 // The "gerdtv/platform" channel on Linux: setLogo(name, png) sets the window icon (taskbar, Alt-Tab) for this run;
 // Dart sends it again at every start. The .desktop file's icon stays whatever the package installed. setTray(enabled),
-// showWindow and quit: the tray, above.
+// showWindow and quit: the tray, above. takeLink: the gerdtv:// link gerdTV was started with, once (see open below).
 // Debugging: a PNG GdkPixbuf can't read leaves the previous icon; nothing else happens.
 static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call,
                            gpointer user_data) {
-  GtkWindow* window = GTK_WINDOW(user_data);
+  MyApplication* self = MY_APPLICATION(user_data);
+  GtkWindow* window = self->window;
   g_autoptr(FlMethodResponse) response = nullptr;
   if (strcmp(fl_method_call_get_name(call), "setLogo") == 0) {
     FlValue* args = fl_method_call_get_args(call);
@@ -77,6 +83,12 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call,
     gtk_widget_show(GTK_WIDGET(window));
     gtk_window_present(window);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(fl_method_call_get_name(call), "takeLink") == 0) {
+    self->dart_asked = TRUE;
+    g_autoptr(FlValue) link =
+        self->pending_link != nullptr ? fl_value_new_string(self->pending_link) : fl_value_new_null();
+    g_clear_pointer(&self->pending_link, g_free);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(link));
   } else if (strcmp(fl_method_call_get_name(call), "quit") == 0) {
     g_application_quit(G_APPLICATION(gtk_window_get_application(window)));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
@@ -89,6 +101,13 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call,
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+  // gerdTV runs once per user session: another launch activates this one, which brings its window forward
+  // (also out of the tray) instead of opening a second window.
+  if (self->window != nullptr) {
+    gtk_widget_show(GTK_WIDGET(self->window));
+    gtk_window_present(self->window);
+    return;
+  }
 
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
@@ -103,6 +122,7 @@ static void my_application_activate(GApplication* application) {
   // gtk_header_bar_set_show_close_button(header_bar, TRUE);
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
+  self->window = window;
   gtk_window_set_title(window, "gerdTV");
   g_signal_connect(window, "delete-event", G_CALLBACK(delete_event_cb), nullptr);
 
@@ -132,9 +152,28 @@ static void my_application_activate(GApplication* application) {
       fl_engine_get_binary_messenger(fl_view_get_engine(view)),
       "gerdtv/platform", FL_METHOD_CODEC(codec));
   fl_method_channel_set_method_call_handler(self->channel, method_call_cb,
-                                            window, nullptr);
+                                            self, nullptr);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
+}
+
+// Implements GApplication::open: gerdtv:// links, from this launch's arguments or another launch's (GApplication
+// forwards them to the running instance over D-Bus). The window comes up or forward, then Dart gets the link.
+// Debugging: `gerdtv 'gerdtv://play?channel=…'` with gerdTV running should switch the running one's channel.
+static void my_application_open(GApplication* application, GFile** files, gint n_files, const gchar* hint) {
+  MyApplication* self = MY_APPLICATION(application);
+  my_application_activate(application);
+  for (gint i = 0; i < n_files; i++) {
+    g_autofree gchar* uri = g_file_get_uri(files[i]);
+    if (!g_str_has_prefix(uri, "gerdtv://")) continue;
+    if (self->dart_asked && self->channel != nullptr) {
+      g_autoptr(FlValue) arg = fl_value_new_string(uri);
+      fl_method_channel_invoke_method(self->channel, "link", arg, nullptr, nullptr, nullptr);
+    } else {
+      g_free(self->pending_link);
+      self->pending_link = g_strdup(uri);
+    }
+  }
 }
 
 // Implements GApplication::local_command_line.
@@ -142,8 +181,18 @@ static gboolean my_application_local_command_line(GApplication* application,
                                                   gchar*** arguments,
                                                   int* exit_status) {
   MyApplication* self = MY_APPLICATION(application);
-  // Strip out the first argument as it is the binary name.
-  self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
+  // Strip out the first argument as it is the binary name; gerdtv:// links are opened, not passed to Dart's main.
+  g_autoptr(GPtrArray) dart_args = g_ptr_array_new();
+  g_autoptr(GPtrArray) links = g_ptr_array_new_with_free_func(g_object_unref);
+  for (gchar** a = *arguments + 1; *a != nullptr; a++) {
+    if (g_str_has_prefix(*a, "gerdtv://")) {
+      g_ptr_array_add(links, g_file_new_for_uri(*a));
+    } else {
+      g_ptr_array_add(dart_args, g_strdup(*a));
+    }
+  }
+  g_ptr_array_add(dart_args, nullptr);
+  self->dart_entrypoint_arguments = reinterpret_cast<gchar**>(g_ptr_array_steal(dart_args, nullptr));
 
   g_autoptr(GError) error = nullptr;
   if (!g_application_register(application, nullptr, &error)) {
@@ -152,7 +201,12 @@ static gboolean my_application_local_command_line(GApplication* application,
     return TRUE;
   }
 
-  g_application_activate(application);
+  // With gerdTV already running (is-remote), both calls go to that instance and this process ends.
+  if (links->len > 0) {
+    g_application_open(application, reinterpret_cast<GFile**>(links->pdata), links->len, "");
+  } else {
+    g_application_activate(application);
+  }
   *exit_status = 0;
 
   return TRUE;
@@ -180,12 +234,14 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_pointer(&self->pending_link, g_free);
   g_clear_object(&self->channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
 static void my_application_class_init(MyApplicationClass* klass) {
   G_APPLICATION_CLASS(klass)->activate = my_application_activate;
+  G_APPLICATION_CLASS(klass)->open = my_application_open;
   G_APPLICATION_CLASS(klass)->local_command_line =
       my_application_local_command_line;
   G_APPLICATION_CLASS(klass)->startup = my_application_startup;
@@ -204,5 +260,5 @@ MyApplication* my_application_new() {
 
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
+                                     G_APPLICATION_HANDLES_OPEN, nullptr));
 }

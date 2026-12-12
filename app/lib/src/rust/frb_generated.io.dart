@@ -229,6 +229,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PeerInfo dco_decode_box_autoadd_peer_info(dynamic raw);
 
   @protected
+  PlayLink dco_decode_box_autoadd_play_link(dynamic raw);
+
+  @protected
   ProfileInfo dco_decode_box_autoadd_profile_info(dynamic raw);
 
   @protected
@@ -492,6 +495,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SeriesRuleRow> dco_decode_list_series_rule_row(dynamic raw);
 
   @protected
+  List<SportEvent> dco_decode_list_sport_event(dynamic raw);
+
+  @protected
   List<SubtitleInfo> dco_decode_list_subtitle_info(dynamic raw);
 
   @protected
@@ -566,6 +572,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PairLink? dco_decode_opt_box_autoadd_pair_link(dynamic raw);
 
   @protected
+  PlayLink? dco_decode_opt_box_autoadd_play_link(dynamic raw);
+
+  @protected
   ProfileSecretsInfo? dco_decode_opt_box_autoadd_profile_secrets_info(
     dynamic raw,
   );
@@ -614,6 +623,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PersonInfo dco_decode_person_info(dynamic raw);
+
+  @protected
+  PlayLink dco_decode_play_link(dynamic raw);
 
   @protected
   PmArt dco_decode_pm_art(dynamic raw);
@@ -704,6 +716,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SourceKind dco_decode_source_kind(dynamic raw);
+
+  @protected
+  SportEvent dco_decode_sport_event(dynamic raw);
+
+  @protected
+  SportKind dco_decode_sport_kind(dynamic raw);
 
   @protected
   SubsLogin dco_decode_subs_login(dynamic raw);
@@ -954,6 +972,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PeerInfo sse_decode_box_autoadd_peer_info(SseDeserializer deserializer);
+
+  @protected
+  PlayLink sse_decode_box_autoadd_play_link(SseDeserializer deserializer);
 
   @protected
   ProfileInfo sse_decode_box_autoadd_profile_info(SseDeserializer deserializer);
@@ -1259,6 +1280,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<SportEvent> sse_decode_list_sport_event(SseDeserializer deserializer);
+
+  @protected
   List<SubtitleInfo> sse_decode_list_subtitle_info(
     SseDeserializer deserializer,
   );
@@ -1355,6 +1379,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PairLink? sse_decode_opt_box_autoadd_pair_link(SseDeserializer deserializer);
 
   @protected
+  PlayLink? sse_decode_opt_box_autoadd_play_link(SseDeserializer deserializer);
+
+  @protected
   ProfileSecretsInfo? sse_decode_opt_box_autoadd_profile_secrets_info(
     SseDeserializer deserializer,
   );
@@ -1417,6 +1444,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PersonInfo sse_decode_person_info(SseDeserializer deserializer);
+
+  @protected
+  PlayLink sse_decode_play_link(SseDeserializer deserializer);
 
   @protected
   PmArt sse_decode_pm_art(SseDeserializer deserializer);
@@ -1515,6 +1545,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SourceKind sse_decode_source_kind(SseDeserializer deserializer);
+
+  @protected
+  SportEvent sse_decode_sport_event(SseDeserializer deserializer);
+
+  @protected
+  SportKind sse_decode_sport_kind(SseDeserializer deserializer);
 
   @protected
   SubsLogin sse_decode_subs_login(SseDeserializer deserializer);
@@ -1813,6 +1849,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_peer_info(
     PeerInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_play_link(
+    PlayLink self,
     SseSerializer serializer,
   );
 
@@ -2216,6 +2258,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_sport_event(
+    List<SportEvent> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_subtitle_info(
     List<SubtitleInfo> self,
     SseSerializer serializer,
@@ -2336,6 +2384,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_play_link(
+    PlayLink? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_profile_secrets_info(
     ProfileSecretsInfo? self,
     SseSerializer serializer,
@@ -2406,6 +2460,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_person_info(PersonInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_play_link(PlayLink self, SseSerializer serializer);
 
   @protected
   void sse_encode_pm_art(PmArt self, SseSerializer serializer);
@@ -2514,6 +2571,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_source_kind(SourceKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sport_event(SportEvent self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sport_kind(SportKind self, SseSerializer serializer);
 
   @protected
   void sse_encode_subs_login(SubsLogin self, SseSerializer serializer);

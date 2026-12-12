@@ -504,6 +504,10 @@ abstract class Library implements RustOpaqueInterface {
   /// answer `details` cached; empty before that or without a TMDB key.
   Future<List<ItemInfo>> similar({required String key});
 
+  /// The Sport page: sport now and in the next `days`, with the free fixture lists placed on the channels
+  /// (`football_data`: the user's football-data.org token, or None for OpenLigaDB's leagues only).
+  Future<List<SportEvent>> sport({String? footballData, required int days});
+
   /// Home's spotlight for the local `day` (days since 1970-01-01 of the local date): an unwatched, well-rated new
   /// movie or series, the same all day.
   Future<ItemInfo?> spotlight({required PlatformInt64 day});
@@ -1684,6 +1688,75 @@ enum SourceKind {
 
   /// No provider yet (setup skipped).
   none,
+}
+
+/// One event on the Sport page: a fixture of the free lists or a sport programme of the guide, with the channels
+/// that show it (`channels`, favourites first) and, for a fixture no programme names, the channels that may show it
+/// (`maybe`: a sport channel running a programme named after the competition at kick-off).
+class SportEvent {
+  final SportKind kind;
+  final String competition;
+
+  /// "Home – Away" for fixtures and pairings, else the programme's title.
+  final String title;
+  final PlatformInt64 start;
+  final PlatformInt64 stop;
+  final bool fixture;
+  final List<OnNow> channels;
+  final List<OnNow> maybe;
+
+  const SportEvent({
+    required this.kind,
+    required this.competition,
+    required this.title,
+    required this.start,
+    required this.stop,
+    required this.fixture,
+    required this.channels,
+    required this.maybe,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^
+      competition.hashCode ^
+      title.hashCode ^
+      start.hashCode ^
+      stop.hashCode ^
+      fixture.hashCode ^
+      channels.hashCode ^
+      maybe.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SportEvent &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          competition == other.competition &&
+          title == other.title &&
+          start == other.start &&
+          stop == other.stop &&
+          fixture == other.fixture &&
+          channels == other.channels &&
+          maybe == other.maybe;
+}
+
+/// A sport as the Sport page groups it (core: sport::SportKind, from the programme's words or the fixture's league).
+enum SportKind {
+  football,
+  tennis,
+  motorsport,
+  iceHockey,
+  basketball,
+  handball,
+  winterSports,
+  darts,
+  americanFootball,
+  combat,
+  cycling,
+  golf,
+  other,
 }
 
 class SyncSummary {

@@ -400,6 +400,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           ),
+          // The Sport page's big European leagues (OpenLigaDB's German ones need no token).
+          SettingsEntry(
+            id: 'footballData',
+            section: 'football-data.org',
+            title: l10n.footballDataToken,
+            keywords: l10n.settingsKeywordsFootballData,
+            build: (_) => Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: Tokens.space * 2,
+                vertical: Tokens.space,
+              ),
+              child: SaveTextField(
+                id: 'settings.footballData',
+                saved: session.footballDataToken ?? '',
+                obscureText: true,
+                decoration: InputDecoration(
+                  labelText: l10n.footballDataToken,
+                  helperText: l10n.footballDataTokenHint,
+                  helperMaxLines: 4,
+                ),
+                onSave: (v) async {
+                  await session.setFootballDataToken(v);
+                  return null;
+                },
+              ),
+            ),
+          ),
           SettingsEntry(
             id: 'opensubtitles',
             section: 'OpenSubtitles',

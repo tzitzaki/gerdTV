@@ -49,13 +49,15 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
-            <!-- Device pairing: the camera scanned another device's QR (gerdtv://pair?a=…&c=…); MainActivity hands the
-                 link to Dart (takePairLink at start, pairLink while running). -->
+            <!-- gerdtv:// links, which MainActivity hands to Dart (takeLink at start, link while running): device pairing
+                 (the camera scanned another device's QR, gerdtv://pair?a=…&c=…) and a channel to play from a browser or
+                 another app (gerdtv://play?id=… or ?channel=…). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="gerdtv" android:host="pair"/>
+                <data android:scheme="gerdtv" android:host="play"/>
             </intent-filter>
         </activity>
         <!-- The phone's home-screen widget: Continue watching and the favourite channels (HomeWidget.kt). -->

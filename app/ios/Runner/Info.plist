@@ -10,8 +10,8 @@
 	<array>
 		<string>_googlecast._tcp</string>
 	</array>
-	<!-- Device pairing: the camera's link to another device's pairing QR (gerdtv://pair?…) opens gerdTV
-	     (SceneDelegate.swift). -->
+	<!-- gerdtv:// links open gerdTV (SceneDelegate.swift): the camera's link to another device's pairing QR
+	     (gerdtv://pair?…) and a channel to play from a browser or another app (gerdtv://play?…). -->
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

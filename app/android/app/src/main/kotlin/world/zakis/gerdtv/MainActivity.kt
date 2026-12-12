@@ -184,9 +184,9 @@ class MainActivity : FlutterActivity() {
                         )
                         result.success(true)
                     }
-                    // The pairing link gerdTV was started with (once; null without one).
-                    "takePairLink" -> {
-                        result.success(pairLink(intent))
+                    // The gerdtv:// link gerdTV was started with (once; null without one).
+                    "takeLink" -> {
+                        result.success(link(intent))
                         intent.data = null
                     }
                     "takeOpenItem" -> {
@@ -424,12 +424,12 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         openItem(intent)?.let { channel?.invokeMethod("openItem", it) }
-        pairLink(intent)?.let { channel?.invokeMethod("pairLink", it) }
+        link(intent)?.let { channel?.invokeMethod("link", it) }
     }
 
-    /** A gerdtv://pair link (the camera scanned another device's pairing QR), or null. */
-    private fun pairLink(intent: Intent): String? =
-        intent.data?.takeIf { it.scheme == "gerdtv" && it.host == "pair" }?.toString()
+    /** A gerdtv://pair link (the camera scanned another device's pairing QR) or gerdtv://play link, or null. */
+    private fun link(intent: Intent): String? =
+        intent.data?.takeIf { it.scheme == "gerdtv" && (it.host == "pair" || it.host == "play") }?.toString()
 
     private fun isTv() = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
 
