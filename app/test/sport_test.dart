@@ -40,16 +40,22 @@ SportEvent event(
   String title,
   SportKind kind,
   int start, {
+  String home = '',
+  String away = '',
   List<int> on = const [],
   List<int> maybe = const [],
   bool fixture = true,
+  bool followed = false,
 }) => SportEvent(
   kind: kind,
   competition: fixture ? 'Bundesliga' : '',
   title: title,
+  home: home,
+  away: away,
   start: start,
   stop: start + 7200,
   fixture: fixture,
+  followed: followed,
   channels: [
     for (final i in on)
       OnNow(
@@ -69,8 +75,30 @@ SportEvent event(
 class _Library extends Fake implements Library {
   _Library(this.events);
   final List<SportEvent> events;
+  final list = <Followed>[];
+  final toggled = <(FollowKind, String, bool)>[];
   String? token;
   final searched = <String>[];
+
+  @override
+  List<Followed> followed() => List.of(list);
+
+  // Case-insensitive like the core's folded comparison (enough for these names).
+  @override
+  bool follows({required FollowKind kind, required String name}) => list.any(
+    (f) => f.kind == kind && f.name.toLowerCase() == name.toLowerCase(),
+  );
+
+  @override
+  void setFollowed({
+    required FollowKind kind,
+    required String name,
+    required bool on_,
+  }) {
+    toggled.add((kind, name, on_));
+    list.removeWhere((f) => f.kind == kind && f.name == name);
+    if (on_) list.add(Followed(kind: kind, name: name));
+  }
 
   @override
   Future<List<SportEvent>> sport({
@@ -78,7 +106,30 @@ class _Library extends Fake implements Library {
     required int days,
   }) async {
     token = footballData;
-    return events;
+    return [
+      for (final e in events)
+        SportEvent(
+          kind: e.kind,
+          competition: e.competition,
+          title: e.title,
+          home: e.home,
+          away: e.away,
+          start: e.start,
+          stop: e.stop,
+          fixture: e.fixture,
+          followed:
+              e.followed ||
+              list.any(
+                (f) =>
+                    (f.kind == FollowKind.team &&
+                        (f.name == e.home || f.name == e.away)) ||
+                    (f.kind == FollowKind.competition &&
+                        f.name == e.competition),
+              ),
+          channels: e.channels,
+          maybe: e.maybe,
+        ),
+    ];
   }
 
   @override
@@ -144,8 +195,23 @@ void main() {
     final lib = _Library([
       // Ended since the core listed it (the page stayed open): gone, its sport's chip too.
       event('Golf Open', SportKind.golf, now - 3 * 3600, fixture: false),
-      event('Nordstadt – Südhafen', SportKind.football, now - 600, on: [1, 2]),
-      event('Altdorf – Neuberg', SportKind.football, later, maybe: [3]),
+      event(
+        'Nordstadt – Südhafen',
+        SportKind.football,
+        now - 600,
+        home: 'Nordstadt',
+        away: 'Südhafen',
+        on: [1, 2],
+      ),
+      event(
+        'Altdorf – Neuberg',
+        SportKind.football,
+        later,
+        home: 'Altdorf',
+        away: 'Neuberg',
+        maybe: [3],
+        followed: true,
+      ),
       event('Weststadt – Oststadt', SportKind.iceHockey, later + 60),
       event(
         'Spieler Eins – Spieler Zwei',
@@ -165,10 +231,17 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    // The token goes to the core; the running match under Live now, the rest under Tomorrow.
+    // The token goes to the core; the followed event shows once at the top under Following, not again below.
     expect(lib.token, 'fd');
+    expect(find.text('Following'), findsOneWidget);
+    expect(find.text('Altdorf – Neuberg'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Altdorf – Neuberg')).dy,
+      lessThan(tester.getTopLeft(find.text('Live now')).dy),
+    );
     expect(find.text('Live now'), findsOneWidget);
-    expect(find.text('Tomorrow'), findsOneWidget);
+    // Tomorrow twice: the day heading, and the Following row's own day above its time.
+    expect(find.text('Tomorrow'), findsNWidgets(2));
     expect(
       find.byKey(Key('sport.channel.${now - 600}.live:1')),
       findsOneWidget,
@@ -177,6 +250,23 @@ void main() {
     expect(find.text('Possibly on'), findsOneWidget);
     expect(find.text('Sport Kanal 3?'), findsOneWidget);
     expect(find.text('Not in your guide'), findsOneWidget);
+    // The ⋮ menu of a fixture offers its teams and competition; tapping Follow saves it and reloads the block.
+    await tester.tap(
+      find.byKey(Key('sport.menu.${now - 600}.Nordstadt – Südhafen')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Follow Nordstadt'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('sport.follow.team.Nordstadt')));
+    await tester.pumpAndSettle();
+    expect(lib.toggled, [(FollowKind.team, 'Nordstadt', true)]);
+    // Both football matches are now under Following: the Live now heading is gone (no unfollowed live event
+    // left), and the followed live match says Live now above its time instead.
+    expect(find.text('Live now'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Live now')).dy,
+      lessThan(tester.getTopLeft(find.text('Tomorrow').first).dy),
+    );
+    expect(find.text('Nordstadt – Südhafen'), findsOneWidget);
     // Chips only for the sports that have something; one narrows the list.
     expect(find.text('Golf Open'), findsNothing);
     expect(find.byKey(const Key('sport.kind.golf')), findsNothing);

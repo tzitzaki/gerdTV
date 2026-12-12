@@ -56,6 +56,9 @@ struct File {
     resume: Vec<Resume>,
     #[serde(default)]
     hidden_groups: Vec<HiddenGroup>,
+    /// Sport page follows (db::Follow); missing in files from before it existed.
+    #[serde(default)]
+    followed: Vec<Followed>,
     #[serde(default)]
     search_history: Vec<Search>,
     #[serde(default)]
@@ -145,6 +148,14 @@ struct HiddenGroup {
     updated_at: i64,
 }
 
+/// A team, competition or word followed on the Sport page (kind as stored: 0 team, 1 competition, 2 word).
+#[derive(Debug, Serialize, Deserialize)]
+struct Followed {
+    kind: i64,
+    name: String,
+    updated_at: i64,
+}
+
 /// A recent search, per section.
 #[derive(Debug, Serialize, Deserialize)]
 struct Search {
@@ -211,6 +222,7 @@ pub struct ImportCounts {
     pub guide_urls: usize,
     pub resume: usize,
     pub hidden_groups: usize,
+    pub followed: usize,
     pub search_history: usize,
     pub watched: usize,
     pub own_groups: usize,
@@ -348,6 +360,17 @@ pub fn export(conn: &Connection) -> rusqlite::Result<String> {
                 })
             },
         )?,
+        followed: rows(
+            conn,
+            "SELECT kind, name, updated_at FROM followed ORDER BY kind, name",
+            |r| {
+                Ok(Followed {
+                    kind: r.get(0)?,
+                    name: r.get(1)?,
+                    updated_at: r.get(2)?,
+                })
+            },
+        )?,
         search_history: rows(
             conn,
             "SELECT section, query, updated_at FROM search_history ORDER BY section, query",
@@ -462,7 +485,16 @@ fn not_removed(tx: &Connection, tbl: &str, k1: &str, k2: &str, at: i64) -> rusql
 /// see [not_removed], so two devices never end up different), and the removal is kept (the newer time), so it
 /// travels on to the next side. Returns how many rows went; a table this version doesn't know is skipped.
 fn take_removal(tx: &Connection, r: &Removed) -> rusqlite::Result<usize> {
-    let (k1, k2, at) = (&r.key, &r.key2, r.updated_at);
+    // A follow's key is its folded name (db::set_followed), folded again in case a file carries another spelling, so
+    // the removal kept below holds back every spelling too.
+    let folded;
+    let k2 = if r.table == "followed" {
+        folded = crate::db::fold(r.key2.trim());
+        &folded
+    } else {
+        &r.key2
+    };
+    let (k1, at) = (&r.key, r.updated_at);
     let deleted = match r.table.as_str() {
         // The user lists (db::UserList): the match names the table, never the file.
         t @ ("favourites" | "watchlist") => tx.execute(
@@ -479,6 +511,11 @@ fn take_removal(tx: &Connection, r: &Removed) -> rusqlite::Result<usize> {
         )?,
         "hidden_groups" => tx.execute(
             "DELETE FROM hidden_groups WHERE kind = CAST(?1 AS INTEGER) AND category = ?2 AND updated_at <= ?3",
+            params![k1, k2, at],
+        )?,
+        // Any kind, also one a newer version added.
+        "followed" => tx.execute(
+            "DELETE FROM followed WHERE kind = CAST(?1 AS INTEGER) AND key = ?2 AND updated_at <= ?3",
             params![k1, k2, at],
         )?,
         "reminders" => tx.execute(
@@ -615,6 +652,22 @@ pub fn import(conn: &mut Connection, json: &str) -> Result<ImportCounts, UserDat
             params![g.kind, g.category, g.updated_at],
         )?;
     }
+    for f in &file.followed {
+        // Stored trimmed and keyed by the folded name like db::set_followed does: another spelling of a follow here
+        // ("Darts" here, "darts" there) is the same follow, keeps this side's spelling and takes the newer time, and
+        // a removal of any spelling (the key) holds it back. An empty name is no follow.
+        let name = f.name.trim();
+        let key = crate::db::fold(name);
+        if key.is_empty() || !not_removed(&tx, "followed", &f.kind.to_string(), &key, f.updated_at)?
+        {
+            continue;
+        }
+        n.followed += tx.execute(
+            "INSERT INTO followed (kind, key, name, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (kind, key) DO UPDATE SET updated_at = ?4 WHERE ?4 > updated_at",
+            params![f.kind, key, name, f.updated_at],
+        )?;
+    }
     for h in &file.search_history {
         n.search_history += tx.execute(
             "INSERT INTO search_history (section, query, updated_at) VALUES (?1, ?2, ?3)
@@ -702,6 +755,7 @@ mod tests {
                 ('builtin', 1, 110);
              INSERT INTO resume VALUES ('movie:7', 1200, 5400, 170);
              INSERT INTO hidden_groups VALUES (0, '12', 180);
+             INSERT INTO followed VALUES (0, 'fc beispielstadt', 'FC Beispielstadt', 185);
              INSERT INTO search_history VALUES ('live', 'sport', 190);
              INSERT INTO watched VALUES ('movie:7', 1, 200), ('movie:8', 0, 210);
              INSERT INTO custom_groups VALUES ('ab', 0, 'Mine', 0, 0, 220);
@@ -739,6 +793,7 @@ mod tests {
             guide_urls: 1,
             resume: 1,
             hidden_groups: 1,
+            followed: 1,
             search_history: 1,
             watched: 2,
             own_groups: 3,
@@ -795,6 +850,7 @@ mod tests {
             "INSERT INTO favourites VALUES ('live:9', 10), ('live:8', 50), ('live:6', 40);
              INSERT INTO watchlist VALUES ('movie:5', 10);
              INSERT INTO hidden_groups VALUES (0, '12', 10);
+             INSERT INTO followed VALUES (0, 'fc beispielstadt', 'FC Beispielstadt', 10), (2, 'tennis', 'Tennis', 10);
              INSERT INTO reminders VALUES ('live:1', 6000, 8600, 'News', 10);
              INSERT INTO removed VALUES ('favourites', 'movie:7', '', 150), ('resume', 'movie:7', '', 100),
                 ('recents', 'live:1', '', 200);",
@@ -807,6 +863,7 @@ mod tests {
                 "INSERT INTO removed VALUES ('favourites', 'live:9', '', 20), ('favourites', 'live:8', '', 40),
                     ('favourites', 'live:6', '', 40), ('reminders', 'live:1', '6000', 30),
                     ('watchlist', 'movie:5', '', 20),
+                    ('followed', '2', 'Tennis', 25),
                     ('a_table_from_later', 'x', '', 99);",
             )
             .unwrap();
@@ -849,6 +906,13 @@ mod tests {
             "theirs, never removed"
         );
         assert!(has("SELECT 1 FROM hidden_groups WHERE updated_at = 180"));
+        assert!(has(
+            "SELECT 1 FROM followed WHERE kind = 0 AND name = 'FC Beispielstadt' AND updated_at = 185"
+        ));
+        assert!(
+            !has("SELECT 1 FROM followed WHERE kind = 2 AND name = 'Tennis'"),
+            "removed there later"
+        );
         // A tie goes to the removal, on both sides (take_removal and not_removed), so two devices never differ.
         assert!(
             !has("SELECT 1 FROM favourites WHERE key = 'live:6'"),
@@ -871,8 +935,8 @@ mod tests {
             .unwrap();
         assert!(!back_has, "the other direction doesn't bring it back");
         assert_eq!(
-            n.removed, 4,
-            "live:9, live:6, the reminder and My list's movie:5"
+            n.removed, 5,
+            "live:9, live:6, the reminder, My list's movie:5 and followed Tennis"
         );
         // The removals are kept here, so a third side that still has the rows loses them too.
         let mut third = db();
@@ -901,6 +965,111 @@ mod tests {
         assert!(!has(
             "SELECT 1 FROM removed WHERE tbl = 'favourites' AND k1 = 'live:8'"
         ));
+        crate::db::set_followed(&ours, crate::db::Follow::Team, "FC Beispielstadt", false).unwrap();
+        assert!(has(
+            "SELECT 1 FROM removed WHERE tbl = 'followed' AND k1 = '0' AND k2 = 'fc beispielstadt'"
+        ));
+        crate::db::set_followed(&ours, crate::db::Follow::Team, "  FC Beispielstadt  ", true)
+            .unwrap();
+        assert!(!has(
+            "SELECT 1 FROM removed WHERE tbl = 'followed' AND k1 = '0' AND k2 = 'fc beispielstadt'"
+        ));
+        // Empty trimmed names are ignored; `followed` orders by kind, then name (case-insensitive).
+        crate::db::set_followed(&ours, crate::db::Follow::Word, "   ", true).unwrap();
+        crate::db::set_followed(&ours, crate::db::Follow::Competition, "Bundesliga", true).unwrap();
+        crate::db::set_followed(&ours, crate::db::Follow::Team, "alpha", true).unwrap();
+        assert_eq!(
+            crate::db::followed(&ours).unwrap(),
+            [
+                (crate::db::Follow::Team, "alpha".to_string()),
+                (crate::db::Follow::Team, "FC Beispielstadt".to_string()),
+                (crate::db::Follow::Competition, "Bundesliga".to_string()),
+            ]
+        );
+        // Spellings that fold alike are one follow: following "BUNDESLIGA" adds nothing, and unfollowing either
+        // spelling removes it, so a fixture's menu can always unfollow.
+        ours.execute(
+            "UPDATE followed SET updated_at = 5 WHERE key = 'bundesliga'",
+            [],
+        )
+        .unwrap();
+        crate::db::set_followed(&ours, crate::db::Follow::Competition, "BUNDESLIGA", true).unwrap();
+        assert_eq!(crate::db::followed(&ours).unwrap().len(), 3);
+        // Following again moves its time on, so an older removal elsewhere doesn't take it.
+        let at: i64 = ours
+            .query_row(
+                "SELECT updated_at FROM followed WHERE key = 'bundesliga'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(at > 5);
+        assert!(crate::db::follows(&ours, crate::db::Follow::Competition, "bundesliga").unwrap());
+        crate::db::set_followed(&ours, crate::db::Follow::Competition, "BUNDESLIGA", false)
+            .unwrap();
+        assert_eq!(crate::db::followed(&ours).unwrap().len(), 2);
+        // A file's names are stored trimmed, as the app stores them (else it couldn't unfollow them), and an empty
+        // one is no follow.
+        let follow = |db: &Connection, kind: i64, name: &str, at: i64| {
+            db.execute(
+                "INSERT INTO followed VALUES (?1, ?2, ?3, ?4)",
+                params![kind, crate::db::fold(name.trim()), name, at],
+            )
+            .unwrap();
+        };
+        let theirs = db();
+        follow(&theirs, 2, " Darts ", 10);
+        follow(&theirs, 2, "  ", 10);
+        import(&mut ours, &export(&theirs).unwrap()).unwrap();
+        let now = crate::db::followed(&ours).unwrap();
+        assert!(now.contains(&(crate::db::Follow::Word, "Darts".to_string())));
+        assert_eq!(now.len(), 3);
+        // Spellings across devices: their "darts" is the follow this side has as "Darts" (no second one, this
+        // side's spelling) but brings its newer time, so a removal between the two times doesn't take it.
+        let theirs = db();
+        follow(&theirs, 2, "darts", 50);
+        import(&mut ours, &export(&theirs).unwrap()).unwrap();
+        let removal = |table: &str, k1: &str, k2: &str, at: i64| {
+            let theirs = db();
+            theirs
+                .execute(
+                    "INSERT INTO removed VALUES (?1, ?2, ?3, ?4)",
+                    params![table, k1, k2, at],
+                )
+                .unwrap();
+            export(&theirs).unwrap()
+        };
+        import(&mut ours, &removal("followed", "2", "darts", 30)).unwrap();
+        assert!(
+            crate::db::followed(&ours)
+                .unwrap()
+                .contains(&(crate::db::Follow::Word, "Darts".to_string()))
+        );
+        // A later removal of any spelling removes it, and holds back an older follow of another spelling.
+        import(&mut ours, &removal("followed", "2", " DARTS ", 60)).unwrap();
+        assert_eq!(crate::db::followed(&ours).unwrap().len(), 2);
+        let theirs = db();
+        follow(&theirs, 2, "DARTS", 55);
+        import(&mut ours, &export(&theirs).unwrap()).unwrap();
+        assert_eq!(crate::db::followed(&ours).unwrap().len(), 2);
+        // Following again in another spelling clears the removal, so it can't take the new follow elsewhere.
+        crate::db::set_followed(&ours, crate::db::Follow::Word, "Darts", true).unwrap();
+        crate::db::set_followed(&ours, crate::db::Follow::Word, "dårts", false).unwrap();
+        crate::db::set_followed(&ours, crate::db::Follow::Word, "DARTS", true).unwrap();
+        let kept: i64 = ours
+            .query_row(
+                "SELECT count(*) FROM removed WHERE tbl = 'followed' AND k2 = 'darts'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, 0);
+        // A kind a newer version added travels and goes like the others.
+        let theirs = db();
+        follow(&theirs, 3, "F1", 10);
+        import(&mut ours, &export(&theirs).unwrap()).unwrap();
+        import(&mut ours, &removal("followed", "3", "f1", 20)).unwrap();
+        assert!(!export(&ours).unwrap().contains("F1"));
     }
 
     /// Search history stays at the newest 20 per section, as the app keeps it, however many a file brings.

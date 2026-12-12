@@ -222,6 +222,12 @@ const MIGRATIONS: &[&str] = &[
     // 15 → 16: a series' genres from the provider's list ("Drama, Crime"; Xtream Codes series only, '' otherwise),
     // for the library page's genre rows and chips (library.rs group_genres). The next sync fills it.
     "ALTER TABLE items ADD COLUMN genre TEXT NOT NULL DEFAULT ''",
+    // 16 → 17: Sport page follows (sport.rs): a team (0), competition (1) or word (2) the user follows so matching
+    // events surface first. `key` is the folded name (db::fold), so "Darts", "DARTS" and "darts" are one follow on
+    // every device and one removal (`removed.k2` is the key) unfollows them all; `name` is the spelling first followed
+    // here, trimmed, for display. User data that travels with removals like `hidden_groups` (userdata.rs).
+    "CREATE TABLE followed (kind INTEGER NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL,
+        updated_at INTEGER NOT NULL, PRIMARY KEY (kind, key));",
 ];
 const SCHEMA_VERSION: i64 = 1 + MIGRATIONS.len() as i64;
 
@@ -1562,6 +1568,88 @@ pub fn set_group_hidden(conn: &Connection, kind: Kind, category: &str, hidden: b
         )?;
     }
     Ok(())
+}
+
+/// What a Sport page follow entry matches (the codes are part of the schema; never renumber).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Follow {
+    Team,
+    Competition,
+    Word,
+}
+
+impl Follow {
+    /// Stored integer code for `followed.kind` (and `removed.k1` as text).
+    pub fn code(self) -> i64 {
+        match self {
+            Follow::Team => 0,
+            Follow::Competition => 1,
+            Follow::Word => 2,
+        }
+    }
+
+    /// Reads back a stored code; None for kinds from a newer app version.
+    pub fn from_code(v: i64) -> Option<Self> {
+        match v {
+            0 => Some(Follow::Team),
+            1 => Some(Follow::Competition),
+            2 => Some(Follow::Word),
+            _ => None,
+        }
+    }
+}
+
+/// Follows (`on`) or unfollows a team, competition or word on the Sport page. `name` is stored trimmed as the user
+/// saw or typed it, keyed by its folded form as matching folds it (sport.rs): following "BUNDESLIGA" when
+/// "Bundesliga" is followed adds nothing, and unfollowing either spelling removes the follow (so a fixture's menu can
+/// unfollow what an all-caps guide title followed). An empty name is ignored.
+pub fn set_followed(conn: &Connection, kind: Follow, name: &str, on: bool) -> Result<()> {
+    let name = name.trim();
+    let key = fold(name);
+    if key.is_empty() {
+        return Ok(());
+    }
+    let k1 = kind.code().to_string();
+    if on {
+        // Already followed in another spelling: that name stays, the time moves on (newer-wins in a sync, as
+        // set_listed does).
+        conn.execute(
+            "INSERT INTO followed (kind, key, name, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (kind, key) DO UPDATE SET updated_at = ?4",
+            params![kind.code(), key, name, unix_now()],
+        )?;
+        unmark_removed(conn, "followed", &k1, &key)?;
+    } else {
+        remove_user_row(
+            conn,
+            "DELETE FROM followed WHERE kind = CAST(?1 AS INTEGER) AND key = ?2",
+            "followed",
+            &k1,
+            Some(&key),
+        )?;
+    }
+    Ok(())
+}
+
+/// Whether `name`, in any spelling that folds alike, is followed as `kind` (the Sport page's Follow/Unfollow).
+pub fn follows(conn: &Connection, kind: Follow, name: &str) -> Result<bool> {
+    conn.prepare_cached("SELECT 1 FROM followed WHERE kind = ?1 AND key = ?2")?
+        .exists(params![kind.code(), fold(name.trim())])
+}
+
+/// Every team, competition or word followed on the Sport page, ordered by kind and name (case-insensitive).
+pub fn followed(conn: &Connection) -> Result<Vec<(Follow, String)>> {
+    let mut st =
+        conn.prepare_cached("SELECT kind, name FROM followed ORDER BY kind, name COLLATE NOCASE")?;
+    let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (code, name) = row?;
+        if let Some(kind) = Follow::from_code(code) {
+            out.push((kind, name));
+        }
+    }
+    Ok(out)
 }
 
 /// Counts as started after this many seconds (owner decision: 2 min), as finished from this share of the duration.

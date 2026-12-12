@@ -1,6 +1,10 @@
-// New, because nothing owned the guide grid's geometry: cells clipped to the window, half-hour floors, day list.
+// New, because nothing owned the guide grid's geometry: cells clipped to the window, half-hour floors, day list and
+// the days' names.
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/screens/guide_math.dart';
+import 'package:gerdtv/screens/guide_screen.dart' show dayLabel;
 
 void main() {
   test('programme cells are placed and clipped to the loaded window', () {
@@ -41,5 +45,16 @@ void main() {
     expect(days.length, 6, reason: '2 back, today, 3 ahead');
     expect(days.first, DateTime(2026, 11, 20));
     expect(days.last, DateTime(2026, 11, 25));
+    // The day names count calendar days, also across spring's clock change (in Europe/Berlin the night of 28/29
+    // March 2026 has 23 hours, so Monday's midnight is 23 h after Sunday's; in UTC this passes either way).
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final sunday = DateTime(2026, 3, 29, 12);
+    for (final (day, want) in [
+      (DateTime(2026, 3, 28), 'Yesterday'),
+      (DateTime(2026, 3, 29), 'Today'),
+      (DateTime(2026, 3, 30), 'Tomorrow'),
+    ]) {
+      expect(dayLabel(l10n, 'en', day, now: sunday), want, reason: '$day');
+    }
   });
 }

@@ -1029,6 +1029,31 @@ pub(crate) fn row(r: &rusqlite::Row) -> rusqlite::Result<Programme> {
     })
 }
 
+/// One channel's programmes in a guide window, each with its genre (programme_genre).
+pub type GuideRow = Vec<(Programme, Option<Genre>)>;
+
+/// A programme's genre on its channel, the one rule of Home's on-now rows and the guide's stripe and filter: its
+/// category's (genre_of), or, without a category, sport on a channel named like a sport channel unless it is a repeat
+/// or studio show (guides without categories). `sport_channel` is asked only then: the name scan costs (bench
+/// guide/on_now_600). `memo` keeps each category's answer: a guide has few distinct ones, and genre_of scans the
+/// sport keywords.
+pub fn programme_genre(
+    p: &Programme,
+    sport_channel: impl FnOnce() -> bool,
+    memo: &mut std::collections::HashMap<String, Option<Genre>>,
+) -> Option<Genre> {
+    if p.category.is_empty() {
+        (sport_channel() && !crate::sport::not_an_event(&format!("{} {}", p.title, p.sub_title)))
+            .then_some(Genre::Sport)
+    } else if let Some(&g) = memo.get(&p.category) {
+        g // no copy of the category for a lookup: the guide window asks for every programme (bench window_50ch_3h)
+    } else {
+        let g = genre_of(&p.category);
+        memo.insert(p.category.clone(), g);
+        g
+    }
+}
+
 /// The kinds of programme the "on now" rows pick (Home: Films on now, Sport on now).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Genre {
@@ -1037,11 +1062,14 @@ pub enum Genre {
 }
 
 /// A programme's genre from its guide category (only the first `<category>` is stored), in German or English:
-/// "Spielfilm", "Movie / Drama", "Sport", "Fußball". Guides without categories (many community ones) give none.
+/// "Spielfilm", "Movie / Drama", "Sport", "Fußball", and a sport's own name ("Tennis", "Eishockey", "Formel 1": the
+/// Sport page's keywords, sport::kind_of). Guides without categories (many community ones) give none.
 pub fn genre_of(category: &str) -> Option<Genre> {
     let c = crate::db::fold(category);
     let has = |words: &[&str]| words.iter().any(|w| c.contains(w));
-    if has(&["sport", "fussball", "fußball", "football", "soccer"]) {
+    if has(&["sport", "fussball", "fußball", "football", "soccer"])
+        || crate::sport::kind_of(category) != crate::sport::SportKind::Other
+    {
         Some(Genre::Sport)
     } else if has(&["film", "movie", "kino"]) && !has(&["doku", "document", "magazin", "serie"]) {
         Some(Genre::Film)
@@ -1072,21 +1100,15 @@ pub fn on_at(
         crate::db::visible_and(conn, "i")?
     ))?;
     let mut seen = std::collections::HashSet::new();
+    let mut genres = Default::default();
     let mut out = Vec::new();
     let mut rows = st.query([at])?;
     while let Some(r) = rows.next()? {
         let p = row(r)?;
         let hit = crate::db::hit_at(r, COLS_LEN)?;
-        let wanted = match genre {
-            None => true,
-            // The name rule only where the guide has no category: it costs a fold and a keyword scan per channel,
-            // which a guide with categories doesn't need (bench guide/on_now_600).
-            Some(Genre::Sport) if p.category.is_empty() => {
-                crate::sport::sport_channel(&hit.name)
-                    && !crate::sport::not_an_event(&format!("{} {}", p.title, p.sub_title))
-            }
-            Some(g) => genre_of(&p.category) == Some(g),
-        };
+        let wanted = genre.is_none_or(|g| {
+            programme_genre(&p, || crate::sport::sport_channel(&hit.name), &mut genres) == Some(g)
+        });
         if !wanted || !seen.insert(p.channel.clone()) {
             continue;
         }
@@ -1124,18 +1146,36 @@ pub fn now_next(
 }
 
 /// The guide grid's data: per item key, the programmes overlapping [from, to).
-pub fn window(
-    conn: &Connection,
-    keys: &[String],
-    from: i64,
-    to: i64,
-) -> Result<Vec<Vec<Programme>>> {
+pub fn window(conn: &Connection, keys: &[String], from: i64, to: i64) -> Result<Vec<GuideRow>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT {COLS} FROM item_epg e JOIN programmes p ON p.channel = e.channel
          WHERE e.item_key = ?1 AND p.stop > ?2 AND p.start < ?3 ORDER BY p.start"
     ))?;
+    let mut name = conn.prepare_cached("SELECT name FROM items WHERE key = ?1")?;
+    let mut genres = Default::default();
     keys.iter()
-        .map(|k| st.query_map(params![k, from, to], row)?.collect())
+        .map(|k| {
+            // The channel's name is looked at once, and only if a programme has no category (programme_genre).
+            let mut sport: Option<bool> = None;
+            let rows: Vec<Programme> = st
+                .query_map(params![k, from, to], row)?
+                .collect::<Result<_>>()?;
+            rows.into_iter()
+                .map(|p| {
+                    let g = programme_genre(
+                        &p,
+                        || {
+                            *sport.get_or_insert_with(|| {
+                                name.query_row([k], |r| r.get::<_, String>(0))
+                                    .is_ok_and(|n| crate::sport::sport_channel(&n))
+                            })
+                        },
+                        &mut genres,
+                    );
+                    Ok((p, g))
+                })
+                .collect()
+        })
         .collect()
 }
 
@@ -1537,7 +1577,7 @@ mod tests {
         let w = window(&c, &keys[..1], now + 3600, now + 7200).unwrap();
         assert_eq!(w[0].len(), 1);
         assert_eq!(
-            programme(&c, w[0][0].id).unwrap().unwrap().title,
+            programme(&c, w[0][0].0.id).unwrap().unwrap().title,
             "Sport <live>"
         );
         // Programme search, umlaut-insensitive, with the item that shows it; running now = Live, not Upcoming.
@@ -1644,6 +1684,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(on(Some(Genre::Sport)).len(), 1);
+        // The guide's stripe and filter follow the same rule (programme_genre).
+        let w = window(&c, &["live:3".to_string()], now, now + 1).unwrap();
+        assert_eq!(w[0][0].1, Some(Genre::Sport));
         // A category, where there is one, decides even on a sport channel.
         c.execute(
             "UPDATE programmes SET category = 'Nachrichten' WHERE title LIKE 'Tagesschau%'",
@@ -1651,6 +1694,8 @@ mod tests {
         )
         .unwrap();
         assert!(on(Some(Genre::Sport)).is_empty());
+        let w = window(&c, &["live:3".to_string()], now, now + 1).unwrap();
+        assert_eq!(w[0][0].1, None);
         crate::db::set_group_hidden(&c, crate::db::Kind::Live, "", true).unwrap();
         assert!(on(None).is_empty());
     }
@@ -1666,6 +1711,10 @@ mod tests {
             ("Sport", Some(Genre::Sport)),
             ("Fußball", Some(Genre::Sport)),
             ("Football", Some(Genre::Sport)),
+            ("Tennis", Some(Genre::Sport)),
+            ("Eishockey", Some(Genre::Sport)),
+            ("Formel 1", Some(Genre::Sport)),
+            ("Kinderfilm", Some(Genre::Film)),
             ("News", None),
             ("", None),
         ] {

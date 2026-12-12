@@ -33,6 +33,20 @@ class _WeekLibrary extends Fake implements Library {
   final List<int> days;
   int? asked;
   final forgotten = <String>[];
+  final list = <Followed>[];
+
+  @override
+  List<Followed> followed() => List.of(list);
+
+  @override
+  void setFollowed({
+    required FollowKind kind,
+    required String name,
+    required bool on_,
+  }) {
+    list.removeWhere((f) => f.kind == kind && f.name == name);
+    if (on_) list.add(Followed(kind: kind, name: name));
+  }
 
   @override
   void forgetWatched({required String key}) => forgotten.add(key);
@@ -213,6 +227,48 @@ void main() {
       expect(find.text('A Film'), findsNothing);
     });
   }
+
+  testWidgets('Sport following lists entries, adds a word and removes it', (
+    tester,
+  ) async {
+    final lib = _WeekLibrary(const [0, 0, 0, 0, 0, 0, 0]);
+    var changed = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: SportFollowing(library: lib, onChanged: () => changed++),
+        ),
+      ),
+    );
+    expect(find.textContaining('You follow nothing yet'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('settings.followWord')),
+      'Darts',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('settings.followWord.save')));
+    await tester.pumpAndSettle();
+    expect(lib.list, [const Followed(kind: FollowKind.word, name: 'Darts')]);
+    expect(changed, 1);
+    expect(find.text('Darts'), findsOneWidget);
+    expect(find.text('Word'), findsOneWidget);
+    // The field cleared after saving so the next word can be typed straight away.
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('settings.followWord')))
+          .controller!
+          .text,
+      isEmpty,
+    );
+    await tester.tap(
+      find.byKey(const Key('settings.follow.remove.word.Darts')),
+    );
+    await tester.pumpAndSettle();
+    expect(lib.list, isEmpty);
+    expect(changed, 2);
+    expect(find.textContaining('You follow nothing yet'), findsOneWidget);
+  });
 
   group('SettingsScreen', () {
     setUpAll(useFakeCore);

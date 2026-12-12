@@ -32,7 +32,7 @@ import 'mediathek_screen.dart' show MediathekScreen;
 import 'multiview_screen.dart' show MultiviewScreen;
 import 'search_all_screen.dart';
 import 'settings_screen.dart' show YourWeek;
-import 'sport_screen.dart' show SportScreen;
+import 'sport_screen.dart' show SportScreen, sportDays;
 import 'details_screen.dart'
     show DetailsBackdrop, WatchlistButton, detailsFacts;
 import 'programme_sheet.dart' show showProgrammeSheet;
@@ -80,6 +80,7 @@ typedef _Rows = ({
   List<ItemInfo> titles,
   Map<String, NowNext> nowNext,
   List<OnNow> films,
+  List<OnNow> followed,
   List<OnNow> sport,
   List<OnNow> tonight,
   List<OnNow> missed,
@@ -105,11 +106,12 @@ class _HomeScreenState extends State<HomeScreen> {
   /// The focused tile's item: its name and picture fill the top.
   final _spot = ValueNotifier<ItemInfo?>(null);
 
-  /// Favourites, My list and what plays change the rows (a channel just watched moves to the front of Recently
-  /// watched).
+  /// Favourites, My list, Sport follows and what plays change the rows (a channel just watched moves to the front of
+  /// Recently watched).
   late final _changes = Listenable.merge([
     session.favouritesChanged,
     session.watchlistChanged,
+    session.followedChanged,
     session.nowPlaying,
   ]);
   late Future<_Rows> _rows = _load();
@@ -206,6 +208,7 @@ class _HomeScreenState extends State<HomeScreen> {
         sort: ListSort.provider.value,
       ),
       lib.missed(limit: 20),
+      _followedSport(lib, secs(now)),
     ]);
     final channels = results[1] as List<ItemInfo>;
     final recent = results[2] as List<ItemInfo>;
@@ -223,6 +226,7 @@ class _HomeScreenState extends State<HomeScreen> {
       titles: results[3] as List<ItemInfo>,
       nowNext: {for (var i = 0; i < keys.length; i++) keys[i]: rows[i]},
       films: results[4] as List<OnNow>,
+      followed: results[11] as List<OnNow>,
       sport: results[5] as List<OnNow>,
       tonight: results[6] as List<OnNow>,
       missed: results[10] as List<OnNow>,
@@ -230,6 +234,31 @@ class _HomeScreenState extends State<HomeScreen> {
       newEpisodes: lib.newEpisodes(limit: 20),
       cloud: await _cloudResume(lib),
     );
+  }
+
+  /// Followed sport events in the next [sportDays] days that have a channel (first of `channels`, else `maybe`):
+  /// skipped when nothing is followed (no fixture network fetch), and a failure or a slow network empties only this
+  /// row.
+  Future<List<OnNow>> _followedSport(Library lib, int nowSecs) async {
+    if (lib.followed().isEmpty) return const [];
+    try {
+      // At most 5 s: the fixture lists come from the network (cached 6 h), and every Home row waits for this one.
+      // A slow answer still fills the cache, so the next reload shows the row.
+      final events = await lib
+          .sport(footballData: session.footballDataToken, days: sportDays)
+          .timeout(const Duration(seconds: 5));
+      // One tile per programme on a channel: league follows put several fixtures on one conference programme.
+      final seen = <String>{};
+      return [
+        for (final e in events)
+          if (e.followed && e.stop > nowSecs)
+            if (e.channels.firstOrNull ?? e.maybe.firstOrNull case final o?)
+              if (seen.add('${o.channel.key} ${o.programme.start}'))
+                OnNow(programme: o.programme, channel: o.channel),
+      ];
+    } catch (_) {
+      return const [];
+    }
   }
 
   /// Started Premiumize files for Continue watching (after the provider's): the cloud's list is asked only when one
@@ -473,16 +502,21 @@ class _HomeScreenState extends State<HomeScreen> {
             ]);
           }
           // Films and sport play at a tap; tonight's and missed tiles open the programme (a reminder, a recording or the
-          // archive from there).
+          // archive from there); a followed match (later: null) plays while its programme runs, else opens the
+          // programme, judged at the tap (Home may stay open across a kick-off).
           for (final (label, list, key, later) in [
             (l10n.homeFilmsOnNow, rows.films, 'home.films', false),
+            (l10n.homeYourMatches, rows.followed, 'home.followed', null),
             (l10n.homeSportOnNow, rows.sport, 'home.sport', false),
             (l10n.homeTonight, rows.tonight, 'home.tonight', true),
             // Films of the last week the channels' archive still plays: the sheet's Watch plays from there.
             (l10n.homeMissed, rows.missed, 'home.missed', true),
           ]) {
             if (list.isEmpty) continue;
-            final channels = [for (final o in list) o.channel];
+            // Once per channel: several followed matches may share one, and zapping steps to the next channel.
+            final channels = {for (final o in list) o.channel.key: o.channel}
+                .values
+                .toList();
             children.addAll([
               RowLabel(label, key: Key(key)),
               spotRow(poster: false, [
@@ -494,15 +528,26 @@ class _HomeScreenState extends State<HomeScreen> {
                     o.channel,
                     channels: channels,
                     nowNext: NowNext(now: o.programme),
-                    onTap: later
-                        ? () => showProgrammeSheet(
-                            context,
-                            session,
-                            o.programme,
-                            o.channel,
-                            channels: channels,
-                          )
-                        : null,
+                    onTap: () {
+                      final n = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+                      final running =
+                          o.programme.start <= n && n < o.programme.stop;
+                      if (!(later ?? !running)) {
+                        return openItem(
+                          context,
+                          session,
+                          o.channel,
+                          channels: channels,
+                        );
+                      }
+                      showProgrammeSheet(
+                        context,
+                        session,
+                        o.programme,
+                        o.channel,
+                        channels: channels,
+                      );
+                    },
                   ),
               ]),
             ]);
@@ -578,6 +623,7 @@ class _HomeScreenState extends State<HomeScreen> {
               rows.channels.isEmpty &&
               rows.recent.isEmpty &&
               rows.films.isEmpty &&
+              rows.followed.isEmpty &&
               rows.sport.isEmpty &&
               rows.tonight.isEmpty &&
               rows.missed.isEmpty &&

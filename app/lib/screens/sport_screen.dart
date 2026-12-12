@@ -4,7 +4,9 @@
 // appears once with every channel that shows it; a fixture no programme names says so, or lists the sport channels
 // that may carry it (a "Bundesliga live" or conference programme at kick-off). Home's Jump in opens it.
 // A channel chip plays the channel when the programme runs, else opens the programme (reminder, recording); held, it
-// opens the channel's menu (Copy link: a gerdtv://play link to the channel).
+// opens the channel's menu (Copy link: a gerdtv://play link to the channel). Events matching a followed team, league
+// or word sit in a "Following" block at the top instead of below; a row's ⋮ (or long-pressing its text) follows or
+// unfollows its teams and league.
 // Debugging an empty page: the guide has no programmes for the next days, or none counts as sport (sport.rs: the
 // category, a sport channel's name, or a pairing that matches a fixture).
 
@@ -76,6 +78,17 @@ class _SportScreenState extends State<SportScreen> {
     days: sportDays,
   );
 
+  void _toggleFollow(FollowKind kind, String name, bool on) {
+    final lib = widget.session.library!;
+    lib.setFollowed(kind: kind, name: name, on_: on);
+    widget.session.followedChanged.value++; // Home's Your matches row
+
+    // A block, not an arrow: setState must not get the Future back.
+    setState(() {
+      _events = _load();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -88,7 +101,12 @@ class _SportScreenState extends State<SportScreen> {
             return EmptyState(
               l10n.syncFailed('${snap.error}'),
               icon: Icons.cloud_off,
-              action: (l10n.retry, () => setState(() => _events = _load())),
+              action: (
+                l10n.retry,
+                () => setState(() {
+                  _events = _load();
+                }),
+              ),
             );
           }
           // An event that ended since the list loaded goes (its sport chip too): Live now stays one block above the
@@ -144,48 +162,73 @@ class _SportScreenState extends State<SportScreen> {
     );
   }
 
-  /// The events under Live now, then a heading per day (Today, Tomorrow, "Mo 14.12.").
+  /// Followed events in a block at the top (so they never show twice), then the rest under Live now and a heading per
+  /// day (Today, Tomorrow, "Mo 14.12.").
   Widget _list(BuildContext context, List<SportEvent> events) {
     final l10n = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).toString();
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    Widget sectionHeading(String text) => Padding(
+      padding: const EdgeInsets.fromLTRB(
+        Tokens.space * 2,
+        Tokens.space * 2,
+        Tokens.space * 2,
+        Tokens.space,
+      ),
+      child: Text(text, style: Theme.of(context).textTheme.titleSmall),
+    );
+    Widget row(SportEvent e, {bool day = false}) => _EventRow(
+      session: widget.session,
+      event: e,
+      now: now,
+      day: day,
+      onToggle: _toggleFollow,
+    );
     final children = <Widget>[];
+    final following = [
+      for (final e in events)
+        if (e.followed) e,
+    ];
+    if (following.isNotEmpty) {
+      children.add(sectionHeading(l10n.sportFollowing));
+      for (final e in following) {
+        children.add(row(e, day: true));
+      }
+    }
     String? heading;
     for (final e in events) {
+      if (e.followed) continue;
       final at = DateTime.fromMillisecondsSinceEpoch(e.start * 1000);
       final h = e.start <= now && now < e.stop
           ? l10n.searchLiveNow
           : dayLabel(l10n, locale, DateTime(at.year, at.month, at.day));
       if (h != heading) {
         heading = h;
-        children.add(
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              Tokens.space * 2,
-              Tokens.space * 2,
-              Tokens.space * 2,
-              Tokens.space,
-            ),
-            child: Text(h, style: Theme.of(context).textTheme.titleSmall),
-          ),
-        );
+        children.add(sectionHeading(h));
       }
-      children.add(_EventRow(session: widget.session, event: e, now: now));
+      children.add(row(e));
     }
     return ListView(key: const Key('sport.events'), children: children);
   }
 }
 
-/// One event: time (or Live), title and competition, then its channels as chips.
+/// One event: time (or Live), title and competition, its channels as chips, and a ⋮ menu to follow its teams or
+/// competition.
 class _EventRow extends StatelessWidget {
   const _EventRow({
     required this.session,
     required this.event,
     required this.now,
+    this.day = false,
+    required this.onToggle,
   });
   final Session session;
   final SportEvent event;
   final int now;
+
+  /// The Following block has no day headings: the row names its day (or Live now) above the time.
+  final bool day;
+  final void Function(FollowKind kind, String name, bool on) onToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -193,6 +236,7 @@ class _EventRow extends StatelessWidget {
     final locale = Localizations.localeOf(context).toString();
     final theme = Theme.of(context);
     final e = event;
+    final at = DateTime.fromMillisecondsSinceEpoch(e.start * 1000);
     final facts = [
       if (e.competition.isNotEmpty) e.competition,
       sportLabel(l10n, e.kind),
@@ -201,6 +245,57 @@ class _EventRow extends StatelessWidget {
     final channels = [
       for (final o in e.channels.isEmpty ? e.maybe : e.channels) o.channel,
     ];
+    // Teams and league this event offers to follow (free words live in Settings → Services → Sport). An event with
+    // neither has nothing to offer in the sheet, so its ⋮ stays away.
+    final options = <(FollowKind, String)>[
+      if (e.home.isNotEmpty) (FollowKind.team, e.home),
+      if (e.away.isNotEmpty && e.away != e.home) (FollowKind.team, e.away),
+      if (e.competition.isNotEmpty) (FollowKind.competition, e.competition),
+    ];
+    final openMenu = options.isEmpty
+        ? null
+        : () => showSheet<void>(
+            context: context,
+            isScrollControlled: true,
+            builder: (sheet) {
+              final l10n = AppLocalizations.of(sheet);
+              Widget entry(FollowKind kind, String name) {
+                // The core decides, folding names as its matching does ("BUNDESLIGA" or "Munchen" from a guide
+                // title is the same follow as a fixture's "Bundesliga" or "München").
+                final on = session.library!.follows(kind: kind, name: name);
+                return ListTile(
+                  key: Key('sport.follow.${kind.name}.$name'),
+                  leading: Icon(on ? Icons.favorite : Icons.favorite_border),
+                  title: Text(
+                    on ? l10n.sportUnfollow(name) : l10n.sportFollow(name),
+                  ),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    onToggle(kind, name, !on);
+                  },
+                );
+              }
+
+              return SafeArea(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ListTile(
+                        title: Text(
+                          e.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(sheet).textTheme.titleMedium,
+                        ),
+                      ),
+                      for (final (kind, name) in options) entry(kind, name),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
     Widget chip(OnNow o, {required bool maybe}) {
       final running = o.programme.start <= now && now < o.programme.stop;
       final ch = o.channel;
@@ -239,10 +334,25 @@ class _EventRow extends StatelessWidget {
         children: [
           SizedBox(
             width: 56,
-            child: Text(
-              DateFormat.Hm(locale)
-                  .format(DateTime.fromMillisecondsSinceEpoch(e.start * 1000)),
-              style: theme.textTheme.titleMedium,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (day)
+                  Text(
+                    e.start <= now && now < e.stop
+                        ? l10n.searchLiveNow
+                        : dayLabel(
+                            l10n,
+                            locale,
+                            DateTime(at.year, at.month, at.day),
+                          ),
+                    style: theme.textTheme.bodySmall,
+                  ),
+                Text(
+                  DateFormat.Hm(locale).format(at),
+                  style: theme.textTheme.titleMedium,
+                ),
+              ],
             ),
           ),
           Icon(sportIcon(e.kind), size: 20),
@@ -251,8 +361,18 @@ class _EventRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(e.title, style: theme.textTheme.titleMedium),
-                Text(facts, style: theme.textTheme.bodySmall),
+                // Long-pressing the text area opens the follow menu without stealing long-press from the channel chips.
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onLongPress: openMenu,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(e.title, style: theme.textTheme.titleMedium),
+                      Text(facts, style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: Tokens.space / 2),
                 if (e.channels.isNotEmpty)
                   Wrap(
@@ -282,6 +402,13 @@ class _EventRow extends StatelessWidget {
               ],
             ),
           ),
+          if (openMenu != null)
+            IconButton(
+              key: Key('sport.menu.${e.start}.${e.title}'),
+              tooltip: l10n.sportFollowMenu,
+              icon: const Icon(Icons.more_vert),
+              onPressed: openMenu,
+            ),
         ],
       ),
     );

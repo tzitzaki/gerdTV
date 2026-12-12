@@ -318,6 +318,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FoldedProfile dco_decode_folded_profile(dynamic raw);
 
   @protected
+  FollowKind dco_decode_follow_kind(dynamic raw);
+
+  @protected
+  Followed dco_decode_followed(dynamic raw);
+
+  @protected
   FoundDevice dco_decode_found_device(dynamic raw);
 
   @protected
@@ -385,6 +391,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FoldedProfile> dco_decode_list_folded_profile(dynamic raw);
+
+  @protected
+  List<Followed> dco_decode_list_followed(dynamic raw);
 
   @protected
   List<FoundDevice> dco_decode_list_found_device(dynamic raw);
@@ -1073,6 +1082,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FoldedProfile sse_decode_folded_profile(SseDeserializer deserializer);
 
   @protected
+  FollowKind sse_decode_follow_kind(SseDeserializer deserializer);
+
+  @protected
+  Followed sse_decode_followed(SseDeserializer deserializer);
+
+  @protected
   FoundDevice sse_decode_found_device(SseDeserializer deserializer);
 
   @protected
@@ -1148,6 +1163,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<FoldedProfile> sse_decode_list_folded_profile(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<Followed> sse_decode_list_followed(SseDeserializer deserializer);
 
   @protected
   List<FoundDevice> sse_decode_list_found_device(SseDeserializer deserializer);
@@ -1984,6 +2002,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_folded_profile(FoldedProfile self, SseSerializer serializer);
 
   @protected
+  void sse_encode_follow_kind(FollowKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_followed(Followed self, SseSerializer serializer);
+
+  @protected
   void sse_encode_found_device(FoundDevice self, SseSerializer serializer);
 
   @protected
@@ -2078,6 +2102,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     List<FoldedProfile> self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_followed(List<Followed> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_found_device(

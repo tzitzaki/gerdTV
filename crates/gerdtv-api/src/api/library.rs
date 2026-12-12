@@ -1,7 +1,7 @@
 //! Bridge surface for profiles and the library (logic: gerdtv_core::library). Errors cross as messages that are
 //! already free of credentials (gerdtv_core redacts at the source).
 
-use gerdtv_core::db::{Kind as CoreKind, Sort, UserList};
+use gerdtv_core::db::{Follow, Kind as CoreKind, Sort, UserList};
 use gerdtv_core::library as core;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -539,16 +539,14 @@ pub struct ProgrammeInfo {
     pub episode: String,
     /// The guide's picture URL (`<icon src>`), empty when it has none.
     pub icon: String,
-    /// Film or sport by its category (epg::genre_of; the guide's colours and filter), None for anything else.
+    /// Film or sport by its category (epg::genre_of); in the guide's window by epg::programme_genre (a sport channel's
+    /// programme without a category too). None for anything else.
     pub genre: Option<ProgrammeGenre>,
 }
 
 impl From<gerdtv_core::epg::Programme> for ProgrammeInfo {
     fn from(p: gerdtv_core::epg::Programme) -> Self {
-        let genre = gerdtv_core::epg::genre_of(&p.category).map(|g| match g {
-            gerdtv_core::epg::Genre::Film => ProgrammeGenre::Film,
-            gerdtv_core::epg::Genre::Sport => ProgrammeGenre::Sport,
-        });
+        let genre = gerdtv_core::epg::genre_of(&p.category).map(Into::into);
         ProgrammeInfo {
             id: p.id,
             channel: p.channel,
@@ -577,6 +575,15 @@ pub enum ProgrammeGenre {
     Sport,
 }
 
+impl From<gerdtv_core::epg::Genre> for ProgrammeGenre {
+    fn from(g: gerdtv_core::epg::Genre) -> Self {
+        match g {
+            gerdtv_core::epg::Genre::Film => ProgrammeGenre::Film,
+            gerdtv_core::epg::Genre::Sport => ProgrammeGenre::Sport,
+        }
+    }
+}
+
 /// A programme running on one of the profile's channels (Home's "on now" rows).
 pub struct OnNow {
     pub programme: ProgrammeInfo,
@@ -600,6 +607,39 @@ pub enum SportKind {
     Other,
 }
 
+/// What a Sport page follow entry matches (core `db::Follow`).
+pub enum FollowKind {
+    Team,
+    Competition,
+    Word,
+}
+
+impl From<FollowKind> for Follow {
+    fn from(k: FollowKind) -> Self {
+        match k {
+            FollowKind::Team => Follow::Team,
+            FollowKind::Competition => Follow::Competition,
+            FollowKind::Word => Follow::Word,
+        }
+    }
+}
+
+impl From<Follow> for FollowKind {
+    fn from(k: Follow) -> Self {
+        match k {
+            Follow::Team => FollowKind::Team,
+            Follow::Competition => FollowKind::Competition,
+            Follow::Word => FollowKind::Word,
+        }
+    }
+}
+
+/// One team, competition or word followed on the Sport page.
+pub struct Followed {
+    pub kind: FollowKind,
+    pub name: String,
+}
+
 /// One event on the Sport page: a fixture of the free lists or a sport programme of the guide, with the channels
 /// that show it (`channels`, favourites first) and, for a fixture no programme names, the channels that may show it
 /// (`maybe`: a sport channel running a programme named after the competition at kick-off).
@@ -608,9 +648,14 @@ pub struct SportEvent {
     pub competition: String,
     /// "Home – Away" for fixtures and pairings, else the programme's title.
     pub title: String,
+    /// Fixture: the home and away teams' full names; pairing programme: the two sides from the title; else "".
+    pub home: String,
+    pub away: String,
     pub start: i64,
     pub stop: i64,
     pub fixture: bool,
+    /// Matches one of the user's followed teams, competitions or words.
+    pub followed: bool,
     pub channels: Vec<OnNow>,
     pub maybe: Vec<OnNow>,
 }
@@ -1851,11 +1896,42 @@ impl Library {
                 },
                 competition: e.competition,
                 title: e.title,
+                home: e.home,
+                away: e.away,
                 start: e.start,
                 stop: e.stop,
                 fixture: e.fixture,
+                followed: e.followed,
                 channels: pairs(e.on),
                 maybe: pairs(e.maybe),
+            })
+            .collect())
+    }
+
+    /// Follows (`on`) or unfollows a team, competition or word on the Sport page.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn set_followed(&self, kind: FollowKind, name: String, on: bool) -> Result<(), String> {
+        self.0.set_followed(kind.into(), &name, on).map_err(err)
+    }
+
+    /// Whether `name` is followed as `kind`, in any spelling that folds alike (the core matches folded names, so the
+    /// Sport page's menu asks here rather than comparing strings itself).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn follows(&self, kind: FollowKind, name: String) -> Result<bool, String> {
+        self.0.follows(kind.into(), &name).map_err(err)
+    }
+
+    /// What the user follows on the Sport page, by kind and name.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn followed(&self) -> Result<Vec<Followed>, String> {
+        Ok(self
+            .0
+            .followed()
+            .map_err(err)?
+            .into_iter()
+            .map(|(kind, name)| Followed {
+                kind: kind.into(),
+                name,
             })
             .collect())
     }
@@ -1934,7 +2010,14 @@ impl Library {
             .map_err(err)?
             .into_iter()
             .map(|v| GuideRow {
-                programmes: v.into_iter().map(Into::into).collect(),
+                // The stripe and filter's genre on the channel (epg::programme_genre), not the category's alone.
+                programmes: v
+                    .into_iter()
+                    .map(|(p, g)| ProgrammeInfo {
+                        genre: g.map(Into::into),
+                        ..p.into()
+                    })
+                    .collect(),
             })
             .collect())
     }
@@ -2071,6 +2154,7 @@ impl Library {
             + n.guide_urls
             + n.resume
             + n.hidden_groups
+            + n.followed
             + n.search_history
             + n.watched
             + n.own_groups
