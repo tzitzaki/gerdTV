@@ -390,7 +390,7 @@ pub struct Event {
 /// - Team: equals, or appears as a whole word in, `home`, `away` or a fixture's `short` team names (whole words so
 ///   "Bayer" doesn't match "Bayern", as in [team_in]).
 /// - Competition: equals `e.competition` (folded).
-/// - Word: [keyword] in `e.title + " " + e.competition` (folded).
+/// - Word: [keyword] in the title, competition and both sides' full names (folded).
 fn is_followed(e: &Event, shorts: (&str, &str), follow: &[(Follow, String)]) -> bool {
     let sides: Vec<String> = [e.home.as_str(), e.away.as_str(), shorts.0, shorts.1]
         .into_iter()
@@ -398,7 +398,11 @@ fn is_followed(e: &Event, shorts: (&str, &str), follow: &[(Follow, String)]) -> 
         .filter(|s| !s.is_empty())
         .collect();
     let comp = fold(e.competition.trim());
-    let text = fold(&format!("{} {}", e.title, e.competition));
+    // The sides' full names too: a fixture's title shows short names ("BVB – Bayern"), a word may be in the long one.
+    let text = fold(&format!(
+        "{} {} {} {}",
+        e.title, e.competition, e.home, e.away
+    ));
     follow.iter().any(|(kind, needle)| match kind {
         Follow::Team => sides
             .iter()
@@ -885,13 +889,20 @@ mod tests {
                     "Southport Rovers",
                 )
             },
-            fixture(
-                "3",
-                "1. Bundesliga",
-                t + 3 * HOUR,
-                "Alpha Kickers",
-                "Beta Wanderers",
-            ),
+            // Shown by its short name; a followed word in the long one still finds it.
+            Fixture {
+                home: Team {
+                    name: "Alpha Kickers".into(),
+                    short: "AK".into(),
+                },
+                ..fixture(
+                    "3",
+                    "1. Bundesliga",
+                    t + 3 * HOUR,
+                    "Alpha Kickers",
+                    "Beta Wanderers",
+                )
+            },
             fixture("5", "Bundesliga", t + 9 * HOUR, "Omega Stadt", "Psi Dorf"),
             fixture("6", "Bundesliga", t + 9 * HOUR, "Rho Berg", "Tau Tal"),
             // Long over before the window: skipped.
@@ -904,13 +915,15 @@ mod tests {
             ),
         ];
         // A team matching Fixture 2's away side by short name, a competition matching Bundesliga fixtures and the
-        // pairing programme "Gamma – Delta", a word matching only the tennis title, a partial word that must not match
-        // "Alpha Kickers", and an empty entry that never matches.
+        // pairing programme "Gamma – Delta", a word matching only the tennis title, a word in Fixture 3's long team
+        // name (its title shows "AK"), a partial team name that must not match "Alpha Kickers", and an empty entry
+        // that never matches.
         let follow = [
             (Follow::Team, "spr".to_string()),
             (Follow::Team, "Alph".to_string()),
             (Follow::Competition, "Bundesliga".to_string()),
             (Follow::Word, "Spieler".to_string()),
+            (Follow::Word, "kickers".to_string()),
             (Follow::Word, "  ".to_string()),
         ];
         let events = listing(&c, t - HOUR, t + 12 * HOUR, &fixtures, &follow).unwrap();
@@ -936,12 +949,7 @@ mod tests {
                 ("Gamma – Delta", false, k(&["live:2"]), k(&[])),
                 ("Handball-Bundesliga live", false, k(&["live:1"]), k(&[])),
                 ("Bundesliga live", false, k(&["live:5"]), k(&[])),
-                (
-                    "Alpha Kickers – Beta Wanderers",
-                    true,
-                    k(&[]),
-                    k(&["live:5"])
-                ),
+                ("AK – Beta Wanderers", true, k(&[]), k(&["live:5"])),
                 (
                     "Spieler Eins – Spieler Zwei",
                     false,
@@ -963,6 +971,7 @@ mod tests {
                 "FC Beispielstadt – SV Musterdorf",
                 "Northbridge United – SPR",
                 "Gamma – Delta",
+                "AK – Beta Wanderers",
                 "Spieler Eins – Spieler Zwei",
                 "Omega Stadt – Psi Dorf",
                 "Rho Berg – Tau Tal",

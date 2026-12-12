@@ -1599,7 +1599,9 @@ impl Follow {
 }
 
 /// Follows (`on`) or unfollows a team, competition or word on the Sport page. `name` is stored trimmed as the user
-/// saw or typed it; matching folds it (sport.rs). An empty trimmed name is ignored.
+/// saw or typed it; matching folds it (sport.rs), so this does too: following "BUNDESLIGA" when "Bundesliga" is
+/// followed adds nothing, and unfollowing removes every spelling that folds alike (else a variant from an all-caps
+/// guide title could never be unfollowed from a fixture's menu). An empty trimmed name is ignored.
 pub fn set_followed(conn: &Connection, kind: Follow, name: &str, on: bool) -> Result<()> {
     let name = name.trim();
     if name.is_empty() {
@@ -1607,21 +1609,30 @@ pub fn set_followed(conn: &Connection, kind: Follow, name: &str, on: bool) -> Re
     }
     let code = kind.code();
     let k1 = code.to_string();
+    let target = fold(name);
+    let alike: Vec<String> = followed(conn)?
+        .into_iter()
+        .filter(|(k, n)| *k == kind && fold(n) == target)
+        .map(|(_, n)| n)
+        .collect();
     if on {
-        conn.execute(
-            "INSERT INTO followed (kind, name, updated_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT (kind, name) DO UPDATE SET updated_at = ?3",
-            params![code, name, unix_now()],
-        )?;
-        unmark_removed(conn, "followed", &k1, name)?;
+        if alike.is_empty() {
+            conn.execute(
+                "INSERT INTO followed (kind, name, updated_at) VALUES (?1, ?2, ?3)",
+                params![code, name, unix_now()],
+            )?;
+            unmark_removed(conn, "followed", &k1, name)?;
+        }
     } else {
-        remove_user_row(
-            conn,
-            "DELETE FROM followed WHERE kind = CAST(?1 AS INTEGER) AND name = ?2",
-            "followed",
-            &k1,
-            Some(name),
-        )?;
+        for n in &alike {
+            remove_user_row(
+                conn,
+                "DELETE FROM followed WHERE kind = CAST(?1 AS INTEGER) AND name = ?2",
+                "followed",
+                &k1,
+                Some(n),
+            )?;
+        }
     }
     Ok(())
 }

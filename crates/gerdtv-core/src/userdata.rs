@@ -643,13 +643,17 @@ pub fn import(conn: &mut Connection, json: &str) -> Result<ImportCounts, UserDat
         )?;
     }
     for f in &file.followed {
-        if !not_removed(&tx, "followed", &f.kind.to_string(), &f.name, f.updated_at)? {
+        // Stored trimmed like db::set_followed does, so the app can unfollow it; an empty name is no follow.
+        let name = f.name.trim();
+        if name.is_empty()
+            || !not_removed(&tx, "followed", &f.kind.to_string(), name, f.updated_at)?
+        {
             continue;
         }
         n.followed += tx.execute(
             "INSERT INTO followed (kind, name, updated_at) VALUES (?1, ?2, ?3)
              ON CONFLICT (kind, name) DO UPDATE SET updated_at = ?3 WHERE ?3 > updated_at",
-            params![f.kind, f.name, f.updated_at],
+            params![f.kind, name, f.updated_at],
         )?;
     }
     for h in &file.search_history {
@@ -970,6 +974,25 @@ mod tests {
                 (crate::db::Follow::Competition, "Bundesliga".to_string()),
             ]
         );
+        // Spellings that fold alike are one follow: following "BUNDESLIGA" adds nothing, and unfollowing removes
+        // every variant (one from an all-caps guide title included), so a fixture's menu can always unfollow.
+        crate::db::set_followed(&ours, crate::db::Follow::Competition, "BUNDESLIGA", true).unwrap();
+        assert_eq!(crate::db::followed(&ours).unwrap().len(), 3);
+        ours.execute("INSERT INTO followed VALUES (1, 'BUNDESLIGA', 5)", [])
+            .unwrap();
+        crate::db::set_followed(&ours, crate::db::Follow::Competition, "Bundesliga", false)
+            .unwrap();
+        assert_eq!(crate::db::followed(&ours).unwrap().len(), 2);
+        // A file's names are stored trimmed, as the app stores them (else it couldn't unfollow them), and an empty
+        // one is no follow.
+        let theirs = db();
+        theirs
+            .execute_batch("INSERT INTO followed VALUES (2, ' Darts ', 5), (2, '  ', 5);")
+            .unwrap();
+        import(&mut ours, &export(&theirs).unwrap()).unwrap();
+        let now = crate::db::followed(&ours).unwrap();
+        assert!(now.contains(&(crate::db::Follow::Word, "Darts".to_string())));
+        assert_eq!(now.len(), 3);
     }
 
     /// Search history stays at the newest 20 per section, as the app keeps it, however many a file brings.

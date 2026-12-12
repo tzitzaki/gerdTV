@@ -261,7 +261,13 @@ class _EventRow extends StatelessWidget {
             builder: (sheet) {
               final l10n = AppLocalizations.of(sheet);
               Widget entry(FollowKind kind, String name) {
-                final on = followed.contains(Followed(kind: kind, name: name));
+                // Ignoring case, as the core folds names: "BUNDESLIGA" followed from a guide title shows Unfollow
+                // on a "Bundesliga" fixture too (and unfollowing removes every spelling, db::set_followed).
+                final on = followed.any(
+                  (f) =>
+                      f.kind == kind &&
+                      f.name.toLowerCase() == name.toLowerCase(),
+                );
                 return ListTile(
                   key: Key('sport.follow.${kind.name}.$name'),
                   leading: Icon(on ? Icons.favorite : Icons.favorite_border),
