@@ -149,12 +149,14 @@ class FakeCore implements RustLibApi {
     if (token == 'bad') throw 'Premiumize: authentication_failed';
   }
 
-  /// Premiumize's cloud: an empty folder (the shell's Premiumize section only needs to build).
+  /// Premiumize's cloud: every folder holds [folder] (empty: the shell's Premiumize section only needs to build).
+  var folder = <PmEntry>[];
+
   @override
   Future<List<PmEntry>> crateApiPremiumizePmFolder({
     required String token,
     String? id,
-  }) async => [];
+  }) async => folder;
 
   /// Trakt/Simkl scrobbles as "service action progress"; [scrobbleRefresh] is returned as a refreshed token.
   final scrobbles = <String>[];

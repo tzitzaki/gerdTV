@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261212.110: follow teams, leagues and words (Sport page's Following, Home's Your matches); sport and day names right without guide categories.
+- Version 1.261216.111: a movie's seek bar the TV remote reaches (held Left/Right speeds up); every started title shows where it stopped, cloud ones too.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README); CI builds GerdMpv when its script changes and plays a new libgerdmpv.so on an emulator first.
 
@@ -25,7 +25,7 @@
 - [MAC] iOS home-screen widget like Android's (HomeWidget.kt): a WidgetKit extension and an App Group; check the re-signing service keeps the group.
 - M3U catch-up when needed.
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
-- [DEVICE] Shield: a group's library page, Libraries tiles' focus, the A–Z rail by D-pad, Finished marks, Premiumize's library, guide quality tags.
+- [DEVICE] Shield: a movie's seek bar (hold Left/Right), a group's library page, Libraries tiles' focus, A–Z rail, Finished/Stopped marks, Premiumize, tags.
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
 - [DEVICE] Sport page, play links and follows on Shield, phone and Mac: steps in PRs #109 and #110; DEVICE_CHECKS.md is full, so tell me what can go.
 

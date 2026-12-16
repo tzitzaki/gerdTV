@@ -862,6 +862,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
                 ? (it) => setState(() => _focused = it)
                 : null,
             watched: widget.session.watched,
+            resumes: widget.session.resumes,
             mode: _mode,
             // In Favourites or My list, an item taken off leaves the list at once.
             items: switch (widget.pinned) {
@@ -1642,6 +1643,7 @@ class _PersonScreenState extends State<PersonScreen> {
               favourites: session.favourites,
               onFavourite: session.toggleFavourite,
               watched: session.watched,
+              resumes: session.resumes,
               menu: (it) => itemMenu(context, session, it),
             ),
           );

@@ -73,7 +73,7 @@ class HomeScreen extends StatefulWidget {
 /// The rows' contents, loaded together (one rebuild when they arrive).
 typedef _Rows = ({
   List<ResumeItem> resume,
-  List<(CloudEntry, double?)> cloud,
+  List<CloudEntry> cloud,
   List<ItemInfo> watchlist,
   List<ItemInfo> channels,
   List<ItemInfo> recent,
@@ -264,7 +264,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Started Premiumize files for Continue watching (after the provider's): the cloud's list is asked only when one
   /// was started (one listall, shared with the Premiumize page); a cloud that can't answer within 5 s is left out,
   /// so it never holds up Home's other rows.
-  Future<List<(CloudEntry, double?)>> _cloudResume(Library lib) async {
+  Future<List<CloudEntry>> _cloudResume(Library lib) async {
     if (session.premiumizeToken == null || lib.pmResume().isEmpty) {
       return const [];
     }
@@ -390,7 +390,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         body: SingleChildScrollView(
                           child: YourWeek(
                             library: session.library!,
-                            onForgot: () => session.favouritesChanged.value++,
+                            onForgot: session.forgotWatched,
                           ),
                         ),
                       ),
@@ -438,14 +438,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     r.item,
                     poster: true,
                     page: false,
-                    progress: r.duration > 0 ? r.position / r.duration : null,
                   ),
-                for (final (e, p) in rows.cloud)
+                for (final e in rows.cloud)
                   CloudCard(
                     session: session,
                     spot: _spot,
                     entry: e,
-                    progress: p,
                     onPlayed: _reload,
                   ),
               ]),
@@ -697,7 +695,7 @@ class _DragRow extends MaterialScrollBehavior {
 
 /// A tile whose focus fills [spot] (the header and backdrop): OK opens (a movie its page unless [page] is false: Continue watching plays on), a channel plays with
 /// [channels] to zap through, or [onTap] instead; held OK or ≡ the menu or the favourite ([hold] false: neither).
-/// [progress]: how far it got.
+/// A started movie, episode or cloud file shows how far it got (Session.resumes).
 Widget spotCard(
   BuildContext context,
   Session session,
@@ -707,7 +705,6 @@ Widget spotCard(
   bool page = true,
   List<ItemInfo>? channels,
   NowNext? nowNext,
-  double? progress,
   VoidCallback? onTap,
   String? caption,
   bool hold = true,
@@ -732,6 +729,7 @@ Widget spotCard(
     onTap: open,
     favourite: favourite,
     watched: session.watched.contains(item.key),
+    resume: session.resumes[item.key],
     // [hold] false: no menu and no favourite (a cloud file has no place on the lists).
     onHold: hold ? onHold : null,
     onMenu: hold ? onHold : null,
@@ -746,27 +744,7 @@ Widget spotCard(
     },
     child: MouseRegion(
       onEnter: (_) => spot.value = item,
-      child: LongOk(
-        onTap: open,
-        onLong: hold ? onHold : () {},
-        child: progress == null
-            ? card
-            : Stack(
-                children: [
-                  Positioned.fill(child: card),
-                  Positioned(
-                    left: Tokens.space,
-                    right: Tokens.space,
-                    bottom: Tokens.space,
-                    child: LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 4,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ],
-              ),
-      ),
+      child: LongOk(onTap: open, onLong: hold ? onHold : () {}, child: card),
     ),
   );
 }

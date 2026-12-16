@@ -2702,9 +2702,10 @@ impl Library {
         Ok((poster, d.backdrop, d.plot))
     }
 
-    /// Started, unfinished cloud files (keys `premiumize:<file id>`), last watched first, with (position, duration).
-    pub fn cloud_resume(&self) -> Result<Vec<(String, u32, u32)>> {
-        Ok(db::resume_with_prefix(&self.conn.lock(), "premiumize:")?)
+    /// Started, unfinished items whose key starts with `prefix` ("premiumize:": cloud files; "": everything), last
+    /// watched first, with (position, duration).
+    pub fn resumes(&self, prefix: &str) -> Result<Vec<(String, u32, u32)>> {
+        Ok(db::resume_with_prefix(&self.conn.lock(), prefix)?)
     }
 
     /// Home's spotlight for the local `day` (db::spotlight).

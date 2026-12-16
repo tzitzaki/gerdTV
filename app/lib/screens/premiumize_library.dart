@@ -20,7 +20,7 @@ import '../src/rust/api/premiumize.dart';
 import '../theme.dart';
 import 'home_screen.dart'
     show RowLabel, SpotBackdrop, SpotHeader, spotCard, spotRow;
-import 'list_modes.dart' show SkeletonRow;
+import 'list_modes.dart' show ResumeLine, SkeletonRow;
 import 'premiumize_screen.dart';
 
 /// Tiles per row before its Show all.
@@ -102,9 +102,9 @@ Future<PmArt?> cloudArt(Session session, CloudEntry e) {
   );
 }
 
-/// Started, unfinished cloud files (core pm_resume) as tiles with their progress, last watched first; files no longer
-/// in the cloud left out.
-List<(CloudEntry, double?)> cloudResume(Session session, PmLibrary cloud) {
+/// Started, unfinished cloud files (core pm_resume) as tiles, last watched first; files no longer in the cloud left
+/// out. (Their tiles show how far they got themselves: spotCard reads Session.resumes.)
+List<CloudEntry> cloudResume(Session session, PmLibrary cloud) {
   final byId = <String, CloudEntry>{
     for (final m in cloud.movies) m.file.id: CloudEntry.movie(m),
     for (final s in cloud.shows)
@@ -119,8 +119,7 @@ List<(CloudEntry, double?)> cloudResume(Session session, PmLibrary cloud) {
   };
   return [
     for (final r in session.library?.pmResume() ?? const <PmResume>[])
-      if (byId[r.key.substring('premiumize:'.length)] case final e?)
-        (e, r.duration > 0 ? r.position / r.duration : null),
+      ?byId[r.key.substring('premiumize:'.length)],
   ];
 }
 
@@ -147,20 +146,19 @@ Future<void> playCloudFile(
   await playPremiumize(context, session, id: file.id, name: name, link: link);
 }
 
-/// A cloud tile: the poster once TMDB answered; OK plays a film or episode, or opens a series' episodes.
+/// A cloud tile: the poster once TMDB answered; OK plays a film or episode, or opens a series' episodes. A series
+/// counts its watched episodes under its name ("3 of 10 watched", once one is).
 class CloudCard extends StatelessWidget {
   const CloudCard({
     super.key,
     required this.session,
     required this.spot,
     required this.entry,
-    this.progress,
     this.onPlayed,
   });
   final Session session;
   final ValueNotifier<ItemInfo?> spot;
   final CloudEntry entry;
-  final double? progress;
 
   /// After the player or the series page closes (the rows' progress moved).
   final VoidCallback? onPlayed;
@@ -176,13 +174,20 @@ class CloudCard extends StatelessWidget {
           if (spot.value?.key == item.key) spot.value = item;
         });
       }
+      final episodes = entry.opensShow ? entry.show!.episodes : null;
+      final seen = episodes
+          ?.where((e) => session.watched.contains('premiumize:${e.file.id}'))
+          .length;
       return spotCard(
         context,
         session,
         spot,
         item,
         poster: true,
-        progress: progress,
+        caption: seen != null && seen > 0
+            ? AppLocalizations.of(context)
+                  .episodesWatched(seen, episodes!.length)
+            : null,
         hold: false,
         onTap: () async {
           if (entry.opensShow) {
@@ -318,12 +323,11 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
             : b.added.compareTo(a.added),
       );
     _spot.value ??= newest.first.item('');
-    Widget card(CloudEntry e, [double? progress]) => CloudCard(
+    Widget card(CloudEntry e) => CloudCard(
       key: ValueKey(e.item('').key),
       session: session,
       spot: _spot,
       entry: e,
-      progress: progress,
       onPlayed: _reread,
     );
     // A row of at most _rowMax tiles; more open the whole list as a grid.
@@ -368,9 +372,7 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
               SpotHeader(spot: _spot, greet: false),
               if (resume.isNotEmpty) ...[
                 RowLabel(l10n.continueWatching),
-                spotRow(poster: true, [
-                  for (final (e, p) in resume) card(e, p),
-                ]),
+                spotRow(poster: true, [for (final e in resume) card(e)]),
               ],
               ...row(l10n.sortAdded, newest, 'new'),
               ...row(l10n.navMovies, movies, 'movies'),
@@ -464,10 +466,7 @@ class _CloudShowScreenState extends State<CloudShowScreen> {
     final l10n = AppLocalizations.of(context);
     final session = widget.session;
     final show = widget.show;
-    final resume = {
-      for (final r in session.library?.pmResume() ?? const <PmResume>[])
-        r.key: r.duration > 0 ? r.position / r.duration : 0.0,
-    };
+    final resumes = session.resumes;
     int? season;
     return Scaffold(
       appBar: AppBar(title: Text(show.title)),
@@ -479,8 +478,11 @@ class _CloudShowScreenState extends State<CloudShowScreen> {
               key: Key('premiumize.episode.${e.file.id}'),
               leading: Text('E${e.episode}'),
               title: Text(e.file.name, maxLines: 2),
-              subtitle: switch (resume['premiumize:${e.file.id}']) {
-                final p? => LinearProgressIndicator(value: p),
+              subtitle: switch (resumes['premiumize:${e.file.id}']) {
+                final r? => ResumeLine(
+                  position: r.position,
+                  duration: r.duration,
+                ),
                 null => Text(sizeLabel(e.file.size.toInt())),
               },
               trailing: session.watched.contains('premiumize:${e.file.id}')

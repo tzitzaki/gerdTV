@@ -27,6 +27,7 @@ import 'package:gerdtv/screens/list_modes.dart' show ItemCard;
 import 'package:gerdtv/screens/trailer.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
+import 'package:gerdtv/src/rust/api/premiumize.dart' show PmResume;
 import 'package:material_ui/material_ui.dart';
 
 import 'support/fake_core.dart';
@@ -83,6 +84,9 @@ class _Library implements Library {
 
   @override
   List<String> watchedKeys() => watchedList;
+
+  @override
+  List<PmResume> resumes() => const [];
   List<String> watchedList = const [];
 
   /// The series' episodes: two seasons, S1 E2 started.

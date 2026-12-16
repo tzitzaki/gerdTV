@@ -233,6 +233,17 @@
     }
   },
   "episodesEmpty": "This series has no episodes.",
+  "episodesWatched": "{watched} of {total} watched",
+  "@episodesWatched": {
+    "placeholders": {
+      "watched": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "exitBackAgain": "Press Back again to exit",
   "favouriteAdd": "Add to favourites",
   "favouriteRemove": "Remove from favourites",
@@ -908,6 +919,14 @@
   "startLastChannel": "Start with the last channel",
   "startLastChannelHint": "Opening gerdTV plays the channel that played last.",
   "stop": "Stop",
+  "stoppedAt": "Stopped at {time}",
+  "@stoppedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "streamFacts": "Stream facts",
   "streamFactsApple": "Apple's player shows no more",
   "streamFactsDropped": "{count} dropped",

@@ -11,9 +11,11 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../player/live_edge.dart' show clockLabel;
 import '../services/session.dart' show isDesktop;
 import '../src/rust/api/library.dart';
 import '../src/rust/api/pairing.dart' show playLinkText;
+import '../src/rust/api/premiumize.dart' show PmResume;
 import '../theme.dart';
 import 'group_menus.dart' show MenuEntry;
 import 'logo.dart';
@@ -176,6 +178,7 @@ class ItemsView extends StatelessWidget {
     this.favourites = const {},
     this.onFavourite,
     this.watched = const {},
+    this.resumes = const {},
     this.menu,
     this.autofocusFirst = false,
     this.onFocusItem,
@@ -197,6 +200,9 @@ class ItemsView extends StatelessWidget {
 
   /// The watched movies' and episodes' keys (a check mark).
   final Set<String> watched;
+
+  /// How far started movies and episodes got, by key (Session.resumes): a bar and "Stopped at".
+  final Map<String, PmResume> resumes;
 
   /// An item's further menu entries (own groups, own names); with them every kind's long hold opens the menu.
   final List<MenuEntry> Function(ItemInfo)? menu;
@@ -244,6 +250,7 @@ class ItemsView extends StatelessWidget {
           highlight: highlight,
           favourite: favourites.contains(it.key),
           watched: watched.contains(it.key),
+          resume: resumes[it.key],
           onHold: hold,
           onMenu: itemMenu,
           autofocus: autofocusFirst && i == 0,
@@ -256,6 +263,7 @@ class ItemsView extends StatelessWidget {
           highlight: highlight,
           favourite: favourites.contains(it.key),
           watched: watched.contains(it.key),
+          resume: resumes[it.key],
           onHold: hold,
           onMenu: itemMenu,
           autofocus: autofocusFirst && i == 0,
@@ -326,6 +334,7 @@ class ItemRow extends StatefulWidget {
     this.highlight,
     this.favourite = false,
     this.watched = false,
+    this.resume,
     this.onHold,
     this.onMenu,
     this.autofocus = false,
@@ -335,6 +344,9 @@ class ItemRow extends StatefulWidget {
   final bool compact;
   final bool favourite;
   final bool watched;
+
+  /// How far it got, if started ([ResumeLine] under the name; not in compact rows).
+  final PmResume? resume;
 
   /// A long press.
   final VoidCallback? onHold;
@@ -393,14 +405,28 @@ class _ItemRowState extends State<ItemRow> with StarPop {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-      // Movies and series: the year, quality and country under the clean name (compact keeps one line).
+      // Movies and series: the year, quality and country under the clean name (compact keeps one line), and a
+      // started one's bar and "Stopped at".
       subtitle: compact || (current == null && next == null)
-          ? group ??
-                (compact ||
-                        item.kind == ItemKind.live ||
-                        (item.badges.isEmpty && item.rating == 0)
-                    ? null
-                    : BadgeLine(item))
+          ? switch ((
+              group ??
+                  (compact ||
+                          item.kind == ItemKind.live ||
+                          (item.badges.isEmpty && item.rating == 0)
+                      ? null
+                      : BadgeLine(item)),
+              compact ? null : widget.resume,
+            )) {
+              (final line, null) => line,
+              (final line, final r?) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ?line,
+                  ResumeLine(position: r.position, duration: r.duration),
+                ],
+              ),
+            }
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -668,6 +694,7 @@ class ItemCard extends StatefulWidget {
     this.highlight,
     this.favourite = false,
     this.watched = false,
+    this.resume,
     this.onHold,
     this.onMenu,
     this.autofocus = false,
@@ -681,6 +708,9 @@ class ItemCard extends StatefulWidget {
   final String? caption;
   final bool favourite;
   final bool watched;
+
+  /// How far a started movie or episode got: [ResumeLine] under the name on its poster.
+  final PmResume? resume;
 
   /// A long press.
   final VoidCallback? onHold;
@@ -743,6 +773,13 @@ class _ItemCardState extends State<ItemCard> with StarPop {
           overflow: TextOverflow.ellipsis,
           textAlign: TextAlign.center,
           style: text.bodySmall?.copyWith(color: soft),
+        ),
+      if (widget.resume case final r? when poster)
+        ResumeLine(
+          position: r.position,
+          duration: r.duration,
+          color: soft,
+          center: true,
         ),
       if (widget.highlight != null && item.group.isNotEmpty)
         Text(
@@ -1055,6 +1092,51 @@ class WatchedMark extends StatelessWidget {
       color: Colors.white,
       semanticLabel: AppLocalizations.of(context).watchedLabel,
     ),
+  );
+}
+
+/// How far a started movie, episode or cloud file got (owner request: where it was left): a thin bar and
+/// "Stopped at 42:10", on tiles, list rows and episode lists alike. [color]: the text's (white on a poster's gradient);
+/// [center]: under a centred tile name. Without a duration (a stream that has none) only the time shows.
+class ResumeLine extends StatelessWidget {
+  const ResumeLine({
+    super.key,
+    required this.position,
+    required this.duration,
+    this.color,
+    this.center = false,
+  });
+
+  /// Seconds.
+  final int position, duration;
+  final Color? color;
+  final bool center;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    key: const Key('resume'),
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: center
+        ? CrossAxisAlignment.stretch
+        : CrossAxisAlignment.start,
+    children: [
+      if (duration > 0)
+        Padding(
+          padding: const EdgeInsets.only(top: Tokens.space / 2, bottom: 2),
+          child: LinearProgressIndicator(
+            value: (position / duration).clamp(0.0, 1.0),
+            minHeight: 3,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+      Text(
+        AppLocalizations.of(context).stoppedAt(clockLabel(position)),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textAlign: center ? TextAlign.center : null,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: color),
+      ),
+    ],
   );
 }
 

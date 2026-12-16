@@ -130,7 +130,6 @@ class _TitleRowsState extends State<TitleRows> {
                     r.item,
                     poster: true,
                     page: false,
-                    progress: r.duration > 0 ? r.position / r.duration : null,
                   ),
               ]),
             ],
