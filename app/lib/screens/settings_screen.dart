@@ -703,10 +703,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               section: l10n.yourWeek,
               title: l10n.yourWeek,
               keywords: l10n.settingsKeywordsWeek,
-              build: (_) => YourWeek(
-                library: lib,
-                onForgot: () => session.favouritesChanged.value++,
-              ),
+              build: (_) =>
+                  YourWeek(library: lib, onForgot: session.forgotWatched),
             ),
           SettingsEntry(
             id: 'health',

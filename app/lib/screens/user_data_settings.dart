@@ -150,6 +150,7 @@ class _UserDataSettingsState extends State<UserDataSettings> {
     if (file == null) return null;
     final text = utf8.decode(await file.readAsBytes(), allowMalformed: true);
     final n = await widget.session.library!.importUserData(json: text);
+    widget.session.reloadWatched(); // the imported marks and resume times show
     return l10n.userDataImported(n.toInt());
   }
 

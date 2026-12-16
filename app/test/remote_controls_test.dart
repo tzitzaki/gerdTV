@@ -111,6 +111,11 @@ void main() {
     await tester.pump(scrub.wait);
     expect(jumps, [700]);
     expect(scrub.target, isNull);
+    // Right after the jump the player may still report the old place: the next press starts from the jump's.
+    scrub.step(1, position: 60, duration: 7200);
+    expect(scrub.target, 710);
+    scrub.cancel();
+    await tester.pump(Scrub.landingTime);
     // Never before the start, nor onto the end (that would finish and mark it watched).
     scrub.step(-1, position: 4, duration: 7200);
     expect(scrub.target, 0);

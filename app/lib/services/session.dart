@@ -228,12 +228,19 @@ class Session extends ChangeNotifier {
     return n;
   }
 
-  /// The check marks and Finished marks read again (after the core changed them: a toggle, an import, a series page
-  /// that found its last episode watched or a new one).
+  /// The check marks, Finished marks and resume times read again (after the core changed them: a toggle, an import,
+  /// a device sync, a series page that found its last episode watched or a new one).
   void reloadWatched() {
     _watchedOf = null;
     _resumesOf = null;
     watchedChanged.value++;
+  }
+
+  /// After Your week's Remove from history (core forget_watched): its resume rows went too, so the tiles' times and
+  /// Continue watching read again.
+  void forgotWatched() {
+    _resumesOf = null;
+    favouritesChanged.value++;
   }
 
   /// Google Cast (services/casting.dart).
@@ -1407,6 +1414,8 @@ class Session extends ChangeNotifier {
         return;
       }
     }
+    // The other device's watched marks and resume times came into the database: the tiles read them again.
+    reloadWatched();
     generation++;
     notifyListeners();
   }

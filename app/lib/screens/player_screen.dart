@@ -342,6 +342,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// native fullscreen too.
   bool _closing = false;
   Future<void> _onStopped() async {
+    _scrub.cancel(); // a pending jump belongs to what played before
     if (widget.session.nowPlaying.value != null || _closing || !mounted) return;
     // The remote's controls or the channel list hold Back (PopScope below): without this, Stop from the controls
     // only hid them and left the player open without a stream. The pop waits for the rebuild that lets it through.

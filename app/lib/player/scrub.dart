@@ -5,6 +5,8 @@
 // The step grows by the count of presses in a run, not by the clock: a held key repeats about every 50 ms after half a
 // second (Android's key repeat), so a held key reaches 30 s steps after about 0.7 s and 60 s after about 1.2 s; the
 // count keeps it testable without a fake clock. A press the other way starts a new run (small steps to correct).
+// A press soon after a jump starts from where it went ([landing]), not from the player's position: a stream's seek
+// takes a moment, and its old position would snap the new target back.
 // Debugging: a jump that never comes means [commit] isn't wired, one that jumps per press means [wait] is zero.
 
 import 'dart:async';
@@ -31,6 +33,11 @@ class Scrub extends ChangeNotifier {
   int _direction = 0;
   Timer? _timer;
 
+  /// Where the last jump went, for [landingTime] after it (the player may not be there yet).
+  int? _landing;
+  Timer? _landingTimer;
+  static const landingTime = Duration(seconds: 2);
+
   /// The step for the n-th press of a run: 10 s, after 5 presses 30 s, after 15 presses 60 s.
   @visibleForTesting
   static int stepFor(int presses) => presses <= 5
@@ -45,7 +52,7 @@ class Scrub extends ChangeNotifier {
     if (direction != _direction) _presses = 0;
     _direction = direction;
     _presses++;
-    var to = (_target ?? position) + direction * stepFor(_presses);
+    var to = (_target ?? _landing ?? position) + direction * stepFor(_presses);
     if (to < 0) to = 0;
     // A few seconds short of the end, so a jump to the end doesn't finish (and mark watched) by accident.
     if (duration > 0 && to > duration - 5) to = duration > 5 ? duration - 5 : 0;
@@ -58,7 +65,11 @@ class Scrub extends ChangeNotifier {
   void _commit() {
     final to = _target;
     _cancel();
-    if (to != null) commit(to);
+    if (to == null) return;
+    _landing = to;
+    _landingTimer?.cancel();
+    _landingTimer = Timer(landingTime, () => _landing = null);
+    commit(to);
   }
 
   void _cancel() {
@@ -70,14 +81,17 @@ class Scrub extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Drops a pending target without jumping (another item started, the player closes).
+  /// Drops a pending target without jumping, and the last jump's place (another item started, the player closes).
   void cancel() {
+    _landingTimer?.cancel();
+    _landing = null;
     if (_target != null || _timer != null) _cancel();
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _landingTimer?.cancel();
     super.dispose();
   }
 }

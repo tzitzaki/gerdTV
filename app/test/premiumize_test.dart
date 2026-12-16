@@ -72,8 +72,13 @@ class _Cloud extends Fake implements Library {
     PmResume(key: 'premiumize:gone', position: 600, duration: 2400),
   ];
 
+  int resumesRead = 0;
+
   @override
-  List<PmResume> resumes() => pmResume();
+  List<PmResume> resumes() {
+    resumesRead++;
+    return pmResume();
+  }
 
   @override
   List<String> watchedKeys() => ['premiumize:e1'];
@@ -156,6 +161,14 @@ void main() {
     expect(cloud.asked, 1, reason: 'shared until a pull');
     await tester.runAsync(() => session.cloudLibrary(fresh: true));
     expect(cloud.asked, 2);
+
+    // The times are read once, and again after the core changed them (Remove from history, a sync, an import).
+    final reads = cloud.resumesRead;
+    session.resumes;
+    expect(cloud.resumesRead, reads);
+    session.forgotWatched();
+    session.resumes;
+    expect(cloud.resumesRead, reads + 1);
 
     // Folders: the same marks by the file's id.
     PmEntry file(String id) => PmEntry(

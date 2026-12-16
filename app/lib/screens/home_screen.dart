@@ -390,7 +390,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         body: SingleChildScrollView(
                           child: YourWeek(
                             library: session.library!,
-                            onForgot: () => session.favouritesChanged.value++,
+                            onForgot: session.forgotWatched,
                           ),
                         ),
                       ),
