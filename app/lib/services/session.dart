@@ -184,6 +184,20 @@ class Session extends ChangeNotifier {
     return _watched;
   }
 
+  Map<String, PmResume> _resumes = const {};
+  Library? _resumesOf;
+
+  /// How far every started, unfinished movie, episode and cloud file got, by key: the tiles' progress bar and
+  /// "Stopped at" (read once per profile like [watched]; again after a save or a watched change).
+  Map<String, PmResume> get resumes {
+    final lib = library;
+    if (lib != null && !identical(lib, _resumesOf)) {
+      _resumesOf = lib;
+      _resumes = {for (final r in lib.resumes()) r.key: r};
+    }
+    return _resumes;
+  }
+
   void toggleWatched(ItemInfo item) {
     final lib = library;
     if (lib == null) return;
@@ -218,6 +232,7 @@ class Session extends ChangeNotifier {
   /// that found its last episode watched or a new one).
   void reloadWatched() {
     _watchedOf = null;
+    _resumesOf = null;
     watchedChanged.value++;
   }
 
@@ -2012,6 +2027,7 @@ class Session extends ChangeNotifier {
     final pos = ended ? duration : player.state.position.inSeconds;
     if (pos <= 0) return;
     lib.saveProgress(key: it.key, position: pos, duration: duration);
+    _resumesOf = null; // the tiles' "Stopped at" reads again
     // The core marks it from 95 %; the check marks follow.
     if (!watched.contains(it.key) && lib.watchedKeys().contains(it.key)) {
       reloadWatched();

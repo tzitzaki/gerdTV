@@ -73,6 +73,9 @@ class _Cloud extends Fake implements Library {
   ];
 
   @override
+  List<PmResume> resumes() => pmResume();
+
+  @override
   List<String> watchedKeys() => ['premiumize:e1'];
 
   @override
@@ -85,6 +88,8 @@ void main() {
   // New, because nothing owned the cloud as a library: films and series in rows (Recently added newest first), a
   // started episode in Continue watching (a file gone from the cloud left out), a series opening its episodes by
   // season with the watched one marked and the started one's progress, and one listall shared until a pull.
+  // Extended: where a started file stopped, on its tile and in the episodes; a series counts its watched episodes;
+  // the Folders list marks watched and started files too.
   testWidgets('the cloud as a library', (tester) async {
     // Tall enough for every row at once.
     tester.view.physicalSize = const Size(1000, 2000);
@@ -113,6 +118,20 @@ void main() {
     expect(x('pmshow:Dark'), lessThan(x('premiumize:f9')));
     expect(find.byKey(const ValueKey('premiumize:e2')), findsOneWidget);
     expect(find.byKey(const ValueKey('premiumize:gone')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('premiumize:e2')),
+        matching: find.text('Stopped at 10:00'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('pmshow:Dark')).first,
+        matching: find.text('1 of 2 watched'),
+      ),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const ValueKey('pmshow:Dark')).first);
     await tester.pumpAndSettle();
@@ -128,7 +147,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const Key('premiumize.episode.e2')),
-        matching: find.byType(LinearProgressIndicator),
+        matching: find.text('Stopped at 10:00'),
       ),
       findsOneWidget,
     );
@@ -137,6 +156,34 @@ void main() {
     expect(cloud.asked, 1, reason: 'shared until a pull');
     await tester.runAsync(() => session.cloudLibrary(fresh: true));
     expect(cloud.asked, 2);
+
+    // Folders: the same marks by the file's id.
+    PmEntry file(String id) => PmEntry(
+      id: id,
+      name: '$id.mkv',
+      folder: false,
+      size: BigInt.from(1000000000),
+      playable: true,
+      link: 'http://example.invalid/$id',
+    );
+    useFakeCore().folder = [file('e1'), file('e2'), file('f1')];
+    addTearDown(() => useFakeCore().folder = []);
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const Key('folders'), // a new app: the episodes page above leaves
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: PremiumizeScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Finder entry(String id, Finder f) => find.descendant(
+      of: find.byKey(Key('premiumize.entry.$id')),
+      matching: f,
+    );
+    expect(entry('e1', find.byIcon(Icons.check_circle_outline)), findsOne);
+    expect(entry('e2', find.text('Stopped at 10:00')), findsOne);
+    expect(entry('f1', find.text('1.0 GB')), findsOne);
+    expect(entry('f1', find.byIcon(Icons.check_circle_outline)), findsNothing);
   });
 
   test('sizes are metric', () {

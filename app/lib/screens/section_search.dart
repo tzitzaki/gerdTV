@@ -505,6 +505,7 @@ class _SectionSearchState extends State<SectionSearch> {
       highlight: q,
       favourites: widget.session.favourites,
       watched: widget.session.watched,
+      resumes: widget.session.resumes,
       menu: (it) => itemMenu(context, widget.session, it),
       onFavourite: (it) {
         widget.session.toggleFavourite(it);

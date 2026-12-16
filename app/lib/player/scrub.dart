@@ -142,9 +142,8 @@ class ScrubBar extends StatelessWidget {
         Text(
           '${clockLabel(at)} / ${clockLabel(duration)}',
           key: const Key('player.scrub.time'),
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            color: target != null ? accent : Colors.white,
-          ),
+          style: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(color: target != null ? accent : Colors.white),
         ),
       ],
     );

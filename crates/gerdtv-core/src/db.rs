@@ -2466,6 +2466,13 @@ http://h.example.invalid/live/alice/s3cret/404.ts
             resume_with_prefix(&c, "premiumize:").unwrap(),
             [("premiumize:f1".to_string(), 600, 6000)]
         );
+        // Extended: no prefix lists every started item, the tiles' bar and "Stopped at" (newest first).
+        let keys: Vec<_> = resume_with_prefix(&c, "")
+            .unwrap()
+            .into_iter()
+            .map(|r| r.0)
+            .collect();
+        assert_eq!(keys, ["movie:202", "premiumize:f1", "movie:201"]);
         set_watched(&c, "movie:201", false).unwrap();
         assert!(watched_keys(&c).unwrap().is_empty());
         // Extended: a series is finished once its last known episode is watched (by hand or at 95 %); a newer episode

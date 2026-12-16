@@ -19,6 +19,7 @@ import 'package:gerdtv/screens/home_screen.dart' show spotRow;
 import 'package:gerdtv/screens/list_modes.dart';
 import 'package:gerdtv/screens/logo.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
+import 'package:gerdtv/src/rust/api/premiumize.dart' show PmResume;
 import 'package:gerdtv/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -245,7 +246,8 @@ void main() {
   );
 
   /// New, because nothing owns the watched marks on tiles: a finished series says so in words, a watched movie keeps
-  /// its check, and both posters dim; an unwatched one has neither.
+  /// its check, and both posters dim; an unwatched one has neither. Extended: a started movie shows its bar and where
+  /// it stopped, as a tile and as a list row.
   testWidgets('a finished series says so, watched posters dim', (tester) async {
     ItemInfo title(String key, ItemKind kind) => ItemInfo(
       key: key,
@@ -256,28 +258,45 @@ void main() {
       archiveDays: 0,
       group: '',
     );
-    await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        home: Scaffold(
-          body: ItemsView(
-            mode: ListMode.tiles,
-            items: [
-              title('series:1', ItemKind.series),
-              title('movie:1', ItemKind.movie),
-              title('series:2', ItemKind.series),
-            ],
-            nowNext: const {},
-            now: now,
-            onTap: (_) {},
-            watched: const {'series:1', 'movie:1'},
+    Future<void> show(ListMode mode) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(
+            body: ItemsView(
+              mode: mode,
+              items: [
+                title('series:1', ItemKind.series),
+                title('movie:1', ItemKind.movie),
+                title('series:2', ItemKind.series),
+                title('movie:2', ItemKind.movie),
+              ],
+              nowNext: const {},
+              now: now,
+              onTap: (_) {},
+              watched: const {'series:1', 'movie:1'},
+              resumes: const {
+                'movie:2': PmResume(
+                  key: 'movie:2',
+                  position: 3725,
+                  duration: 7200,
+                ),
+              },
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
+    }
+
     Finder on(String key, Finder f) =>
         find.descendant(of: find.byKey(Key('item.$key')), matching: f);
+    await show(ListMode.list);
+    expect(on('movie:2', find.text('Stopped at 1:02:05')), findsOneWidget);
+    expect(on('movie:1', find.byKey(const Key('resume'))), findsNothing);
+    await show(ListMode.tiles);
+    expect(on('movie:2', find.text('Stopped at 1:02:05')), findsOneWidget);
+    expect(on('movie:2', find.byType(LinearProgressIndicator)), findsOneWidget);
     expect(on('series:1', find.text('Finished')), findsOneWidget);
     expect(on('movie:1', find.byType(WatchedMark)), findsOneWidget);
     expect(on('series:2', find.byType(FinishedMark)), findsNothing);

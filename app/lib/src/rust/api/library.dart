@@ -13,7 +13,7 @@ import 'playback.dart';
 import 'premiumize.dart';
 import 'tracking.dart';
 
-// These functions are ignored because they are not marked as `pub`: `err`, `facet_id`, `from_core`, `listed`, `new`, `refs`, `search_for_subtitles`, `to_core`, `watch_info`
+// These functions are ignored because they are not marked as `pub`: `err`, `facet_id`, `from_core`, `listed`, `new`, `refs`, `resumes_with`, `search_for_subtitles`, `to_core`, `watch_info`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 Future<List<ProfileInfo>> listProfiles({required String dir}) =>
@@ -389,6 +389,10 @@ abstract class Library implements RustOpaqueInterface {
 
   /// Where to resume an item (seconds), if it was left part-way.
   int? resumePosition({required String key});
+
+  /// Every started, unfinished movie, episode and cloud file: the tiles' progress bar and "Stopped at" (read once
+  /// per profile, Session.resumes).
+  List<PmResume> resumes();
 
   /// How far a movie or episode played (seconds); kept from 2 min, dropped from 95 % (continue watching).
   void saveProgress({

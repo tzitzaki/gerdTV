@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
+import 'list_modes.dart' show ResumeLine;
 import 'logo.dart';
 import 'names.dart';
 
@@ -133,13 +134,8 @@ class EpisodeTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: text.bodySmall,
                   ),
-                if (e.position > 0 && e.duration > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(top: Tokens.space / 2),
-                    child: LinearProgressIndicator(
-                      value: e.position / e.duration,
-                    ),
-                  ),
+                if (e.position > 0)
+                  ResumeLine(position: e.position, duration: e.duration),
               ],
             ),
       contentPadding: const EdgeInsets.symmetric(

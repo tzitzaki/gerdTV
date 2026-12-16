@@ -19,7 +19,7 @@ import '../src/rust/api/premiumize.dart';
 import '../theme.dart';
 import 'player_screen.dart';
 import 'link_dialog.dart';
-import 'list_modes.dart' show SkeletonRow;
+import 'list_modes.dart' show ResumeLine, SkeletonRow;
 
 /// "1.4 GB", "820 MB" (metric, as the rest of the app).
 String sizeLabel(int bytes) => bytes >= 1000000000
@@ -111,10 +111,13 @@ class _PremiumizeScreenState extends State<PremiumizeScreen> {
           if (entries.isEmpty) {
             return EmptyState(l10n.premiumizeEmpty, icon: Icons.cloud_outlined);
           }
+          // A played file's mark and where it stopped (the same keys as the library page's tiles).
+          final resumes = session.resumes;
           return ListView.builder(
             itemCount: entries.length,
             itemBuilder: (context, i) {
               final e = entries[i];
+              final key = 'premiumize:${e.id}';
               return ListTile(
                 key: Key('premiumize.entry.${e.id}'),
                 leading: Icon(
@@ -125,7 +128,18 @@ class _PremiumizeScreenState extends State<PremiumizeScreen> {
                       : Icons.insert_drive_file_outlined,
                 ),
                 title: Text(e.name, maxLines: 2),
-                subtitle: e.folder ? null : Text(sizeLabel(e.size.toInt())),
+                subtitle: e.folder
+                    ? null
+                    : switch (resumes[key]) {
+                        final r? => ResumeLine(
+                          position: r.position,
+                          duration: r.duration,
+                        ),
+                        null => Text(sizeLabel(e.size.toInt())),
+                      },
+                trailing: session.watched.contains(key)
+                    ? const Icon(Icons.check_circle_outline)
+                    : null,
                 enabled: e.folder || e.playable,
                 onTap: e.folder
                     ? () => Navigator.of(context).push(
@@ -138,13 +152,17 @@ class _PremiumizeScreenState extends State<PremiumizeScreen> {
                         ),
                       )
                     : e.playable
-                    ? () => playPremiumize(
-                        context,
-                        session,
-                        id: e.id,
-                        name: e.name,
-                        link: e.link,
-                      )
+                    ? () async {
+                        await playPremiumize(
+                          context,
+                          session,
+                          id: e.id,
+                          name: e.name,
+                          link: e.link,
+                        );
+                        // Back from the player: its mark and time moved.
+                        if (mounted) setState(() {});
+                      }
                     : null,
               );
             },

@@ -1424,9 +1424,20 @@ impl Library {
     /// Started, unfinished cloud files, last watched first (the Premiumize page's and Home's Continue watching).
     #[flutter_rust_bridge::frb(sync)]
     pub fn pm_resume(&self) -> Result<Vec<crate::api::premiumize::PmResume>, String> {
+        self.resumes_with("premiumize:")
+    }
+
+    /// Every started, unfinished movie, episode and cloud file: the tiles' progress bar and "Stopped at" (read once
+    /// per profile, Session.resumes).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn resumes(&self) -> Result<Vec<crate::api::premiumize::PmResume>, String> {
+        self.resumes_with("")
+    }
+
+    fn resumes_with(&self, prefix: &str) -> Result<Vec<crate::api::premiumize::PmResume>, String> {
         Ok(self
             .0
-            .cloud_resume()
+            .resumes(prefix)
             .map_err(err)?
             .into_iter()
             .map(
