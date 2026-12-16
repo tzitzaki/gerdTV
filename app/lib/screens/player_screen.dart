@@ -35,6 +35,7 @@ import '../player/intro.dart';
 import '../player/live_edge.dart';
 import '../player/next_up.dart';
 import '../player/picture.dart';
+import '../player/scrub.dart';
 import '../player/sleep_timer.dart';
 import '../player/stream_facts.dart';
 import '../player/track_prefs.dart';
@@ -422,6 +423,28 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (_paused) await _togglePause();
   }
 
+  /// A movie's or episode's Left/Right with a remote: they move a target, the player jumps once they rest
+  /// (player/scrub.dart).
+  late final _scrub = Scrub(
+    commit: (secs) => widget.session.player.seek(Duration(seconds: secs)),
+  );
+
+  void _scrubBy(int direction) {
+    final p = widget.session.player.state;
+    _scrub.step(
+      direction,
+      position: p.position.inSeconds,
+      duration: p.duration.inSeconds,
+    );
+  }
+
+  /// Left/Right on the bare picture of a movie or episode: the controls come up with the seek bar focused, so the
+  /// target shows and the next presses (a held key's repeats) scrub there.
+  void _scrubFromPicture(int direction) {
+    if (!_remote) setState(() => _remote = true);
+    _scrubBy(direction);
+  }
+
   /// The remote's Left/Right: within the back buffer with timeshift (as the desktop's keys), else in the stream.
   void _seekBy(int secs) {
     if (_shiftable) {
@@ -691,6 +714,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     widget.session.nextUp.removeListener(_onNextUp);
     widget.session.nowPlaying.removeListener(_onStopped);
     _rootFocus.dispose();
+    _scrub.dispose();
     _backTwice.cancel();
     _bannerTimer?.cancel();
     _digitTimer?.cancel();
@@ -1486,10 +1510,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
             },
             const SingleActivator(LogicalKeyboardKey.info): _controls,
 
-            // The D-pad on TV (and arrow keys on phones): 10 s per press; desktop keeps media_kit's 2 s. A movie or
-            // episode on TV seeks the same way (media_kit's touch bar isn't there).
-            if (_remoteKeys &&
-                (_shiftable || _current.kind != ItemKind.live)) ...{
+            // The D-pad on TV (and arrow keys on phones): timeshift 10 s per press, a movie or episode scrubs with
+            // growing steps in the seek bar (_scrubFromPicture); desktop keeps media_kit's 2 s.
+            if (_remoteKeys && _current.kind != ItemKind.live) ...{
+              const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+                  _scrubFromPicture(-1),
+              const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+                  _scrubFromPicture(1),
+            } else if (_remoteKeys && _shiftable) ...{
               const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
                   _seekBy(-10),
               const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
@@ -1906,29 +1934,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ),
             ],
           )
-        // A movie or episode: how far, of how long, as a bar and in numbers.
-        : StreamBuilder<Duration>(
-            stream: p.stream.position,
-            initialData: p.state.position,
-            builder: (context, snap) {
-              final at = snap.data!.inSeconds;
-              final of = p.state.duration.inSeconds;
-              return Row(
-                children: [
-                  Expanded(
-                    child: LinearProgressIndicator(
-                      value: of > 0 ? (at / of).clamp(0.0, 1.0) : null,
-                      minHeight: 4,
-                    ),
-                  ),
-                  const SizedBox(width: Tokens.space * 2),
-                  Text(
-                    '${clockLabel(at)} / ${clockLabel(of)}',
-                    style: text.titleMedium,
-                  ),
-                ],
-              );
-            },
+        // A movie or episode: how far, of how long, as a bar and in numbers; the remote's seek bar (onScrub).
+        : ListenableBuilder(
+            listenable: _scrub,
+            builder: (context, _) => StreamBuilder<Duration>(
+              stream: p.stream.position,
+              initialData: p.state.position,
+              builder: (context, snap) => ScrubBar(
+                position: snap.data!.inSeconds,
+                duration: p.state.duration.inSeconds,
+                target: _scrub.target,
+              ),
+            ),
           );
     return RemoteControls(
       // The TV's controls carry the channel's name (no top bar there): its quality tags too.
@@ -1940,6 +1957,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       paused: _paused,
       onHide: _hideRemote,
       onDown: _channels.length > 1 || _tvLive ? _openPanel : null,
+      onScrub: live ? null : _scrubBy,
       actions: [
         (
           key: const Key('player.remote.pause'),
@@ -2400,8 +2418,11 @@ typedef RemoteAction = ({
 /// only with a tap, and its top-bar buttons were out of the D-pad's reach). Left/Right walk the buttons, Up (or
 /// Back, in the player) hides them, Down calls [onDown] (the channel list), and after [hideAfter] without a key they
 /// hide themselves unless [paused].
-/// Debugging: buttons that show but take no key mean the focus stayed on the player's root; [didUpdateWidget] and
-/// initState focus the first button.
+/// A movie or episode ([onScrub] set) gets its [info] as a seek bar above the buttons, focused first: Left/Right call
+/// [onScrub] with -1 or 1 (player/scrub.dart moves the target), Down goes to the buttons, Up from the buttons back to
+/// the bar, Up on the bar hides them (owner request: the seek bar was out of the remote's reach).
+/// Debugging: buttons that show but take no key mean the focus stayed on the player's root; initState focuses the
+/// seek bar or the first button.
 class RemoteControls extends StatefulWidget {
   const RemoteControls({
     super.key,
@@ -2411,6 +2432,7 @@ class RemoteControls extends StatefulWidget {
     this.info,
     this.paused = false,
     this.onDown,
+    this.onScrub,
     this.hideAfter = const Duration(seconds: 8),
   });
 
@@ -2422,6 +2444,9 @@ class RemoteControls extends StatefulWidget {
   final List<RemoteAction> actions;
   final VoidCallback onHide;
   final VoidCallback? onDown;
+
+  /// Left/Right on the seek bar (-1 back, 1 forward); null: no seek bar ([info] is only shown).
+  final ValueChanged<int>? onScrub;
   final bool paused;
   final Duration hideAfter;
 
@@ -2431,6 +2456,7 @@ class RemoteControls extends StatefulWidget {
 
 class _RemoteControlsState extends State<RemoteControls> {
   final _first = FocusNode();
+  final _seek = FocusNode(debugLabel: 'player.seek');
   Timer? _timer;
 
   @override
@@ -2439,8 +2465,34 @@ class _RemoteControlsState extends State<RemoteControls> {
     HardwareKeyboard.instance.addHandler(_key);
     _wake();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _first.requestFocus();
+      if (mounted) (widget.onScrub != null ? _seek : _first).requestFocus();
     });
+  }
+
+  /// Up: from the buttons to the seek bar, from the bar (or without one) away.
+  void _up() {
+    if (widget.onScrub != null && !_seek.hasFocus) {
+      _seek.requestFocus();
+    } else {
+      widget.onHide();
+    }
+  }
+
+  /// The seek bar's keys, held ones too (their repeats speed the step up): Left/Right scrub, Down to the buttons.
+  KeyEventResult _seekKey(FocusNode _, KeyEvent e) {
+    final scrub = widget.onScrub;
+    if (scrub == null || e is KeyUpEvent) return KeyEventResult.ignored;
+    switch (e.logicalKey) {
+      case LogicalKeyboardKey.arrowLeft:
+        scrub(-1);
+      case LogicalKeyboardKey.arrowRight:
+        scrub(1);
+      case LogicalKeyboardKey.arrowDown when e is KeyDownEvent:
+        _first.requestFocus();
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
   }
 
   /// Any key keeps the controls up for another [RemoteControls.hideAfter]; the key itself goes on.
@@ -2461,6 +2513,7 @@ class _RemoteControlsState extends State<RemoteControls> {
     HardwareKeyboard.instance.removeHandler(_key);
     _timer?.cancel();
     _first.dispose();
+    _seek.dispose();
     super.dispose();
   }
 
@@ -2471,7 +2524,7 @@ class _RemoteControlsState extends State<RemoteControls> {
     final down = widget.onDown;
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.arrowUp): widget.onHide,
+        const SingleActivator(LogicalKeyboardKey.arrowUp): _up,
         const SingleActivator(LogicalKeyboardKey.arrowDown): ?down,
       },
       // A focus group of its own: Left/Right stay on the buttons, nothing behind the picture is reachable.
@@ -2505,7 +2558,15 @@ class _RemoteControlsState extends State<RemoteControls> {
                   ),
                   if (widget.info case final info?) ...[
                     const SizedBox(height: Tokens.space),
-                    info,
+                    if (widget.onScrub == null)
+                      info
+                    else
+                      Focus(
+                        key: const Key('player.seek'),
+                        focusNode: _seek,
+                        onKeyEvent: _seekKey,
+                        child: info,
+                      ),
                   ],
                   const SizedBox(height: Tokens.space * 2),
                   Wrap(

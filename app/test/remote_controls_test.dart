@@ -3,16 +3,22 @@
 // to the channel list), and they hide by themselves after a while without a key unless paused. Before, the top
 // bar's buttons were out of the D-pad's reach on Android TV. And a typed number picks the channel with that number,
 // else the one at that place in the list. Extended: on TV Back twice quickly switches to the channel before, a single
-// Back leaves once the beat passed (owner decision); the typed digits show the channel they'd pick.
+// Back leaves once the beat passed (owner decision); the typed digits show the channel they'd pick. Extended: a movie's
+// seek bar takes the focus first and scrubs with growing steps, jumping once the keys rest (owner request).
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
+import 'package:gerdtv/player/scrub.dart';
 import 'package:gerdtv/screens/player_screen.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  Future<List<String>> pump(WidgetTester tester, {bool paused = false}) async {
+  Future<List<String>> pump(
+    WidgetTester tester, {
+    bool paused = false,
+    bool seek = false,
+  }) async {
     final log = <String>[];
     RemoteAction action(String name, IconData icon) => (
       key: Key(name),
@@ -32,6 +38,8 @@ void main() {
               hideAfter: const Duration(seconds: 8),
               onHide: () => log.add('hide'),
               onDown: () => log.add('down'),
+              info: seek ? const Text('bar') : null,
+              onScrub: seek ? (d) => log.add('scrub $d') : null,
               actions: [
                 action('pause', Icons.pause),
                 action('channels', Icons.list),
@@ -65,6 +73,56 @@ void main() {
       await tester.pump();
     }
     expect(log, ['pause', 'stop', 'channels', 'down', 'hide']);
+  });
+
+  testWidgets('a movie: the seek bar first, Down to the buttons, Up back', (
+    tester,
+  ) async {
+    final log = await pump(tester, seek: true);
+    for (final key in [
+      LogicalKeyboardKey.arrowRight, // the seek bar is focused
+      LogicalKeyboardKey.arrowLeft,
+      LogicalKeyboardKey.arrowDown, // to the buttons, not the channel list
+      LogicalKeyboardKey.select,
+      LogicalKeyboardKey.arrowUp, // back to the bar
+      LogicalKeyboardKey.arrowRight,
+      LogicalKeyboardKey.arrowUp, // on the bar: away
+    ]) {
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+    }
+    expect(log, ['scrub 1', 'scrub -1', 'pause', 'scrub 1', 'hide']);
+  });
+
+  testWidgets('scrubbing: steps grow in a run, one jump once the keys rest', (
+    tester,
+  ) async {
+    final jumps = <int>[];
+    final scrub = Scrub(commit: jumps.add);
+    // 20 presses forward from 1:00 in a two-hour film: 5 × 10 s, 10 × 30 s, 5 × 60 s.
+    for (var i = 0; i < 20; i++) {
+      scrub.step(1, position: 60, duration: 7200);
+    }
+    expect(scrub.target, 60 + 50 + 300 + 300);
+    expect(jumps, isEmpty);
+    // The other way starts a new run with small steps.
+    scrub.step(-1, position: 60, duration: 7200);
+    expect(scrub.target, 700);
+    await tester.pump(scrub.wait);
+    expect(jumps, [700]);
+    expect(scrub.target, isNull);
+    // Never before the start, nor onto the end (that would finish and mark it watched).
+    scrub.step(-1, position: 4, duration: 7200);
+    expect(scrub.target, 0);
+    scrub.cancel();
+    for (var i = 0; i < 30; i++) {
+      scrub.step(1, position: 7000, duration: 7200);
+    }
+    expect(scrub.target, 7195);
+    scrub.cancel();
+    await tester.pump(scrub.wait);
+    expect(jumps, [700]); // cancelled: no jump
+    scrub.dispose();
   });
 
   testWidgets('they hide after a while without a key, not while paused', (
