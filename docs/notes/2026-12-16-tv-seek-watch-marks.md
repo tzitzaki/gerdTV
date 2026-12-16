@@ -11,3 +11,4 @@ remote's reach); cloud (Premiumize) files need a watched mark and the time they 
 
 ## Progress
 - 22:50 Step 1+2 scrub helper (player/scrub.dart) and the seek bar in RemoteControls.
+- 23:02 Step 3+4 resume data and marks committed; docs updated. Next: integration screen check (TV), branch review, just ready, PR.
