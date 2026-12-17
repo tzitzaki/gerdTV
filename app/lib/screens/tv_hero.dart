@@ -306,7 +306,9 @@ class _TvHeroState extends State<TvHero> {
 
 /// AnimatedSwitcher's own layout minus fading copies of the item shown now: a quick Left, Right focuses an item again
 /// while its last copy still fades out, and two children with one key in a Stack is an error. What fades out takes
-/// neither the focus nor taps (the idle buttons would stay reachable for the fade's 400 ms).
+/// neither the focus nor taps (the idle buttons would stay reachable for the fade's 400 ms). The shown child is
+/// wrapped the same way with the flags off: a different wrapper would remount it as it starts to fade, restarting
+/// its backdrop.
 Widget _layout(
   Widget? current,
   List<Widget> previous,
@@ -314,16 +316,19 @@ Widget _layout(
 ) {
   final fading = <Key?, Widget>{for (final w in previous) w.key: w}
     ..remove(current?.key);
+  Widget wrap(Widget w, {required bool out}) => KeyedSubtree(
+    key: w.key,
+    child: IgnorePointer(
+      ignoring: out,
+      child: ExcludeFocus(excluding: out, child: w),
+    ),
+  );
   return Stack(
     alignment: alignment,
     fit: StackFit.expand,
     children: [
-      for (final MapEntry(key: k, value: w) in fading.entries)
-        KeyedSubtree(
-          key: k,
-          child: IgnorePointer(child: ExcludeFocus(child: w)),
-        ),
-      ?current,
+      for (final w in fading.values) wrap(w, out: true),
+      if (current != null) wrap(current, out: false),
     ],
   );
 }
@@ -415,7 +420,8 @@ class _Texts extends StatelessWidget {
         Text(
           p?.title ?? item.label,
           key: const Key('tv.hero.title'),
-          maxLines: 2,
+          // One line beside the buttons, so title, facts and buttons fit the hero at a larger system text size too.
+          maxLines: buttons == null ? 2 : 1,
           overflow: TextOverflow.ellipsis,
           style: title,
         ),
@@ -468,18 +474,27 @@ class TvRowAnchor extends StatelessWidget {
         if (!on) return;
         final row = context.findRenderObject();
         final position = Scrollable.maybeOf(context)?.position;
-        // A block taller than the list's view (a long wrap of chips) stays where revealFocus put the focus.
+        final focused = FocusManager.instance.primaryFocus?.context
+            ?.findRenderObject();
         if (row is! RenderBox ||
             !row.attached ||
+            focused == null ||
+            !focused.attached ||
             position == null ||
-            !position.hasContentDimensions ||
-            row.size.height > position.viewportDimension) {
+            !position.hasContentDimensions) {
           return;
         }
-        final target = RenderAbstractViewport.of(row)
+        // The row's top at the list's top, but never so far that the focused tile leaves the view: a row a little
+        // taller than the room under the hero shows its tiles whole, and a tall wrap of chips keeps the focused one.
+        final viewport = RenderAbstractViewport.of(row);
+        final bottom = viewport.getOffsetToReveal(focused, 1).offset;
+        final top = viewport.getOffsetToReveal(focused, 0).offset;
+        final target = viewport
             .getOffsetToReveal(row, 0)
             .offset
-            .clamp(position.minScrollExtent, position.maxScrollExtent);
+            .clamp(min(bottom, top), top)
+            .clamp(position.minScrollExtent, position.maxScrollExtent)
+            .toDouble();
         if (MediaQuery.disableAnimationsOf(context)) {
           position.jumpTo(target);
         } else {
