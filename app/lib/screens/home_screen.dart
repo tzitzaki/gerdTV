@@ -307,12 +307,8 @@ class _HomeScreenState extends State<HomeScreen> {
             trailing: tv ? null : RemoteButton(session: widget.session),
           ),
           // Off the TV a banner; on the TV the first row, before Jump in, so the remote reaches its buttons.
-          // Keyed by the generation: after a sync (another profile, a first catalogue) it picks again.
-          Spotlight(
-            key: ValueKey(session.generation),
-            session: session,
-            spot: tv ? _spot : null,
-          ),
+          // It picks again after a sync itself (_SpotlightState._onSession), keeping its card meanwhile.
+          Spotlight(session: session, spot: tv ? _spot : null),
           RowLabel(l10n.homeJumpIn),
           SizedBox(
             // Smaller off the TV: a phone shows two tiles and a half, so the row reads as swipeable.
@@ -1019,7 +1015,10 @@ class Spotlight extends StatefulWidget {
 
 class _SpotlightState extends State<Spotlight> {
   Session get session => widget.session;
-  late final Future<(ItemInfo, ItemDetails?)?> _spot = () async {
+  late Future<(ItemInfo, ItemDetails?)?> _spot = _pick();
+
+  // A failed pick shows nothing (like no candidate), never an error.
+  Future<(ItemInfo, ItemDetails?)?> _pick() => () async {
     final lib = session.library!;
     final item = await lib.spotlight(day: localDay(DateTime.now()));
     if (item == null) return null;
@@ -1032,22 +1031,56 @@ class _SpotlightState extends State<Spotlight> {
     return (item, details);
   }().catchError((Object _) => null);
 
+  /// After a sync (another profile, a first catalogue) it picks again. The generation goes up several times in the
+  /// first seconds after launch (the profile opens, the sync, Pluto TV, a paired device): a new State each time made
+  /// the card vanish while picking, the rows jump up and back, and the trailer's wait start over. FutureBuilder keeps
+  /// the last card while the new pick loads, and the backdrop (keyed by the item) goes on when the pick is the same.
+  late int _generation = session.generation;
+  void _onSession() {
+    if (session.generation == _generation || session.library == null) return;
+    _generation = session.generation;
+    setState(() => _spot = _pick());
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    session.addListener(_onSession);
+  }
+
+  @override
+  void dispose() {
+    session.removeListener(_onSession);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: _spot,
     builder: (context, snap) {
       final spot = snap.data;
-      if (spot == null) return const SizedBox.shrink();
+      final size = MediaQuery.sizeOf(context);
+      final tv = TvScope.of(context);
+      // A hero across the content: 16:9 on a phone; on wider screens capped at 55 % of the height (a TV, 540 high,
+      // at 45 %), so Jump in still shows below it.
+      final height = min(size.width * 9 / 16, size.height * (tv ? 0.45 : 0.55));
+      if (spot == null) {
+        // The first pick still loading: its room is kept, so the rows don't jump down when it arrives (owner
+        // decision). Only a finished pick without a candidate takes the room away.
+        return snap.connectionState == ConnectionState.done
+            ? const SizedBox.shrink()
+            : SizedBox(height: height);
+      }
       final (item, details) = spot;
       final l10n = AppLocalizations.of(context);
       final text = Theme.of(context).textTheme;
       final facts = details == null ? '' : detailsFacts(details);
-      final size = MediaQuery.sizeOf(context);
-      final tv = TvScope.of(context);
       // Wide enough for the buttons beside the trailer's own (bottom right): all of it over the picture.
       final wide = size.width >= 600;
       // Not under a page or the player, nor while a TV tile plays its own ([focused]).
       Widget backdrop(ItemInfo? focused) => DetailsBackdrop(
+        // A new pick gets a fresh backdrop and trailer; the same pick after a sync keeps them running.
+        key: ValueKey(item.key),
         session: session,
         item: item,
         details: details,
@@ -1083,14 +1116,10 @@ class _SpotlightState extends State<Spotlight> {
           key: const Key('home.spotlight'),
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // A hero across the content: 16:9 on a phone; on wider screens capped at 55 % of the height (a TV,
-            // 540 high, at 45 %), so Jump in still shows below it. The backdrop's own gradient rises into the
-            // page's colour at the bottom, which is where the title sits, so it reads on any picture.
+            // The backdrop's own gradient rises into the page's colour at the bottom, which is where the title
+            // sits, so it reads on any picture.
             SizedBox(
-              height: min(
-                size.width * 9 / 16,
-                size.height * (tv ? 0.45 : 0.55),
-              ),
+              height: height,
               child: Stack(
                 fit: StackFit.expand,
                 children: [

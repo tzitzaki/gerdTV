@@ -990,6 +990,15 @@ void main() {
     expect(find.byKey(const Key('home.spotlight')), findsOneWidget);
     expect(find.text('2020 · ★ 7.5 · Drama'), findsOneWidget);
     expect(find.byKey(const Key('spotlight.more')), findsOneWidget);
+    // A sync after launch (a new generation) picks again without the card leaving meanwhile: it used to vanish for
+    // the pick's duration, the rows jumping up and back and its trailer's wait starting over.
+    session.generation++;
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    session.notifyListeners();
+    await tester.pump();
+    expect(find.byKey(const Key('home.spotlight')), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('home.spotlight')), findsOneWidget);
     await tester.tap(find.byKey(const Key('details.watchlist')));
     await tester.pumpAndSettle();
     expect(session.watchlist, {'movie:3'});
