@@ -67,15 +67,21 @@ void main() {
     await until(find.byKey(const Key('licences.Rust core')));
     await tester.tap(find.byKey(const Key('licences.Rust core')));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('licence.tokio')),
-      300,
-    );
-    await tester.tap(find.byKey(const Key('licence.tokio')));
+    await tester.scrollUntilVisible(find.text('tokio'), 300);
+    await tester.tap(find.text('tokio'));
     await tester.pump(const Duration(milliseconds: 400)); // the page's slide
     await until(find.textContaining('Permission is hereby granted'));
     expect(find.textContaining('Permission is hereby granted'), findsOneWidget);
     // The text's first paragraph has the focus, so Up/Down move through it.
-    expect(FocusManager.instance.primaryFocus?.context, isNotNull);
+    final focused = FocusManager.instance.primaryFocus!.context!.widget;
+    expect(
+      find.descendant(
+        of: find.byWidget(focused),
+        matching: find.textContaining(
+          'LICENSE',
+        ), // the first paragraph: the file's name
+      ),
+      findsOneWidget,
+    );
   });
 }

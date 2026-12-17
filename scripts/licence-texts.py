@@ -46,7 +46,8 @@ for name, version in wanted:
         key = hashlib.sha1(text.encode()).hexdigest()
         if key not in texts:
             texts[key] = (len(texts) + 1, file, text)
-        ids.append(str(texts[key][0]))
+        if str(texts[key][0]) not in ids:  # a symlinked or copied file: the text once
+            ids.append(str(texts[key][0]))
     repo = (p.get("repository") or "-").split()[0]
     crates.append(f"@@ crate {name} {version} {repo} {' '.join(ids)}".rstrip())
 

@@ -63,7 +63,10 @@ Future<List<LicenceGroup>> loadLicences(AppLocalizations l10n) async {
     if (head.first == 'crate') {
       crates.add((head[1], head[2], head[3], head.skip(4).toList()));
     } else if (head.first == 'text') {
-      texts[head[1]] = (head[2], s.substring(s.indexOf('\n') + 1).trimRight());
+      texts[head[1]] = (
+        head.skip(2).join(' '),
+        s.substring(s.indexOf('\n') + 1).trimRight(),
+      );
     }
   }
   final rust = [

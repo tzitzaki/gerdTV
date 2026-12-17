@@ -79,7 +79,8 @@ class _LicenceList extends StatelessWidget {
       itemBuilder: (context, i) {
         final l = group.items[i];
         return ListTile(
-          key: Key('licence.${l.name}'),
+          // Two versions of one crate share a name, so the row is keyed by the licence itself.
+          key: ValueKey(l),
           title: Text(l.name),
           subtitle: l.detail.isEmpty ? null : Text(l.detail),
           onTap: () => Navigator.of(context).push(

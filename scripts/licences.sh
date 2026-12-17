@@ -46,7 +46,7 @@ elif [[ "$(cat "$asset" 2>/dev/null)" != "$crates" ]]; then
 fi
 # The screen shows every crate's own licence files (scripts/licence-texts.py) and gerdTV's own licence in full; both
 # are generated, so they follow the crate list and the repo's LICENSE.
-texts="$(cargo metadata --format-version 1 --locked 2>/dev/null | scripts/licence-texts.py "$asset")"
+texts="$(cargo metadata --format-version 1 --locked | scripts/licence-texts.py <(printf '%s\n' "$crates"))"
 for pair in "app/assets/licences/rust-texts.txt|$texts" "app/assets/licences/gerdTV.txt|$(cat LICENSE)"; do
   file="${pair%%|*}"; want="${pair#*|}"
   if [[ "${1:-}" == "--write" ]]; then
