@@ -69,24 +69,28 @@ class Logo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fallback = _placeholder(context);
+    // A poster's monogram fills its box (a Center would loosen the constraints and leave it a half-size block
+    // in the middle of the tile); a logo's sits centred in its square.
+    final fallback = fill
+        ? _placeholder(context)
+        : Center(child: _placeholder(context));
     Widget box(Widget child) => fill
         ? SizedBox.expand(child: child)
         : SizedBox.square(dimension: size, child: child);
-    if (!url.startsWith('http')) return box(Center(child: fallback));
+    if (!url.startsWith('http')) return box(fallback);
     final still = MediaQuery.disableAnimationsOf(context);
     return box(
       FutureBuilder<String?>(
         future: _files.putIfAbsent(url, () => logoFile(url: url)),
         builder: (context, snap) {
           final path = snap.data;
-          if (path == null) return Center(child: fallback);
+          if (path == null) return fallback;
           return Image.file(
             File(path),
             fit: fill ? BoxFit.cover : BoxFit.contain,
             // Decoded at display size, not the file's (some providers ship 1000 px logos).
             cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
-            errorBuilder: (_, _, _) => Center(child: fallback),
+            errorBuilder: (_, _, _) => fallback,
             frameBuilder: (context, child, frame, sync) => sync || still
                 ? child
                 : AnimatedOpacity(
