@@ -1222,17 +1222,15 @@ class _JumpTileState extends State<_JumpTile> {
                         widget.jump.label,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style:
-                            (tv
-                                    ? Theme.of(context).textTheme.titleLarge
-                                    : Theme.of(context).textTheme.titleMedium)
-                                ?.copyWith(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w800,
-                                  // Two lines fit the tile ("Search everything"); at the theme's 1.5 the second
-                                  // was cut off.
-                                  height: 1.1,
-                                ),
+                        // One size on every form factor: on the TV's narrower tile a larger one cut "everything".
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              // Two lines fit the tile ("Search everything"); at the theme's 1.5 the second
+                              // was cut off.
+                              height: 1.1,
+                            ),
                       ),
                     ),
                   ],

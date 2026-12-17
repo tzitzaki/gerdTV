@@ -21,6 +21,7 @@ import 'package:gerdtv/screens/list_modes.dart' show ListSort;
 import 'package:gerdtv/screens/names.dart' show Pill;
 import 'package:gerdtv/screens/settings_screen.dart';
 import 'package:gerdtv/screens/shell.dart';
+import 'package:gerdtv/screens/tv_hero.dart' show TvHero;
 import 'package:gerdtv/screens/tv_menu.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
@@ -429,7 +430,7 @@ void main() {
   testWidgets('Home first, the menu widens in focus, Right in, Back out', (
     tester,
   ) async {
-    await pump(tester);
+    final session = await pump(tester);
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(focusIn(find.byKey(const Key('tv.menu.home'))), isTrue);
     expect(menuWidth(tester), TvMenu.wide);
@@ -446,6 +447,25 @@ void main() {
     expect(focusIn(find.byType(HomeScreen)), isTrue);
     expect(menuWidth(tester), TvMenu.narrow);
     expect(tester.getTopLeft(find.byType(HomeScreen)).dx, homeLeft);
+    // The hero holds its place and size while the focus walks the rows and a sync starts a new generation: nothing
+    // above the rows may jump (the launch flicker), and at most one trailer plays behind it.
+    final hero = tester.getRect(find.byType(TvHero));
+    for (var i = 0; i < 3; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump(const Duration(milliseconds: 700)); // past the linger
+      expect(tester.getRect(find.byType(TvHero)), hero);
+    }
+    session.generation++;
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    session.notifyListeners();
+    await tester.pump();
+    expect(tester.getRect(find.byType(TvHero)), hero);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byType(TvHero)), hero);
+    expect(
+      find.byKey(const Key('details.preview')).evaluate().length,
+      lessThan(2),
+    );
     await tester.binding.handlePopRoute(); // the remote's Back
     await tester.pumpAndSettle();
     expect(focusIn(find.byKey(const Key('tv.menu'))), isTrue);
