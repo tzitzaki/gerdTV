@@ -62,7 +62,7 @@ class DetailsBackdrop extends StatefulWidget {
   final ItemDetails? details;
   final bool active;
 
-  /// Always muted and without controls: a picture behind the TV's rows (home_screen.dart SpotBackdrop), where the
+  /// Always muted and without controls: a picture in the TV's hero over the rows (tv_hero.dart TvHero), where the
   /// remote moves along the tiles and couldn't reach buttons.
   final bool quiet;
 

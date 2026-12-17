@@ -1,6 +1,8 @@
 // Movies and Series (owner decisions, as on Netflix, then a media centre): rows instead of a list of groups. On top
-// the focused or hovered title big over a blurred picture of it (Home's SpotHeader and SpotBackdrop; every form
-// factor, the muted trailer behind it only on a TV), then Continue watching, Favourites, My list, Recently added (the
+// the focused or hovered title big over a blurred picture of it: on the TV the hero is TvHero (tv_hero.dart), fixed
+// above the rows so nothing moves while the focus walks them; elsewhere Home's SpotHeader and SpotBackdrop, which
+// scroll with the rows and play no trailer (a hover would start videos while the pointer crosses the rows). Then
+// Continue watching, Favourites, My list, Recently added (the
 // provider's dates, across groups), the Genres chips, Libraries (a big tile per provider group, with the logo of the
 // streaming service it is named after when TMDB knows one), and each group as a row of its first posters (newest
 // first where the provider dates them) ending in "Show all". A tile, a row's name or Show all opens the group's
@@ -24,6 +26,7 @@ import 'group_menus.dart';
 import 'list_modes.dart';
 import 'logo.dart';
 import 'section_search.dart';
+import 'tv_hero.dart' show TvHero, TvRowAnchor;
 import 'names.dart';
 
 class TitleRows extends StatefulWidget {
@@ -118,10 +121,10 @@ class _TitleRowsState extends State<TitleRows> {
           // focus to show, so the rows start at once there.
           final tv = TvScope.of(context);
           final fixed = <Widget>[
-            SpotHeader(spot: _spot, greet: false),
-            if (resume.isNotEmpty) ...[
-              RowLabel(l10n.continueWatching),
-              spotRow(poster: true, [
+            // The TV's hero sits above the list (TvHero below), so the header only scrolls with the rows elsewhere.
+            if (!tv) SpotHeader(spot: _spot, greet: false),
+            if (resume.isNotEmpty)
+              spotRow(label: RowLabel(l10n.continueWatching), poster: true, [
                 for (final r in resume)
                   spotCard(
                     context,
@@ -132,110 +135,128 @@ class _TitleRowsState extends State<TitleRows> {
                     page: false,
                   ),
               ]),
-            ],
             // Favourites, then My list.
             for (final (p, items) in lists)
-              if (items.isNotEmpty) ...[
-                RowLabel(p.label(l10n)),
-                spotRow(poster: true, [
+              if (items.isNotEmpty)
+                spotRow(label: RowLabel(p.label(l10n)), poster: true, [
                   for (final t in items)
                     spotCard(context, session, _spot, t, poster: true),
                 ]),
-              ],
             // Xtream Codes dates its titles; an M3U list has no such row.
-            if (added.isNotEmpty) ...[
-              RowLabel(l10n.sortAdded),
-              spotRow(poster: true, [
+            if (added.isNotEmpty)
+              spotRow(label: RowLabel(l10n.sortAdded), poster: true, [
                 for (final t in added)
                   spotCard(context, session, _spot, t, poster: true),
               ]),
-            ],
             // Genres: the groups' names that several countries share, each one list across them (core genres).
-            if (genres.isNotEmpty) ...[
-              RowLabel(l10n.genres),
-              SizedBox(
-                height: 48,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: Tokens.space * 2,
-                  ),
+            // Anchored like a row of tiles, so the TV scrolls the chips to the top under the hero too.
+            if (genres.isNotEmpty)
+              TvRowAnchor(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final g in genres)
-                      Padding(
-                        padding: const EdgeInsets.only(right: Tokens.space),
-                        child: ActionChip(
-                          key: Key('genre.${g.name}'),
-                          label: Text(g.label),
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => ItemsScreen(
-                                session: session,
-                                kind: kind,
-                                group: g,
+                    RowLabel(l10n.genres),
+                    SizedBox(
+                      height: 48,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Tokens.space * 2,
+                        ),
+                        children: [
+                          for (final g in genres)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                right: Tokens.space,
+                              ),
+                              child: ActionChip(
+                                key: Key('genre.${g.name}'),
+                                label: Text(g.label),
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => ItemsScreen(
+                                      session: session,
+                                      kind: kind,
+                                      group: g,
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                        ),
+                        ],
                       ),
+                    ),
                   ],
                 ),
               ),
-            ],
-            if (libraries.length > 1) ...[
-              RowLabel(l10n.libraryServices),
-              _Libraries(
-                // A sync, a reorder or a hidden group: the logos are asked again for the groups now shown.
-                key: ValueKey((
-                  session.generation,
-                  [for (final g in libraries) g.id].join('\n'),
-                )),
-                session: session,
-                kind: kind,
-                groups: libraries,
+            if (libraries.length > 1)
+              TvRowAnchor(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    RowLabel(l10n.libraryServices),
+                    _Libraries(
+                      // A sync, a reorder or a hidden group: the logos are asked again for the groups now shown.
+                      key: ValueKey((
+                        session.generation,
+                        [for (final g in libraries) g.id].join('\n'),
+                      )),
+                      session: session,
+                      kind: kind,
+                      groups: libraries,
+                    ),
+                  ],
+                ),
               ),
-            ],
           ];
+          final list = ListView.builder(
+            key: Key('rows.${kind.name}'),
+            padding: const EdgeInsets.only(bottom: Tokens.space * 4),
+            itemCount: fixed.length + groups.length,
+            // Group rows show no poster Hero: newest first, their titles also stand in Recently added, and two
+            // Heroes with one tag in a route are an error (the fixed rows keep the poster's flight to its page).
+            itemBuilder: (context, i) => i < fixed.length
+                ? fixed[i]
+                : HeroMode(
+                    enabled: false,
+                    child: GroupRow(
+                      // Keyed: a reorder or a sync gives each group its own row state.
+                      key: ValueKey((
+                        session.generation,
+                        groups[i - fixed.length].id,
+                      )),
+                      session: session,
+                      kind: kind,
+                      group: groups[i - fixed.length],
+                      sort: sort,
+                      spot: _spot,
+                      // An own group is a plain list; a provider group opens its library page.
+                      onAll: isOwnGroup(groups[i - fixed.length].id)
+                          ? null
+                          : (context) => openLibrary(
+                              context,
+                              session,
+                              kind,
+                              groups[i - fixed.length],
+                            ),
+                    ),
+                  ),
+          );
+          // The TV: the hero stays put at the top and the rows scroll under it (the focused one to the top), as on
+          // Home. Elsewhere the blurred picture lies behind the list (no trailer: a hover would start videos while
+          // the pointer crosses the rows).
+          if (tv) {
+            return Column(
+              children: [
+                TvHero(session: session, spot: _spot),
+                Expanded(child: list),
+              ],
+            );
+          }
           return Stack(
             children: [
-              // The muted trailer behind the hero only on a TV: elsewhere a hover would start videos while the
-              // pointer crosses the rows.
-              Positioned.fill(
-                child: SpotBackdrop(spot: _spot, session: tv ? session : null),
-              ),
-              ListView.builder(
-                key: Key('rows.${kind.name}'),
-                padding: const EdgeInsets.only(bottom: Tokens.space * 4),
-                itemCount: fixed.length + groups.length,
-                // Group rows show no poster Hero: newest first, their titles also stand in Recently added, and two
-                // Heroes with one tag in a route are an error (the fixed rows keep the poster's flight to its page).
-                itemBuilder: (context, i) => i < fixed.length
-                    ? fixed[i]
-                    : HeroMode(
-                        enabled: false,
-                        child: GroupRow(
-                          // Keyed: a reorder or a sync gives each group its own row state.
-                          key: ValueKey((
-                            session.generation,
-                            groups[i - fixed.length].id,
-                          )),
-                          session: session,
-                          kind: kind,
-                          group: groups[i - fixed.length],
-                          sort: sort,
-                          spot: _spot,
-                          // An own group is a plain list; a provider group opens its library page.
-                          onAll: isOwnGroup(groups[i - fixed.length].id)
-                              ? null
-                              : (context) => openLibrary(
-                                  context,
-                                  session,
-                                  kind,
-                                  groups[i - fixed.length],
-                                ),
-                        ),
-                      ),
-              ),
+              Positioned.fill(child: SpotBackdrop(spot: _spot)),
+              list,
             ],
           );
         },
@@ -300,41 +321,45 @@ class _GroupRowState extends State<GroupRow> {
       future: _items,
       builder: (context, snap) {
         final items = snap.data;
-        // Loading: the row's height already, so the list doesn't jump when it fills.
-        if (items == null) return const SizedBox(height: 296);
+        // Loading: the row's height already (label and tiles, spotRow), so the list doesn't jump when it fills.
+        if (items == null) {
+          return SizedBox(
+            height: TvScope.of(context)
+                ? TvScope.posterWidth * 1.5 + 32 + 44
+                : 296,
+          );
+        }
         if (items.isEmpty) return const SizedBox.shrink();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // The name opens the whole group too (a pointer or a tap; the remote reaches Show all at the row's end).
-            InkWell(
-              key: Key('rows.name.${widget.group.id}'),
-              canRequestFocus: false,
-              onTap: _all,
-              child: RowLabel(widget.label ?? widget.group.label),
-            ),
-            spotRow(poster: true, [
-              for (final t in items)
-                spotCard(context, widget.session, widget.spot, t, poster: true),
-              if (widget.group.count > items.length)
-                Card(
-                  key: Key('rows.all.${widget.group.id}'),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: _all,
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(Tokens.space),
-                        child: Text(
-                          l10n.searchShowAll(widget.group.count),
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
+        return spotRow(
+          // The name opens the whole group too (a pointer or a tap; the remote reaches Show all at the row's end).
+          label: InkWell(
+            key: Key('rows.name.${widget.group.id}'),
+            canRequestFocus: false,
+            onTap: _all,
+            child: RowLabel(widget.label ?? widget.group.label),
+          ),
+          poster: true,
+          [
+            for (final t in items)
+              spotCard(context, widget.session, widget.spot, t, poster: true),
+            if (widget.group.count > items.length)
+              Card(
+                key: Key('rows.all.${widget.group.id}'),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: _all,
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(Tokens.space),
+                      child: Text(
+                        l10n.searchShowAll(widget.group.count),
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
                     ),
                   ),
                 ),
-            ]),
+              ),
           ],
         );
       },

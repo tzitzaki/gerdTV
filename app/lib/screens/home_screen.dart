@@ -13,7 +13,6 @@
 // Debugging: a row that never fills means its library call failed (FutureBuilder's error is swallowed: print
 // snap.error); the backdrop not following the focus means a tile without the _Spot wrapper.
 
-import 'dart:async';
 import 'dart:math' show min;
 import 'dart:ui' as ui;
 
@@ -423,6 +422,7 @@ class _HomeScreenState extends State<HomeScreen> {
           if (!tv) ...[
             SpotHeader(
               spot: _spot,
+              name: false, // touch and the mouse focus nothing to name
               // The phone as remote (the TV is what it steers): beside the clock, as Home has no search bar.
               trailing: RemoteButton(session: widget.session),
             ),
@@ -808,7 +808,7 @@ class RowLabel extends StatelessWidget {
 }
 
 /// The greeting and the clock (current to the minute), and below them the focused item's name.
-class SpotHeader extends StatefulWidget {
+class SpotHeader extends StatelessWidget {
   const SpotHeader({
     super.key,
     required this.spot,
@@ -824,38 +824,13 @@ class SpotHeader extends StatefulWidget {
   /// Home's greeting and clock above the name (Movies' and Series' rows show only the name).
   final bool greet;
 
-  /// The focused item's name (TV only: touch and the mouse focus nothing, so phones and desktop greet only).
+  /// The focused or hovered item's name (off on Home, which greets only: the TV's Home has TvHero instead).
   final bool name;
 
   @override
-  State<SpotHeader> createState() => _SpotHeaderState();
-}
-
-class _SpotHeaderState extends State<SpotHeader> {
-  DateTime _now = DateTime.now();
-  Timer? _clock;
-
-  @override
-  void initState() {
-    super.initState();
-    _clock = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (mounted) setState(() => _now = DateTime.now());
-    });
-  }
-
-  @override
-  void dispose() {
-    _clock?.cancel();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final now = _now;
-    final spot = widget.spot;
     final l10n = AppLocalizations.of(context);
     final text = Theme.of(context).textTheme;
-    String two(int v) => v.toString().padLeft(2, '0');
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         Tokens.space * 2,
@@ -863,54 +838,54 @@ class _SpotHeaderState extends State<SpotHeader> {
         Tokens.space * 2,
         0,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (widget.greet)
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    greeting(l10n, now.hour),
-                    key: const Key('home.greeting'),
-                    // The rounded font's heavy weight, big: the hub's friendly hello.
-                    style: text.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
+      // NowBuilder keeps the greeting and the clock current (to the minute).
+      child: NowBuilder(
+        builder: (context, now) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (greet)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      greeting(l10n, now.hour),
+                      key: const Key('home.greeting'),
+                      // The rounded font's heavy weight, big: the hub's friendly hello.
+                      style: text.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
-                ),
-                Text(
-                  '${two(now.hour)}:${two(now.minute)}',
-                  style: text.titleMedium,
-                ),
-                ?widget.trailing,
-              ],
-            ),
-          // The focused item, big: room for two lines, so the rows below don't jump as the focus moves.
-          if (widget.name)
-            SizedBox(
-              height: 76,
-              child: ValueListenableBuilder<ItemInfo?>(
-                valueListenable: spot,
-                builder: (context, item, _) => AnimatedSwitcher(
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : Tokens.motion,
-                  layoutBuilder: (current, previous) =>
-                      spotLayout(current, previous, Alignment.centerLeft),
-                  child: Text(
-                    item?.label ?? 'gerdTV',
-                    key: ValueKey(item?.key),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
+                  Text(clockText(now), style: text.titleMedium),
+                  ?trailing,
+                ],
+              ),
+            // The focused item, big: room for two lines, so the rows below don't jump as the focus moves.
+            if (name)
+              SizedBox(
+                height: 76,
+                child: ValueListenableBuilder<ItemInfo?>(
+                  valueListenable: spot,
+                  builder: (context, item, _) => AnimatedSwitcher(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : Tokens.motion,
+                    layoutBuilder: (current, previous) =>
+                        spotLayout(current, previous, Alignment.centerLeft),
+                    child: Text(
+                      item?.label ?? 'gerdTV',
+                      key: ValueKey(item?.key),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -929,13 +904,12 @@ Widget spotLayout(
   return Stack(alignment: alignment, children: [...fading.values, ?current]);
 }
 
-/// The focused item's picture, blurred and faint behind the top of Home; it cross-fades as the focus moves.
+/// The focused or hovered item's picture, blurred and faint behind the top of Movies, Series and the library pages off
+/// the TV; it cross-fades as the focus moves. No trailer: a pointer crossing the rows would start videos. The TV
+/// shows TvHero (tv_hero.dart) instead, with the muted trailer inside its picture.
 class SpotBackdrop extends StatelessWidget {
-  const SpotBackdrop({super.key, required this.spot, this.session});
+  const SpotBackdrop({super.key, required this.spot});
   final ValueListenable<ItemInfo?> spot;
-
-  /// With it, a movie or series that keeps the focus plays its trailer muted over the blur ([_FocusTrailer]).
-  final Session? session;
 
   @override
   Widget build(BuildContext context) {
@@ -970,10 +944,6 @@ class SpotBackdrop extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (session case final session?
-                        when item.kind == ItemKind.movie ||
-                            item.kind == ItemKind.series)
-                      _FocusTrailer(session: session, item: item),
                     // Fades into the surface toward the rows, so their texts keep their contrast.
                     DecoratedBox(
                       decoration: BoxDecoration(
@@ -989,57 +959,6 @@ class SpotBackdrop extends StatelessWidget {
                 ),
         ),
       ),
-    );
-  }
-}
-
-/// The TV's focused movie or series, after a second on it: its details (one call, as opening its page would) and
-/// then its backdrop and trailer, muted and without controls (DetailsBackdrop.quiet), behind the rows. A new focus
-/// replaces this widget (SpotBackdrop's AnimatedSwitcher keys by item), which cancels the wait; so moving along a
-/// row asks nothing. Debugging: a Shield that stutters while browsing rows points here (its web view decoding).
-class _FocusTrailer extends StatefulWidget {
-  const _FocusTrailer({required this.session, required this.item});
-  final Session session;
-  final ItemInfo item;
-
-  @override
-  State<_FocusTrailer> createState() => _FocusTrailerState();
-}
-
-class _FocusTrailerState extends State<_FocusTrailer> {
-  ItemDetails? _details;
-  late final Timer _wait = Timer(const Duration(seconds: 1), () async {
-    final d = await widget.session.library
-        ?.details(key: widget.item.key, tmdbKey: widget.session.tmdbKey)
-        .then<ItemDetails?>((d) => d)
-        .catchError((Object _) => null);
-    if (mounted && d != null) setState(() => _details = d);
-  });
-
-  @override
-  void initState() {
-    super.initState();
-    _wait;
-  }
-
-  @override
-  void dispose() {
-    _wait.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final d = _details;
-    if (d == null) return const SizedBox.shrink();
-    return DetailsBackdrop(
-      session: widget.session,
-      item: widget.item,
-      details: d,
-      // Not under a page or the player.
-      active: ModalRoute.of(context)?.isCurrent ?? true,
-      fallback: const SizedBox.shrink(),
-      quiet: true,
     );
   }
 }

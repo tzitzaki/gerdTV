@@ -519,7 +519,8 @@ void main() {
       expect(inRows(f), findsWidgets);
     }
 
-    expect(inRows(find.text('Recently added')), findsOneWidget);
+    // Under the fixed hero (TvHero) the list shows less, so even Recently added may need a scroll to be built.
+    await reach(find.text('Recently added'));
     await reach(find.byKey(const Key('item.movie:7')));
     await reach(find.byKey(const Key('rows.name.g')));
     await reach(find.byKey(const Key('item.live:1')));

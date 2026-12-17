@@ -1,7 +1,8 @@
 // A provider group's library page (owner decision: a media centre, not a list): what opens when a group of Movies
 // or Series is picked on the rows page (its Libraries tile, its row's name or Show all). A provider that sorts by
 // service ("Series: Netflix", 1,377 titles) gets a page like that service's: the focused or hovered title big over
-// its blurred picture (Home's SpotHeader and SpotBackdrop), then rows inside the group: Newest and Top rated (where
+// its picture (on the TV the hero is TvHero (tv_hero.dart), fixed above the rows as on Movies and Series; elsewhere
+// Home's SpotHeader and SpotBackdrop), then rows inside the group: Newest and Top rated (where
 // the provider dates and rates its titles: Xtream Codes), then one row per genre (series: the provider's list names
 // them) or per decade (movies: their names carry the year), each with Show all; at the end All titles as chips: the
 // whole group A–Z (ItemsScreen with its A–Z rail) and each genre or decade on its own.
@@ -23,6 +24,7 @@ import 'home_screen.dart';
 import 'list_modes.dart';
 import 'names.dart';
 import 'title_rows.dart';
+import 'tv_hero.dart' show TvHero, TvRowAnchor;
 
 /// Opens [group]'s library page.
 void openLibrary(
@@ -175,7 +177,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   label: label,
                 );
             final children = <Widget>[
-              SpotHeader(spot: _spot, greet: false),
+              // The TV's hero sits above the list (TvHero below).
+              if (!tv) SpotHeader(spot: _spot, greet: false),
               if (_dated) ...[
                 row(group, ListSort.added.value, label: l10n.libraryNewest),
                 row(group, ListSort.rating.value, label: l10n.libraryTopRated),
@@ -183,55 +186,70 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 row(group, ListSort.provider.value),
               for (final f in rows)
                 row(_named(l10n, f), rowSort, label: _facetLabel(l10n, f)),
-              // All titles: the whole group A–Z (with the A–Z rail), and every genre or decade on its own.
-              RowLabel(l10n.libraryAll(group.count)),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  Tokens.space * 2,
-                  Tokens.space,
-                  Tokens.space * 2,
-                  Tokens.space * 4,
-                ),
-                child: Wrap(
-                  spacing: Tokens.space,
-                  runSpacing: Tokens.space,
+              // All titles: the whole group A–Z (with the A–Z rail), and every genre or decade on its own. Anchored
+              // like a row, so the TV scrolls the chips to the top under the hero too.
+              TvRowAnchor(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    ActionChip(
-                      key: const Key('library.all'),
-                      avatar: const Icon(Icons.sort_by_alpha),
-                      label: Text(l10n.sortNameAsc),
-                      onPressed: () => _list(group, ListSort.nameAsc),
-                    ),
-                    for (final f in facets)
-                      ActionChip(
-                        key: Key('library.facet.${f.name}'),
-                        label: Text('${_facetLabel(l10n, f)} · ${f.count}'),
-                        onPressed: () =>
-                            _list(_named(l10n, f), ListSort.nameAsc),
+                    RowLabel(l10n.libraryAll(group.count)),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        Tokens.space * 2,
+                        Tokens.space,
+                        Tokens.space * 2,
+                        Tokens.space * 4,
                       ),
+                      child: Wrap(
+                        spacing: Tokens.space,
+                        runSpacing: Tokens.space,
+                        children: [
+                          ActionChip(
+                            key: const Key('library.all'),
+                            avatar: const Icon(Icons.sort_by_alpha),
+                            label: Text(l10n.sortNameAsc),
+                            onPressed: () => _list(group, ListSort.nameAsc),
+                          ),
+                          for (final f in facets)
+                            ActionChip(
+                              key: Key('library.facet.${f.name}'),
+                              label: Text(
+                                '${_facetLabel(l10n, f)} · ${f.count}',
+                              ),
+                              onPressed: () =>
+                                  _list(_named(l10n, f), ListSort.nameAsc),
+                            ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
             ];
+            // No poster Heroes here: one title stands in several rows (Newest, Top rated, its genre), and two
+            // Heroes with one tag in a route are an error.
+            final list = HeroMode(
+              enabled: false,
+              child: ListView(
+                key: Key('library.rows.${group.id}'),
+                children: children,
+              ),
+            );
+            // The TV: the hero stays put at the top and the rows scroll under it (the focused one to the top), as on
+            // Movies and Series. Elsewhere the blurred picture lies behind the list (no trailer: a pointer crossing
+            // the rows would start videos).
+            if (tv) {
+              return Column(
+                children: [
+                  TvHero(session: session, spot: _spot),
+                  Expanded(child: list),
+                ],
+              );
+            }
             return Stack(
               children: [
-                // The muted trailer behind the hero only on a TV (TitleRows: a pointer crossing rows would start
-                // videos elsewhere).
-                Positioned.fill(
-                  child: SpotBackdrop(
-                    spot: _spot,
-                    session: tv ? session : null,
-                  ),
-                ),
-                // No poster Heroes here: one title stands in several rows (Newest, Top rated, its genre), and two
-                // Heroes with one tag in a route are an error.
-                HeroMode(
-                  enabled: false,
-                  child: ListView(
-                    key: Key('library.rows.${group.id}'),
-                    children: children,
-                  ),
-                ),
+                Positioned.fill(child: SpotBackdrop(spot: _spot)),
+                list,
               ],
             );
           },
