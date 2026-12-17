@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261217.112: the TV's new look (a fixed hero over the rows, full-screen title pages, the menu over the section); Home's spotlight no longer flickers.
+- Version 1.261218.112: the TV's new look (fixed hero over the rows, full-screen title pages, menu over the section); no spotlight flicker; licences in full.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README); CI builds GerdMpv when its script changes and plays a new libgerdmpv.so on an emulator first.
 
