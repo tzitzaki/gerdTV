@@ -43,13 +43,15 @@ class Logo extends StatelessWidget {
     required this.size,
     required this.icon,
     this.fill = false,
+    this.placeholder,
   }) : name = null;
 
   /// An item's picture (logo or poster) with its monogram as the placeholder.
   Logo.item(ItemInfo item, {super.key, required this.size, this.fill = false})
     : url = item.logo,
       icon = kindIcon(item.kind),
-      name = item.name;
+      name = item.name,
+      placeholder = null;
 
   final String url;
 
@@ -61,6 +63,10 @@ class Logo extends StatelessWidget {
   final IconData icon;
   final bool fill;
 
+  /// Shown instead of the icon or monogram while the picture loads or when it fails (a backdrop's own fallback
+  /// picture: a big icon in the middle of the screen reads as broken).
+  final Widget? placeholder;
+
   /// The decode width for a picture shown blurred (Home's and a series' backdrop): no detail survives the blur.
   static const blurred = 160.0;
 
@@ -71,9 +77,9 @@ class Logo extends StatelessWidget {
   Widget build(BuildContext context) {
     // A poster's monogram fills its box (a Center would loosen the constraints and leave it a half-size block
     // in the middle of the tile); a logo's sits centred in its square.
-    final fallback = fill
-        ? _placeholder(context)
-        : Center(child: _placeholder(context));
+    final fallback =
+        placeholder ??
+        (fill ? _placeholder(context) : Center(child: _placeholder(context)));
     Widget box(Widget child) => fill
         ? SizedBox.expand(child: child)
         : SizedBox.square(dimension: size, child: child);

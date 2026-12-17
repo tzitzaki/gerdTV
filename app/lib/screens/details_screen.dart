@@ -178,6 +178,7 @@ class _DetailsBackdropState extends State<DetailsBackdrop> {
             size: 1280,
             icon: kindIcon(widget.item.kind),
             fill: true,
+            placeholder: widget.fallback,
           )
         else
           widget.fallback,

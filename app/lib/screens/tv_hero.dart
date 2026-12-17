@@ -119,6 +119,7 @@ class _TvHeroState extends State<TvHero> {
     if (old.spot != widget.spot) {
       old.spot.removeListener(_onSpot);
       widget.spot.addListener(_onSpot);
+      _onSpot();
     }
   }
 
@@ -136,7 +137,11 @@ class _TvHeroState extends State<TvHero> {
     if (mounted) setState(() {});
     if (item == null || item.kind == ItemKind.episode) return;
     final live = item.kind == ItemKind.live;
-    if (live ? _now.containsKey(item.key) : _details.containsKey(item.key)) {
+    // Known already: details stay (a page's worth, TMDB caches them a day); what runs only until it ends.
+    final secs = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    if (live
+        ? (_now[item.key]?.stop ?? 0) > secs
+        : _details[item.key] != null) {
       return;
     }
     _linger = Timer(const Duration(milliseconds: 600), () async {
@@ -161,12 +166,14 @@ class _TvHeroState extends State<TvHero> {
     });
   }
 
+  /// Each build measures again after its frame; a change builds again, so a page that slides or zooms in (the
+  /// route's transition) is followed until it stands still.
   void _measure(Duration _) {
     if (!mounted) return;
     final box = context.findRenderObject();
-    if (box is! RenderBox || !box.attached) return;
+    if (box is! RenderBox || !box.attached || !box.hasSize) return;
     final at = box.localToGlobal(Offset.zero);
-    if ((at - _origin).distance > 0.5) setState(() => _origin = at);
+    if ((at - _origin).distance > 0.01) setState(() => _origin = at);
   }
 
   @override
@@ -181,18 +188,21 @@ class _TvHeroState extends State<TvHero> {
     final still = MediaQuery.disableAnimationsOf(context);
     final fade = still ? Duration.zero : const Duration(milliseconds: 400);
     final surface = Theme.of(context).colorScheme.surface;
-    // The picture's band from the screen's top edge, a little past the hero, where it fades into the page.
-    final band = size.height * TvScope.heroShare + Tokens.space * 4;
+    // The picture reaches the screen's left and right edges, and its top edge only where the hero starts the page:
+    // under a search bar or an app bar it starts at the hero, or it would paint over them (the hero is painted
+    // after what lies above it). It ends a little past the hero, where it fades into the page.
+    final up = _origin.dy <= TvScope.overscan.top + 1 ? _origin.dy : 0.0;
+    final hero = TvHero.height(context);
     Widget bleed(Widget child) => Positioned(
       left: -_origin.dx,
-      top: -_origin.dy,
+      top: -up,
       width: size.width,
-      height: band,
+      height: up + hero + Tokens.space * 4,
       child: IgnorePointer(child: child),
     );
     return SizedBox(
       key: const Key('tv.hero'),
-      height: TvHero.height(context),
+      height: hero,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -295,7 +305,8 @@ class _TvHeroState extends State<TvHero> {
 }
 
 /// AnimatedSwitcher's own layout minus fading copies of the item shown now: a quick Left, Right focuses an item again
-/// while its last copy still fades out, and two children with one key in a Stack is an error.
+/// while its last copy still fades out, and two children with one key in a Stack is an error. What fades out takes
+/// neither the focus nor taps (the idle buttons would stay reachable for the fade's 400 ms).
 Widget _layout(
   Widget? current,
   List<Widget> previous,
@@ -306,7 +317,14 @@ Widget _layout(
   return Stack(
     alignment: alignment,
     fit: StackFit.expand,
-    children: [...fading.values, ?current],
+    children: [
+      for (final MapEntry(key: k, value: w) in fading.entries)
+        KeyedSubtree(
+          key: k,
+          child: IgnorePointer(child: ExcludeFocus(child: w)),
+        ),
+      ?current,
+    ],
   );
 }
 
@@ -411,16 +429,23 @@ class _Texts extends StatelessWidget {
           )
         else
           BadgeLine(item, color: soft),
-        if (synopsis.isNotEmpty) ...[
-          const SizedBox(height: Tokens.space),
-          Text(
-            synopsis,
-            maxLines: buttons == null ? 3 : 2,
-            overflow: TextOverflow.ellipsis,
-            style: text.bodyMedium,
-          ),
-        ],
-        if (buttons case final b?) ...[const Spacer(), b],
+        // The synopsis takes what room is left (a long title or bigger system text leaves less), cut at a line.
+        Expanded(
+          child: synopsis.isEmpty
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.only(top: Tokens.space),
+                  child: ClipRect(
+                    child: Text(
+                      synopsis,
+                      maxLines: buttons == null ? 3 : 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.bodyMedium,
+                    ),
+                  ),
+                ),
+        ),
+        ?buttons,
       ],
     );
   }
@@ -443,7 +468,14 @@ class TvRowAnchor extends StatelessWidget {
         if (!on) return;
         final row = context.findRenderObject();
         final position = Scrollable.maybeOf(context)?.position;
-        if (row == null || position == null) return;
+        // A block taller than the list's view (a long wrap of chips) stays where revealFocus put the focus.
+        if (row is! RenderBox ||
+            !row.attached ||
+            position == null ||
+            !position.hasContentDimensions ||
+            row.size.height > position.viewportDimension) {
+          return;
+        }
         final target = RenderAbstractViewport.of(row)
             .getOffsetToReveal(row, 0)
             .offset

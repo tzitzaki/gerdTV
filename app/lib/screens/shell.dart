@@ -536,8 +536,13 @@ class _ShellState extends State<Shell> {
                 ],
               ),
             ),
-            // The open rail dims the section behind it, so the names read and the section is clearly behind.
-            Positioned.fill(
+            // The open rail dims the section behind it, so the names read and the section is clearly behind; to
+            // the screen's edges, where a section's picture reaches (TvHero).
+            Positioned(
+              left: -TvScope.overscan.left,
+              top: -TvScope.overscan.top,
+              right: -TvScope.overscan.right,
+              bottom: -TvScope.overscan.bottom,
               child: IgnorePointer(
                 child: ListenableBuilder(
                   listenable: _menuFocus,
