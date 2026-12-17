@@ -913,8 +913,8 @@ class _ItemCardState extends State<ItemCard> with StarPop {
   }
 }
 
-/// A focusable card that lifts when focused (D-pad, Tab) or hovered: 5 % larger (10 % on a TV, seen from the
-/// couch, with the accent's edge as well) with a glow in its section's colour; with reduced motion instead a ring
+/// A focusable card that lifts when focused (D-pad, Tab) or hovered: 5 % larger (TvScope.focusScale on a TV, seen
+/// from the couch, with the accent's edge as well) with a glow in its section's colour; with reduced motion instead a ring
 /// in the accent around it. Posters (ItemCard) and Libraries tiles (title_rows.dart) share it.
 class LiftCard extends StatefulWidget {
   const LiftCard({
@@ -953,7 +953,7 @@ class _LiftCardState extends State<LiftCard> {
     // On a TV (seen from the couch) the lift is bigger and the tile gets the accent's edge as well.
     final tv = TvScope.of(context);
     final card = AnimatedScale(
-      scale: _lifted && !still ? (tv ? 1.1 : 1.05) : 1,
+      scale: _lifted && !still ? (tv ? TvScope.focusScale : 1.05) : 1,
       duration: still ? Duration.zero : Tokens.motion,
       curve: Curves.easeOutCubic,
       child: Card(
