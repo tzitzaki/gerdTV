@@ -699,7 +699,15 @@ void main() {
         find.byKey(const Key('rows.movie')),
       );
       await tapReady(tester, find.byType(LibraryTile));
-      await waitFor(tester, find.text('Top rated'));
+      // Under the TV's fixed hero the list shows one row, so Top rated may only be built once scrolled to.
+      await waitFor(
+        tester,
+        find.descendant(
+          of: find.byType(LibraryScreen),
+          matching: find.byType(ItemCard),
+        ),
+      );
+      await reveal(find.text('Top rated'), find.byType(LibraryScreen));
       await waitFor(tester, find.byType(ItemCard));
       await checkScreen(tester, form, 'movie-library', size);
       await reveal(
