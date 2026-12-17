@@ -65,8 +65,8 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Welcome (fresh install): QR, code and Skip on one screen, Skip focused; the phone's camera pairs (Wi-Fi, then mobile data via the host).
 - Text fields (Settings → Streaming → ⋮ → Add a provider, Settings' search): the arrows leave them; the keyboard opens only on OK; Next goes on.
 - Own engine: Player engine gerdTV, restart; HD channels play smoothly; the D-pad lifts tiles and reaches the sort button.
-- Install and remote: dark start (no white flash), sharp text (no grid or colour fringes), the wide logo banner on Home; D-pad reaches every field.
-- Movies and Home: a title focused 1 s plays its trailer muted behind the rows, smoothly; the spotlight's buttons; Mediathek: a ZDF film plays.
+- Install and remote: dark start (no white flash), sharp text (no grid or fringes); D-pad reaches every field; a title's page: picture full, details left.
+- Movies and Home: a title focused 1 s plays its trailer muted in the hero, smoothly, one at a time; the spotlight's buttons; Mediathek: a ZDF film plays.
 - Live TV: a channel plays 30 min with picture, sound and a responsive remote, hardware decoded; About → Diagnostics log saves to Downloads.
 - Playing on: Back keeps a channel playing, the menu's Now playing returns; Home button stops it; Start with the last channel plays it at launch.
 - Settings: Right or OK enters every category (Playback too); a setting is one row with its value, OK opens its choices; a ring marks the focused row.
@@ -74,7 +74,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Live TV panes: groups, channels, details with the running picture; a focused group shows its channels, Right goes in on the playing one, Left back.
 - Search: Up reaches the search field; typed or spoken words find channels of every group. Multiview: a tapped cell plays, D-pad reaches all.
 - Guide: cells move in all four directions with a clear ring and the details above; the player's Guide button opens it over a small picture.
-- Player: OK or Up opens the list with the groups (names readable) beside it; Down shows the big buttons, Pause focused; digits jump; Back twice: last channel.
+- Player: OK or Up opens the list (logos, now, progress) with the groups beside it; Down: the big buttons, Pause focused; digits jump; Back twice: last channel.
 - Updates: on an older release the bar's Install (after its background download) opens the system's installer and the new version starts.
 - Logo: picking another logo in Settings → Appearance changes the banner in the launcher row (if not, the banner stays the gTV wordmark).
 - Your data: Export says Downloads/gerdtv-….json; Import opens a file picker that reaches that file (if none opens, note the error shown).
@@ -83,8 +83,8 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Cast: Cast to a device lists Chromecast devices (multicast); a channel plays there via the provider or gerdTV's own stream.
 - Refresh rate on: a 50 fps channel switches the TV to 50 Hz (black for a moment), a 24 fps movie to 24 Hz, Stop goes back.
 - Home screen: Play Next shows a movie left part-way and goes when you remove it there; the gerdTV row shows channels; OK plays.
-- Menu: widening pushes the section right; TV lands on the group picker (Favourites); no Guide entry; Back to the menu, then "Press Back again to exit".
+- Menu: widening lies over the dimmed section, which stays put; TV lands on its group picker (Favourites); Back to the menu, then "Press Back again".
 - Own groups: holding a channel → Add to a group → New group; the group sits above the provider's, also in the guide; rename and move work.
 - Next episode: an episode played to its end counts down 10 s to the next one; Cancel keeps it; the episode gets its check mark.
 - Picture format: the tune sheet's Zoom fills a 4:3 channel's black bars; it stays for that channel after a restart.
-- Home: greeting, Jump in in section colours, Recently added; the focused item's name and blurred picture on top; ≡ or held OK opens a panel from the right.
+- Home on launch: the hero keeps its place and size while syncs finish (nothing jumps); its picture reaches the screen's edges; rows scroll under it.
