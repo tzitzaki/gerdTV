@@ -21,6 +21,7 @@ import '../theme.dart';
 import 'home_screen.dart'
     show RowLabel, SpotBackdrop, SpotHeader, spotCard, spotRow;
 import 'list_modes.dart' show ResumeLine, SkeletonRow;
+import 'names.dart' show sizeLabel;
 import 'premiumize_screen.dart';
 import 'tv_hero.dart' show TvHero;
 
