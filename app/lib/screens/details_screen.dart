@@ -6,6 +6,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show min;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -433,6 +434,87 @@ class PosterTint extends StatelessWidget {
   }
 }
 
+/// A title's page (a movie's, a series'): its picture, then [head] (the title, facts, buttons and plot) and the rest
+/// ([slivers]: seasons, episodes, similar titles). Off the TV the picture is a collapsing app bar [expandedHeight]
+/// high with the content below it. On the TV (owner decision, the streaming apps' detail page) the picture fills the
+/// page behind everything and stays put, the page's colour rises from the left behind [head], which starts a third
+/// down and keeps to the left 60 % (the picture shows beside it), and the rest scrolls over the picture. Before, the
+/// TV showed the phone's page: a band of picture and the plot below the screen's edge.
+class TitlePage extends StatelessWidget {
+  const TitlePage({
+    super.key,
+    required this.backdrop,
+    required this.expandedHeight,
+    this.title,
+    required this.head,
+    this.slivers = const [],
+  });
+  final Widget backdrop;
+  final double expandedHeight;
+  final Widget? title;
+  final List<Widget> head;
+  final List<Widget> slivers;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!TvScope.of(context)) {
+      return CustomScrollView(
+        slivers: [
+          SliverAppBar(
+            pinned: true,
+            expandedHeight: expandedHeight,
+            title: title,
+            flexibleSpace: FlexibleSpaceBar(background: backdrop),
+          ),
+          for (final h in head) SliverToBoxAdapter(child: h),
+          ...slivers,
+        ],
+      );
+    }
+    final size = MediaQuery.sizeOf(context);
+    final surface = Theme.of(context).colorScheme.surface;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        backdrop,
+        IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  surface,
+                  surface.withValues(alpha: 0.8),
+                  surface.withValues(alpha: 0),
+                ],
+                stops: const [0.15, 0.45, 0.75],
+              ),
+            ),
+          ),
+        ),
+        CustomScrollView(
+          slivers: [
+            // The back arrow and the name over the picture (every pushed page has one).
+            SliverAppBar(
+              backgroundColor: Colors.transparent,
+              surfaceTintColor: Colors.transparent,
+              title: title,
+            ),
+            SliverToBoxAdapter(child: SizedBox(height: size.height * 0.16)),
+            for (final h in head)
+              SliverToBoxAdapter(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: SizedBox(width: min(size.width * 0.6, 640), child: h),
+                ),
+              ),
+            ...slivers,
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 class MovieScreen extends StatefulWidget {
   const MovieScreen({
     super.key,
@@ -475,33 +557,28 @@ class _MovieScreenState extends State<MovieScreen> {
         future: _details,
         builder: (context, snap) => PosterTint(
           url: widget.movie.logo,
-          child: CustomScrollView(
+          child: TitlePage(
+            expandedHeight: 320,
+            backdrop: DetailsBackdrop(
+              session: session,
+              item: widget.movie,
+              details: snap.data,
+              active: onTop,
+              fallback: Logo.item(widget.movie, size: 320, fill: true),
+            ),
+            head: [
+              DetailsInfo(
+                session: session,
+                item: widget.movie,
+                details: snap.data,
+                onPlay: widget.onPlay,
+                playOn: widget.playOn,
+                watched: session.watched.contains(widget.movie.key),
+                onWatched: () =>
+                    setState(() => session.toggleWatched(widget.movie)),
+              ),
+            ],
             slivers: [
-              SliverAppBar(
-                pinned: true,
-                expandedHeight: 320,
-                flexibleSpace: FlexibleSpaceBar(
-                  background: DetailsBackdrop(
-                    session: session,
-                    item: widget.movie,
-                    details: snap.data,
-                    active: onTop,
-                    fallback: Logo.item(widget.movie, size: 320, fill: true),
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: DetailsInfo(
-                  session: session,
-                  item: widget.movie,
-                  details: snap.data,
-                  onPlay: widget.onPlay,
-                  playOn: widget.playOn,
-                  watched: session.watched.contains(widget.movie.key),
-                  onWatched: () =>
-                      setState(() => session.toggleWatched(widget.movie)),
-                ),
-              ),
               if (widget.below case final below?)
                 SliverToBoxAdapter(child: below(_details)),
             ],

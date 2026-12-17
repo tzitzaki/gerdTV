@@ -1176,54 +1176,47 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
                 _season ?? next?.$1.season ?? seasons.firstOrNull ?? 0;
             return PosterTint(
               url: series.logo,
-              child: CustomScrollView(
-                slivers: [
-                  SliverAppBar(
-                    pinned: true,
-                    expandedHeight: 280,
-                    title: Text(series.label),
-                    flexibleSpace: FlexibleSpaceBar(
-                      background: DetailsBackdrop(
-                        session: session,
-                        item: series,
-                        details: details.data,
-                        active: onTop,
-                        fallback: _Backdrop(item: series),
-                      ),
-                    ),
-                  ),
+              child: TitlePage(
+                expandedHeight: 280,
+                title: Text(series.label),
+                backdrop: DetailsBackdrop(
+                  session: session,
+                  item: series,
+                  details: details.data,
+                  active: onTop,
+                  fallback: _Backdrop(item: series),
+                ),
+                head: [
                   if (next case (final e, final going))
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          Tokens.space * 2,
-                          Tokens.space * 2,
-                          Tokens.space * 2,
-                          0,
-                        ),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: FilledButton.icon(
-                            key: const Key('series.continue'),
-                            icon: const Icon(Icons.play_arrow),
-                            label: Text(
-                              going
-                                  ? l10n.episodeContinue(e.season, e.number)
-                                  : l10n.episodePlay(e.season, e.number),
-                            ),
-                            onPressed: () => openItem(context, session, e.item),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        Tokens.space * 2,
+                        Tokens.space * 2,
+                        Tokens.space * 2,
+                        0,
+                      ),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FilledButton.icon(
+                          key: const Key('series.continue'),
+                          icon: const Icon(Icons.play_arrow),
+                          label: Text(
+                            going
+                                ? l10n.episodeContinue(e.season, e.number)
+                                : l10n.episodePlay(e.season, e.number),
                           ),
+                          onPressed: () => openItem(context, session, e.item),
                         ),
                       ),
                     ),
                   if (details.data != null)
-                    SliverToBoxAdapter(
-                      child: DetailsInfo(
-                        session: session,
-                        item: series,
-                        details: details.data,
-                      ),
+                    DetailsInfo(
+                      session: session,
+                      item: series,
+                      details: details.data,
                     ),
+                ],
+                slivers: [
                   // Above the episodes: a long series would push them out of reach below.
                   SliverToBoxAdapter(
                     child: WatchRow(
