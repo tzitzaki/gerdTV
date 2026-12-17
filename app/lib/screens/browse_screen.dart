@@ -1658,15 +1658,7 @@ class _Backdrop extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        ImageFiltered(
-          imageFilter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-          child: Logo(
-            url: item.logo,
-            size: Logo.blurred,
-            icon: kindIcon(item.kind),
-            fill: true,
-          ),
-        ),
+        BlurredPicture(url: item.logo),
         DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(

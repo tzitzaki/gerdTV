@@ -6,6 +6,7 @@
 // [fill]: posters fill their whole box, edge to edge (cropped, BoxFit.cover); logos sit whole inside a square.
 
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -145,4 +146,24 @@ class Logo extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A picture blurred into a soft field of its colours: Home's and the TV hero's backdrop, a series' header and, on the
+/// TV, a movie's page without a backdrop. Decoded small ([Logo.blurred]): no detail survives the blur. Nothing shows
+/// while it loads or without one (a blurred icon or monogram reads as a smudge).
+class BlurredPicture extends StatelessWidget {
+  const BlurredPicture({super.key, required this.url});
+  final String url;
+
+  @override
+  Widget build(BuildContext context) => ImageFiltered(
+    imageFilter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+    child: Logo(
+      url: url,
+      size: Logo.blurred,
+      icon: Icons.image,
+      fill: true,
+      placeholder: const SizedBox.expand(),
+    ),
+  );
 }

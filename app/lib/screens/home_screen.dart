@@ -894,6 +894,8 @@ class SpotHeader extends StatelessWidget {
 /// The spot's cross-fade (SpotHeader's name, SpotBackdrop's picture): AnimatedSwitcher's own layout, minus fading
 /// copies of the item shown now or of each other. A quick Left, Right on the D-pad focuses an item again while its last
 /// copy still fades out, and two children with one key in a Stack is an error (seen in CI's arrow sweep over the rows).
+/// What fades out takes neither the focus nor taps (TvHero's idle buttons would stay reachable for the fade); the
+/// shown child has the same wrapper with the flags off, as another wrapper would remount it when it starts to fade.
 Widget spotLayout(
   Widget? current,
   List<Widget> previous,
@@ -901,7 +903,20 @@ Widget spotLayout(
 ) {
   final fading = <Key?, Widget>{for (final w in previous) w.key: w}
     ..remove(current?.key);
-  return Stack(alignment: alignment, children: [...fading.values, ?current]);
+  Widget wrap(Widget w, {required bool out}) => KeyedSubtree(
+    key: w.key,
+    child: IgnorePointer(
+      ignoring: out,
+      child: ExcludeFocus(excluding: out, child: w),
+    ),
+  );
+  return Stack(
+    alignment: alignment,
+    children: [
+      for (final w in fading.values) wrap(w, out: true),
+      if (current != null) wrap(current, out: false),
+    ],
+  );
 }
 
 /// The focused or hovered item's picture, blurred and faint behind the top of Movies, Series and the library pages off
@@ -931,18 +946,7 @@ class SpotBackdrop extends StatelessWidget {
                   children: [
                     Opacity(
                       opacity: 0.35,
-                      child: ImageFiltered(
-                        imageFilter: ui.ImageFilter.blur(
-                          sigmaX: 32,
-                          sigmaY: 32,
-                        ),
-                        child: Logo(
-                          url: item.logo,
-                          size: Logo.blurred,
-                          icon: Icons.tv,
-                          fill: true,
-                        ),
-                      ),
+                      child: BlurredPicture(url: item.logo),
                     ),
                     // Fades into the surface toward the rows, so their texts keep their contrast.
                     DecoratedBox(

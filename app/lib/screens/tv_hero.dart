@@ -14,7 +14,6 @@
 
 import 'dart:async';
 import 'dart:math' show min;
-import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:material_ui/material_ui.dart';
@@ -24,6 +23,7 @@ import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'details_screen.dart' show DetailsBackdrop, detailsFacts;
+import 'home_screen.dart' show spotLayout;
 import 'logo.dart';
 import 'names.dart';
 import 'programme_text.dart';
@@ -212,7 +212,7 @@ class _TvHeroState extends State<TvHero> {
                 child: AnimatedSwitcher(
                   duration: fade,
                   layoutBuilder: (current, previous) =>
-                      _layout(current, previous, Alignment.center),
+                      spotLayout(current, previous, Alignment.center),
                   child: item == null
                       ? const SizedBox.expand()
                       : DetailsBackdrop(
@@ -275,7 +275,7 @@ class _TvHeroState extends State<TvHero> {
             child: AnimatedSwitcher(
               duration: fade,
               layoutBuilder: (current, previous) =>
-                  _layout(current, previous, Alignment.topLeft),
+                  spotLayout(current, previous, Alignment.topLeft),
               child: KeyedSubtree(
                 key: ValueKey(item?.key),
                 child: _Texts(
@@ -304,35 +304,6 @@ class _TvHeroState extends State<TvHero> {
   }
 }
 
-/// AnimatedSwitcher's own layout minus fading copies of the item shown now: a quick Left, Right focuses an item again
-/// while its last copy still fades out, and two children with one key in a Stack is an error. What fades out takes
-/// neither the focus nor taps (the idle buttons would stay reachable for the fade's 400 ms). The shown child is
-/// wrapped the same way with the flags off: a different wrapper would remount it as it starts to fade, restarting
-/// its backdrop.
-Widget _layout(
-  Widget? current,
-  List<Widget> previous,
-  AlignmentGeometry alignment,
-) {
-  final fading = <Key?, Widget>{for (final w in previous) w.key: w}
-    ..remove(current?.key);
-  Widget wrap(Widget w, {required bool out}) => KeyedSubtree(
-    key: w.key,
-    child: IgnorePointer(
-      ignoring: out,
-      child: ExcludeFocus(excluding: out, child: w),
-    ),
-  );
-  return Stack(
-    alignment: alignment,
-    fit: StackFit.expand,
-    children: [
-      for (final w in fading.values) wrap(w, out: true),
-      if (current != null) wrap(current, out: false),
-    ],
-  );
-}
-
 /// The picture when TMDB has no backdrop: a channel's programme picture from the guide, else the item's poster or
 /// logo blurred and faint (decoded small: no detail survives the blur, and the TV's GPU is slow), else nothing.
 class _Fallback extends StatelessWidget {
@@ -346,18 +317,7 @@ class _Fallback extends StatelessWidget {
       return Logo(url: p.icon, size: 640, icon: Icons.tv, fill: true);
     }
     if (!item.logo.startsWith('http')) return const SizedBox.expand();
-    return Opacity(
-      opacity: 0.4,
-      child: ImageFiltered(
-        imageFilter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-        child: Logo(
-          url: item.logo,
-          size: Logo.blurred,
-          icon: Icons.tv,
-          fill: true,
-        ),
-      ),
-    );
+    return Opacity(opacity: 0.4, child: BlurredPicture(url: item.logo));
   }
 }
 

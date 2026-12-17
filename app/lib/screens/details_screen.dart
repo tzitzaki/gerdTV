@@ -474,20 +474,32 @@ class TitlePage extends StatelessWidget {
     }
     final size = MediaQuery.sizeOf(context);
     final surface = Theme.of(context).colorScheme.surface;
+    // The picture and its scrim reach the screen's edges, past the overscan margin the page itself keeps.
+    const o = TvScope.overscan;
+    Widget bleed(Widget child) => Positioned(
+      left: -o.left,
+      top: -o.top,
+      right: -o.right,
+      bottom: -o.bottom,
+      child: child,
+    );
     return Stack(
       fit: StackFit.expand,
+      clipBehavior: Clip.none,
       children: [
-        backdrop,
-        IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  surface,
-                  surface.withValues(alpha: 0.8),
-                  surface.withValues(alpha: 0),
-                ],
-                stops: const [0.15, 0.45, 0.75],
+        bleed(backdrop),
+        bleed(
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    surface,
+                    surface.withValues(alpha: 0.8),
+                    surface.withValues(alpha: 0),
+                  ],
+                  stops: const [0.15, 0.45, 0.75],
+                ),
               ),
             ),
           ),
@@ -565,7 +577,10 @@ class _MovieScreenState extends State<MovieScreen> {
               item: widget.movie,
               details: snap.data,
               active: onTop,
-              fallback: Logo.item(widget.movie, size: 320, fill: true),
+              // The TV's page is all picture: its poster blurred, not a page-sized monogram.
+              fallback: TvScope.of(context)
+                  ? BlurredPicture(url: widget.movie.logo)
+                  : Logo.item(widget.movie, size: 320, fill: true),
             ),
             head: [
               DetailsInfo(
