@@ -427,6 +427,30 @@
   "libraryNewest": "Newest",
   "libraryServices": "Libraries",
   "libraryTopRated": "Top rated",
+  "licencesCount": "{count} licences",
+  "@licencesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "licencesDart": "Dart and Flutter packages",
+  "licencesFont": "Font",
+  "licencesIntro": "gerdTV is free software under the GNU GPL 3.0. It is built on the work of the projects below; each one's licence is here in full.",
+  "licencesNative": "Native libraries",
+  "licencesNoFile": "Licence: {spdx}. This crate ships no licence file of its own; its source and licence: {repo}",
+  "@licencesNoFile": {
+    "placeholders": {
+      "spdx": {
+        "type": "String"
+      },
+      "repo": {
+        "type": "String"
+      }
+    }
+  },
+  "licencesRust": "Rust core",
   "linkCodeHint": "Open this address on another device and enter the code:",
   "listModeCompact": "Compact list",
   "listModeLargeTiles": "Large tiles",

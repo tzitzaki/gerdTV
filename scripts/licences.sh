@@ -44,6 +44,18 @@ if [[ "${1:-}" == "--write" ]]; then
 elif [[ "$(cat "$asset" 2>/dev/null)" != "$crates" ]]; then
   echo "licences: $asset is out of date: run scripts/licences.sh --write"; fail=1
 fi
+# The screen shows every crate's own licence files (scripts/licence-texts.py) and gerdTV's own licence in full; both
+# are generated, so they follow the crate list and the repo's LICENSE.
+texts="$(cargo metadata --format-version 1 --locked 2>/dev/null | scripts/licence-texts.py "$asset")"
+for pair in "app/assets/licences/rust-texts.txt|$texts" "app/assets/licences/gerdTV.txt|$(cat LICENSE)"; do
+  file="${pair%%|*}"; want="${pair#*|}"
+  if [[ "${1:-}" == "--write" ]]; then
+    printf '%s\n' "$want" > "$file"
+    echo "licences: wrote $file"
+  elif [[ "$(cat "$file" 2>/dev/null)" != "$want" ]]; then
+    echo "licences: $file is out of date: run scripts/licences.sh --write"; fail=1
+  fi
+done
 
 # Dart: package_config.json lists every resolved package; `flutter pub deps` says which are dev-only.
 (cd app && flutter pub get >/dev/null)

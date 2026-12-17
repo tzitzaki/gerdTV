@@ -11,7 +11,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'l10n/gen/app_localizations.dart';
-import 'licences.dart';
 import 'platform/engine.dart';
 import 'platform/platform_bridge.dart';
 import 'platform/sandbox_migration.dart';
@@ -35,7 +34,6 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   ErrorWidget.builder = readableErrorBox;
   await RustLib.init();
-  registerBundledLicences();
   // Logos and posters are kept on disk (the OS may clear this folder; they are fetched again then).
   initLogoCache(dir: '${(await getApplicationCacheDirectory()).path}/logos');
   if (Platform.isMacOS) {
