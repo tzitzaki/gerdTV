@@ -5,7 +5,8 @@
 // come from the guide (epg::on_at in the core): without a guide, or one without categories, they stay away. First, on
 // every form factor (owner decision: a hub everywhere), Jump in: TV, the guide, Movies and Series in their section
 // colours (after Search everything, search_all_screen.dart), Surprise me and, with a TMDB key, Discover (discover_screen.dart); last, Recently added (the newest movies and series), so Home is never just a sentence. In
-// the TV layout also the focused item big over a blurred picture of it (touch and the mouse focus nothing).
+// the TV layout also the focused item big over a blurred picture of it (touch and the mouse focus nothing); on phones
+// the spotlight is a full-bleed picture behind the status bar with the logo and greeting on it (phone_hero.dart).
 // Rows that would be empty don't show; with no personal row at all, a hint says how favourites get here. Down moves from row
 // to row, Left/Right along a row (the focused tile is scrolled into view, revealFocus in main.dart), OK opens or
 // plays, holding OK or the menu key opens a channel's menu or toggles a movie's or series' favourite (LongOk).
@@ -471,7 +472,7 @@ class _HomeScreenState extends State<HomeScreen> {
             SpotHeader(
               spot: _spot,
               name: false, // touch and the mouse focus nothing to name
-              // The phone as remote (the TV is what it steers): beside the clock, as Home has no search bar.
+              // The phone as remote (the TV is what it steers): in the greeting's row, as Home has no search bar.
               trailing: RemoteButton(session: widget.session),
             ),
             spotlight,
@@ -1167,8 +1168,6 @@ class _SpotlightState extends State<Spotlight> {
       }
       final text = Theme.of(context).textTheme;
       final facts = details == null ? '' : detailsFacts(details);
-      // Wide enough for the buttons beside the trailer's own (bottom right): all of it over the picture.
-      final wide = size.width >= 600;
       return Column(
         key: const Key('home.spotlight'),
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1201,8 +1200,9 @@ class _SpotlightState extends State<Spotlight> {
                     children: [
                       Text(
                         item.label,
-                        style: (wide ? text.headlineMedium : text.titleLarge)
-                            ?.copyWith(fontWeight: FontWeight.w600),
+                        style: text.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -1213,27 +1213,14 @@ class _SpotlightState extends State<Spotlight> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                      if (wide) ...[
-                        const SizedBox(height: Tokens.space),
-                        spotlightButtons(context, session, item),
-                      ],
+                      const SizedBox(height: Tokens.space),
+                      spotlightButtons(context, session, item),
                     ],
                   ),
                 ),
               ],
             ),
           ),
-          // A phone has no room beside the trailer's buttons: its row goes below the picture.
-          if (!wide)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                Tokens.space * 2,
-                Tokens.space,
-                Tokens.space * 2,
-                0,
-              ),
-              child: spotlightButtons(context, session, item),
-            ),
         ],
       );
     },

@@ -2,7 +2,7 @@
 // or Series is picked on the rows page (its Libraries tile, its row's name or Show all). A provider that sorts by
 // service ("Series: Netflix", 1,377 titles) gets a page like that service's: the focused or hovered title big over
 // its picture (on the TV the hero is TvHero (tv_hero.dart), fixed above the rows as on Movies and Series; elsewhere
-// Home's SpotHeader and SpotBackdrop), then rows inside the group: Newest and Top rated (where
+// Home's SpotHeader and SpotBackdrop, on phones the full-bleed hero of phone_hero.dart), then rows inside the group: Newest and Top rated (where
 // the provider dates and rates its titles: Xtream Codes), then one row per genre (series: the provider's list names
 // them) or per decade (movies: their names carry the year), each with Show all; at the end All titles as chips: the
 // whole group A–Z (ItemsScreen with its A–Z rail) and each genre or decade on its own.

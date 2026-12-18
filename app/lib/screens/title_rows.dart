@@ -1,7 +1,8 @@
 // Movies and Series (owner decisions, as on Netflix, then a media centre): rows instead of a list of groups. On top
 // the focused or hovered title big over a blurred picture of it: on the TV the hero is TvHero (tv_hero.dart), fixed
 // above the rows so nothing moves while the focus walks them; elsewhere Home's SpotHeader and SpotBackdrop, which
-// scroll with the rows and play no trailer (a hover would start videos while the pointer crosses the rows). Then
+// scroll with the rows and play no trailer (a hover would start videos while the pointer crosses the rows); on phones
+// the newest unwatched title full-bleed behind the search field (phone_hero.dart). Then
 // Continue watching, Favourites, My list, Recently added (the
 // provider's dates, across groups), the Genres chips, Libraries (a big tile per provider group, with the logo of the
 // streaming service it is named after when TMDB knows one), and each group as a row of its first posters (newest
