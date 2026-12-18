@@ -499,6 +499,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
                                             key: ValueKey((
                                               session.generation,
                                               all[i].id,
+                                              itemSort,
                                             )),
                                             library: lib,
                                             kind: kind,
@@ -595,7 +596,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
 
 /// Up to four preview logos for a live group card on phones, right-aligned inside a fixed-width box so rows never
 /// jump while loading or on error. Pinned lists pass their already-loaded [items]; other groups load once in
-/// initState and refresh only when the caller's key changes (session generation or group id).
+/// initState and refresh only when the caller's key changes (session generation, group id or sort).
 class _GroupLogos extends StatefulWidget {
   const _GroupLogos({
     super.key,
@@ -695,7 +696,9 @@ class _OnNowRowState extends State<OnNowRow> {
     final lib = widget.session.library!;
     final favs = await lib.favourites(
       kinds: const [ItemKind.live],
-      sort: ListSort.provider.value,
+      sort:
+          lib.setting(key: sortSetting(ItemKind.live, groups: false)) ??
+          ListSort.provider.value,
     );
     final channels = favs.isNotEmpty
         ? favs

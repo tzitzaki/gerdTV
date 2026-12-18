@@ -40,7 +40,7 @@ import 'programme_sheet.dart' show showProgrammeSheet;
 import 'list_modes.dart';
 import 'logo.dart';
 import 'now_playing_bar.dart';
-import 'phone_hero.dart' show HeroScaffold, PhoneHero;
+import 'phone_hero.dart';
 import 'remote_sheet.dart';
 import 'section_search.dart' show sectionKinds, SearchSection;
 import 'tv_hero.dart';
@@ -433,8 +433,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   Tokens.space * 2,
                   0,
                 ),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 56),
+                child: SizedBox(
+                  height: phoneBarHeight(context),
                   child: Row(
                     children: [
                       ListenableBuilder(
@@ -448,11 +448,17 @@ class _HomeScreenState extends State<HomeScreen> {
                       const SizedBox(width: Tokens.space * 1.5),
                       Expanded(
                         child: NowBuilder(
-                          builder: (context, now) => Text(
-                            greeting(l10n, now.hour),
-                            key: const Key('home.greeting'),
-                            style: Theme.of(context).textTheme.headlineSmall
-                                ?.copyWith(fontWeight: FontWeight.w800),
+                          // One line, smaller when a large system text leaves no room: the trailer's buttons
+                          // start right below this row.
+                          builder: (context, now) => FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(
+                              greeting(l10n, now.hour),
+                              key: const Key('home.greeting'),
+                              style: Theme.of(context).textTheme.headlineSmall
+                                  ?.copyWith(fontWeight: FontWeight.w800),
+                            ),
                           ),
                         ),
                       ),
@@ -1163,7 +1169,7 @@ class _SpotlightState extends State<Spotlight> {
           item: item,
           details: details,
           buttons: spotlightButtons(context, session, item),
-          topBar: 56,
+          topBar: phoneBarHeight(context),
         );
       }
       final text = Theme.of(context).textTheme;

@@ -14,7 +14,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
-import 'package:gerdtv/main.dart' show AppFrame;
+import 'package:gerdtv/main.dart' show AppFrame, revealFocus;
 import 'package:gerdtv/screens/browse_screen.dart';
 import 'package:gerdtv/screens/home_screen.dart';
 import 'package:gerdtv/screens/list_modes.dart' show ListSort;
@@ -1303,6 +1303,42 @@ void main() {
       expect(focused(find.widgetWithText(TextButton, 'Cancel')), isTrue);
     });
   }
+
+  testWidgets(
+    'an arrow scrolls a control just clear of the bars over the list, not past it',
+    (tester) async {
+      final nodes = List.generate(20, (_) => FocusNode());
+      addTearDown(() {
+        for (final n in nodes) {
+          n.dispose();
+        }
+      });
+      const bars = EdgeInsets.only(top: 60, bottom: 80);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(padding: bars),
+            child: ListView(
+              padding: bars,
+              children: [
+                for (final n in nodes)
+                  Focus(focusNode: n, child: const SizedBox(height: 50)),
+              ],
+            ),
+          ),
+        ),
+      );
+      Rect row(int i) => tester.getRect(
+        find.byWidgetPredicate((w) => w is Focus && w.focusNode == nodes[i]),
+      );
+      revealFocus(nodes[12]);
+      await tester.pump();
+      expect(row(12).bottom, 600 - bars.bottom);
+      revealFocus(nodes[2]);
+      await tester.pump();
+      expect(row(2).top, bars.top);
+    },
+  );
 
   testWidgets('phone TV shows On now above group cards; desktop omits it', (
     tester,

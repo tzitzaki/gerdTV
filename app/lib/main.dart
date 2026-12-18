@@ -327,6 +327,11 @@ void revealFocus(
   node.requestFocus();
   final context = node.context;
   if (context == null) return;
+  // Where the list stood before ensureVisible jumps: the rects measured below are from the last layout, so the nudge
+  // counts from here (from the jumped position the jump would count twice).
+  final scrollable = Scrollable.maybeOf(context, axis: Axis.vertical);
+  final position = scrollable?.position;
+  final before = position != null && position.hasPixels ? position.pixels : 0.0;
   for (final policy in const [
     ScrollPositionAlignmentPolicy.keepVisibleAtStart,
     ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
@@ -340,9 +345,7 @@ void revealFocus(
   }
   // On phones with extendBody / full-bleed heroes the frosted bottom bar or status bar overlaps the scroll view's
   // ends; nudge the vertical scrollable past that inset so the focused control stays uncovered.
-  final scrollable = Scrollable.maybeOf(context, axis: Axis.vertical);
-  if (scrollable == null) return;
-  final position = scrollable.position;
+  if (scrollable == null || position == null) return;
   if (!position.hasPixels ||
       !position.hasContentDimensions ||
       position.axisDirection != AxisDirection.down) {
@@ -370,7 +373,7 @@ void revealFocus(
     delta = rect.top - padding.top;
   }
   if (delta == 0) return;
-  final target = (position.pixels + delta).clamp(
+  final target = (before + delta).clamp(
     position.minScrollExtent,
     position.maxScrollExtent,
   );

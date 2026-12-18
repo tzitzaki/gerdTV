@@ -491,7 +491,8 @@ class _SectionSearchState extends State<SectionSearch> {
               left: 0,
               right: 0,
               bottom: padding.bottom,
-              child: searchRow,
+              // Solid like the top bar over scrolled rows: the ⋮ has no background of its own.
+              child: ColoredBox(color: scheme.surface, child: searchRow),
             ),
           ],
         );
