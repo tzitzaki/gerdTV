@@ -541,14 +541,19 @@ class TitlePage extends StatelessWidget {
               collapseMode: CollapseMode.pin,
               // The bar names the title as the big one on the picture fades (below), before that meets the arrow.
               title: Builder(
-                builder: (context) => Opacity(
-                  opacity: 1 - _shownAbove(context, 10),
-                  child: Text(
-                    item.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+                builder: (context) {
+                  final shown = 1 - _shownAbove(context, 10);
+                  // Not built while hidden: it would lie unseen over the facts on the picture.
+                  if (shown == 0) return const SizedBox.shrink();
+                  return Opacity(
+                    opacity: shown,
+                    child: Text(
+                      item.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  );
+                },
               ),
               background: Stack(
                 fit: StackFit.expand,
