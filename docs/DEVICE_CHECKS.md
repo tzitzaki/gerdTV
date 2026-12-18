@@ -46,7 +46,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - iPad: the floating window works over split view; live rewinds 20 min (timeshift 30 min in Settings → Playback) and Live returns.
 - Trailer: muted after 2 s; its sound button unmutes it (the next page's too); Replay at its end; Trailer plays full screen (else note YouTube's error).
 - Swipe (also Android): left edge closes a page; fast sideways switches section (not on Guide); player: double-tap seek and zaps tick, volume, brightness.
-- New look (also Android): Home and a title page scroll smoothly under the frosted bar; trailer fills the picture; status bar icons readable; search at bottom.
+- New look (also Android): pictures and colours fade softly, no hard edge; smooth scrolling; trailer fills the picture; status bar readable; search at bottom.
 - Cast: the local network prompt comes once, then Cast to a device lists devices (Bonjour); casting a movie works.
 
 ## Android phone
