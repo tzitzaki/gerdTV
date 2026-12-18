@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261218.112: the TV's new look (fixed hero over the rows, full-screen title pages, menu over the section); no spotlight flicker; licences in full.
+- Version 1.261218.113: the phones' new look (full-bleed heroes, search plus one ⋮, frosted bottom bar, On now above TV's groups); the TV's came before it.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README); CI builds GerdMpv when its script changes and plays a new libgerdmpv.so on an emulator first.
 
@@ -25,7 +25,7 @@
 - M3U catch-up when needed.
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
 - [DEVICE] Shield: a movie's seek bar (hold Left/Right), a group's library page, Libraries tiles' focus, A–Z rail, Finished/Stopped marks, Premiumize, tags.
-- [DEVICE] Shield, new look: Home calm on launch, the hero's picture and trailer, menu over the section, title pages, the player's channel list (DEVICE_CHECKS).
+- [DEVICE] New look: Shield (Home calm on launch, hero, menu over the section, title pages, lists) and phones (soft fades, smooth scrolling): DEVICE_CHECKS.
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
 - [DEVICE] Sport page, play links and follows on Shield, phone and Mac: steps in PRs #109 and #110; DEVICE_CHECKS.md is full, so tell me what can go.
 
@@ -45,7 +45,7 @@
 - Guide names are judged by country code; a provider without codes in its names falls back to the sources' order.
 - Apple's player: a channel starts after three local HLS segments (~6 s, slower zapping); German public channels' segments start on recovery points (open GOP).
 - Background PiP switches mpv to software rendering and decoding: a short freeze on leaving and returning; 4K HEVC may stutter there.
-- Android renders with Skia (Impeller off, the Shield garbled under it), TV video via a forced SurfaceTexture: recheck both on Flutter updates.
+- Android renders with Skia (Impeller garbled the Shield), TV video via a SurfaceTexture; Linux's Impeller cuts long colour fades: recheck on Flutter updates.
 - Apple's player's native view (GerdtvAvPlayerPlugin.swift) is only built by CI; a freeze on device: send the console lines starting with GerdtvAvPlayer.
 - flutter_secure_storage_linux crashes the app when deleting a key that was never written: delete only what exists (Session.removeProfile).
 - Mediathek uses MediathekViewWeb's unofficial API for personal use (like MediathekView); ARD's and ZDF's terms don't cover third-party apps.
