@@ -251,11 +251,18 @@ Future<void> dpadReach(
   final ids = <FocusNode, Object>{};
   Object id(FocusNode n) => ids[n] ??= detached(n) ? n : keyOf(n);
 
-  // A row scrolled away and back is built again with a new node: the one with its key (null: not built now).
+  // A row scrolled away and back is built again with a new node: the one with its key (null: not built now). Only in
+  // the route on top: the page below can hold a tile with the same key (a library's Newest and Movies' Recently
+  // added), and finding that one walked the page below (macOS CI, once the TV's library showed one row at a time).
   FocusNode? again(FocusNode n) => !gone(n)
       ? n
       : FocusManager.instance.rootScope.descendants
-            .where((d) => !gone(d) && id(d) == id(n))
+            .where(
+              (d) =>
+                  !gone(d) &&
+                  id(d) == id(n) &&
+                  (ModalRoute.of(d.context!)?.isCurrent ?? true),
+            )
             .firstOrNull;
 
   // Every list back at its top, built for one frame: the controls Tab saw at the start are there again.
