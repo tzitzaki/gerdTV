@@ -5,7 +5,7 @@
 // query the shell keeps while another section is shown. While a sync runs, a thin bar shows at the top; a failed sync
 // says so with a retry, over the cached catalogue. On phones a horizontal fling switches to the neighbouring section
 // (not on the guide, whose grid scrolls sideways). The TV layout (TvScope) has its own: a menu along the left edge
-// that widens while focused (tv_menu.dart) with Search, Home (home_screen.dart), TV, Guide (a section of its own
+// that widens over the section while focused (tv_menu.dart) with Search, Home (home_screen.dart), TV, Guide (a section of its own
 // there, no switch), Movies, Series, Premiumize and Settings, and the remote's keys in a line along the bottom.
 
 import 'dart:async';
@@ -437,8 +437,10 @@ class _ShellState extends State<Shell> {
       );
     }
 
-    // A row: the menu widens and pushes the section right instead of covering it (owner decision). While a stream
-    // runs, Now playing heads it: OK goes back to the player (the bar under the app is out of the remote's reach).
+    // A rail of icons over the section's left edge: focused, it widens over the section (dimmed behind it) instead of
+    // pushing it, so nothing else moves (owner decision: the streaming apps' calm, full-screen pictures run under
+    // it). While a stream runs, Now playing heads it: OK goes back to the player (the bar under the app is out of the
+    // remote's reach).
     final menu = Focus(
       focusNode: _menuFocus,
       onKeyEvent: (node, event) {
@@ -494,13 +496,16 @@ class _ShellState extends State<Shell> {
         },
       ),
     );
+    final still = MediaQuery.disableAnimationsOf(context);
     return Scaffold(
       body: SafeArea(
-        child: Row(
+        // Not clipped: a section's backdrop (TvHero) reaches past the safe area to the screen's edges.
+        child: Stack(
+          clipBehavior: Clip.none,
           children: [
-            menu,
-            const SizedBox(width: Tokens.space),
-            Expanded(
+            // The section starts right of the closed rail and stays there while the rail opens over it.
+            Positioned.fill(
+              left: TvMenu.narrow + Tokens.space,
               child: Column(
                 children: [
                   Expanded(
@@ -531,6 +536,25 @@ class _ShellState extends State<Shell> {
                 ],
               ),
             ),
+            // The open rail dims the section behind it, so the names read and the section is clearly behind; to
+            // the screen's edges, where a section's picture reaches (TvHero).
+            Positioned(
+              left: -TvScope.overscan.left,
+              top: -TvScope.overscan.top,
+              right: -TvScope.overscan.right,
+              bottom: -TvScope.overscan.bottom,
+              child: IgnorePointer(
+                child: ListenableBuilder(
+                  listenable: _menuFocus,
+                  builder: (context, _) => AnimatedOpacity(
+                    opacity: _menuFocus.hasFocus ? 1 : 0,
+                    duration: still ? Duration.zero : Tokens.motion,
+                    child: const ColoredBox(color: Colors.black54),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(left: 0, top: 0, bottom: 0, child: menu),
           ],
         ),
       ),
@@ -684,8 +708,10 @@ class _ShellState extends State<Shell> {
           child: LayoutBuilder(
             builder: (context, c) {
               if (_tv && nav) {
+                // No wash on the TV: the sections' own pictures carry the colour (TvHero), and a band of colour
+                // under them only muddied them; the section's colour stays on the menu's mark.
                 return _tvScaffold(
-                  washed,
+                  body,
                   pages: pages,
                   destinations: destinations,
                   index: index,

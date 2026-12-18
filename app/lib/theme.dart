@@ -317,6 +317,18 @@ class TvScope extends InheritedWidget {
   /// A panel from the right (showSheet): wide enough for a programme's text, leaving most of the screen visible.
   static const panelWidth = 440.0;
 
+  /// How much a focused tile grows on the TV, every kind of tile alike (with its accent edge and glow): the TV
+  /// guides' 1.025–1.1 range; more made rows of big tiles overlap and look busy from the couch.
+  static const focusScale = 1.06;
+
+  /// The share of the screen's height the TV's hero takes from the top (TvHero: Home, Movies, Series): fixed, so
+  /// nothing below it moves while the focus walks the rows, and one row of posters fits under it with the next one's
+  /// name peeking in.
+  static const heroShare = 0.44;
+
+  /// A poster's width in the TV's rows (2:3, so 180 high): six and a bit fit beside the menu.
+  static const posterWidth = 120.0;
+
   static bool of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<TvScope>()?.tv ?? false;
 

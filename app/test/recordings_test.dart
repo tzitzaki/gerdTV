@@ -1,7 +1,7 @@
 // New, because nothing owns the recordings' rules on the app side: file names every file system takes, and when a
 // start needs the connection something else holds.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gerdtv/screens/recordings_screen.dart' show sizeLabel;
+import 'package:gerdtv/screens/names.dart' show sizeLabel;
 import 'package:gerdtv/services/recordings.dart';
 
 void main() {

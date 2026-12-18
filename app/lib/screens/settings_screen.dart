@@ -42,6 +42,7 @@ import 'settings_model.dart';
 import 'devices_screen.dart';
 import 'web_player_screen.dart';
 import 'setup_screen.dart';
+import 'licences_screen.dart';
 import 'update_settings.dart';
 import 'save_text_field.dart';
 import 'user_data_settings.dart';
@@ -854,10 +855,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             build: (context) => ListTile(
               leading: const Icon(Icons.description_outlined),
               title: Text(l10n.settingsLicences),
-              onTap: () => showLicensePage(
-                context: context,
-                applicationName: 'gerdTV',
-                applicationVersion: coreVersion(),
+              // gerdTV's own page (licences_screen.dart): every licence's full text, grouped, walkable by remote.
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const LicencesScreen()),
               ),
             ),
           ),

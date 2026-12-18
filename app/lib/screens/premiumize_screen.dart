@@ -20,11 +20,7 @@ import '../theme.dart';
 import 'player_screen.dart';
 import 'link_dialog.dart';
 import 'list_modes.dart' show ResumeLine, SkeletonRow;
-
-/// "1.4 GB", "820 MB" (metric, as the rest of the app).
-String sizeLabel(int bytes) => bytes >= 1000000000
-    ? '${(bytes / 1e9).toStringAsFixed(1)} GB'
-    : '${(bytes / 1e6).round()} MB';
+import 'names.dart' show sizeLabel;
 
 /// Plays a cloud file by its [link] (here, the library page and the search everywhere page): started here (the URL
 /// isn't the library's), then the player shows the running stream; it resumes where it stopped (Session.playUrl).

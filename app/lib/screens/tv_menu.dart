@@ -1,5 +1,6 @@
 // The TV layout's menu (docs/DESIGN.md, form factors): a slim column of icons along the left edge that widens to
-// show the names while the remote is in it, pushing the section right (owner decision: nothing is covered). The
+// show the names while the remote is in it, over the section (owner decision: nothing else moves; the shell dims the
+// section behind it). The
 // section shown is marked; the focused entry grows and turns to the accent, readable
 // from the couch. Right goes into the section, Left from the section comes back, Back from a section lands here
 // (Shell._back).
@@ -53,8 +54,9 @@ class TvMenu extends StatelessWidget {
           curve: Curves.easeOutCubic,
           width: open ? wide : narrow,
           decoration: BoxDecoration(
-            // Open, it lies over the section: a solid surface with a soft edge; closed, it blends in.
-            color: open ? scheme.surfaceContainer : scheme.surface,
+            // Open, it lies over the section: a solid surface with a soft edge; closed, it is see-through, so a
+            // section's picture (Home's hero) runs under the icons to the screen's edge.
+            color: open ? scheme.surfaceContainer : Colors.transparent,
             borderRadius: const BorderRadius.horizontal(
               right: Radius.circular(Tokens.radius * 2),
             ),

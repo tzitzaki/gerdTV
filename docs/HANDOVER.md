@@ -1,13 +1,12 @@
 # Handover
 
 ## State
-- Version 1.261216.111: a movie's seek bar the TV remote reaches (held Left/Right speeds up); every started title shows where it stopped, cloud ones too.
+- Version 1.261218.112: the TV's new look (fixed hero over the rows, full-screen title pages, menu over the section); no spotlight flicker; licences in full.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README); CI builds GerdMpv when its script changes and plays a new libgerdmpv.so on an emulator first.
 
 ## Owner decisions
 - Session 7's questions are answered; standing decisions (including no secret in the repo or the app) are in docs/DECISIONS.md.
-- Open: Licences: full licence texts per Rust crate, one page grouped by kind, native flags from the build outputs: which of these do you want?
 - Open: "lazy VOD details" (details already load on opening): meant what, or drop? The remote's reach is now a CI check on every TV screen.
 - Open: reorder channels inside the provider's groups too, or only inside your own groups as now?
 - Open: Samsung TV Plus plays only through a third-party redirector (jmp2.uk), no official source: add it that way or leave it out?
@@ -26,6 +25,7 @@
 - M3U catch-up when needed.
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
 - [DEVICE] Shield: a movie's seek bar (hold Left/Right), a group's library page, Libraries tiles' focus, A–Z rail, Finished/Stopped marks, Premiumize, tags.
+- [DEVICE] Shield, new look: Home calm on launch, the hero's picture and trailer, menu over the section, title pages, the player's channel list (DEVICE_CHECKS).
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
 - [DEVICE] Sport page, play links and follows on Shield, phone and Mac: steps in PRs #109 and #110; DEVICE_CHECKS.md is full, so tell me what can go.
 

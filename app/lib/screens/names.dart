@@ -152,3 +152,8 @@ class NewMark extends StatelessWidget {
     );
   }
 }
+
+/// A file's size, "1.4 GB" or "350 MB": metric, as everywhere in gerdTV (recordings, Premiumize's files).
+String sizeLabel(int bytes) => bytes >= 1000000000
+    ? '${(bytes / 1e9).toStringAsFixed(1)} GB'
+    : '${(bytes / 1e6).round()} MB';

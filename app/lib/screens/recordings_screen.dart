@@ -19,11 +19,6 @@ import 'home_screen.dart' show RowLabel;
 import 'names.dart';
 import 'player_screen.dart';
 
-/// "1.4 GB" / "350 MB": metric, as the owner wants.
-String sizeLabel(int bytes) => bytes >= 1000000000
-    ? '${(bytes / 1000000000).toStringAsFixed(1)} GB'
-    : '${(bytes / 1000000).round()} MB';
-
 class RecordingsScreen extends StatefulWidget {
   const RecordingsScreen({super.key, required this.session});
   final Session session;

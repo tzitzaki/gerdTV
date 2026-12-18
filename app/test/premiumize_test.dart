@@ -199,11 +199,6 @@ void main() {
     expect(entry('f1', find.byIcon(Icons.check_circle_outline)), findsNothing);
   });
 
-  test('sizes are metric', () {
-    expect(sizeLabel(820000000), '820 MB');
-    expect(sizeLabel(1400000000), '1.4 GB');
-  });
-
   testWidgets('link with a key, refused key, unlink', (tester) async {
     final secrets = MemorySecrets();
     final session = Session(secrets: secrets, appDir: '/nonexistent')

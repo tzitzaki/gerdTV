@@ -21,7 +21,9 @@ import '../theme.dart';
 import 'home_screen.dart'
     show RowLabel, SpotBackdrop, SpotHeader, spotCard, spotRow;
 import 'list_modes.dart' show ResumeLine, SkeletonRow;
+import 'names.dart' show sizeLabel;
 import 'premiumize_screen.dart';
+import 'tv_hero.dart' show TvHero;
 
 /// Tiles per row before its Show all.
 const _rowMax = 30;
@@ -330,56 +332,70 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
       entry: e,
       onPlayed: _reread,
     );
-    // A row of at most _rowMax tiles; more open the whole list as a grid.
-    List<Widget> row(String label, List<CloudEntry> list, String id) => [
-      if (list.isNotEmpty) ...[
-        RowLabel(label, key: Key('premiumize.row.$id')),
-        spotRow(poster: true, [
-          for (final e in list.take(_rowMax)) card(e),
-          if (list.length > _rowMax)
-            Center(
-              child: TextButton(
-                key: Key('premiumize.all.$id'),
-                onPressed: () => Navigator.of(context)
-                    .push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => _CloudGrid(
-                          session: session,
-                          title: label,
-                          entries: list,
-                        ),
-                      ),
-                    )
-                    .then((_) => _reread()),
-                child: Text(l10n.searchShowAll(list.length)),
-              ),
-            ),
-        ]),
-      ],
-    ];
+    // A labelled row of at most _rowMax tiles (none when empty); more open the whole list as a grid.
+    Widget? row(String label, List<CloudEntry> list, String id) => list.isEmpty
+        ? null
+        : spotRow(
+            label: RowLabel(label, key: Key('premiumize.row.$id')),
+            poster: true,
+            [
+              for (final e in list.take(_rowMax)) card(e),
+              if (list.length > _rowMax)
+                Center(
+                  child: TextButton(
+                    key: Key('premiumize.all.$id'),
+                    onPressed: () => Navigator.of(context)
+                        .push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => _CloudGrid(
+                              session: session,
+                              title: label,
+                              entries: list,
+                            ),
+                          ),
+                        )
+                        .then((_) => _reread()),
+                    child: Text(l10n.searchShowAll(list.length)),
+                  ),
+                ),
+            ],
+          );
     final resume = cloudResume(session, cloud);
+    final tv = TvScope.of(context);
+    // A title stands in several rows (Recently added and Movies), and two poster Heroes with one tag in a route
+    // are an error; cloud tiles open no details page to fly to anyway.
+    final list = HeroMode(
+      enabled: false,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(bottom: Tokens.space * 4),
+        children: [
+          // The TV's hero sits above the list (TvHero below).
+          if (!tv) SpotHeader(spot: _spot, greet: false),
+          if (resume.isNotEmpty)
+            spotRow(label: RowLabel(l10n.continueWatching), poster: true, [
+              for (final e in resume) card(e),
+            ]),
+          ?row(l10n.sortAdded, newest, 'new'),
+          ?row(l10n.navMovies, movies, 'movies'),
+          ?row(l10n.navSeries, shows, 'series'),
+        ],
+      ),
+    );
+    // The TV: the hero stays put at the top and the rows scroll under it (the focused one to the top), as on
+    // Movies and Series; elsewhere the blurred picture lies behind the list.
+    if (tv) {
+      return Column(
+        children: [
+          TvHero(session: session, spot: _spot),
+          Expanded(child: list),
+        ],
+      );
+    }
     return Stack(
       children: [
         Positioned.fill(child: SpotBackdrop(spot: _spot)),
-        // A title stands in several rows (Recently added and Movies), and two poster Heroes with one tag in a route
-        // are an error; cloud tiles open no details page to fly to anyway.
-        HeroMode(
-          enabled: false,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(bottom: Tokens.space * 4),
-            children: [
-              SpotHeader(spot: _spot, greet: false),
-              if (resume.isNotEmpty) ...[
-                RowLabel(l10n.continueWatching),
-                spotRow(poster: true, [for (final e in resume) card(e)]),
-              ],
-              ...row(l10n.sortAdded, newest, 'new'),
-              ...row(l10n.navMovies, movies, 'movies'),
-              ...row(l10n.navSeries, shows, 'series'),
-            ],
-          ),
-        ),
+        list,
       ],
     );
   }

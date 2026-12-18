@@ -13,7 +13,6 @@
 // Debugging: a row that never fills means its library call failed (FutureBuilder's error is swallowed: print
 // snap.error); the backdrop not following the focus means a tile without the _Spot wrapper.
 
-import 'dart:async';
 import 'dart:math' show min;
 import 'dart:ui' as ui;
 
@@ -41,6 +40,7 @@ import 'logo.dart';
 import 'now_playing_bar.dart';
 import 'remote_sheet.dart';
 import 'section_search.dart' show sectionKinds, SearchSection;
+import 'tv_hero.dart';
 import 'names.dart';
 import 'premiumize_library.dart' show CloudCard, CloudEntry, cloudResume;
 
@@ -290,6 +290,122 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Jump in: big tiles to the sections and Home's pages. Smaller off the TV: a phone shows two tiles and a half, so
+  /// the row reads as swipeable; on the TV slimmer than a poster row, so the hero and a row of posters still show.
+  Widget _jumps(
+    BuildContext context,
+    AppLocalizations l10n,
+    bool tv,
+  ) => SizedBox(
+    height: tv ? 112 : 96,
+    child: ListView(
+      key: const Key('home.jumps'),
+      scrollDirection: Axis.horizontal,
+      padding: spotRowPadding,
+      children: [
+        // The running stream first: OK goes back to it (rebuilt on nowPlaying, _changes).
+        if (session.nowPlaying.value case final playing?)
+          _JumpTile((
+            icon: Icons.play_circle_filled,
+            label: '${l10n.navNowPlaying}: ${playing.label}',
+            key: const Key('home.jump.playing'),
+            section: Section.home,
+            onTap: () => reopenPlayer(session),
+          )),
+        // One field across channels, the guide, movies, series, people and the cloud.
+        _JumpTile((
+          icon: Icons.search,
+          label: l10n.searchEverything,
+          key: const Key('home.search'),
+          section: Section.home,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => SearchAllScreen(session: session),
+            ),
+          ),
+        )),
+        for (final j in widget.jumps) _JumpTile(j),
+        // A random movie or series, the other kind when one has nothing left to pick.
+        _JumpTile((
+          icon: Icons.casino_outlined,
+          label: l10n.surpriseMe,
+          key: const Key('home.surprise'),
+          section: Section.home,
+          onTap: _surprise,
+        )),
+        // TMDB's trending and popular titles beyond the catalogue (only with a TMDB key).
+        if (session.tmdbKey != null)
+          _JumpTile((
+            icon: Icons.explore_outlined,
+            label: l10n.discover,
+            key: const Key('home.discover'),
+            section: Section.home,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => DiscoverScreen(session: session),
+              ),
+            ),
+          )),
+        // Four free channels at once (one plays, the others show what runs).
+        _JumpTile((
+          icon: Icons.grid_view,
+          label: l10n.multiview,
+          key: const Key('home.multiview'),
+          section: Section.home,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => MultiviewScreen(session: session),
+            ),
+          ),
+        )),
+        // Your week: watch time, the channels and titles watched most, and Remove from history.
+        _JumpTile((
+          icon: Icons.insights_outlined,
+          label: l10n.yourWeek,
+          key: const Key('home.week'),
+          section: Section.home,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (context) => Scaffold(
+                appBar: AppBar(title: Text(l10n.yourWeek)),
+                body: SingleChildScrollView(
+                  child: YourWeek(
+                    library: session.library!,
+                    onForgot: session.forgotWatched,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )),
+        // Sport now and in the next days on the profile's channels, with the free fixture lists.
+        _JumpTile((
+          icon: Icons.sports_soccer,
+          label: l10n.sport,
+          key: const Key('home.sport.page'),
+          section: Section.home,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => SportScreen(session: session),
+            ),
+          ),
+        )),
+        // The public broadcasters' films (MediathekView's list).
+        _JumpTile((
+          icon: Icons.live_tv_outlined,
+          label: l10n.mediathek,
+          key: const Key('home.mediathek'),
+          section: Section.home,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => MediathekScreen(session: session),
+            ),
+          ),
+        )),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -299,137 +415,41 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context, snap) {
         final rows = snap.data;
         final tv = TvScope.of(context);
+        // Off the TV a banner under the greeting; on the TV the hero over the rows (TvHero), whose buttons the remote
+        // reaches with Up. It picks again after a sync itself (_SpotlightState._onSession), keeping its card meanwhile.
+        final spotlight = Spotlight(session: session, spot: tv ? _spot : null);
         final children = <Widget>[
-          SpotHeader(
-            spot: _spot,
-            name: tv,
-            // The phone as remote (the TV is what it steers): beside the clock, as Home has no search bar.
-            trailing: tv ? null : RemoteButton(session: widget.session),
-          ),
-          // Off the TV a banner; on the TV the first row, before Jump in, so the remote reaches its buttons.
-          // Keyed by the generation: after a sync (another profile, a first catalogue) it picks again.
-          Spotlight(
-            key: ValueKey(session.generation),
-            session: session,
-            spot: tv ? _spot : null,
-          ),
-          RowLabel(l10n.homeJumpIn),
-          SizedBox(
-            // Smaller off the TV: a phone shows two tiles and a half, so the row reads as swipeable.
-            height: tv ? 128 : 96,
-            child: ListView(
-              key: const Key('home.jumps'),
-              scrollDirection: Axis.horizontal,
-              padding: spotRowPadding,
-              children: [
-                // The running stream first: OK goes back to it (rebuilt on nowPlaying, _changes).
-                if (session.nowPlaying.value case final playing?)
-                  _JumpTile((
-                    icon: Icons.play_circle_filled,
-                    label: '${l10n.navNowPlaying}: ${playing.label}',
-                    key: const Key('home.jump.playing'),
-                    section: Section.home,
-                    onTap: () => reopenPlayer(session),
-                  )),
-                // One field across channels, the guide, movies, series, people and the cloud.
-                _JumpTile((
-                  icon: Icons.search,
-                  label: l10n.searchEverything,
-                  key: const Key('home.search'),
-                  section: Section.home,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => SearchAllScreen(session: session),
-                    ),
-                  ),
-                )),
-                for (final j in widget.jumps) _JumpTile(j),
-                // A random movie or series, the other kind when one has nothing left to pick.
-                _JumpTile((
-                  icon: Icons.casino_outlined,
-                  label: l10n.surpriseMe,
-                  key: const Key('home.surprise'),
-                  section: Section.home,
-                  onTap: _surprise,
-                )),
-                // TMDB's trending and popular titles beyond the catalogue (only with a TMDB key).
-                if (session.tmdbKey != null)
-                  _JumpTile((
-                    icon: Icons.explore_outlined,
-                    label: l10n.discover,
-                    key: const Key('home.discover'),
-                    section: Section.home,
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => DiscoverScreen(session: session),
-                      ),
-                    ),
-                  )),
-                // Four free channels at once (one plays, the others show what runs).
-                _JumpTile((
-                  icon: Icons.grid_view,
-                  label: l10n.multiview,
-                  key: const Key('home.multiview'),
-                  section: Section.home,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => MultiviewScreen(session: session),
-                    ),
-                  ),
-                )),
-                // Your week: watch time, the channels and titles watched most, and Remove from history.
-                _JumpTile((
-                  icon: Icons.insights_outlined,
-                  label: l10n.yourWeek,
-                  key: const Key('home.week'),
-                  section: Section.home,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (context) => Scaffold(
-                        appBar: AppBar(title: Text(l10n.yourWeek)),
-                        body: SingleChildScrollView(
-                          child: YourWeek(
-                            library: session.library!,
-                            onForgot: session.forgotWatched,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                )),
-                // Sport now and in the next days on the profile's channels, with the free fixture lists.
-                _JumpTile((
-                  icon: Icons.sports_soccer,
-                  label: l10n.sport,
-                  key: const Key('home.sport.page'),
-                  section: Section.home,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => SportScreen(session: session),
-                    ),
-                  ),
-                )),
-                // The public broadcasters' films (MediathekView's list).
-                _JumpTile((
-                  icon: Icons.live_tv_outlined,
-                  label: l10n.mediathek,
-                  key: const Key('home.mediathek'),
-                  section: Section.home,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => MediathekScreen(session: session),
-                    ),
-                  ),
-                )),
-              ],
+          if (!tv) ...[
+            SpotHeader(
+              spot: _spot,
+              name: false, // touch and the mouse focus nothing to name
+              // The phone as remote (the TV is what it steers): beside the clock, as Home has no search bar.
+              trailing: RemoteButton(session: widget.session),
+            ),
+            spotlight,
+          ],
+          // Jump in's tiles aren't titles: on the TV the hero shows the spotlight again while one has the focus.
+          Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onFocusChange: (on) {
+              if (on && tv) _spot.value = null;
+            },
+            child: TvRowAnchor(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  RowLabel(l10n.homeJumpIn),
+                  _jumps(context, l10n, tv),
+                ],
+              ),
             ),
           ),
         ];
         if (rows != null) {
           if (rows.resume.isNotEmpty || rows.cloud.isNotEmpty) {
-            children.addAll([
-              RowLabel(l10n.continueWatching),
-              spotRow(poster: true, [
+            children.add(
+              spotRow(label: RowLabel(l10n.continueWatching), poster: true, [
                 for (final r in rows.resume)
                   spotCard(
                     context,
@@ -447,46 +467,51 @@ class _HomeScreenState extends State<HomeScreen> {
                     onPlayed: _reload,
                   ),
               ]),
-            ]);
+            );
           }
           // New episodes of the series the user follows (arrived since they last watched one).
           if (rows.newEpisodes.isNotEmpty) {
-            children.addAll([
-              RowLabel(
-                l10n.homeNewEpisodes,
-                key: const Key('home.newEpisodes'),
+            children.add(
+              spotRow(
+                label: RowLabel(
+                  l10n.homeNewEpisodes,
+                  key: const Key('home.newEpisodes'),
+                ),
+                poster: true,
+                [
+                  for (final e in rows.newEpisodes)
+                    spotCard(
+                      context,
+                      session,
+                      _spot,
+                      e,
+                      poster: true,
+                      page: false,
+                    ),
+                ],
               ),
-              spotRow(poster: true, [
-                for (final e in rows.newEpisodes)
-                  spotCard(
-                    context,
-                    session,
-                    _spot,
-                    e,
-                    poster: true,
-                    page: false,
-                  ),
-              ]),
-            ]);
+            );
           }
           // My list: what the user saved to watch later, right after what they're in the middle of.
           if (rows.watchlist.isNotEmpty) {
-            children.addAll([
-              RowLabel(l10n.watchlist, key: const Key('home.mylist')),
-              spotRow(poster: true, [
-                for (final t in rows.watchlist)
-                  spotCard(context, session, _spot, t, poster: true),
-              ]),
-            ]);
+            children.add(
+              spotRow(
+                label: RowLabel(l10n.watchlist, key: const Key('home.mylist')),
+                poster: true,
+                [
+                  for (final t in rows.watchlist)
+                    spotCard(context, session, _spot, t, poster: true),
+                ],
+              ),
+            );
           }
           for (final (label, list) in [
             (l10n.homeFavouriteChannels, rows.channels),
             (l10n.homeRecent, rows.recent),
           ]) {
             if (list.isEmpty) continue;
-            children.addAll([
-              RowLabel(label),
-              spotRow(poster: false, [
+            children.add(
+              spotRow(label: RowLabel(label), poster: false, [
                 for (final c in list)
                   spotCard(
                     context,
@@ -497,7 +522,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     nowNext: rows.nowNext[c.key],
                   ),
               ]),
-            ]);
+            );
           }
           // Films and sport play at a tap; tonight's and missed tiles open the programme (a reminder, a recording or the
           // archive from there); a followed match (later: null) plays while its programme runs, else opens the
@@ -515,9 +540,8 @@ class _HomeScreenState extends State<HomeScreen> {
             final channels = {for (final o in list) o.channel.key: o.channel}
                 .values
                 .toList();
-            children.addAll([
-              RowLabel(label, key: Key(key)),
-              spotRow(poster: false, [
+            children.add(
+              spotRow(label: RowLabel(label, key: Key(key)), poster: false, [
                 for (final o in list)
                   spotCard(
                     context,
@@ -548,7 +572,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     },
                   ),
               ]),
-            ]);
+            );
           }
           // TMDB's rows: what everyone watches this week, more like the last finished title, and air dates ahead.
           children.add(
@@ -559,12 +583,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 if (t == null) return const SizedBox.shrink();
                 final locale = Localizations.localeOf(context).toString();
                 Widget row(String label, String key, List<Widget> cards) =>
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        RowLabel(label, key: Key(key)),
-                        spotRow(poster: true, cards),
-                      ],
+                    spotRow(
+                      label: RowLabel(label, key: Key(key)),
+                      poster: true,
+                      cards,
                     );
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -598,22 +620,24 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           );
           if (rows.titles.isNotEmpty) {
-            children.addAll([
-              RowLabel(l10n.homeFavouriteTitles),
-              spotRow(poster: true, [
+            children.add(
+              spotRow(label: RowLabel(l10n.homeFavouriteTitles), poster: true, [
                 for (final t in rows.titles)
                   spotCard(context, session, _spot, t, poster: true),
               ]),
-            ]);
+            );
           }
           if (rows.added.isNotEmpty) {
-            children.addAll([
-              RowLabel(l10n.sortAdded, key: const Key('home.added')),
-              spotRow(poster: true, [
-                for (final t in rows.added)
-                  spotCard(context, session, _spot, t, poster: true),
-              ]),
-            ]);
+            children.add(
+              spotRow(
+                label: RowLabel(l10n.sortAdded, key: const Key('home.added')),
+                poster: true,
+                [
+                  for (final t in rows.added)
+                    spotCard(context, session, _spot, t, poster: true),
+                ],
+              ),
+            );
           }
           if (rows.resume.isEmpty &&
               rows.cloud.isEmpty &&
@@ -638,48 +662,66 @@ class _HomeScreenState extends State<HomeScreen> {
             );
           }
         }
-        return Stack(
-          children: [
-            if (tv)
-              Positioned.fill(
-                child: SpotBackdrop(spot: _spot, session: session),
-              ),
-            ListView(
-              key: const Key('home'),
-              padding: const EdgeInsets.only(bottom: Tokens.space * 4),
-              children: children,
-            ),
-          ],
+        final list = ListView(
+          key: const Key('home'),
+          padding: const EdgeInsets.only(bottom: Tokens.space * 4),
+          children: children,
         );
+        // The TV: the hero stays put at the top and the rows scroll under it (the focused one to the top).
+        return tv
+            ? Column(
+                children: [
+                  spotlight,
+                  Expanded(child: list),
+                ],
+              )
+            : list;
       },
     );
   }
 }
 
-/// Room around a row's tiles for the focused one's lift (10 % larger) and edge, so nothing of it is cut off.
+/// Room around a row's tiles for the focused one's lift (up to 8 % larger) and edge, so nothing of it is cut off.
 const spotRowPadding = EdgeInsets.symmetric(
   horizontal: Tokens.space * 2,
   vertical: Tokens.space * 2,
 );
 
-/// A row of tiles (posters or channel cards), walked with Left/Right, swiped, or dragged with the mouse ([_DragRow]).
-Widget spotRow(List<Widget> cards, {required bool poster}) => SizedBox(
-  height: poster ? 252 : 212,
-  child: ScrollConfiguration(
-    behavior: const _DragRow(),
-    child: ListView(
-      scrollDirection: Axis.horizontal,
-      padding: spotRowPadding,
-      children: [
-        for (final c in cards)
-          Padding(
-            padding: const EdgeInsets.only(right: Tokens.space * 1.5),
-            child: SizedBox(width: poster ? 140 : 168, child: c),
+/// A row of tiles (posters or channel cards) under its [label], walked with Left/Right, swiped, or dragged with the
+/// mouse ([_DragRow]). On the TV the posters are smaller (TvScope.posterWidth: a row fits under the hero) and the row
+/// scrolls to the top of the list when the focus comes into it (TvRowAnchor).
+Widget spotRow(List<Widget> cards, {required bool poster, Widget? label}) =>
+    Builder(
+      builder: (context) {
+        final tv = TvScope.of(context);
+        final width = poster ? (tv ? TvScope.posterWidth : 140.0) : 168.0;
+        final row = SizedBox(
+          // A 2:3 poster (on the TV) or the card's own height, plus the padding for the lift.
+          height: poster ? (tv ? width * 1.5 + 32 : 252) : 212,
+          child: ScrollConfiguration(
+            behavior: const _DragRow(),
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: spotRowPadding,
+              children: [
+                for (final c in cards)
+                  Padding(
+                    padding: const EdgeInsets.only(right: Tokens.space * 1.5),
+                    child: SizedBox(width: width, child: c),
+                  ),
+              ],
+            ),
           ),
-      ],
-    ),
-  ),
-);
+        );
+        if (label == null) return row;
+        return TvRowAnchor(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [label, row],
+          ),
+        );
+      },
+    );
 
 /// Flutter drags lists only by touch, stylus and trackpad: a mouse moved a row only by its wheel (sideways, or with
 /// Shift) or the keys. Rows of tiles drag with the mouse too (owner decision); a click without moving still opens the tile.
@@ -766,7 +808,7 @@ class RowLabel extends StatelessWidget {
 }
 
 /// The greeting and the clock (current to the minute), and below them the focused item's name.
-class SpotHeader extends StatefulWidget {
+class SpotHeader extends StatelessWidget {
   const SpotHeader({
     super.key,
     required this.spot,
@@ -782,38 +824,13 @@ class SpotHeader extends StatefulWidget {
   /// Home's greeting and clock above the name (Movies' and Series' rows show only the name).
   final bool greet;
 
-  /// The focused item's name (TV only: touch and the mouse focus nothing, so phones and desktop greet only).
+  /// The focused or hovered item's name (off on Home, which greets only: the TV's Home has TvHero instead).
   final bool name;
 
   @override
-  State<SpotHeader> createState() => _SpotHeaderState();
-}
-
-class _SpotHeaderState extends State<SpotHeader> {
-  DateTime _now = DateTime.now();
-  Timer? _clock;
-
-  @override
-  void initState() {
-    super.initState();
-    _clock = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (mounted) setState(() => _now = DateTime.now());
-    });
-  }
-
-  @override
-  void dispose() {
-    _clock?.cancel();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final now = _now;
-    final spot = widget.spot;
     final l10n = AppLocalizations.of(context);
     final text = Theme.of(context).textTheme;
-    String two(int v) => v.toString().padLeft(2, '0');
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         Tokens.space * 2,
@@ -821,54 +838,54 @@ class _SpotHeaderState extends State<SpotHeader> {
         Tokens.space * 2,
         0,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (widget.greet)
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    greeting(l10n, now.hour),
-                    key: const Key('home.greeting'),
-                    // The rounded font's heavy weight, big: the hub's friendly hello.
-                    style: text.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
+      // NowBuilder keeps the greeting and the clock current (to the minute).
+      child: NowBuilder(
+        builder: (context, now) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (greet)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      greeting(l10n, now.hour),
+                      key: const Key('home.greeting'),
+                      // The rounded font's heavy weight, big: the hub's friendly hello.
+                      style: text.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
-                ),
-                Text(
-                  '${two(now.hour)}:${two(now.minute)}',
-                  style: text.titleMedium,
-                ),
-                ?widget.trailing,
-              ],
-            ),
-          // The focused item, big: room for two lines, so the rows below don't jump as the focus moves.
-          if (widget.name)
-            SizedBox(
-              height: 76,
-              child: ValueListenableBuilder<ItemInfo?>(
-                valueListenable: spot,
-                builder: (context, item, _) => AnimatedSwitcher(
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : Tokens.motion,
-                  layoutBuilder: (current, previous) =>
-                      spotLayout(current, previous, Alignment.centerLeft),
-                  child: Text(
-                    item?.label ?? 'gerdTV',
-                    key: ValueKey(item?.key),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
+                  Text(clockText(now), style: text.titleMedium),
+                  ?trailing,
+                ],
+              ),
+            // The focused item, big: room for two lines, so the rows below don't jump as the focus moves.
+            if (name)
+              SizedBox(
+                height: 76,
+                child: ValueListenableBuilder<ItemInfo?>(
+                  valueListenable: spot,
+                  builder: (context, item, _) => AnimatedSwitcher(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : Tokens.motion,
+                    layoutBuilder: (current, previous) =>
+                        spotLayout(current, previous, Alignment.centerLeft),
+                    child: Text(
+                      item?.label ?? 'gerdTV',
+                      key: ValueKey(item?.key),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -877,6 +894,8 @@ class _SpotHeaderState extends State<SpotHeader> {
 /// The spot's cross-fade (SpotHeader's name, SpotBackdrop's picture): AnimatedSwitcher's own layout, minus fading
 /// copies of the item shown now or of each other. A quick Left, Right on the D-pad focuses an item again while its last
 /// copy still fades out, and two children with one key in a Stack is an error (seen in CI's arrow sweep over the rows).
+/// What fades out takes neither the focus nor taps (TvHero's idle buttons would stay reachable for the fade); the
+/// shown child has the same wrapper with the flags off, as another wrapper would remount it when it starts to fade.
 Widget spotLayout(
   Widget? current,
   List<Widget> previous,
@@ -884,16 +903,28 @@ Widget spotLayout(
 ) {
   final fading = <Key?, Widget>{for (final w in previous) w.key: w}
     ..remove(current?.key);
-  return Stack(alignment: alignment, children: [...fading.values, ?current]);
+  Widget wrap(Widget w, {required bool out}) => KeyedSubtree(
+    key: w.key,
+    child: IgnorePointer(
+      ignoring: out,
+      child: ExcludeFocus(excluding: out, child: w),
+    ),
+  );
+  return Stack(
+    alignment: alignment,
+    children: [
+      for (final w in fading.values) wrap(w, out: true),
+      if (current != null) wrap(current, out: false),
+    ],
+  );
 }
 
-/// The focused item's picture, blurred and faint behind the top of Home; it cross-fades as the focus moves.
+/// The focused or hovered item's picture, blurred and faint behind the top of Movies, Series and the library pages off
+/// the TV; it cross-fades as the focus moves. No trailer: a pointer crossing the rows would start videos. The TV
+/// shows TvHero (tv_hero.dart) instead, with the muted trailer inside its picture.
 class SpotBackdrop extends StatelessWidget {
-  const SpotBackdrop({super.key, required this.spot, this.session});
+  const SpotBackdrop({super.key, required this.spot});
   final ValueListenable<ItemInfo?> spot;
-
-  /// With it, a movie or series that keeps the focus plays its trailer muted over the blur ([_FocusTrailer]).
-  final Session? session;
 
   @override
   Widget build(BuildContext context) {
@@ -915,23 +946,8 @@ class SpotBackdrop extends StatelessWidget {
                   children: [
                     Opacity(
                       opacity: 0.35,
-                      child: ImageFiltered(
-                        imageFilter: ui.ImageFilter.blur(
-                          sigmaX: 32,
-                          sigmaY: 32,
-                        ),
-                        child: Logo(
-                          url: item.logo,
-                          size: Logo.blurred,
-                          icon: Icons.tv,
-                          fill: true,
-                        ),
-                      ),
+                      child: BlurredPicture(url: item.logo),
                     ),
-                    if (session case final session?
-                        when item.kind == ItemKind.movie ||
-                            item.kind == ItemKind.series)
-                      _FocusTrailer(session: session, item: item),
                     // Fades into the surface toward the rows, so their texts keep their contrast.
                     DecoratedBox(
                       decoration: BoxDecoration(
@@ -951,66 +967,15 @@ class SpotBackdrop extends StatelessWidget {
   }
 }
 
-/// The TV's focused movie or series, after a second on it: its details (one call, as opening its page would) and
-/// then its backdrop and trailer, muted and without controls (DetailsBackdrop.quiet), behind the rows. A new focus
-/// replaces this widget (SpotBackdrop's AnimatedSwitcher keys by item), which cancels the wait; so moving along a
-/// row asks nothing. Debugging: a Shield that stutters while browsing rows points here (its web view decoding).
-class _FocusTrailer extends StatefulWidget {
-  const _FocusTrailer({required this.session, required this.item});
-  final Session session;
-  final ItemInfo item;
-
-  @override
-  State<_FocusTrailer> createState() => _FocusTrailerState();
-}
-
-class _FocusTrailerState extends State<_FocusTrailer> {
-  ItemDetails? _details;
-  late final Timer _wait = Timer(const Duration(seconds: 1), () async {
-    final d = await widget.session.library
-        ?.details(key: widget.item.key, tmdbKey: widget.session.tmdbKey)
-        .then<ItemDetails?>((d) => d)
-        .catchError((Object _) => null);
-    if (mounted && d != null) setState(() => _details = d);
-  });
-
-  @override
-  void initState() {
-    super.initState();
-    _wait;
-  }
-
-  @override
-  void dispose() {
-    _wait.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final d = _details;
-    if (d == null) return const SizedBox.shrink();
-    return DetailsBackdrop(
-      session: widget.session,
-      item: widget.item,
-      details: d,
-      // Not under a page or the player.
-      active: ModalRoute.of(context)?.isCurrent ?? true,
-      fallback: const SizedBox.shrink(),
-      quiet: true,
-    );
-  }
-}
-
 /// Home's spotlight (owner request: a media hub): one new, well-rated movie or series the user hasn't watched
 /// (core db.rs spotlight, the same all day) with its backdrop and trailer (DetailsBackdrop: sound and Replay), the
-/// facts, Play (movies), More info (its page) and My list. Nothing when there is no candidate.
+/// facts, Play (movies), More info (its page) and My list. Nothing when there is no candidate. On the TV it is the
+/// idle state of the hero (TvHero), which shows the focused tile instead while there is one.
 class Spotlight extends StatefulWidget {
   const Spotlight({super.key, required this.session, this.spot});
   final Session session;
 
-  /// The TV's focused tile (its trailer plays behind the rows, _FocusTrailer): the spotlight's trailer runs only
-  /// while none is focused, so two never play at once; focusing the spotlight's buttons clears it.
+  /// The TV's focused tile: given, the spotlight is the TV's hero (TvHero).
   final ValueNotifier<ItemInfo?>? spot;
 
   @override
@@ -1019,7 +984,10 @@ class Spotlight extends StatefulWidget {
 
 class _SpotlightState extends State<Spotlight> {
   Session get session => widget.session;
-  late final Future<(ItemInfo, ItemDetails?)?> _spot = () async {
+  late Future<(ItemInfo, ItemDetails?)?> _spot = _pick();
+
+  // A failed pick shows nothing (like no candidate), never an error.
+  Future<(ItemInfo, ItemDetails?)?> _pick() => () async {
     final lib = session.library!;
     final item = await lib.spotlight(day: localDay(DateTime.now()));
     if (item == null) return null;
@@ -1032,29 +1000,45 @@ class _SpotlightState extends State<Spotlight> {
     return (item, details);
   }().catchError((Object _) => null);
 
+  /// After a sync (another profile, a first catalogue) it picks again. The generation goes up several times in the
+  /// first seconds after launch (the profile opens, the sync, Pluto TV, a paired device): a new State each time made
+  /// the card vanish while picking, the rows jump up and back, and the trailer's wait start over. FutureBuilder keeps
+  /// the last card while the new pick loads, and the backdrop (keyed by the item) goes on when the pick is the same.
+  late int _generation; // set in initState: a lazy initialiser would first run in _onSession, after the change
+  void _onSession() {
+    if (session.generation == _generation || session.library == null) return;
+    _generation = session.generation;
+    // A block, not an arrow: setState must not get the Future back.
+    setState(() {
+      _spot = _pick();
+    });
+  }
+
+  /// The first pick is done: from then on a pick without a candidate takes no room while picking again.
+  bool _picked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _generation = session.generation;
+    _spot.whenComplete(() => _picked = true);
+    session.addListener(_onSession);
+  }
+
+  @override
+  void dispose() {
+    session.removeListener(_onSession);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: _spot,
     builder: (context, snap) {
       final spot = snap.data;
-      if (spot == null) return const SizedBox.shrink();
-      final (item, details) = spot;
-      final l10n = AppLocalizations.of(context);
-      final text = Theme.of(context).textTheme;
-      final facts = details == null ? '' : detailsFacts(details);
       final size = MediaQuery.sizeOf(context);
-      final tv = TvScope.of(context);
-      // Wide enough for the buttons beside the trailer's own (bottom right): all of it over the picture.
-      final wide = size.width >= 600;
-      // Not under a page or the player, nor while a TV tile plays its own ([focused]).
-      Widget backdrop(ItemInfo? focused) => DetailsBackdrop(
-        session: session,
-        item: item,
-        details: details,
-        active: (ModalRoute.of(context)?.isCurrent ?? true) && focused == null,
-        fallback: Logo.item(item, size: 640, fill: true),
-      );
-      final buttons = ButtonRow(
+      final l10n = AppLocalizations.of(context);
+      Widget buttons(ItemInfo item) => ButtonRow(
         children: [
           WatchlistButton(session: session, item: item),
           OutlinedButton.icon(
@@ -1073,83 +1057,105 @@ class _SpotlightState extends State<Spotlight> {
             ),
         ],
       );
-      return Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        onFocusChange: (on) {
-          if (on) widget.spot?.value = null;
-        },
-        child: Column(
-          key: const Key('home.spotlight'),
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // A hero across the content: 16:9 on a phone; on wider screens capped at 55 % of the height (a TV,
-            // 540 high, at 45 %), so Jump in still shows below it. The backdrop's own gradient rises into the
-            // page's colour at the bottom, which is where the title sits, so it reads on any picture.
-            SizedBox(
-              height: min(
-                size.width * 9 / 16,
-                size.height * (tv ? 0.45 : 0.55),
-              ),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  switch (widget.spot) {
-                    null => backdrop(null),
-                    final spot => ValueListenableBuilder(
-                      valueListenable: spot,
-                      builder: (context, focused, _) => backdrop(focused),
-                    ),
-                  },
-                  Positioned(
-                    left: Tokens.space * 2,
-                    // Clear of the trailer's sound and Replay buttons at the bottom right.
-                    right: Tokens.space * 2 + 112,
-                    bottom: Tokens.space,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+      // The TV: the hero over Home's rows, always the same height; the greeting until there is a pick (or none).
+      if (widget.spot case final focused? when TvScope.of(context)) {
+        return TvHero(
+          session: session,
+          spot: focused,
+          idle: spot == null
+              ? null
+              : (
+                  item: spot.$1,
+                  details: spot.$2,
+                  buttons: KeyedSubtree(
+                    key: const Key('home.spotlight'),
+                    child: buttons(spot.$1),
+                  ),
+                ),
+          greeting: (now) => greeting(l10n, now.hour),
+        );
+      }
+      // A banner across the content: 16:9 on a phone; on wider screens capped at 55 % of the height, so Jump in
+      // still shows below it.
+      final height = min(size.width * 9 / 16, size.height * 0.55);
+      if (spot == null) {
+        // The first pick still loading: its room is kept, so the rows don't jump down when it arrives (owner
+        // decision). Only a finished pick without a candidate takes the room away.
+        return snap.connectionState == ConnectionState.done || _picked
+            ? const SizedBox.shrink()
+            : SizedBox(height: height);
+      }
+      final (item, details) = spot;
+      final text = Theme.of(context).textTheme;
+      final facts = details == null ? '' : detailsFacts(details);
+      // Wide enough for the buttons beside the trailer's own (bottom right): all of it over the picture.
+      final wide = size.width >= 600;
+      return Column(
+        key: const Key('home.spotlight'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // The backdrop's own gradient rises into the page's colour at the bottom, which is where the title
+          // sits, so it reads on any picture.
+          SizedBox(
+            height: height,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                DetailsBackdrop(
+                  // A new pick gets a fresh backdrop and trailer; the same pick after a sync keeps them running.
+                  key: ValueKey('${item.key} ${details?.trailer}'),
+                  session: session,
+                  item: item,
+                  details: details,
+                  // Not under a page or the player.
+                  active: ModalRoute.of(context)?.isCurrent ?? true,
+                  fallback: Logo.item(item, size: 640, fill: true),
+                ),
+                Positioned(
+                  left: Tokens.space * 2,
+                  // Clear of the trailer's sound and Replay buttons at the bottom right.
+                  right: Tokens.space * 2 + 112,
+                  bottom: Tokens.space,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.label,
+                        style: (wide ? text.headlineMedium : text.titleLarge)
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (facts.isNotEmpty)
                         Text(
-                          item.label,
-                          style:
-                              (tv || wide
-                                      ? text.headlineMedium
-                                      : text.titleLarge)
-                                  ?.copyWith(fontWeight: FontWeight.w600),
-                          maxLines: 2,
+                          facts,
+                          style: text.bodyMedium,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        if (facts.isNotEmpty)
-                          Text(
-                            facts,
-                            style: text.bodyMedium,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        if (wide) ...[
-                          const SizedBox(height: Tokens.space),
-                          buttons,
-                        ],
+                      if (wide) ...[
+                        const SizedBox(height: Tokens.space),
+                        buttons(item),
                       ],
-                    ),
+                    ],
                   ),
-                ],
-              ),
-            ),
-            // A phone has no room beside the trailer's buttons: its row goes below the picture.
-            if (!wide)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  Tokens.space * 2,
-                  Tokens.space,
-                  Tokens.space * 2,
-                  0,
                 ),
-                child: buttons,
+              ],
+            ),
+          ),
+          // A phone has no room beside the trailer's buttons: its row goes below the picture.
+          if (!wide)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                Tokens.space * 2,
+                Tokens.space,
+                Tokens.space * 2,
+                0,
               ),
-          ],
-        ),
+              child: buttons(item),
+            ),
+        ],
       );
     },
   );
@@ -1175,10 +1181,10 @@ class _JumpTileState extends State<_JumpTile> {
     return Padding(
       padding: const EdgeInsets.only(right: Tokens.space * 1.5),
       child: AnimatedScale(
-        scale: _focused && !still ? 1.08 : 1,
+        scale: _focused && !still ? (tv ? TvScope.focusScale : 1.08) : 1,
         duration: still ? Duration.zero : Tokens.motion,
         child: Container(
-          width: tv ? 200 : 152,
+          width: tv ? 184 : 152,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(Tokens.radius * 1.5),
             gradient: LinearGradient(
@@ -1206,13 +1212,13 @@ class _JumpTileState extends State<_JumpTile> {
               onFocusChange: (f) => setState(() => _focused = f),
               onTap: widget.jump.onTap,
               child: Padding(
-                padding: EdgeInsets.all(Tokens.space * (tv ? 2 : 1.5)),
+                padding: EdgeInsets.all(Tokens.space * 1.5),
                 child: Row(
                   children: [
                     Icon(
                       widget.jump.icon,
                       color: Colors.white,
-                      size: tv ? 36 : 28,
+                      size: tv ? 32 : 28,
                     ),
                     const SizedBox(width: Tokens.space * 1.5),
                     Expanded(
@@ -1220,17 +1226,15 @@ class _JumpTileState extends State<_JumpTile> {
                         widget.jump.label,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style:
-                            (tv
-                                    ? Theme.of(context).textTheme.titleLarge
-                                    : Theme.of(context).textTheme.titleMedium)
-                                ?.copyWith(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w800,
-                                  // Two lines fit the tile ("Search everything"); at the theme's 1.5 the second
-                                  // was cut off.
-                                  height: 1.1,
-                                ),
+                        // One size on every form factor: on the TV's narrower tile a larger one cut "everything".
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              // Two lines fit the tile ("Search everything"); at the theme's 1.5 the second
+                              // was cut off.
+                              height: 1.1,
+                            ),
                       ),
                     ),
                   ],

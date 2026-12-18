@@ -1,5 +1,5 @@
 // New, because nothing owned the TV layout (TvScope): it starts on Home with the remote in the menu, which widens
-// while focused, pushing the section right (it covered it before), and narrows once Right goes into the section, Back
+// over the section while focused (the section stays where it is), and narrows once Right goes into the section, Back
 // comes back to it; Search in the menu lands in TV's search field; TV (with the guide inside, as elsewhere) is entered
 // on its group picker, Favourites; a group opens with its first item focused and that channel's details beside the list, the groups staying beside them (three panes: Left back, a focused group previewed, the playing channel focused on the way in); Up/Down never leave a section for the
 // menu (only Left does); Home's Jump in tiles go into their section (movies and series as rows of posters: Recently added,
@@ -21,6 +21,7 @@ import 'package:gerdtv/screens/list_modes.dart' show ListSort;
 import 'package:gerdtv/screens/names.dart' show Pill;
 import 'package:gerdtv/screens/settings_screen.dart';
 import 'package:gerdtv/screens/shell.dart';
+import 'package:gerdtv/screens/tv_hero.dart' show TvHero;
 import 'package:gerdtv/screens/tv_menu.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
@@ -73,8 +74,13 @@ class _Library extends Fake implements Library {
   /// Home's spotlight: none unless a test picks one; its details are the panel's empty ones.
   ItemInfo? spot;
 
+  int spotCalls = 0;
+
   @override
-  Future<ItemInfo?> spotlight({required int day}) async => spot;
+  Future<ItemInfo?> spotlight({required int day}) async {
+    spotCalls++;
+    return spot;
+  }
 
   @override
   Future<ItemDetails> details({required String key, String? tmdbKey}) async =>
@@ -424,14 +430,15 @@ void main() {
   testWidgets('Home first, the menu widens in focus, Right in, Back out', (
     tester,
   ) async {
-    await pump(tester);
+    final session = await pump(tester);
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(focusIn(find.byKey(const Key('tv.menu.home'))), isTrue);
     expect(menuWidth(tester), TvMenu.wide);
-    // Open, the menu pushes Home right instead of lying over it.
+    // Open, the menu lies over Home, which stays where it is (nothing else moves).
+    final homeLeft = tester.getTopLeft(find.byType(HomeScreen)).dx;
     expect(
-      tester.getTopLeft(find.byType(HomeScreen)).dx,
-      greaterThan(tester.getTopRight(find.byKey(const Key('tv.menu'))).dx),
+      homeLeft,
+      lessThan(tester.getTopRight(find.byKey(const Key('tv.menu'))).dx),
     );
     // Home's rows: the favourite channel (the favourite movie is further down, checked last).
     expect(find.byKey(const Key('item.live:1')), findsOneWidget);
@@ -439,6 +446,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(focusIn(find.byType(HomeScreen)), isTrue);
     expect(menuWidth(tester), TvMenu.narrow);
+    expect(tester.getTopLeft(find.byType(HomeScreen)).dx, homeLeft);
+    // The hero holds its place and size while the focus walks the rows and a sync starts a new generation: nothing
+    // above the rows may jump (the launch flicker), and at most one trailer plays behind it.
+    final hero = tester.getRect(find.byType(TvHero));
+    for (var i = 0; i < 3; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump(const Duration(milliseconds: 700)); // past the linger
+      expect(tester.getRect(find.byType(TvHero)), hero);
+    }
+    session.generation++;
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    session.notifyListeners();
+    await tester.pump();
+    expect(tester.getRect(find.byType(TvHero)), hero);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byType(TvHero)), hero);
+    expect(
+      find.byKey(const Key('details.preview')).evaluate().length,
+      lessThan(2),
+    );
     await tester.binding.handlePopRoute(); // the remote's Back
     await tester.pumpAndSettle();
     expect(focusIn(find.byKey(const Key('tv.menu'))), isTrue);
@@ -499,12 +526,21 @@ void main() {
     expect(inRows(find.text('Favourites')), findsOneWidget);
     expect(inRows(find.byKey(const Key('item.movie:1'))), findsOneWidget);
     // The rows below are built as they come into view.
-    Future<void> reach(Finder f) => tester.scrollUntilVisible(
-      inRows(f),
-      200,
-      scrollable: inRows(find.byType(Scrollable)).first,
-    );
-    expect(inRows(find.text('Recently added')), findsOneWidget);
+    // Scrolled until built: the TV's rows are low enough that a title in two rows (a favourite in its group) can be
+    // built twice, which scrollUntilVisible refuses.
+    Future<void> reach(Finder f) async {
+      for (var i = 0; i < 30 && inRows(f).evaluate().isEmpty; i++) {
+        await tester.drag(
+          inRows(find.byType(Scrollable)).first,
+          const Offset(0, -200),
+        );
+        await tester.pump();
+      }
+      expect(inRows(f), findsWidgets);
+    }
+
+    // Under the fixed hero (TvHero) the list shows less, so even Recently added may need a scroll to be built.
+    await reach(find.text('Recently added'));
     await reach(find.byKey(const Key('item.movie:7')));
     await reach(find.byKey(const Key('rows.name.g')));
     await reach(find.byKey(const Key('item.live:1')));
@@ -557,6 +593,9 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pumpAndSettle();
     expect(focusIn(find.byKey(const Key('tv.menu'))), isTrue);
+    // Back in the section (the open menu lies over the groups' names, so a tap would land on it).
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
     // A group: the remote starts on its first item, not on the back arrow above.
     await tester.tap(find.text('Group'));
     await tester.pumpAndSettle();
@@ -990,6 +1029,20 @@ void main() {
     expect(find.byKey(const Key('home.spotlight')), findsOneWidget);
     expect(find.text('2020 · ★ 7.5 · Drama'), findsOneWidget);
     expect(find.byKey(const Key('spotlight.more')), findsOneWidget);
+    // A sync after launch (a new generation) picks again without the card leaving meanwhile: it used to vanish for
+    // the pick's duration, the rows jumping up and back and its trailer's wait starting over.
+    final lib = session.library! as _Library;
+    final calls = lib.spotCalls;
+    for (var i = 0; i < 2; i++) {
+      session.generation++;
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      session.notifyListeners();
+      await tester.pump();
+      expect(find.byKey(const Key('home.spotlight')), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('home.spotlight')), findsOneWidget);
+    }
+    expect(lib.spotCalls, calls + 2); // it did pick again, each time
     await tester.tap(find.byKey(const Key('details.watchlist')));
     await tester.pumpAndSettle();
     expect(session.watchlist, {'movie:3'});

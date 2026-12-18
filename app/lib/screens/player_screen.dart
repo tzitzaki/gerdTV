@@ -2774,9 +2774,9 @@ class _ChannelPanel extends StatefulWidget {
 }
 
 class _ChannelPanelState extends State<_ChannelPanel> {
-  /// A channel row: its name and what's on, two lines with compact density (scroll offset and itemExtent), grown
-  /// with the system's text size so larger text isn't cut off.
-  double get _rowExtent => MediaQuery.textScalerOf(context).scale(52);
+  /// A channel row: its logo, name and what's on with how far it got, two lines and a bar with compact density
+  /// (scroll offset and itemExtent), grown with the system's text size so larger text isn't cut off.
+  double get _rowExtent => MediaQuery.textScalerOf(context).scale(60);
   late final bool _tags = widget.session.qualityTags;
 
   // Created once (opens at the playing channel), so a rebuild after now/next loads keeps the scroll position.
@@ -2904,6 +2904,7 @@ class _ChannelPanelState extends State<_ChannelPanel> {
             itemCount: channels.length,
             itemBuilder: (context, i) {
               final c = channels[i];
+              final on = (_nowNext[c.key] ?? widget.nowNext[c.key])?.now;
               // Focus and hover: a ring, no tint (the accent tint under the selected accent title was 3.1:1).
               return FocusRing(
                 colour: Theme.of(context).colorScheme.onSurface,
@@ -2913,12 +2914,29 @@ class _ChannelPanelState extends State<_ChannelPanel> {
                   selected: c.key == current.key,
                   focusColor: Colors.transparent,
                   hoverColor: Colors.transparent,
+                  // The logo: channels are found by it faster than by name from the couch (as in the lists).
+                  leading: Logo.item(c, size: 32),
                   title: ChannelName(c, tags: _tags),
-                  subtitle: Text(
-                    (_nowNext[c.key] ?? widget.nowNext[c.key])?.now?.title ??
-                        '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  // What's on and how far it got; the bar keeps its room, so every row reads the same.
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        on?.title ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      SizedBox(
+                        height: 3,
+                        child: on == null
+                            ? null
+                            : LinearProgressIndicator(
+                                value: progressOf(on, DateTime.now()),
+                                minHeight: 3,
+                              ),
+                      ),
+                    ],
                   ),
                   onTap: () => widget.onPick(c, channels),
                 ),
