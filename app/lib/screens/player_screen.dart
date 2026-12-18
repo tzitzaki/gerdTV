@@ -2914,12 +2914,20 @@ class _ChannelPanelState extends State<_ChannelPanel> {
                   selected: c.key == current.key,
                   focusColor: Colors.transparent,
                   hoverColor: Colors.transparent,
+                  // Match the fixed itemExtent and drop default vertical padding so ListTile centres leading and text
+                  // within the exact row height on every form factor (including without VisualDensity.compact).
+                  minTileHeight: _rowExtent,
+                  minVerticalPadding: 0,
+                  titleAlignment: ListTileTitleAlignment.center,
                   // The logo: channels are found by it faster than by name from the couch (as in the lists).
                   leading: Logo.item(c, size: 32),
                   title: ChannelName(c, tags: _tags),
                   // What's on and how far it got; the bar keeps its room, so every row reads the same.
+                  // mainAxisSize.min is required inside itemExtent: otherwise Column fills the full row height and
+                  // pushes ListTile's unclamped height past _rowExtent, dropping the centred logo below the text.
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
                         on?.title ?? '',
