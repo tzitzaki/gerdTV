@@ -86,6 +86,9 @@ Future<int> swap(
               (f[0] == '${script.pid}' || f[1] == '${script.pid}');
         })
         .join('\n');
+    // Already gone: the script ended, only its exit code hadn't arrived when the timer fired (seen once, while the
+    // disk stalled every test for 28 s; the log showed a finished swap). A hung script is still listed.
+    if (scriptPs.isEmpty) return await script.exitCode;
     script.kill();
     app?.kill();
     final log = File('${root.path}/swap.log');
