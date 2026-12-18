@@ -135,11 +135,36 @@ List<CategoryInfo> byCountry(List<CategoryInfo> groups) {
   ];
 }
 
+/// Opens a random pick of [kind] (a movie or series not watched or started, leaning to the better rated; a channel, a
+/// favourite when there are any: db::surprise in the core), or shows a short note when nothing is left to pick.
+Future<void> surpriseMe(
+  BuildContext context,
+  Session session,
+  ItemKind kind,
+) async {
+  final l10n = AppLocalizations.of(context);
+  final pick = await session.library!.surprise(kind: kind);
+  if (!context.mounted) return;
+  if (pick == null) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(l10n.surpriseNone)));
+  } else {
+    openItem(context, session, pick);
+  }
+}
+
+/// Stores the groups' order for [kind] and notifies every list to reload.
+void setGroupSort(Session session, ItemKind kind, ListSort sort) {
+  session.library!.setSetting(
+    key: sortSetting(kind, groups: true),
+    value: sort.value,
+  );
+  session.groupsChanged();
+}
+
 /// The groups' sort, beside the section's search field (owner decision: no row of its own above the groups). A pick
 /// is stored and every list reloads (Session.groupsChanged), so the BrowseScreen below shows the new order.
-/// Surprise me, beside the groups' sort: a random pick of the section (a movie or series not watched or started,
-/// leaning to the better rated; a channel, a favourite when there are any: db::surprise in the core), opened as a
-/// tap on it would. Nothing to pick (all watched, or hidden): a short note.
+/// Surprise me, beside the groups' sort: uses [surpriseMe].
 class SurpriseButton extends StatelessWidget {
   const SurpriseButton({super.key, required this.session, required this.kind});
   final Session session;
@@ -152,16 +177,7 @@ class SurpriseButton extends StatelessWidget {
       key: Key('surprise.${kind.name}'),
       tooltip: l10n.surpriseMe,
       icon: Icon(Icons.casino_outlined, semanticLabel: l10n.surpriseMe),
-      onPressed: () async {
-        final pick = await session.library!.surprise(kind: kind);
-        if (!context.mounted) return;
-        if (pick == null) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.surpriseNone)));
-        } else {
-          openItem(context, session, pick);
-        }
-      },
+      onPressed: () => surpriseMe(context, session, kind),
     );
   }
 }
@@ -177,13 +193,7 @@ class GroupSortButton extends StatelessWidget {
     builder: (context, _) => SortButton(
       value: groupSort(session, kind),
       options: sortOptions(kind, groups: true, xtream: false),
-      onSelected: (s) {
-        session.library!.setSetting(
-          key: sortSetting(kind, groups: true),
-          value: s.value,
-        );
-        session.groupsChanged();
-      },
+      onSelected: (s) => setGroupSort(session, kind, s),
     ),
   );
 }
@@ -295,202 +305,449 @@ class _BrowseScreenState extends State<BrowseScreen> {
                 session.nowPlaying,
                 session.recordings,
               ]),
-              builder: (context, _) => FutureBuilder<List<List<ItemInfo>>>(
-                future: Future.wait([
-                  for (final p in lists)
-                    p.load(
-                      lib,
-                      kind,
-                      lib.setting(key: sortSetting(kind, groups: false)) ??
-                          ListSort.provider.value,
-                    ),
-                ]),
-                builder: (context, loaded) {
-                  final pinned = [
-                    for (final (i, p) in lists.indexed)
-                      if (loaded.data?[i] case final items?
-                          when items.isNotEmpty)
-                        (p, items.length),
-                  ];
-                  // The pinned list a row shows (the first rows), or null for a provider's or own group.
-                  PinnedList? pinnedAt(int i) =>
-                      i < pinned.length ? pinned[i].$1 : null;
-                  final all = [
-                    for (final (p, count) in pinned)
-                      CategoryInfo(
-                        id: p.groupId,
-                        name: p.label(l10n),
-                        count: count,
+              builder: (context, _) {
+                final itemSort =
+                    lib.setting(key: sortSetting(kind, groups: false)) ??
+                    ListSort.provider.value;
+                return FutureBuilder<List<List<ItemInfo>>>(
+                  future: Future.wait([
+                    for (final p in lists) p.load(lib, kind, itemSort),
+                  ]),
+                  builder: (context, loaded) {
+                    final phone = phoneLayout(context);
+                    final theme = Theme.of(context);
+                    final scheme = theme.colorScheme;
+                    final text = theme.textTheme;
+                    Widget groupCard(Widget child) => Card(
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: Tokens.space * 2,
+                        vertical: Tokens.space / 2,
                       ),
-                    ...list,
-                  ];
-                  final resume = kind == ItemKind.live
-                      ? null
-                      : ContinueRow(session: session, kind: kind);
-                  // TV: the recordings, once there are any, above the groups; movies and series: continue watching.
-                  // (The groups' sort sits beside the search field: GroupSortButton.)
-                  // (Series rules too: their list lives there, the only one on iOS, which doesn't record.)
-                  final recordings =
-                      kind == ItemKind.live &&
-                      ((canRecord && session.recordings.list().isNotEmpty) ||
-                          (session.library?.seriesRules().isNotEmpty ?? false));
-                  final header = recordings
-                      ? ListTile(
-                          key: const Key('browse.recordings'),
-                          leading: const Icon(Icons.video_library_outlined),
-                          title: Text(
-                            canRecord ? l10n.recordings : l10n.seriesRules,
-                          ),
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) =>
-                                  RecordingsScreen(session: session),
-                            ),
-                          ),
-                        )
-                      : resume;
-                  // Rows: the pinned lists (Favourites, My list), the header, then the rest of all.
-                  final at = pinned.length;
-                  // The group whose channels show: a group that left (hidden, emptied) falls back to the first.
-                  final shownGroup =
-                      all.where((g) => g.id == _shown?.id).firstOrNull ??
-                      all.first;
-                  final groups = ListView.builder(
-                    itemCount: all.length + (header == null ? 0 : 1),
-                    itemBuilder: (context, row) {
-                      if (header != null && row == at) return header;
-                      final i = header != null && row > at ? row - 1 : row;
-                      void open() => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => ItemsScreen(
-                            session: session,
-                            kind: kind,
-                            group: all[i],
-                            pinned: pinnedAt(i),
-                          ),
+                      color: scheme.surfaceContainerLow,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          Tokens.radius * 1.5,
                         ),
-                      );
-                      final menu = pinnedAt(i) != null
-                          ? null
-                          : () => showGroupMenu(
-                              context,
-                              session,
-                              kind,
-                              all[i],
-                              list,
-                            );
-                      final panes = _panes;
-                      final shown = shownGroup;
-                      final tile = ListTile(
-                        focusNode: panes
-                            ? _groupNode(i, all[i].id)
-                            : i == 0
-                            ? widget.entry
-                            : null,
-                        selected: panes && shown.id == all[i].id,
-                        onFocusChange: panes
-                            ? (on) {
-                                _preview?.cancel();
-                                if (on) _focusedGroup = all[i];
-                                if (on && shown.id != all[i].id) {
-                                  _preview = Timer(
-                                    const Duration(milliseconds: 300),
-                                    () {
-                                      if (mounted) {
-                                        setState(() => _shown = all[i]);
-                                      }
-                                    },
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: child,
+                    );
+                    final pinned = [
+                      for (final (i, p) in lists.indexed)
+                        if (loaded.data?[i] case final items?
+                            when items.isNotEmpty)
+                          (p, items),
+                    ];
+                    // The pinned list a row shows (the first rows), or null for a provider's or own group.
+                    PinnedList? pinnedAt(int i) =>
+                        i < pinned.length ? pinned[i].$1 : null;
+                    List<ItemInfo>? pinnedItemsAt(int i) =>
+                        i < pinned.length ? pinned[i].$2 : null;
+                    final all = [
+                      for (final (p, items) in pinned)
+                        CategoryInfo(
+                          id: p.groupId,
+                          name: p.label(l10n),
+                          count: items.length,
+                        ),
+                      ...list,
+                    ];
+                    final resume = kind == ItemKind.live
+                        ? null
+                        : ContinueRow(session: session, kind: kind);
+                    // TV: the recordings, once there are any, above the groups; movies and series: continue watching.
+                    // (The groups' sort sits beside the search field: GroupSortButton.)
+                    // (Series rules too: their list lives there, the only one on iOS, which doesn't record.)
+                    final recordings =
+                        kind == ItemKind.live &&
+                        ((canRecord && session.recordings.list().isNotEmpty) ||
+                            (session.library?.seriesRules().isNotEmpty ??
+                                false));
+                    final recordingsTile = recordings
+                        ? ListTile(
+                            key: const Key('browse.recordings'),
+                            leading: const Icon(Icons.video_library_outlined),
+                            title: Text(
+                              canRecord ? l10n.recordings : l10n.seriesRules,
+                            ),
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    RecordingsScreen(session: session),
+                              ),
+                            ),
+                          )
+                        : null;
+                    final header = recordingsTile != null
+                        ? (phone ? groupCard(recordingsTile) : recordingsTile)
+                        : resume;
+                    // On phones in Live TV, the On now row sits above everything else without shifting the
+                    // pinned/header/group index math (offset via [lead]).
+                    final onNow = phone && kind == ItemKind.live;
+                    final lead = onNow ? 1 : 0;
+                    // Rows (after [lead]): the pinned lists (Favourites, My list), the header, then the rest of all.
+                    final at = pinned.length;
+                    // The group whose channels show: a group that left (hidden, emptied) falls back to the first.
+                    final shownGroup =
+                        all.where((g) => g.id == _shown?.id).firstOrNull ??
+                        all.first;
+                    final groups = LayoutBuilder(
+                      builder: (context, constraints) {
+                        // Cap channel-logo previews at 40 % of the card row so narrow (320 px) screens keep the title readable.
+                        final logosWidth = phone
+                            ? (constraints.maxWidth - Tokens.space * 4).clamp(
+                                    0.0,
+                                    double.infinity,
+                                  ) *
+                                  0.4
+                            : 0.0;
+                        return ListView.builder(
+                          itemCount:
+                              lead + all.length + (header == null ? 0 : 1),
+                          itemBuilder: (context, raw) {
+                            if (onNow && raw == 0) {
+                              return OnNowRow(
+                                key: const Key('browse.onNow'),
+                                session: session,
+                              );
+                            }
+                            final row = raw - lead;
+                            if (header != null && row == at) return header;
+                            final i = header != null && row > at
+                                ? row - 1
+                                : row;
+                            Future<void> open() async {
+                              await Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => ItemsScreen(
+                                    session: session,
+                                    kind: kind,
+                                    group: all[i],
+                                    pinned: pinnedAt(i),
+                                  ),
+                                ),
+                              );
+                              // The group's sort button may have changed the order On now and the logos follow.
+                              if (mounted) setState(() {});
+                            }
+
+                            final menu = pinnedAt(i) != null
+                                ? null
+                                : () => showGroupMenu(
+                                    context,
+                                    session,
+                                    kind,
+                                    all[i],
+                                    list,
                                   );
-                                }
-                              }
-                            : null,
-                        key: switch (pinnedAt(i)) {
-                          final p? => Key('browse.${p.name}'),
-                          null => null,
-                        },
-                        leading: pinnedAt(i) != null
-                            ? Icon(pinnedAt(i)!.icon)
-                            : isOwnGroup(all[i].id)
-                            ? const Icon(Icons.folder_outlined)
-                            // The country the clean name dropped ("VOD AT | Drama": AT), where no header names it.
-                            : !headers && all[i].country.isNotEmpty
-                            ? Pill(all[i].country)
-                            : null,
-                        title: Text(all[i].label),
-                        trailing: Text('${all[i].count}'),
-                        onTap: panes ? () => _enterChannels(all[i]) : open,
-                        onLongPress: menu,
-                      );
-                      // A country's first group carries its header (in provider order only; see byCountry).
-                      final country = all[i].country;
-                      final heading =
-                          headers &&
-                          country.isNotEmpty &&
-                          (i == 0 || all[i - 1].country != country);
-                      final entry = menu == null
-                          ? tile
-                          : LongOk(
+                            final panes = _panes;
+                            final shown = shownGroup;
+                            final tile = ListTile(
+                              focusNode: panes
+                                  ? _groupNode(i, all[i].id)
+                                  : i == 0
+                                  ? widget.entry
+                                  : null,
+                              selected: panes && shown.id == all[i].id,
+                              onFocusChange: panes
+                                  ? (on) {
+                                      _preview?.cancel();
+                                      if (on) _focusedGroup = all[i];
+                                      if (on && shown.id != all[i].id) {
+                                        _preview = Timer(
+                                          const Duration(milliseconds: 300),
+                                          () {
+                                            if (mounted) {
+                                              setState(() => _shown = all[i]);
+                                            }
+                                          },
+                                        );
+                                      }
+                                    }
+                                  : null,
+                              key: switch (pinnedAt(i)) {
+                                final p? => Key('browse.${p.name}'),
+                                null => null,
+                              },
+                              leading: pinnedAt(i) != null
+                                  ? Icon(pinnedAt(i)!.icon)
+                                  : isOwnGroup(all[i].id)
+                                  ? const Icon(Icons.folder_outlined)
+                                  // The country the clean name dropped ("VOD AT | Drama": AT), where no header names it.
+                                  : !headers && all[i].country.isNotEmpty
+                                  ? Pill(all[i].country)
+                                  : null,
+                              title: phone
+                                  ? Text(
+                                      all[i].label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: text.titleMedium?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    )
+                                  : Text(all[i].label),
+                              subtitle: phone
+                                  ? Text(
+                                      kind == ItemKind.live
+                                          ? l10n.channelCount(all[i].count)
+                                          : l10n.titleCount(all[i].count),
+                                      style: text.bodySmall?.copyWith(
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    )
+                                  : null,
+                              trailing: phone
+                                  ? (kind == ItemKind.live
+                                        ? _GroupLogos(
+                                            key: ValueKey((
+                                              session.generation,
+                                              all[i].id,
+                                              itemSort,
+                                            )),
+                                            library: lib,
+                                            kind: kind,
+                                            groupId: all[i].id,
+                                            sort: itemSort,
+                                            items: pinnedItemsAt(i),
+                                            maxWidth: logosWidth,
+                                          )
+                                        : null)
+                                  : Text('${all[i].count}'),
                               onTap: panes
                                   ? () => _enterChannels(all[i])
                                   : open,
-                              onLong: menu,
-                              child: tile,
+                              onLongPress: menu,
                             );
-                      if (!heading) return entry;
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          SectionLabel(
-                            country,
-                            key: Key('browse.country.$country'),
+                            // A country's first group carries its header (in provider order only; see byCountry).
+                            final country = all[i].country;
+                            final heading =
+                                headers &&
+                                country.isNotEmpty &&
+                                (i == 0 || all[i - 1].country != country);
+                            final wrapped = menu == null
+                                ? tile
+                                : LongOk(
+                                    onTap: panes
+                                        ? () => _enterChannels(all[i])
+                                        : open,
+                                    onLong: menu,
+                                    child: tile,
+                                  );
+                            final entry = phone ? groupCard(wrapped) : wrapped;
+                            if (!heading) return entry;
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                SectionLabel(
+                                  country,
+                                  key: Key('browse.country.$country'),
+                                ),
+                                entry,
+                              ],
+                            );
+                          },
+                        );
+                      },
+                    );
+                    if (!_panes) return groups;
+                    final shown = shownGroup;
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 200,
+                          child: TvPaneList(
+                            onRight: () => _enterChannels(
+                              all
+                                      .where((g) => g.id == _focusedGroup?.id)
+                                      .firstOrNull ??
+                                  shown,
+                            ),
+                            child: groups,
                           ),
-                          entry,
-                        ],
-                      );
-                    },
-                  );
-                  if (!_panes) return groups;
-                  final shown = shownGroup;
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 200,
-                        child: TvPaneList(
-                          onRight: () => _enterChannels(
-                            all
-                                    .where((g) => g.id == _focusedGroup?.id)
-                                    .firstOrNull ??
-                                shown,
-                          ),
-                          child: groups,
                         ),
-                      ),
-                      Expanded(
-                        child: TvPane(
-                          focusNode: _channels,
-                          // A group that moved to the top has the entry's node now; its own is detached.
-                          back: () =>
-                              _groupFocus[shown.id]?.context?.mounted == true
-                              ? _groupFocus[shown.id]
-                              : widget.entry,
-                          child: ItemsScreen(
-                            key: ValueKey(shown.id),
-                            session: session,
-                            kind: kind,
-                            group: shown,
-                            pinned: pinnedAt(all.indexOf(shown)),
-                            embedded: true,
+                        Expanded(
+                          child: TvPane(
+                            focusNode: _channels,
+                            // A group that moved to the top has the entry's node now; its own is detached.
+                            back: () =>
+                                _groupFocus[shown.id]?.context?.mounted == true
+                                ? _groupFocus[shown.id]
+                                : widget.entry,
+                            child: ItemsScreen(
+                              key: ValueKey(shown.id),
+                              session: session,
+                              kind: kind,
+                              group: shown,
+                              pinned: pinnedAt(all.indexOf(shown)),
+                              embedded: true,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  );
-                },
-              ),
+                      ],
+                    );
+                  },
+                );
+              },
             );
           },
         );
+      },
+    );
+  }
+}
+
+/// Up to four preview logos for a live group card on phones, right-aligned inside a fixed-width box so rows never
+/// jump while loading or on error. Pinned lists pass their already-loaded [items]; other groups load once in
+/// initState and refresh only when the caller's key changes (session generation, group id or sort).
+class _GroupLogos extends StatefulWidget {
+  const _GroupLogos({
+    super.key,
+    required this.library,
+    required this.kind,
+    required this.groupId,
+    required this.sort,
+    required this.maxWidth,
+    this.items,
+  });
+
+  final Library library;
+  final ItemKind kind;
+  final String groupId;
+  final String sort;
+  final double maxWidth;
+  final List<ItemInfo>? items;
+
+  static const _max = 4;
+  static const _size = Tokens.space * 4;
+  static const _gap = Tokens.space / 2;
+
+  @override
+  State<_GroupLogos> createState() => _GroupLogosState();
+}
+
+class _GroupLogosState extends State<_GroupLogos> {
+  Future<List<ItemInfo>>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.items == null) {
+      _future = widget.library.items(
+        kind: widget.kind,
+        category: widget.groupId,
+        sort: widget.sort,
+        limit: _GroupLogos._max,
+        offset: 0,
+      );
+    }
+  }
+
+  Widget _row(List<ItemInfo> items, int slots, double width) {
+    final shown = items.take(slots).toList();
+    return SizedBox(
+      width: width,
+      height: _GroupLogos._size,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          for (var i = 0; i < shown.length; i++) ...[
+            if (i > 0) const SizedBox(width: _GroupLogos._gap),
+            Logo.item(shown[i], size: _GroupLogos._size),
+          ],
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final slots =
+        ((widget.maxWidth + _GroupLogos._gap) ~/
+                (_GroupLogos._size + _GroupLogos._gap))
+            .clamp(0, _GroupLogos._max);
+    if (slots == 0) return const SizedBox.shrink();
+    final width = slots * _GroupLogos._size + (slots - 1) * _GroupLogos._gap;
+    if (widget.items case final items?) return _row(items, slots, width);
+    return FutureBuilder<List<ItemInfo>>(
+      future: _future,
+      builder: (context, snap) => snap.hasData
+          ? _row(snap.data!, slots, width)
+          : SizedBox(width: width, height: _GroupLogos._size),
+    );
+  }
+}
+
+/// Live TV on phones: favourite channels (else recently watched) with what is on now, shown above the groups.
+/// Shows nothing when both are empty. Rebuilt by the parent's listeners; FutureBuilder retains prior data while
+/// reloading so the row does not flash. Stateful only to own and dispose the notifier [spotCard] requires.
+class OnNowRow extends StatefulWidget {
+  const OnNowRow({super.key, required this.session});
+  final Session session;
+
+  static const _limit = 20;
+
+  @override
+  State<OnNowRow> createState() => _OnNowRowState();
+}
+
+class _OnNowRowState extends State<OnNowRow> {
+  final _spot = ValueNotifier<ItemInfo?>(null);
+  late Future<(List<ItemInfo>, Map<String, NowNext>)> _future = _load();
+
+  Future<(List<ItemInfo>, Map<String, NowNext>)> _load() async {
+    final lib = widget.session.library!;
+    final favs = await lib.favourites(
+      kinds: const [ItemKind.live],
+      sort:
+          lib.setting(key: sortSetting(ItemKind.live, groups: false)) ??
+          ListSort.provider.value,
+    );
+    final channels = favs.isNotEmpty
+        ? favs
+        : await lib.recentChannels(limit: OnNowRow._limit);
+    if (channels.isEmpty) {
+      return (const <ItemInfo>[], const <String, NowNext>{});
+    }
+    final keys = [for (final c in channels) c.key];
+    final rows = await lib.nowNext(keys: keys);
+    return (channels, {for (var i = 0; i < keys.length; i++) keys[i]: rows[i]});
+  }
+
+  @override
+  void didUpdateWidget(OnNowRow old) {
+    super.didUpdateWidget(old);
+    _future = _load();
+  }
+
+  @override
+  void dispose() {
+    _spot.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return FutureBuilder<(List<ItemInfo>, Map<String, NowNext>)>(
+      future: _future,
+      builder: (context, snap) {
+        final data = snap.data;
+        if (data == null || data.$1.isEmpty) return const SizedBox.shrink();
+        final (channels, nowNext) = data;
+        return spotRow(label: RowLabel(l10n.onNow), poster: false, [
+          for (final c in channels)
+            spotCard(
+              context,
+              widget.session,
+              _spot,
+              c,
+              channels: channels,
+              nowNext: nowNext[c.key],
+            ),
+        ]);
       },
     );
   }
@@ -1179,11 +1436,18 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
               child: TitlePage(
                 expandedHeight: 280,
                 title: Text(series.label),
+                item: series,
+                details: details.data,
                 backdrop: DetailsBackdrop(
                   session: session,
                   item: series,
                   details: details.data,
                   active: onTop,
+                  controlsTop: phoneLayout(context)
+                      ? MediaQuery.paddingOf(context).top +
+                            kToolbarHeight +
+                            Tokens.space
+                      : null,
                   fallback: _Backdrop(item: series),
                 ),
                 head: [
@@ -1195,18 +1459,19 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
                         Tokens.space * 2,
                         0,
                       ),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: FilledButton.icon(
-                          key: const Key('series.continue'),
-                          icon: const Icon(Icons.play_arrow),
-                          label: Text(
-                            going
-                                ? l10n.episodeContinue(e.season, e.number)
-                                : l10n.episodePlay(e.season, e.number),
+                      child: ButtonRow(
+                        children: [
+                          FilledButton.icon(
+                            key: const Key('series.continue'),
+                            icon: const Icon(Icons.play_arrow),
+                            label: Text(
+                              going
+                                  ? l10n.episodeContinue(e.season, e.number)
+                                  : l10n.episodePlay(e.season, e.number),
+                            ),
+                            onPressed: () => openItem(context, session, e.item),
                           ),
-                          onPressed: () => openItem(context, session, e.item),
-                        ),
+                        ],
                       ),
                     ),
                   if (details.data != null)

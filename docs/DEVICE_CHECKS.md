@@ -41,11 +41,12 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Live TV (also Das Erste HD: MP2 + AC-3 sound) and a movie play with sound; Back keeps the channel running in the bottom bar; Stop ends it.
 - Apple's player: Home floats the picture; restore returns to the same moving picture (also paused, also after audio-only background); X ends playback.
 - Lock: sound plays on 5 min, picture at once after; the lock screen card shows title, programme, logo; its and a headset's pause work.
-- Logo: left of the search field; another in Appearance changes it, iOS's alert and the home icon; a long press there offers three items that play.
+- Logo: in Home's greeting; another in Appearance changes it, iOS's alert and the home icon; a long press there offers three items that play.
 - Your data: Export opens the share sheet and "Save to Files" works; Import picks that file and reports the entries; Trakt: Import now marks watched.
 - iPad: the floating window works over split view; live rewinds 20 min (timeshift 30 min in Settings → Playback) and Live returns.
 - Trailer: muted after 2 s; its sound button unmutes it (the next page's too); Replay at its end; Trailer plays full screen (else note YouTube's error).
-- Swipe: left edge closes a page; fast sideways switches section (not on Guide); player: double-tap seek ticks, right half volume, left brightness.
+- Swipe (also Android): left edge closes a page; fast sideways switches section (not on Guide); player: double-tap seek and zaps tick, volume, brightness.
+- New look (also Android): pictures and colours fade softly, no hard edge; smooth scrolling; trailer fills the picture; status bar readable; search at bottom.
 - Cast: the local network prompt comes once, then Cast to a device lists devices (Bonjour); casting a movie works.
 
 ## Android phone
@@ -53,10 +54,9 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Own engine: Player engine gerdTV, restart; a channel and a movie play smoothly (MediaCodec), and the picture-in-picture still works.
 - PiP: Home floats a playing channel (not after Stop or paused), a tap returns; lock screen: the card with title, programme, play/pause.
 - Reminders notify about 5 min before (a tap plays); screen off: sound keeps playing 10 min, the gerdTV notification opens the app.
-- Movies, Series: rows, Genres, Rows/Groups; Home: Trending, Because…, New episodes, Coming up, Missed it? (archive), Discover, Search everything.
+- Movies, Series: rows, Genres, ⋮ Rows/Groups; Home: Trending, Because…, New episodes, Coming up, Missed it? (archive), Discover, Search everything.
 - Logo: a new logo (Settings → Appearance) swaps the icon within seconds, gerdTV runs on; a long press offers three items to play; the widget too, with now on.
 - Voice search: the mic in TV's search field opens Google's speech prompt; the spoken words become the search.
-- Swipe: left edge closes a page; fast sideways switches section (not on Guide); player: double-tap seek and every zap tick, right volume, left brightness.
 - Cast, remote: Cast lists the Shield; with gerdTV open there the remote steers it (D-pad, TV volume, typing into its search); Play on… moves a movie over.
 - Languages: Audio language German picks a two-language movie's German track; an episode: skip its intro, the next shows Skip intro.
 - Player (also iPhone, both ways): round centre buttons, Stop right, Cast top right, Left-handed mirrors, sleep timer stops; mini player on top, no gap.

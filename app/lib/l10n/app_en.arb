@@ -101,6 +101,15 @@
   "castSearch": "Search again",
   "castTo": "Cast to a device",
   "channelCopyLink": "Copy link",
+  "channelCount": "{count, plural, =1{1 channel} other{{count} channels}}",
+  "@channelCount": {
+    "description": "Under a TV group's name on phones: how many channels it holds.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "choose": "Choose",
   "clear": "Clear",
   "close": "Close",
@@ -507,6 +516,10 @@
   "nextEpisodePlay": "Play now",
   "nightMode": "Night mode",
   "nightModeHint": "Quiet speech louder, loud scenes softer",
+  "onNow": "On now",
+  "@onNow": {
+    "description": "Live TV row on phones: favourite or recently watched channels with what is running now."
+  },
   "oneHand": "One-hand use",
   "oneHandLeft": "Left-handed",
   "oneHandLeftHint": "Buttons sit at the left edge instead of the right.",
@@ -1014,6 +1027,15 @@
     }
   },
   "timeshiftOff": "Off",
+  "titleCount": "{count, plural, =1{1 title} other{{count} titles}}",
+  "@titleCount": {
+    "description": "Under a movie or series group's name on phones: how many titles it holds.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "tmdbKey": "TMDB API key",
   "tmdbKeyHint": "Optional, your own (themoviedb.org → Settings → API): movie and series pages get what the provider leaves out. Press Enter to save; empty removes it.",
   "trackAutomatic": "Automatic",

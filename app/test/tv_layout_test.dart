@@ -14,11 +14,12 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
-import 'package:gerdtv/main.dart' show AppFrame;
+import 'package:gerdtv/main.dart' show AppFrame, revealFocus;
 import 'package:gerdtv/screens/browse_screen.dart';
 import 'package:gerdtv/screens/home_screen.dart';
 import 'package:gerdtv/screens/list_modes.dart' show ListSort;
 import 'package:gerdtv/screens/names.dart' show Pill;
+import 'package:gerdtv/screens/phone_hero.dart' show PhoneTitleHero;
 import 'package:gerdtv/screens/settings_screen.dart';
 import 'package:gerdtv/screens/shell.dart';
 import 'package:gerdtv/screens/tv_hero.dart' show TvHero;
@@ -62,14 +63,20 @@ class _Library extends Fake implements Library {
   @override
   List<PmResume> resumes() => const [];
 
+  /// The order the favourites were last asked in.
+  String? favouritesSort;
+
   @override
   Future<List<ItemInfo>> favourites({
     required List<ItemKind> kinds,
     required String sort,
-  }) async => [
-    for (final k in favs)
-      if (kinds.contains(_item(k, _kind(k)).kind)) _item(k, _kind(k)),
-  ];
+  }) async {
+    favouritesSort = sort;
+    return [
+      for (final k in favs)
+        if (kinds.contains(_item(k, _kind(k)).kind)) _item(k, _kind(k)),
+    ];
+  }
 
   /// Home's spotlight: none unless a test picks one; its details are the panel's empty ones.
   ItemInfo? spot;
@@ -939,8 +946,15 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('rows.movie')), findsOneWidget);
-      // The hero on every form factor: the newest title until the pointer or focus picks another.
-      expect(find.byType(SpotHeader), findsOneWidget);
+      final phone = form == 'phone';
+      // The hero on every form factor: on phones a full-bleed PhoneTitleHero; on desktop SpotHeader.
+      if (phone) {
+        expect(find.byType(PhoneTitleHero), findsOneWidget);
+        expect(find.byKey(const Key('phone.hero')), findsOneWidget);
+        expect(find.byType(SpotHeader), findsNothing);
+      } else {
+        expect(find.byType(SpotHeader), findsOneWidget);
+      }
       // The rows' own scrollable (the hero above pushes the chips down on a phone).
       final rowsScroll = find
           .descendant(
@@ -948,15 +962,19 @@ void main() {
             matching: find.byType(Scrollable),
           )
           .first;
+      // Built below the view counts as found; centre in the viewport so it clears the phone's floating bars.
+      Future<void> reveal(Finder f) async {
+        await Scrollable.ensureVisible(tester.element(f), alignment: 0.5);
+        await tester.pumpAndSettle();
+      }
+
       // A genre chip opens one list across the groups it spans.
       await tester.scrollUntilVisible(
         find.byKey(const Key('genre.Drama')),
         200,
         scrollable: rowsScroll,
       );
-      // Built below the view counts as found; ensureVisible brings it into the window.
-      await tester.ensureVisible(find.byKey(const Key('genre.Drama')));
-      await tester.pumpAndSettle();
+      await reveal(find.byKey(const Key('genre.Drama')));
       await tester.tap(find.byKey(const Key('genre.Drama')));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(AppBar, 'Drama'), findsOneWidget);
@@ -966,8 +984,7 @@ void main() {
       // titles as chips: A–Z and each decade (movies), which open the list sorted by name with the A–Z rail.
       final tile = find.byKey(const Key('library.g'));
       await tester.scrollUntilVisible(tile, 200, scrollable: rowsScroll);
-      await tester.ensureVisible(tile);
-      await tester.pumpAndSettle();
+      await reveal(tile);
       await tester.tap(tile);
       await tester.pumpAndSettle();
       expect(find.widgetWithText(AppBar, 'Group'), findsOneWidget);
@@ -983,8 +1000,7 @@ void main() {
             )
             .first,
       );
-      await tester.ensureVisible(find.byKey(const Key('library.facet.1990')));
-      await tester.pumpAndSettle();
+      await reveal(find.byKey(const Key('library.facet.1990')));
       await tester.tap(find.byKey(const Key('library.facet.1990')));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(AppBar, 'Group · 1990s'), findsOneWidget);
@@ -1000,6 +1016,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
+      if (phone) {
+        await tester.tap(find.byKey(const Key('section.menu')));
+        await tester.pumpAndSettle();
+      }
       await tester.tap(find.byKey(const Key('browse.groups')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('rows.movie')), findsNothing);
@@ -1010,6 +1030,10 @@ void main() {
       final kids = tester.getTopLeft(find.text('Kids'));
       expect(at.dy < kids.dy && kids.dy < de.dy, isTrue);
       expect(find.byType(Pill), findsNothing);
+      if (phone) {
+        await tester.tap(find.byKey(const Key('section.menu')));
+        await tester.pumpAndSettle();
+      }
       await tester.tap(find.byKey(const Key('browse.rows')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('rows.movie')), findsOneWidget);
@@ -1020,6 +1044,8 @@ void main() {
   testWidgets('the spotlight leads Home with its facts, My list and Play', (
     tester,
   ) async {
+    tester.view.padding = const FakeViewPadding(top: 40);
+    tester.view.viewPadding = const FakeViewPadding(top: 40);
     final session = await pump(
       tester,
       tv: false,
@@ -1027,8 +1053,19 @@ void main() {
       spot: _item('movie:3', ItemKind.movie),
     );
     expect(find.byKey(const Key('home.spotlight')), findsOneWidget);
+    // Phone hero starts at the very top (behind the status bar); the greeting sits below the 40 px inset.
+    expect(tester.getRect(find.byKey(const Key('home.spotlight'))).top, 0);
+    expect(
+      tester.getRect(find.byKey(const Key('home.greeting'))).top,
+      greaterThanOrEqualTo(40),
+    );
     expect(find.text('2020 · ★ 7.5 · Drama'), findsOneWidget);
     expect(find.byKey(const Key('spotlight.more')), findsOneWidget);
+    await tester.drag(find.byKey(const Key('home')), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.drag(find.byKey(const Key('home')), const Offset(0, 300));
+    await tester.pumpAndSettle();
     // A sync after launch (a new generation) picks again without the card leaving meanwhile: it used to vanish for
     // the pick's duration, the rows jumping up and back and its trailer's wait starting over.
     final lib = session.library! as _Library;
@@ -1055,6 +1092,49 @@ void main() {
     expect(find.text('Item movie:3'), findsWidgets); // its page
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'phone: typing in Movies keeps the field mounted and focused; results sit below it',
+    (tester) async {
+      tester.view.padding = const FakeViewPadding(top: 40);
+      tester.view.viewPadding = const FakeViewPadding(top: 40);
+      await pump(tester, tv: false, size: const Size(390, 844));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Movies'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('phone.hero')), findsOneWidget);
+      final field = find.byKey(const Key('search.movies'));
+      await tester.tap(field);
+      await tester.pump();
+      final editable = find.descendant(
+        of: field,
+        matching: find.byType(EditableText),
+      );
+      final before = tester.state<EditableTextState>(editable);
+      await tester.enterText(field, 'film');
+      await tester.pumpAndSettle();
+      final after = tester.state<EditableTextState>(editable);
+      expect(identical(before, after), isTrue, reason: 'field not remounted');
+      expect(focusIn(field), isTrue, reason: 'focus stays in the field');
+      expect(after.widget.controller.text, 'film');
+      expect(find.byKey(const Key('phone.hero')), findsNothing);
+      final fieldRect = tester.getRect(field);
+      final hitRect = tester.getRect(find.text('Clean Film'));
+      expect(
+        hitRect.top,
+        greaterThanOrEqualTo(fieldRect.bottom),
+        reason: 'results start below the field',
+      );
+      await tester.tap(find.byKey(const Key('search.clear')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('phone.hero')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   // A pane beside a list (Settings' category, Live TV's channels): a text field in it keeps its Left (it lost the
   // focus to the list instead of moving the caret), and a pane of only text fields can still be entered (a service's
@@ -1229,4 +1309,111 @@ void main() {
       expect(focused(find.widgetWithText(TextButton, 'Cancel')), isTrue);
     });
   }
+
+  testWidgets(
+    'an arrow scrolls a control just clear of the bars over the list, not past it',
+    (tester) async {
+      final nodes = List.generate(20, (_) => FocusNode());
+      addTearDown(() {
+        for (final n in nodes) {
+          n.dispose();
+        }
+      });
+      const bars = EdgeInsets.only(top: 60, bottom: 80);
+      final rows = [
+        for (final n in nodes)
+          Focus(focusNode: n, child: const SizedBox(height: 50, width: 50)),
+      ];
+      // A list's rects follow a jump only at the next layout, a SingleChildScrollView's at once.
+      for (final list in [
+        ListView(padding: bars, children: rows),
+        SingleChildScrollView(
+          padding: bars,
+          child: Column(children: rows),
+        ),
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: const MediaQueryData(padding: bars),
+              child: list,
+            ),
+          ),
+        );
+        Rect row(int i) => tester.getRect(
+          find.byWidgetPredicate((w) => w is Focus && w.focusNode == nodes[i]),
+        );
+        revealFocus(nodes[12]);
+        await tester.pump();
+        expect(row(12).bottom, 600 - bars.bottom, reason: '$list');
+        revealFocus(nodes[2]);
+        await tester.pump();
+        expect(row(2).top, bars.top, reason: '$list');
+      }
+    },
+  );
+
+  testWidgets('phone TV shows On now above group cards; desktop omits it', (
+    tester,
+  ) async {
+    Future<void> openTv() async {
+      await tester.tap(
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w is NavigationBar || w is NavigationRail,
+          ),
+          matching: find.text('TV'),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    final session = await pump(tester, tv: false, size: const Size(390, 844));
+    await openTv();
+    final onNow = find.byKey(const Key('browse.onNow'));
+    expect(onNow, findsOneWidget);
+    expect(
+      find.descendant(of: onNow, matching: find.text('Item live:1')),
+      findsOneWidget,
+    );
+    final favTile = find.byKey(const Key('browse.favourites'));
+    expect(
+      tester.getBottomLeft(onNow).dy,
+      lessThanOrEqualTo(tester.getTopLeft(favTile).dy),
+    );
+    final favCard = find.ancestor(of: favTile, matching: find.byType(Card));
+    expect(favCard, findsOneWidget);
+    expect(
+      find.descendant(of: favCard, matching: find.text('1 channel')),
+      findsOneWidget,
+    );
+    final groupTile = find.widgetWithText(ListTile, 'Group');
+    final groupCard = find.ancestor(of: groupTile, matching: find.byType(Card));
+    expect(groupCard, findsOneWidget);
+    expect(
+      find.descendant(of: groupCard, matching: find.text('1 channel')),
+      findsOneWidget,
+    );
+    await tester.tap(groupTile);
+    await tester.pumpAndSettle();
+    expect(find.byType(ItemsScreen), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Group'), findsOneWidget);
+    // A new order chosen inside a group: On now and the cards' logos follow on the way back.
+    await tester.tap(find.byKey(const Key('list.sort')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('sort.${ListSort.nameAsc.value}')));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(
+      (session.library! as _Library).favouritesSort,
+      ListSort.nameAsc.value,
+    );
+    expect(tester.takeException(), isNull);
+
+    await pump(tester, tv: false, size: const Size(1280, 800));
+    await openTv();
+    expect(find.byKey(const Key('browse.onNow')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -5,7 +5,8 @@
 // come from the guide (epg::on_at in the core): without a guide, or one without categories, they stay away. First, on
 // every form factor (owner decision: a hub everywhere), Jump in: TV, the guide, Movies and Series in their section
 // colours (after Search everything, search_all_screen.dart), Surprise me and, with a TMDB key, Discover (discover_screen.dart); last, Recently added (the newest movies and series), so Home is never just a sentence. In
-// the TV layout also the focused item big over a blurred picture of it (touch and the mouse focus nothing).
+// the TV layout also the focused item big over a blurred picture of it (touch and the mouse focus nothing); on phones
+// the spotlight is a full-bleed picture behind the status bar with the logo and greeting on it (phone_hero.dart).
 // Rows that would be empty don't show; with no personal row at all, a hint says how favourites get here. Down moves from row
 // to row, Left/Right along a row (the focused tile is scrolled into view, revealFocus in main.dart), OK opens or
 // plays, holding OK or the menu key opens a channel's menu or toggles a movie's or series' favourite (LongOk).
@@ -25,6 +26,7 @@ import '../l10n/gen/app_localizations.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
+import 'app_logo.dart';
 import 'browse_screen.dart' show openItem, tmdbLanguage;
 import 'discover_screen.dart';
 import 'mediathek_screen.dart' show MediathekScreen;
@@ -38,6 +40,7 @@ import 'programme_sheet.dart' show showProgrammeSheet;
 import 'list_modes.dart';
 import 'logo.dart';
 import 'now_playing_bar.dart';
+import 'phone_hero.dart';
 import 'remote_sheet.dart';
 import 'section_search.dart' show sectionKinds, SearchSection;
 import 'tv_hero.dart';
@@ -415,15 +418,67 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context, snap) {
         final rows = snap.data;
         final tv = TvScope.of(context);
+        final phone = phoneLayout(context);
+        final padding = MediaQuery.paddingOf(context);
         // Off the TV a banner under the greeting; on the TV the hero over the rows (TvHero), whose buttons the remote
         // reaches with Up. It picks again after a sync itself (_SpotlightState._onSession), keeping its card meanwhile.
         final spotlight = Spotlight(session: session, spot: tv ? _spot : null);
+        // On phones the greeting sits over the hero's top under the status bar and scrolls away with it; without a
+        // spotlight candidate, the Stack shrinks to the greeting row so it stands alone under the status bar.
+        final phoneGreeting = phone
+            ? Padding(
+                padding: EdgeInsets.fromLTRB(
+                  Tokens.space * 2,
+                  padding.top,
+                  Tokens.space * 2,
+                  0,
+                ),
+                child: SizedBox(
+                  height: phoneBarHeight(context),
+                  child: Row(
+                    children: [
+                      ListenableBuilder(
+                        listenable: session,
+                        builder: (context, _) => AppLogoMark(
+                          key: const Key('home.logo'),
+                          logo: session.logo,
+                          size: 32,
+                        ),
+                      ),
+                      const SizedBox(width: Tokens.space * 1.5),
+                      Expanded(
+                        child: NowBuilder(
+                          // One line, smaller when a large system text leaves no room: the trailer's buttons
+                          // start right below this row.
+                          builder: (context, now) => FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(
+                              greeting(l10n, now.hour),
+                              key: const Key('home.greeting'),
+                              style: Theme.of(context).textTheme.headlineSmall
+                                  ?.copyWith(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ),
+                      ),
+                      RemoteButton(session: widget.session),
+                    ],
+                  ),
+                ),
+              )
+            : null;
         final children = <Widget>[
-          if (!tv) ...[
+          if (phone)
+            Stack(
+              clipBehavior: Clip.none,
+              children: [spotlight, phoneGreeting!],
+            )
+          else if (!tv) ...[
             SpotHeader(
               spot: _spot,
               name: false, // touch and the mouse focus nothing to name
-              // The phone as remote (the TV is what it steers): beside the clock, as Home has no search bar.
+              // The phone as remote (the TV is what it steers): in the greeting's row, as Home has no search bar.
               trailing: RemoteButton(session: widget.session),
             ),
             spotlight,
@@ -664,18 +719,28 @@ class _HomeScreenState extends State<HomeScreen> {
         }
         final list = ListView(
           key: const Key('home'),
-          padding: const EdgeInsets.only(bottom: Tokens.space * 4),
+          padding: EdgeInsets.only(
+            bottom: Tokens.space * 4 + (phone ? padding.bottom : 0),
+          ),
           children: children,
         );
         // The TV: the hero stays put at the top and the rows scroll under it (the focused one to the top).
-        return tv
-            ? Column(
-                children: [
-                  spotlight,
-                  Expanded(child: list),
-                ],
-              )
-            : list;
+        if (tv) {
+          return Column(
+            children: [
+              spotlight,
+              Expanded(child: list),
+            ],
+          );
+        }
+        if (phone) {
+          return HeroScaffold(
+            bar: const SizedBox.shrink(),
+            barHeight: padding.top,
+            child: list,
+          );
+        }
+        return list;
       },
     );
   }
@@ -967,6 +1032,33 @@ class SpotBackdrop extends StatelessWidget {
   }
 }
 
+/// The spotlight and phone hero actions: Play (movies only; series play from their page), More info and My list.
+/// On phones the main button comes first because [ButtonRow] mirrors the list for the right hand; elsewhere the
+/// existing order (My list, More info, Play) stays unchanged.
+Widget spotlightButtons(BuildContext context, Session session, ItemInfo item) {
+  final l10n = AppLocalizations.of(context);
+  final buttons = [
+    WatchlistButton(session: session, item: item),
+    OutlinedButton.icon(
+      key: const Key('spotlight.more'),
+      icon: const Icon(Icons.info_outline),
+      label: Text(l10n.spotlightMore),
+      onPressed: () => openItem(context, session, item),
+    ),
+    // A series plays from its page (its episodes); a movie at once.
+    if (item.kind == ItemKind.movie)
+      FilledButton.icon(
+        key: const Key('spotlight.play'),
+        icon: const Icon(Icons.play_arrow),
+        label: Text(l10n.detailsPlay),
+        onPressed: () => openItem(context, session, item, page: false),
+      ),
+  ];
+  return ButtonRow(
+    children: phoneLayout(context) ? buttons.reversed.toList() : buttons,
+  );
+}
+
 /// Home's spotlight (owner request: a media hub): one new, well-rated movie or series the user hasn't watched
 /// (core db.rs spotlight, the same all day) with its backdrop and trailer (DetailsBackdrop: sound and Replay), the
 /// facts, Play (movies), More info (its page) and My list. Nothing when there is no candidate. On the TV it is the
@@ -1038,25 +1130,7 @@ class _SpotlightState extends State<Spotlight> {
       final spot = snap.data;
       final size = MediaQuery.sizeOf(context);
       final l10n = AppLocalizations.of(context);
-      Widget buttons(ItemInfo item) => ButtonRow(
-        children: [
-          WatchlistButton(session: session, item: item),
-          OutlinedButton.icon(
-            key: const Key('spotlight.more'),
-            icon: const Icon(Icons.info_outline),
-            label: Text(l10n.spotlightMore),
-            onPressed: () => openItem(context, session, item),
-          ),
-          // A series plays from its page (its episodes); a movie at once.
-          if (item.kind == ItemKind.movie)
-            FilledButton.icon(
-              key: const Key('spotlight.play'),
-              icon: const Icon(Icons.play_arrow),
-              label: Text(l10n.detailsPlay),
-              onPressed: () => openItem(context, session, item, page: false),
-            ),
-        ],
-      );
+      final phone = phoneLayout(context);
       // The TV: the hero over Home's rows, always the same height; the greeting until there is a pick (or none).
       if (widget.spot case final focused? when TvScope.of(context)) {
         return TvHero(
@@ -1069,15 +1143,17 @@ class _SpotlightState extends State<Spotlight> {
                   details: spot.$2,
                   buttons: KeyedSubtree(
                     key: const Key('home.spotlight'),
-                    child: buttons(spot.$1),
+                    child: spotlightButtons(context, session, spot.$1),
                   ),
                 ),
           greeting: (now) => greeting(l10n, now.hour),
         );
       }
-      // A banner across the content: 16:9 on a phone; on wider screens capped at 55 % of the height, so Jump in
-      // still shows below it.
-      final height = min(size.width * 9 / 16, size.height * 0.55);
+      // A full-bleed hero on phones; on wider screens a 16:9 banner capped at 55 % of the height, so Jump in still
+      // shows below it.
+      final height = phone
+          ? PhoneHero.height(context)
+          : min(size.width * 9 / 16, size.height * 0.55);
       if (spot == null) {
         // The first pick still loading: its room is kept, so the rows don't jump down when it arrives (owner
         // decision). Only a finished pick without a candidate takes the room away.
@@ -1086,10 +1162,18 @@ class _SpotlightState extends State<Spotlight> {
             : SizedBox(height: height);
       }
       final (item, details) = spot;
+      if (phone) {
+        return PhoneHero(
+          key: const Key('home.spotlight'),
+          session: session,
+          item: item,
+          details: details,
+          buttons: spotlightButtons(context, session, item),
+          topBar: phoneBarHeight(context),
+        );
+      }
       final text = Theme.of(context).textTheme;
       final facts = details == null ? '' : detailsFacts(details);
-      // Wide enough for the buttons beside the trailer's own (bottom right): all of it over the picture.
-      final wide = size.width >= 600;
       return Column(
         key: const Key('home.spotlight'),
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1122,8 +1206,9 @@ class _SpotlightState extends State<Spotlight> {
                     children: [
                       Text(
                         item.label,
-                        style: (wide ? text.headlineMedium : text.titleLarge)
-                            ?.copyWith(fontWeight: FontWeight.w600),
+                        style: text.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -1134,27 +1219,14 @@ class _SpotlightState extends State<Spotlight> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                      if (wide) ...[
-                        const SizedBox(height: Tokens.space),
-                        buttons(item),
-                      ],
+                      const SizedBox(height: Tokens.space),
+                      spotlightButtons(context, session, item),
                     ],
                   ),
                 ),
               ],
             ),
           ),
-          // A phone has no room beside the trailer's buttons: its row goes below the picture.
-          if (!wide)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                Tokens.space * 2,
-                Tokens.space,
-                Tokens.space * 2,
-                0,
-              ),
-              child: buttons(item),
-            ),
         ],
       );
     },

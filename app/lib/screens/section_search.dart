@@ -26,6 +26,7 @@ import 'browse_screen.dart';
 import 'group_menus.dart';
 import 'item_tile.dart';
 import 'list_modes.dart';
+import 'phone_hero.dart' show HeroScaffold, phoneBarHeight;
 import 'programme_sheet.dart';
 import 'programme_text.dart';
 import 'search_text.dart';
@@ -69,7 +70,7 @@ class SectionSearch extends StatefulWidget {
     this.startInGroup = true,
     this.onJump,
     this.action,
-    this.leading,
+    this.over = false,
   });
   final Session session;
   final SearchSection section;
@@ -94,8 +95,8 @@ class SectionSearch extends StatefulWidget {
   /// Beside the field (TV's switch between lists and guide).
   final Widget? action;
 
-  /// Before the field (the shell's logo where it has no rail).
-  final Widget? leading;
+  /// On phones, float the search row over [child] inside a [HeroScaffold] instead of stacking above it.
+  final bool over;
   final Widget child;
 
   @override
@@ -374,10 +375,24 @@ class _SectionSearchState extends State<SectionSearch> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final q = widget.controller.text;
+    final phone = phoneLayout(context);
+    final over = widget.over && phone;
+    final bottomSearch = Reach.searchAtBottom(context);
+    final padding = MediaQuery.paddingOf(context);
+    final barHeight = phone ? phoneBarHeight(context) : 0.0;
+    final scheme = Theme.of(context).colorScheme;
+    final pill = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(999),
+      borderSide: BorderSide.none,
+    );
+    final focusedPill = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(999),
+      borderSide: BorderSide(color: scheme.primary, width: 2),
+    );
     final field = Padding(
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         Tokens.space,
-        Tokens.space,
+        phone ? 0 : Tokens.space,
         Tokens.space,
         0,
       ),
@@ -392,6 +407,13 @@ class _SectionSearchState extends State<SectionSearch> {
           decoration: InputDecoration(
             prefixIcon: const Icon(Icons.search),
             hintText: _hint(l10n),
+            filled: phone ? true : null,
+            fillColor: phone
+                ? scheme.surfaceContainerHigh.withValues(alpha: 0.85)
+                : null,
+            border: phone ? pill : null,
+            enabledBorder: phone ? pill : null,
+            focusedBorder: phone ? focusedPill : null,
             suffixIcon: q.isEmpty
                 ? (_voice
                       ? IconButton(
@@ -412,48 +434,80 @@ class _SectionSearchState extends State<SectionSearch> {
         ),
       ),
     );
+    final row = Row(
+      children: [
+        Expanded(child: field),
+        if (widget.action case final action?)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              0,
+              phone ? 0 : Tokens.space,
+              Tokens.space,
+              0,
+            ),
+            child: action,
+          ),
+      ],
+    );
+    final searchRow = phone ? SizedBox(height: barHeight, child: row) : row;
+    // Results and recent searches keep clear of the bars: the phone's bottom bar and, with [over], the floating search
+    // row (the top inset HeroScaffold hands down). Elsewhere the row above has taken the top inset already.
+    Widget resultsBox(Widget child) => SafeArea(top: over, child: child);
+    final showing = q.isNotEmpty || _recent.isNotEmpty;
     final body = q.isEmpty
-        ? (_recent.isEmpty ? widget.child : _recentList(l10n))
-        : ListenableBuilder(
-            listenable: _model,
-            builder: (context, _) => _itemResults(l10n),
+        ? (_recent.isEmpty ? widget.child : resultsBox(_recentList(l10n)))
+        : resultsBox(
+            ListenableBuilder(
+              listenable: _model,
+              builder: (context, _) => _itemResults(l10n),
+            ),
           );
+    final focusedBody = switch (widget.bodyFocus) {
+      final f? => Focus(focusNode: f, child: body),
+      // No node of its own: a Focus without one would be a Tab stop.
+      null => body,
+    };
+    if (over) {
+      // Keep the searchRow in the same tree slot regardless of [showing] so the TextField is never remounted while
+      // typing starts or ends.
+      if (bottomSearch) {
+        final mq = MediaQuery.of(context);
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            // The search row lies over the page's end: part of its bottom inset.
+            MediaQuery(
+              data: mq.copyWith(
+                padding: padding.copyWith(bottom: padding.bottom + barHeight),
+              ),
+              child: HeroScaffold(
+                bar: const SizedBox.shrink(),
+                barHeight: padding.top,
+                solid: showing,
+                child: focusedBody,
+              ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: padding.bottom,
+              // Solid like the top bar over scrolled rows: the ⋮ has no background of its own.
+              child: ColoredBox(color: scheme.surface, child: searchRow),
+            ),
+          ],
+        );
+      }
+      return HeroScaffold(
+        bar: SafeArea(bottom: false, child: searchRow),
+        barHeight: padding.top + barHeight,
+        solid: showing,
+        child: focusedBody,
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       // The field on top, or at the bottom for one-hand use (searchAndBody).
-      children: searchAndBody(
-        context,
-        search: Row(
-          children: [
-            if (widget.leading case final leading?)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  Tokens.space,
-                  Tokens.space,
-                  0,
-                  0,
-                ),
-                child: leading,
-              ),
-            Expanded(child: field),
-            if (widget.action case final action?)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  0,
-                  Tokens.space,
-                  Tokens.space,
-                  0,
-                ),
-                child: action,
-              ),
-          ],
-        ),
-        body: switch (widget.bodyFocus) {
-          final f? => Focus(focusNode: f, child: body),
-          // No node of its own: a Focus without one would be a Tab stop.
-          null => body,
-        },
-      ),
+      children: searchAndBody(context, search: searchRow, body: focusedBody),
     );
   }
 

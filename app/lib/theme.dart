@@ -924,6 +924,11 @@ bool isPhone(BuildContext context) =>
         defaultTargetPlatform == TargetPlatform.android) &&
     MediaQuery.sizeOf(context).width < Tokens.wideLayout;
 
+/// Whether [context] uses the narrow phone layout (not TV, and narrower than [Tokens.wideLayout]).
+bool phoneLayout(BuildContext context) =>
+    !TvScope.of(context) &&
+    MediaQuery.sizeOf(context).width < Tokens.wideLayout;
+
 /// One-hand use on phones (owner decision; Settings → Appearance → One-hand use, this device only): which hand holds
 /// the phone, and whether the search field sits at the bottom. Read through [isPhone], so tablets, desktop and the
 /// TV never change. Placed above the navigator (GerdTvApp); without one (most widget tests): right hand, search on top.
@@ -992,6 +997,8 @@ class ButtonRow extends StatelessWidget {
       heightFactor: 1,
       child: Wrap(
         alignment: right ? WrapAlignment.end : WrapAlignment.start,
+        // Icon buttons (My list, Watched) level with the taller text buttons beside them.
+        crossAxisAlignment: WrapCrossAlignment.center,
         spacing: Tokens.space,
         runSpacing: Tokens.space,
         children: thumbRow(context, children),
