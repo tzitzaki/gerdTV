@@ -556,18 +556,19 @@ void main() {
         );
         await waitFor(tester, find.byKey(const Key('home.greeting')));
       }
+      // The logo: at the rail's top, or where there is no rail, beside Home's greeting.
+      if (form != 'tv') {
+        expect(
+          find.byKey(const Key('home.logo')),
+          rail ? findsNothing : findsOneWidget,
+        );
+      }
       // The spotlight: one of the mock panel's unwatched titles, with its buttons (its trailer is a device check).
       await waitFor(tester, find.byKey(const Key('home.spotlight')));
       await checkScreen(tester, form, 'home', size);
       await section(tester, form, 'TV');
       await waitFor(tester, find.byType(ListTile));
       await checkScreen(tester, form, 'live', size);
-      // The logo: at the rail's top, or where there is no rail, left of the section's search field.
-      expect(
-        find.byKey(const Key('search.logo')),
-        rail ? findsNothing : findsOneWidget,
-      );
-
       // A group in each list mode, with the guide's now/next: wait for the background guide import first, else rows
       // grow under the Tab check as programmes arrive and the focused row slides out of view.
       final end = DateTime.now().add(const Duration(seconds: 30));

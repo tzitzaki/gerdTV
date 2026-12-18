@@ -9,6 +9,7 @@
 // there, no switch), Movies, Series, Premiumize and Settings, and the remote's keys in a line along the bottom.
 
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -23,7 +24,7 @@ import 'app_logo.dart';
 import 'browse_screen.dart';
 import 'guide_screen.dart';
 import 'home_screen.dart';
-import 'list_modes.dart' show ListSort, sortSetting;
+import 'list_modes.dart' show ListSort, sortLabel, sortOptions, sortSetting;
 import 'now_playing_bar.dart';
 import 'premiumize_library.dart';
 import 'section_search.dart';
@@ -303,6 +304,7 @@ class _ShellState extends State<Shell> {
     Widget child, {
     CategoryInfo? group,
     ItemKind? sortKind,
+    bool over = false,
   }) => SectionSearch(
     key: ValueKey(s),
     session: widget.session,
@@ -313,25 +315,25 @@ class _ShellState extends State<Shell> {
     focus: _focus[s],
     onJump: _jump,
     action: _actions(sortKind),
-    // The brand where there is no rail (narrower than Tokens.wideLayout: phones, narrow windows), whose top carries
-    // the logo otherwise. Rebuilt when the logo is changed in Settings → Appearance.
-    leading: MediaQuery.sizeOf(context).width < Tokens.wideLayout
-        ? ListenableBuilder(
-            listenable: widget.session,
-            builder: (context, _) => AppLogoMark(
-              key: const Key('search.logo'),
-              logo: widget.session.logo,
-              size: 32,
-            ),
-          )
-        : null,
+    over: over,
     bodyFocus: _contentFocus,
     child: child,
   );
 
   /// Beside the search field: on TV the list/guide switch, with the lists Surprise me and the groups' sort, and
-  /// outside the TV layout the remote for another paired app (it shows only while one answers).
+  /// outside the TV layout the remote for another paired app (it shows only while one answers). On phones the list
+  /// controls collapse into one overflow menu ([_sectionMenu]).
   Widget? _actions(ItemKind? sortKind) {
+    if (phoneLayout(context)) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_page == ShellPage.tv) _tvView(),
+          if (sortKind != null) _sectionMenu(sortKind),
+          RemoteButton(session: widget.session),
+        ],
+      );
+    }
     final lists = sortKind == null
         ? const <Widget>[]
         : [
@@ -349,6 +351,67 @@ class _ShellState extends State<Shell> {
     return all.isEmpty
         ? null
         : Row(mainAxisSize: MainAxisSize.min, children: all);
+  }
+
+  /// Phone overflow menu for list sections: view mode (Movies/Series), group sort and Surprise me.
+  Widget _sectionMenu(ItemKind kind) {
+    final l10n = AppLocalizations.of(context);
+    final options = sortOptions(kind, groups: true, xtream: false);
+    final isTitles = kind != ItemKind.live;
+    return PopupMenuButton<Object>(
+      key: const Key('section.menu'),
+      icon: const Icon(Icons.more_vert),
+      tooltip: l10n.playerMore,
+      onSelected: (value) {
+        if (value is bool) {
+          _showGroups(kind, value);
+        } else if (value is ListSort) {
+          setGroupSort(widget.session, kind, value);
+        } else if (value == 'surprise') {
+          unawaited(surpriseMe(context, widget.session, kind));
+        }
+      },
+      itemBuilder: (_) {
+        final groups = _groupsView(kind);
+        final sort = groupSort(widget.session, kind);
+        return [
+          if (isTitles) ...[
+            CheckedPopupMenuItem<Object>(
+              key: const Key('browse.rows'),
+              value: false,
+              checked: !groups,
+              child: Text(l10n.browseRows),
+            ),
+            CheckedPopupMenuItem<Object>(
+              key: const Key('browse.groups'),
+              value: true,
+              checked: groups,
+              child: Text(l10n.browseGroups),
+            ),
+            const PopupMenuDivider(),
+          ],
+          for (final s in options)
+            CheckedPopupMenuItem<Object>(
+              key: Key('sort.${s.value}'),
+              value: s,
+              checked: s == sort,
+              child: Text(sortLabel(l10n, s)),
+            ),
+          const PopupMenuDivider(),
+          PopupMenuItem<Object>(
+            key: Key('surprise.${kind.name}'),
+            value: 'surprise',
+            child: Row(
+              children: [
+                const Icon(Icons.casino_outlined),
+                const SizedBox(width: Tokens.space * 1.5),
+                Flexible(child: Text(l10n.surpriseMe)),
+              ],
+            ),
+          ),
+        ];
+      },
+    );
   }
 
   /// Movies and Series: rows of posters or the list of groups.
@@ -595,17 +658,23 @@ class _ShellState extends State<Shell> {
           ShellPage.settings => (Icons.settings_outlined, l10n.navSettings),
         },
     ];
-    Widget browse(SearchSection section, ItemKind kind) => _search(
-      section,
-      BrowseScreen(
-        key: ValueKey(section),
-        session: s,
-        kind: kind,
-        entry: kind == ItemKind.live && _tv ? _entry : null,
-        rows: !_groupsView(kind),
-      ),
-      sortKind: kind,
-    );
+    final phone = phoneLayout(context);
+    Widget browse(SearchSection section, ItemKind kind) {
+      final rows = !_groupsView(kind);
+      return _search(
+        section,
+        BrowseScreen(
+          key: ValueKey(section),
+          session: s,
+          kind: kind,
+          entry: kind == ItemKind.live && _tv ? _entry : null,
+          rows: rows,
+        ),
+        sortKind: kind,
+        over: phone && kind != ItemKind.live && rows,
+      );
+    }
+
     final guide = ValueListenableBuilder(
       valueListenable: _guideGroup,
       builder: (context, group, guide) =>
@@ -651,40 +720,104 @@ class _ShellState extends State<Shell> {
       ShellPage.settings => SettingsScreen(session: s, focus: _settingsFocus),
     };
     final section = _section;
-    final body = Column(
-      children: [
-        RecordingConflict(session: s),
-        ListenableBuilder(
-          listenable: s,
-          builder: (context, _) {
-            if (s.syncing) return const LinearProgressIndicator(minHeight: 2);
-            if (s.syncError != null) {
-              return MaterialBanner(
-                content: Text(l10n.syncFailed(s.syncError!)),
-                actions: [
-                  TextButton(onPressed: s.sync, child: Text(l10n.retry)),
+    final currentKind = switch (_page) {
+      ShellPage.movies => ItemKind.movie,
+      ShellPage.series => ItemKind.series,
+      _ => null,
+    };
+    final isRows = currentKind != null && !_groupsView(currentKind);
+    final isGroupsList =
+        (_page == ShellPage.tv && !_showsGuide) ||
+        (currentKind != null && _groupsView(currentKind));
+    final behindTop = phone && (_page == ShellPage.home || isRows);
+    final behindBottom =
+        phone &&
+        (_page == ShellPage.home ||
+            isRows ||
+            (isGroupsList && !Reach.searchAtBottom(context)));
+    Widget syncErrorBanner() => MaterialBanner(
+      content: Text(l10n.syncFailed(s.syncError!)),
+      actions: [TextButton(onPressed: s.sync, child: Text(l10n.retry))],
+    );
+    // A new section fades in (only the new one is built: the old one is gone at once, so finders and focus never
+    // see two sections).
+    final fadedPage = TweenAnimationBuilder<double>(
+      key: ValueKey((_page, _showsGuide)),
+      tween: Tween(begin: 0, end: 1),
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : Tokens.motion,
+      curve: Curves.easeOut,
+      builder: (context, t, child) => Opacity(opacity: t, child: child),
+      child: page,
+    );
+    final body = behindTop
+        ? ListenableBuilder(
+            listenable: Listenable.merge([s, s.recordings.conflict]),
+            builder: (context, _) {
+              final hasBanner =
+                  s.recordings.conflict.value != null ||
+                  (!s.syncing && s.syncError != null);
+              final topInset = MediaQuery.paddingOf(context).top;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Column(
+                    children: [
+                      // Banners sit under the status bar and take layout room; fadedPage stays at index 1 so its
+                      // state isn't remounted when a banner appears or disappears.
+                      if (hasBanner)
+                        Padding(
+                          padding: EdgeInsets.only(top: topInset),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              RecordingConflict(session: s),
+                              if (!s.syncing && s.syncError != null)
+                                syncErrorBanner(),
+                            ],
+                          ),
+                        )
+                      else
+                        const SizedBox.shrink(),
+                      Expanded(
+                        child: MediaQuery.removePadding(
+                          context: context,
+                          removeTop: hasBanner,
+                          child: fadedPage,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (s.syncing)
+                    Positioned(
+                      top: topInset,
+                      left: 0,
+                      right: 0,
+                      child: const IgnorePointer(
+                        child: LinearProgressIndicator(minHeight: 2),
+                      ),
+                    ),
                 ],
               );
-            }
-            return const SizedBox(height: 2);
-          },
-        ),
-        // A new section fades in (only the new one is built: the old one is gone at once, so finders and focus never
-        // see two sections).
-        Expanded(
-          child: TweenAnimationBuilder<double>(
-            key: ValueKey((_page, _showsGuide)),
-            tween: Tween(begin: 0, end: 1),
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : Tokens.motion,
-            curve: Curves.easeOut,
-            builder: (context, t, child) => Opacity(opacity: t, child: child),
-            child: page,
-          ),
-        ),
-      ],
-    );
+            },
+          )
+        : Column(
+            children: [
+              RecordingConflict(session: s),
+              ListenableBuilder(
+                listenable: s,
+                builder: (context, _) {
+                  if (s.syncing) {
+                    return const LinearProgressIndicator(minHeight: 2);
+                  }
+                  if (s.syncError != null) return syncErrorBanner();
+                  return const SizedBox(height: 2);
+                },
+              ),
+              Expanded(child: fadedPage),
+            ],
+          );
     // The section's colour washes down from the top (about a third of the height), so each section has its own
     // mood; the text above it keeps AA (theme_test.dart, sectionWash).
     final washed = DecoratedBox(
@@ -763,36 +896,79 @@ class _ShellState extends State<Shell> {
                 );
               }
               // Phones: a horizontal fling moves to the neighbouring section (owner decision), except on the guide,
-              // where a horizontal drag scrolls time.
-              return Scaffold(
-                body: SafeArea(
-                  child: SectionSwipe(
-                    enabled: section != SearchSection.guide,
-                    onPrevious: index > 0 ? () => go(index - 1) : null,
-                    onNext: index < destinations.length - 1
-                        ? () => go(index + 1)
-                        : null,
-                    child: washed,
-                  ),
+              // where a horizontal drag scrolls time. The section wash covers from the very top behind the status bar;
+              // the bottom bar is frosted (opaque under high contrast) with extendBody so lists flow behind it.
+              final scheme = Theme.of(context).colorScheme;
+              final highContrast = MediaQuery.highContrastOf(context);
+              final light = Theme.of(context).brightness == Brightness.light;
+              final navBar = NavigationBar(
+                selectedIndex: index,
+                onDestinationSelected: go,
+                indicatorColor: sectionColour(context, _colours),
+                backgroundColor: highContrast
+                    ? scheme.surfaceContainer
+                    : scheme.surfaceContainer.withValues(alpha: 0.72),
+                elevation: 0,
+                destinations: [
+                  for (final d in destinations)
+                    NavigationDestination(
+                      icon: Icon(d.$1),
+                      selectedIcon: Icon(d.$1, color: Colors.white),
+                      label: d.$2,
+                    ),
+                ],
+              );
+              return AnnotatedRegion<SystemUiOverlayStyle>(
+                value: SystemUiOverlayStyle(
+                  statusBarColor: Colors.transparent,
+                  statusBarIconBrightness: light
+                      ? Brightness.dark
+                      : Brightness.light,
+                  // iOS interprets statusBarBrightness as the background brightness behind the status icons.
+                  statusBarBrightness: light
+                      ? Brightness.light
+                      : Brightness.dark,
                 ),
-                bottomNavigationBar: nav
-                    ? Focus(
-                        focusNode: _menuFocus,
-                        child: NavigationBar(
-                          selectedIndex: index,
-                          onDestinationSelected: go,
-                          indicatorColor: sectionColour(context, _colours),
-                          destinations: [
-                            for (final d in destinations)
-                              NavigationDestination(
-                                icon: Icon(d.$1),
-                                selectedIcon: Icon(d.$1, color: Colors.white),
-                                label: d.$2,
-                              ),
-                          ],
-                        ),
-                      )
-                    : null,
+                child: Scaffold(
+                  extendBody: true,
+                  body: DecoratedBox(
+                    decoration: BoxDecoration(
+                      // Not under a hero, whose picture carries the colour: the wash met the bar, solid once
+                      // scrolled, in a hard line.
+                      gradient: behindTop
+                          ? null
+                          : sectionWash(sectionColour(context, _colours)),
+                    ),
+                    child: SafeArea(
+                      top: !behindTop,
+                      bottom: !behindBottom,
+                      child: SectionSwipe(
+                        enabled: section != SearchSection.guide,
+                        onPrevious: index > 0 ? () => go(index - 1) : null,
+                        onNext: index < destinations.length - 1
+                            ? () => go(index + 1)
+                            : null,
+                        child: body,
+                      ),
+                    ),
+                  ),
+                  bottomNavigationBar: nav
+                      ? Focus(
+                          focusNode: _menuFocus,
+                          child: highContrast
+                              ? navBar
+                              : ClipRect(
+                                  child: BackdropFilter(
+                                    filter: ImageFilter.blur(
+                                      sigmaX: 20,
+                                      sigmaY: 20,
+                                    ),
+                                    child: navBar,
+                                  ),
+                                ),
+                        )
+                      : null,
+                ),
               );
             },
           ),

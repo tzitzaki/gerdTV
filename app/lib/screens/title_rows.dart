@@ -25,6 +25,7 @@ import 'library_screen.dart';
 import 'group_menus.dart';
 import 'list_modes.dart';
 import 'logo.dart';
+import 'phone_hero.dart' show PhoneTitleHero;
 import 'section_search.dart';
 import 'tv_hero.dart' show TvHero, TvRowAnchor;
 import 'names.dart';
@@ -83,9 +84,15 @@ class _TitleRowsState extends State<TitleRows> {
           lib.genres(kind: kind),
         ]),
         builder: (context, snap) {
+          final phone = phoneLayout(context);
+          // Under HeroScaffold (SectionSearch.over): the top inset is the floating search row's lower edge.
+          final padding = MediaQuery.paddingOf(context);
           final data = snap.data;
           if (data == null) {
             return ListView(
+              padding: phone
+                  ? EdgeInsets.only(top: padding.top, bottom: padding.bottom)
+                  : null,
               children: [for (var i = 0; i < 6; i++) const SkeletonRow()],
             );
           }
@@ -109,20 +116,40 @@ class _TitleRowsState extends State<TitleRows> {
             });
           }
           if (groups.isEmpty && lists.every((l) => l.$2.isEmpty)) {
-            return EmptyState(
+            final empty = EmptyState(
               session.syncing ? l10n.syncing : l10n.browseEmpty,
               action: session.syncing
                   ? null
                   : (l10n.settingsSyncNow, session.sync),
             );
+            return phone
+                ? Padding(
+                    padding: EdgeInsets.only(
+                      top: padding.top,
+                      bottom: padding.bottom,
+                    ),
+                    child: empty,
+                  )
+                : empty;
           }
           // The fixed rows first, then one per group (built as they come into view).
           // The focused title big over its picture is the remote's guide on a TV; a touch screen or mouse has no
           // focus to show, so the rows start at once there.
           final tv = TvScope.of(context);
+          final hero = added.isEmpty
+              ? null
+              : added.firstWhere(
+                  (t) => !session.watched.contains(t.key),
+                  orElse: () => added.first,
+                );
           final fixed = <Widget>[
-            // The TV's hero sits above the list (TvHero below), so the header only scrolls with the rows elsewhere.
-            if (!tv) SpotHeader(spot: _spot, greet: false),
+            if (phone)
+              if (hero != null)
+                PhoneTitleHero(session: session, item: hero)
+              else
+                SizedBox(height: padding.top)
+            else if (!tv)
+              SpotHeader(spot: _spot, greet: false),
             if (resume.isNotEmpty)
               spotRow(label: RowLabel(l10n.continueWatching), poster: true, [
                 for (final r in resume)
@@ -211,7 +238,9 @@ class _TitleRowsState extends State<TitleRows> {
           ];
           final list = ListView.builder(
             key: Key('rows.${kind.name}'),
-            padding: const EdgeInsets.only(bottom: Tokens.space * 4),
+            padding: EdgeInsets.only(
+              bottom: Tokens.space * 4 + (phone ? padding.bottom : 0),
+            ),
             itemCount: fixed.length + groups.length,
             // Group rows show no poster Hero: newest first, their titles also stand in Recently added, and two
             // Heroes with one tag in a route are an error (the fixed rows keep the poster's flight to its page).
@@ -253,6 +282,8 @@ class _TitleRowsState extends State<TitleRows> {
               ],
             );
           }
+          // On phones the hero sits in the list itself (no SpotBackdrop) under SectionSearch's HeroScaffold.
+          if (phone) return list;
           return Stack(
             children: [
               Positioned.fill(child: SpotBackdrop(spot: _spot)),

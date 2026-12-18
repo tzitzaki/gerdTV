@@ -338,4 +338,49 @@ void revealFocus(
       curve: curve ?? Curves.ease,
     );
   }
+  // On phones with extendBody / full-bleed heroes the frosted bottom bar or status bar overlaps the scroll view's
+  // ends; nudge the vertical scrollable past that inset so the focused control stays uncovered.
+  final scrollable = Scrollable.maybeOf(context, axis: Axis.vertical);
+  if (scrollable == null) return;
+  final position = scrollable.position;
+  if (!position.hasPixels ||
+      !position.hasContentDimensions ||
+      position.axisDirection != AxisDirection.down) {
+    return;
+  }
+  final padding = MediaQuery.paddingOf(scrollable.context);
+  if (padding.top == 0 && padding.bottom == 0) return;
+  final box = context.findRenderObject();
+  final view = scrollable.context.findRenderObject();
+  if (box is! RenderBox ||
+      view is! RenderBox ||
+      !box.hasSize ||
+      !view.hasSize) {
+    return;
+  }
+  final rect = MatrixUtils.transformRect(
+    box.getTransformTo(view),
+    Offset.zero & box.size,
+  );
+  final visibleBottom = view.size.height - padding.bottom;
+  var delta = 0.0;
+  if (rect.bottom > visibleBottom) {
+    delta = rect.bottom - visibleBottom;
+  } else if (rect.top < padding.top) {
+    delta = rect.top - padding.top;
+  }
+  if (delta == 0) return;
+  final target = (position.pixels + delta).clamp(
+    position.minScrollExtent,
+    position.maxScrollExtent,
+  );
+  if (target == position.pixels) return;
+  final d = duration ?? Duration.zero;
+  if (d == Duration.zero) {
+    position.jumpTo(target);
+  } else {
+    unawaited(
+      position.animateTo(target, duration: d, curve: curve ?? Curves.ease),
+    );
+  }
 }

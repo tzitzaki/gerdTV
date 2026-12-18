@@ -135,11 +135,36 @@ List<CategoryInfo> byCountry(List<CategoryInfo> groups) {
   ];
 }
 
+/// Opens a random pick of [kind] (a movie or series not watched or started, leaning to the better rated; a channel, a
+/// favourite when there are any: db::surprise in the core), or shows a short note when nothing is left to pick.
+Future<void> surpriseMe(
+  BuildContext context,
+  Session session,
+  ItemKind kind,
+) async {
+  final l10n = AppLocalizations.of(context);
+  final pick = await session.library!.surprise(kind: kind);
+  if (!context.mounted) return;
+  if (pick == null) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(l10n.surpriseNone)));
+  } else {
+    openItem(context, session, pick);
+  }
+}
+
+/// Stores the groups' order for [kind] and notifies every list to reload.
+void setGroupSort(Session session, ItemKind kind, ListSort sort) {
+  session.library!.setSetting(
+    key: sortSetting(kind, groups: true),
+    value: sort.value,
+  );
+  session.groupsChanged();
+}
+
 /// The groups' sort, beside the section's search field (owner decision: no row of its own above the groups). A pick
 /// is stored and every list reloads (Session.groupsChanged), so the BrowseScreen below shows the new order.
-/// Surprise me, beside the groups' sort: a random pick of the section (a movie or series not watched or started,
-/// leaning to the better rated; a channel, a favourite when there are any: db::surprise in the core), opened as a
-/// tap on it would. Nothing to pick (all watched, or hidden): a short note.
+/// Surprise me, beside the groups' sort: uses [surpriseMe].
 class SurpriseButton extends StatelessWidget {
   const SurpriseButton({super.key, required this.session, required this.kind});
   final Session session;
@@ -152,16 +177,7 @@ class SurpriseButton extends StatelessWidget {
       key: Key('surprise.${kind.name}'),
       tooltip: l10n.surpriseMe,
       icon: Icon(Icons.casino_outlined, semanticLabel: l10n.surpriseMe),
-      onPressed: () async {
-        final pick = await session.library!.surprise(kind: kind);
-        if (!context.mounted) return;
-        if (pick == null) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.surpriseNone)));
-        } else {
-          openItem(context, session, pick);
-        }
-      },
+      onPressed: () => surpriseMe(context, session, kind),
     );
   }
 }
@@ -177,13 +193,7 @@ class GroupSortButton extends StatelessWidget {
     builder: (context, _) => SortButton(
       value: groupSort(session, kind),
       options: sortOptions(kind, groups: true, xtream: false),
-      onSelected: (s) {
-        session.library!.setSetting(
-          key: sortSetting(kind, groups: true),
-          value: s.value,
-        );
-        session.groupsChanged();
-      },
+      onSelected: (s) => setGroupSort(session, kind, s),
     ),
   );
 }
@@ -475,7 +485,9 @@ class _BrowseScreenState extends State<BrowseScreen> {
                                   : Text(all[i].label),
                               subtitle: phone
                                   ? Text(
-                                      '${all[i].count}',
+                                      kind == ItemKind.live
+                                          ? l10n.channelCount(all[i].count)
+                                          : l10n.titleCount(all[i].count),
                                       style: text.bodySmall?.copyWith(
                                         color: scheme.onSurfaceVariant,
                                       ),
@@ -497,7 +509,9 @@ class _BrowseScreenState extends State<BrowseScreen> {
                                           )
                                         : null)
                                   : Text('${all[i].count}'),
-                              onTap: panes ? () => _enterChannels(all[i]) : open,
+                              onTap: panes
+                                  ? () => _enterChannels(all[i])
+                                  : open,
                               onLongPress: menu,
                             );
                             // A country's first group carries its header (in provider order only; see byCountry).
@@ -1414,11 +1428,18 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
               child: TitlePage(
                 expandedHeight: 280,
                 title: Text(series.label),
+                item: series,
+                details: details.data,
                 backdrop: DetailsBackdrop(
                   session: session,
                   item: series,
                   details: details.data,
                   active: onTop,
+                  controlsTop: phoneLayout(context)
+                      ? MediaQuery.paddingOf(context).top +
+                            kToolbarHeight +
+                            Tokens.space
+                      : null,
                   fallback: _Backdrop(item: series),
                 ),
                 head: [
@@ -1430,18 +1451,19 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
                         Tokens.space * 2,
                         0,
                       ),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: FilledButton.icon(
-                          key: const Key('series.continue'),
-                          icon: const Icon(Icons.play_arrow),
-                          label: Text(
-                            going
-                                ? l10n.episodeContinue(e.season, e.number)
-                                : l10n.episodePlay(e.season, e.number),
+                      child: ButtonRow(
+                        children: [
+                          FilledButton.icon(
+                            key: const Key('series.continue'),
+                            icon: const Icon(Icons.play_arrow),
+                            label: Text(
+                              going
+                                  ? l10n.episodeContinue(e.season, e.number)
+                                  : l10n.episodePlay(e.season, e.number),
+                            ),
+                            onPressed: () => openItem(context, session, e.item),
                           ),
-                          onPressed: () => openItem(context, session, e.item),
-                        ),
+                        ],
                       ),
                     ),
                   if (details.data != null)
