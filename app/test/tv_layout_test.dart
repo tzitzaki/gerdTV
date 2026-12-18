@@ -1229,4 +1229,57 @@ void main() {
       expect(focused(find.widgetWithText(TextButton, 'Cancel')), isTrue);
     });
   }
+
+  testWidgets('phone TV shows On now above group cards; desktop omits it', (
+    tester,
+  ) async {
+    Future<void> openTv() async {
+      await tester.tap(
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w is NavigationBar || w is NavigationRail,
+          ),
+          matching: find.text('TV'),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pump(tester, tv: false, size: const Size(390, 844));
+    await openTv();
+    final onNow = find.byKey(const Key('browse.onNow'));
+    expect(onNow, findsOneWidget);
+    expect(
+      find.descendant(of: onNow, matching: find.text('Item live:1')),
+      findsOneWidget,
+    );
+    final favTile = find.byKey(const Key('browse.favourites'));
+    expect(
+      tester.getBottomLeft(onNow).dy,
+      lessThanOrEqualTo(tester.getTopLeft(favTile).dy),
+    );
+    final favCard = find.ancestor(of: favTile, matching: find.byType(Card));
+    expect(favCard, findsOneWidget);
+    expect(
+      find.descendant(of: favCard, matching: find.text('1')),
+      findsOneWidget,
+    );
+    final groupTile = find.widgetWithText(ListTile, 'Group');
+    final groupCard = find.ancestor(of: groupTile, matching: find.byType(Card));
+    expect(groupCard, findsOneWidget);
+    expect(
+      find.descendant(of: groupCard, matching: find.text('1')),
+      findsOneWidget,
+    );
+    await tester.tap(groupTile);
+    await tester.pumpAndSettle();
+    expect(find.byType(ItemsScreen), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Group'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await pump(tester, tv: false, size: const Size(1280, 800));
+    await openTv();
+    expect(find.byKey(const Key('browse.onNow')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

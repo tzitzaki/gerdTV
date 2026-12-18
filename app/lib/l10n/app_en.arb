@@ -507,6 +507,10 @@
   "nextEpisodePlay": "Play now",
   "nightMode": "Night mode",
   "nightModeHint": "Quiet speech louder, loud scenes softer",
+  "onNow": "On now",
+  "@onNow": {
+    "description": "Live TV row on phones: favourite or recently watched channels with what is running now."
+  },
   "oneHand": "One-hand use",
   "oneHandLeft": "Left-handed",
   "oneHandLeftHint": "Buttons sit at the left edge instead of the right.",

@@ -789,7 +789,7 @@ class _ItemCardState extends State<ItemCard> with StarPop {
           textAlign: TextAlign.center,
           style: text.bodySmall?.copyWith(color: soft),
         ),
-      if (current != null)
+      if (current != null) ...[
         Text(
           current.title,
           maxLines: 1,
@@ -797,6 +797,14 @@ class _ItemCardState extends State<ItemCard> with StarPop {
           textAlign: TextAlign.center,
           style: text.bodySmall?.copyWith(color: soft),
         ),
+        if (!poster && phoneLayout(context)) ...[
+          const SizedBox(height: Tokens.space / 2),
+          LinearProgressIndicator(
+            value: progressOf(current, DateTime.now()),
+            minHeight: 3,
+          ),
+        ],
+      ],
     ];
     final Widget content;
     if (poster) {
