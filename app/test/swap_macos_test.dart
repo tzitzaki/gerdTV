@@ -16,7 +16,10 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 Future<(Directory, String)> setUp(String version) async {
-  final root = Directory.systemTemp.createTempSync('gerdtv-swap');
+  // In memory where the system has that (Linux): on a stalled disk the script's `mv` alone hung for 17 s.
+  final memory = Directory('/dev/shm');
+  final root = (memory.existsSync() ? memory : Directory.systemTemp)
+      .createTempSync('gerdtv-swap');
   for (final (name, v) in [
     ('Applications/gerdTV.app', 'v1'),
     ('new/gerdTV.app', version),
@@ -88,7 +91,7 @@ Future<int> swap(
         .join('\n');
     // Already gone: the script ended, only its exit code hadn't arrived when the timer fired (seen once, while the
     // disk stalled every test for 28 s; the log showed a finished swap). A hung script is still listed.
-    if (scriptPs.isEmpty) return await script.exitCode;
+    if (all.exitCode == 0 && scriptPs.isEmpty) return await script.exitCode;
     script.kill();
     app?.kill();
     final log = File('${root.path}/swap.log');
