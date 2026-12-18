@@ -63,14 +63,20 @@ class _Library extends Fake implements Library {
   @override
   List<PmResume> resumes() => const [];
 
+  /// The order the favourites were last asked in.
+  String? favouritesSort;
+
   @override
   Future<List<ItemInfo>> favourites({
     required List<ItemKind> kinds,
     required String sort,
-  }) async => [
-    for (final k in favs)
-      if (kinds.contains(_item(k, _kind(k)).kind)) _item(k, _kind(k)),
-  ];
+  }) async {
+    favouritesSort = sort;
+    return [
+      for (final k in favs)
+        if (kinds.contains(_item(k, _kind(k)).kind)) _item(k, _kind(k)),
+    ];
+  }
 
   /// Home's spotlight: none unless a test picks one; its details are the panel's empty ones.
   ItemInfo? spot;
@@ -1314,29 +1320,36 @@ void main() {
         }
       });
       const bars = EdgeInsets.only(top: 60, bottom: 80);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: MediaQuery(
-            data: const MediaQueryData(padding: bars),
-            child: ListView(
-              padding: bars,
-              children: [
-                for (final n in nodes)
-                  Focus(focusNode: n, child: const SizedBox(height: 50)),
-              ],
+      final rows = [
+        for (final n in nodes)
+          Focus(focusNode: n, child: const SizedBox(height: 50, width: 50)),
+      ];
+      // A list's rects follow a jump only at the next layout, a SingleChildScrollView's at once.
+      for (final list in [
+        ListView(padding: bars, children: rows),
+        SingleChildScrollView(
+          padding: bars,
+          child: Column(children: rows),
+        ),
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: const MediaQueryData(padding: bars),
+              child: list,
             ),
           ),
-        ),
-      );
-      Rect row(int i) => tester.getRect(
-        find.byWidgetPredicate((w) => w is Focus && w.focusNode == nodes[i]),
-      );
-      revealFocus(nodes[12]);
-      await tester.pump();
-      expect(row(12).bottom, 600 - bars.bottom);
-      revealFocus(nodes[2]);
-      await tester.pump();
-      expect(row(2).top, bars.top);
+        );
+        Rect row(int i) => tester.getRect(
+          find.byWidgetPredicate((w) => w is Focus && w.focusNode == nodes[i]),
+        );
+        revealFocus(nodes[12]);
+        await tester.pump();
+        expect(row(12).bottom, 600 - bars.bottom, reason: '$list');
+        revealFocus(nodes[2]);
+        await tester.pump();
+        expect(row(2).top, bars.top, reason: '$list');
+      }
     },
   );
 
@@ -1355,7 +1368,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await pump(tester, tv: false, size: const Size(390, 844));
+    final session = await pump(tester, tv: false, size: const Size(390, 844));
     await openTv();
     final onNow = find.byKey(const Key('browse.onNow'));
     expect(onNow, findsOneWidget);
@@ -1385,6 +1398,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ItemsScreen), findsOneWidget);
     expect(find.widgetWithText(AppBar, 'Group'), findsOneWidget);
+    // A new order chosen inside a group: On now and the cards' logos follow on the way back.
+    await tester.tap(find.byKey(const Key('list.sort')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('sort.${ListSort.nameAsc.value}')));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(
+      (session.library! as _Library).favouritesSort,
+      ListSort.nameAsc.value,
+    );
     expect(tester.takeException(), isNull);
 
     await pump(tester, tv: false, size: const Size(1280, 800));

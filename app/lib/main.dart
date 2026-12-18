@@ -327,11 +327,12 @@ void revealFocus(
   node.requestFocus();
   final context = node.context;
   if (context == null) return;
-  // Where the list stood before ensureVisible jumps: the rects measured below are from the last layout, so the nudge
-  // counts from here (from the jumped position the jump would count twice).
-  final scrollable = Scrollable.maybeOf(context, axis: Axis.vertical);
-  final position = scrollable?.position;
-  final before = position != null && position.hasPixels ? position.pixels : 0.0;
+  // Measured before ensureVisible jumps: afterwards a list's rects are still those of the last layout, while a
+  // SingleChildScrollView's have moved already.
+  final position = Scrollable.maybeOf(context, axis: Axis.vertical)?.position;
+  final target = position == null ? null : _clearOfBars(context, position);
+  final d = duration ?? Duration.zero;
+  final c = curve ?? Curves.ease;
   for (final policy in const [
     ScrollPositionAlignmentPolicy.keepVisibleAtStart,
     ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
@@ -339,51 +340,51 @@ void revealFocus(
     Scrollable.ensureVisible(
       context,
       alignmentPolicy: policy,
-      duration: duration ?? Duration.zero,
-      curve: curve ?? Curves.ease,
+      duration: d,
+      curve: c,
     );
   }
-  // On phones with extendBody / full-bleed heroes the frosted bottom bar or status bar overlaps the scroll view's
-  // ends; nudge the vertical scrollable past that inset so the focused control stays uncovered.
-  if (scrollable == null || position == null) return;
+  if (position == null || target == null || target == position.pixels) return;
+  if (d == Duration.zero) {
+    position.jumpTo(target);
+  } else {
+    unawaited(position.animateTo(target, duration: d, curve: c));
+  }
+}
+
+/// Where [position]'s list has to stand so [context]'s control is clear of the bars lying over the list's ends (the
+/// phones' frosted bottom bar, a hero's search field: the list's MediaQuery padding); null when it is already.
+double? _clearOfBars(BuildContext context, ScrollPosition position) {
   if (!position.hasPixels ||
       !position.hasContentDimensions ||
       position.axisDirection != AxisDirection.down) {
-    return;
+    return null;
   }
-  final padding = MediaQuery.paddingOf(scrollable.context);
-  if (padding.top == 0 && padding.bottom == 0) return;
+  final list = position.context.storageContext;
+  final padding = MediaQuery.paddingOf(list);
+  if (padding.top == 0 && padding.bottom == 0) return null;
   final box = context.findRenderObject();
-  final view = scrollable.context.findRenderObject();
+  final view = list.findRenderObject();
   if (box is! RenderBox ||
       view is! RenderBox ||
       !box.hasSize ||
       !view.hasSize) {
-    return;
+    return null;
   }
   final rect = MatrixUtils.transformRect(
     box.getTransformTo(view),
     Offset.zero & box.size,
   );
-  final visibleBottom = view.size.height - padding.bottom;
-  var delta = 0.0;
-  if (rect.bottom > visibleBottom) {
-    delta = rect.bottom - visibleBottom;
-  } else if (rect.top < padding.top) {
-    delta = rect.top - padding.top;
-  }
-  if (delta == 0) return;
-  final target = (before + delta).clamp(
+  final below = rect.bottom - (view.size.height - padding.bottom);
+  final above = rect.top - padding.top;
+  final delta = below > 0
+      ? below
+      : above < 0
+      ? above
+      : 0.0;
+  if (delta == 0) return null;
+  return (position.pixels + delta).clamp(
     position.minScrollExtent,
     position.maxScrollExtent,
   );
-  if (target == position.pixels) return;
-  final d = duration ?? Duration.zero;
-  if (d == Duration.zero) {
-    position.jumpTo(target);
-  } else {
-    unawaited(
-      position.animateTo(target, duration: d, curve: curve ?? Curves.ease),
-    );
-  }
 }

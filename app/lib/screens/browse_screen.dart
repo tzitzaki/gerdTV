@@ -417,16 +417,21 @@ class _BrowseScreenState extends State<BrowseScreen> {
                             final i = header != null && row > at
                                 ? row - 1
                                 : row;
-                            void open() => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => ItemsScreen(
-                                  session: session,
-                                  kind: kind,
-                                  group: all[i],
-                                  pinned: pinnedAt(i),
+                            Future<void> open() async {
+                              await Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => ItemsScreen(
+                                    session: session,
+                                    kind: kind,
+                                    group: all[i],
+                                    pinned: pinnedAt(i),
+                                  ),
                                 ),
-                              ),
-                            );
+                              );
+                              // The group's sort button may have changed the order On now and the logos follow.
+                              if (mounted) setState(() {});
+                            }
+
                             final menu = pinnedAt(i) != null
                                 ? null
                                 : () => showGroupMenu(
