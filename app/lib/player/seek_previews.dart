@@ -12,6 +12,10 @@ import 'dart:ui' as ui;
 class SeekPreviews {
   final Map<int, ui.Image> _images = {};
 
+  /// Moments asked for: one try each. A frame mpv can't give (a decoder that keeps it on the GPU) or one of another
+  /// size would otherwise be copied again at every position event, several times a second.
+  final Set<int> _tried = {};
+
   /// Counts [reset]s: a picture still being made belongs to the title before.
   int _title = 0;
 
@@ -25,12 +29,13 @@ class SeekPreviews {
       i.dispose();
     }
     _images.clear();
+    _tried.clear();
     _title++;
     slot = duration ~/ most < 10 ? 10 : duration ~/ most + 1;
   }
 
-  /// Whether the moment has none yet.
-  bool wants(int secs) => !_images.containsKey(secs ~/ slot);
+  /// Whether to take the moment's picture now: true once per moment.
+  bool wants(int secs) => _tried.add(secs ~/ slot);
 
   /// Keeps mpv's raw frame ([bgr0], [w] × [h]) for the moment, made small.
   Future<void> add(int secs, Uint8List bgr0, int w, int h) async {
@@ -52,7 +57,6 @@ class SeekPreviews {
     );
     final image = await done.future;
     if (title != _title) return image.dispose();
-    _images.remove(secs ~/ slot)?.dispose();
     _images[secs ~/ slot] = image;
   }
 

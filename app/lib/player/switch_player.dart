@@ -5,6 +5,7 @@
 // Debugging: a screen that shows the previous engine's position subscribed to an engine's Player directly instead.
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:media_kit/media_kit.dart';
 
@@ -83,6 +84,14 @@ class SwitchPlatformPlayer extends PlatformPlayer {
       _active.setSubtitleTrack(track);
   @override
   Future<void> setVideoTrack(VideoTrack track) => _active.setVideoTrack(track);
+  @override
+  Future<Uint8List?> screenshot({
+    String? format = 'image/jpeg',
+    bool includeLibassSubtitles = false,
+  }) => _active.screenshot(
+    format: format,
+    includeLibassSubtitles: includeLibassSubtitles,
+  );
 
   @override
   Future<void> dispose() async {
