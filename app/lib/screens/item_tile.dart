@@ -91,8 +91,12 @@ class EpisodeTile extends StatelessWidget {
     required this.onTap,
     required this.watched,
     required this.onWatched,
+    this.selected = false,
   });
   final EpisodeInfo episode;
+
+  /// The one playing (the player's episode list).
+  final bool selected;
   final VoidCallback onTap;
   final bool watched;
   final VoidCallback onWatched;
@@ -104,6 +108,7 @@ class EpisodeTile extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     return ListTile(
       key: Key('episode.${e.item.key}'),
+      selected: selected,
       leading: ClipRRect(
         borderRadius: BorderRadius.circular(Tokens.radius / 2),
         child: SizedBox(

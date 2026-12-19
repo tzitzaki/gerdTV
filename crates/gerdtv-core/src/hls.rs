@@ -649,7 +649,7 @@ impl Drop for LocalHls {
 }
 
 /// 128 random bits as hex: other apps on the device can reach 127.0.0.1 but can't guess the path.
-fn random_token() -> io::Result<String> {
+pub(crate) fn random_token() -> io::Result<String> {
     let mut b = [0u8; 16];
     io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, &mut b)?;
     Ok(b.iter().map(|x| format!("{x:02x}")).collect())
@@ -745,16 +745,23 @@ async fn serve(listener: TcpListener, token: String, shared: Arc<Mutex<Shared>>)
     }
 }
 
-async fn answer(mut stream: TcpStream, token: String, shared: Arc<Mutex<Shared>>) {
+/// A player's request head (the film cache reads its requests with it too); None when it hung up.
+pub(crate) async fn request_head(stream: &mut TcpStream) -> Option<String> {
     let mut req = Vec::new();
     let mut buf = [0u8; 2048];
     while !req.windows(4).any(|w| w == b"\r\n\r\n") && req.len() < 16 * 1024 {
         match stream.read(&mut buf).await {
-            Ok(0) | Err(_) => return,
+            Ok(0) | Err(_) => return None,
             Ok(n) => req.extend_from_slice(&buf[..n]),
         }
     }
-    let line = String::from_utf8_lossy(&req);
+    Some(String::from_utf8_lossy(&req).into_owned())
+}
+
+async fn answer(mut stream: TcpStream, token: String, shared: Arc<Mutex<Shared>>) {
+    let Some(line) = request_head(&mut stream).await else {
+        return;
+    };
     let path = line
         .lines()
         .next()

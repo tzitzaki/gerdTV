@@ -1,15 +1,12 @@
 # Handover
 
 ## State
-- Version 1.261218.113: the phones' new look (full-bleed heroes, search plus one ⋮, frosted bottom bar, On now above TV's groups); the TV's came before it.
+- Version 1.261219.114: the player's panel, one set of controls, phone page and film cache; same menus and search everywhere; watch together; picker and year.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
-- media_kit_video is vendored in third_party/ (README); CI builds GerdMpv when its script changes and plays a new libgerdmpv.so on an emulator first.
+- media_kit_video is vendored in third_party/ (README), its fullscreen now one page (AppFullscreen); CI builds GerdMpv when its script changes.
 
 ## Owner decisions
-- Session 7's questions are answered; standing decisions (including no secret in the repo or the app) are in docs/DECISIONS.md.
-- Open: "lazy VOD details" (details already load on opening): meant what, or drop? The remote's reach is now a CI check on every TV screen.
-- Open: reorder channels inside the provider's groups too, or only inside your own groups as now?
-- Open: Samsung TV Plus plays only through a third-party redirector (jmp2.uk), no official source: add it that way or leave it out?
+- No open questions; standing decisions (including no secret in the repo or the app) are in docs/DECISIONS.md.
 
 ## Owner one-off jobs
 - Own client ids into Settings: a Simkl app (simkl.com/settings/developer, TV type), a Trakt app (trakt.tv API Apps, redirect urn:ietf:wg:oauth:2.0:oob).
@@ -25,9 +22,9 @@
 - M3U catch-up when needed.
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
 - [DEVICE] Shield: a movie's seek bar (hold Left/Right), a group's library page, Libraries tiles' focus, A–Z rail, Finished/Stopped marks, Premiumize, tags.
-- [DEVICE] New look: Shield (Home calm on launch, hero, menu over the section, title pages, lists) and phones (soft fades, smooth scrolling): DEVICE_CHECKS.
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
-- [DEVICE] Sport page, play links and follows on Shield, phone and Mac: steps in PRs #109 and #110; DEVICE_CHECKS.md is full, so tell me what can go.
+- [DEVICE] Player: fullscreen with menus and track switches on the Mac, the upright page on phones, the panel on the Shield: top of DEVICE_CHECKS.md.
+- [DEVICE] Sport page (steps in PRs #109 and #110) and the new look of the Shield and phones: DEVICE_CHECKS.md.
 
 ## Things to watch
 - On a Flutter bump: once it contains flutter PR 192522 (resize crash), remove FLTEnableImpeller from macos/Runner/Info.plist and its repo rule.
@@ -38,6 +35,8 @@
 - Deinterlacing switches mpv to copy-back decoding while on: more power use; 1080i smoothness is a device check.
 - TMDB: 18 of 20 movies matched by the panel's id; answers, people and collections cached 30 days; trailers embed with gerdTV's origin (else error 153).
 - Tracking matches by cleaned title and year unless TMDB's id is known; a name clean_title misses is sent as it is (tracking.rs).
+- Film cache: servers without byte ranges and Apple's player play without it (film.rs); live starts after 2 s, and a stutter raises the wait.
+- Watch together takes two provider connections and both devices on this release; it ends after three unanswered messages (together.dart).
 - Player gestures use media_kit's own: no seek swipe on live channels (timeshift keeps its bar); the volume swipe sets mpv's volume, not the system's.
 - Guide import and catalogue sync: ~5,000-row steps outside the lock; lists may show a half-updated catalogue for seconds, a failed sync keeps its rows.
 - Mac menu bar: channel subtitles need macOS 14.4 (older: a tooltip).
@@ -53,6 +52,7 @@
 
 ## Ideas not chosen
 - Search across accounts, downloads (session 7's comparison), viewers and kids mode (dropped); a 32-bit Android build for older TV boxes.
+- Samsung TV Plus (only through a third-party redirector); reordering channels inside the provider's groups.
 - Web player: an HTTPS relay for Firefox and .ts-only channels; a real offline PWA (needs HTTPS for the player page).
 - Apple Developer ID (99 USD a year): Keychain tied to the team ID, notarized; possible later step (docs/RELEASING.md).
 - The provider's short EPG per channel, an own iptv-org grabber, and seamless reconnect by a second player (costs a second connection).

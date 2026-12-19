@@ -298,6 +298,8 @@ class GerdTvApp extends StatelessWidget {
       theme: gerdTheme(Brightness.light, prefs),
       darkTheme: gerdTheme(Brightness.dark, prefs),
       themeMode: prefs.mode,
+      // Every change of the session, not only of its state: the shell's sections follow the library (none before the
+      // first login) and Premiumize.
       home: ListenableBuilder(
         listenable: session,
         builder: (context, _) => switch (session.state) {

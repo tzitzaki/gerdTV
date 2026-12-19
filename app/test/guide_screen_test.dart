@@ -7,7 +7,9 @@
 // the groups are one step Left; extended: Surprise me beside the groups' sort opens its pick or says there is none;
 // extended: the details show the guide's picture of the programme only for a fetchable (http) one;
 // extended: one text line per row (cells and channel names); extended: a film carries its genre's stripe, and the
-// ⋮'s genre filter dims what isn't of it, and its Tonight goes back to the favourites.
+// ⋮'s genre filter dims what isn't of it, and its Tonight goes back to the favourites; extended: scrolling moves only
+// the title padding without rebuilding cells, TV focus moves update details without rebuilding grid rows, loading
+// shows SkeletonRow placeholders, and a failed guideWindow page stays loadable on the next build.
 import 'dart:async';
 
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -71,11 +73,19 @@ class _Library implements Library {
   void setSetting({required String key, required String value}) =>
       settings[key] = value;
 
+  /// Optional completers to hold group/channel loads for skeleton-state tests, and a one-shot guideWindow failure.
+  Completer<List<CategoryInfo>>? pendingCategories;
+  Completer<List<ItemInfo>>? pendingItems;
+  bool failNextGuideWindow = false;
+  List<CategoryInfo> groups = const [
+    CategoryInfo(id: 'g', name: 'Group', count: 1),
+  ];
+
   @override
   Future<List<CategoryInfo>> categories({
     required ItemKind kind,
     required String sort,
-  }) async => const [CategoryInfo(id: 'g', name: 'Group', count: 1)];
+  }) async => pendingCategories != null ? pendingCategories!.future : groups;
 
   @override
   Future<List<ItemInfo>> items({
@@ -86,7 +96,7 @@ class _Library implements Library {
     required int offset,
   }) async {
     sorts.add(sort);
-    return channels;
+    return pendingItems != null ? pendingItems!.future : channels;
   }
 
   @override
@@ -96,6 +106,10 @@ class _Library implements Library {
     required int to,
   }) async {
     windows.add(keys);
+    if (failNextGuideWindow) {
+      failNextGuideWindow = false;
+      throw 'guide window failed';
+    }
     // One row per channel, as the core answers (empty without set rows).
     return rows.isEmpty
         ? [for (final _ in keys) GuideRow(programmes: [])]
@@ -115,10 +129,10 @@ class _Library implements Library {
   }
 
   /// Surprise me's pick (null: nothing left).
-  ItemInfo? pick;
+  ItemInfo? surprisePick;
 
   @override
-  Future<ItemInfo?> surprise({required ItemKind kind}) async => pick;
+  Future<ItemInfo?> surprise({required ItemKind kind}) async => surprisePick;
 
   @override
   Future<ItemDetails> details({required String key, String? tmdbKey}) async =>
@@ -210,7 +224,7 @@ void main() {
     await tester.tap(find.byKey(const Key('surprise.movie')));
     await tester.pumpAndSettle();
     expect(find.text('Nothing left to pick here'), findsOneWidget);
-    lib.pick = const ItemInfo(
+    lib.surprisePick = const ItemInfo(
       key: 'movie:9',
       kind: ItemKind.movie,
       name: 'A surprise',
@@ -352,8 +366,11 @@ void main() {
           ),
         )
         .first;
+    final cellBeforeScroll = tester.widget<InkWell>(cell);
     await tester.drag(view, const Offset(-300, 0));
     await tester.pumpAndSettle();
+    // Horizontal scrolling only updates the title's padding, without rebuilding the cell itself.
+    expect(identical(cellBeforeScroll, tester.widget<InkWell>(cell)), isTrue);
     final viewLeft = tester.getRect(view).left;
     expect(
       tester.getRect(cell).left,
@@ -610,12 +627,132 @@ void main() {
         find.descendant(of: details, matching: find.text('About Show 3')),
         findsOneWidget,
       );
+      // Moving focus updates the details pane via ValueNotifier without rebuilding the grid's rows.
+      final cell1Before = tester.widget<InkWell>(
+        find.byKey(const Key('guide.cell.1')),
+      );
+      final cell4Before = tester.widget<InkWell>(
+        find.byKey(const Key('guide.cell.4')),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(focusIn(find.byKey(const Key('guide.cell.4'))), isTrue);
+      expect(
+        find.descendant(of: details, matching: find.text('Show 4')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: details, matching: find.text('About Show 4')),
+        findsOneWidget,
+      );
+      expect(
+        identical(
+          cell1Before,
+          tester.widget<InkWell>(find.byKey(const Key('guide.cell.1'))),
+        ),
+        isTrue,
+        reason: 'moving focus must not rebuild other grid rows',
+      );
+      expect(
+        identical(
+          cell4Before,
+          tester.widget<InkWell>(find.byKey(const Key('guide.cell.4'))),
+        ),
+        isTrue,
+        reason: 'moving focus must not rebuild the focused grid row',
+      );
       // No group picker in the overlay: the groups are a list, reached by Left from the channel names.
       expect(find.byKey(const Key('guide.group')), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
       await tester.pumpAndSettle();
       expect(focusIn(find.byKey(const Key('guide.groups.g'))), isTrue);
+    },
+  );
+
+  testWidgets(
+    'shows SkeletonRow while groups/channels load and retries a failed guideWindow page',
+    (tester) async {
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      const ch = ItemInfo(
+        key: 'live:1',
+        kind: ItemKind.live,
+        name: 'Channel 1',
+        category: 'g',
+        logo: '',
+        archiveDays: 0,
+        group: '',
+      );
+      final cats = Completer<List<CategoryInfo>>();
+      final items = Completer<List<ItemInfo>>();
+      final lib = _Library()
+        ..pendingCategories = cats
+        ..pendingItems = items
+        ..failNextGuideWindow = true
+        ..rows = [
+          GuideRow(
+            programmes: [
+              ProgrammeInfo(
+                id: 1,
+                channel: 'c',
+                start: now - 600,
+                stop: now + 600,
+                title: 'Recovered show',
+                subTitle: '',
+                desc: '',
+                category: '',
+                episode: '',
+                icon: '',
+              ),
+            ],
+          ),
+        ];
+      final session = Session(appDir: 'unused')..library = lib;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(body: GuideScreen(session: session)),
+        ),
+      );
+      await tester.pump();
+      // Groups still loading: skeletons instead of EmptyState.
+      expect(find.byType(SkeletonRow), findsWidgets);
+      expect(find.byType(EmptyState), findsNothing);
+      cats.complete(const [CategoryInfo(id: 'g', name: 'Group', count: 1)]);
+      await tester.pump();
+      // Group channels still loading: skeletons stay shown.
+      expect(find.byType(SkeletonRow), findsWidgets);
+      expect(find.byType(EmptyState), findsNothing);
+      items.complete(const [ch]);
+      await tester.pump();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(SkeletonRow), findsNothing);
+      expect(find.byKey(const Key('guide.channel.live:1')), findsOneWidget);
+      // The first guideWindow call failed, so the cell is absent, but page 0 was removed from _loading.
+      expect(lib.windows.length, 1);
+      expect(find.byKey(const Key('guide.cell.1')), findsNothing);
+      // The next minute tick rebuilds without clearing _pages/_loading; page 0 loads cleanly now.
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pump();
+      expect(lib.windows.length, 2);
+      expect(find.byKey(const Key('guide.cell.1')), findsOneWidget);
+      expect(find.text('Recovered show'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+
+      // Truly empty groups: once loaded, EmptyState shows (not endless skeletons).
+      final emptyLib = _Library()..groups = const [];
+      final emptySession = Session(appDir: 'unused')..library = emptyLib;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(body: GuideScreen(session: emptySession)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SkeletonRow), findsNothing);
+      expect(find.byType(EmptyState), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
     },
   );
 }

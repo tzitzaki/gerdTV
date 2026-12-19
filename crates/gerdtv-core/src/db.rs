@@ -590,25 +590,49 @@ impl Steps for &Db {
     }
 }
 
-/// The app's shared connection behind one lock that knows who holds it: each [Db::lock] records its call site, and a
-/// wait or a hold of at least [crate::diag::SLOW_LOCK] goes into the diagnostics log with both sites. A UI-thread
-/// (sync) call waiting for this lock freezes the whole app, so this is the first place to look at a hang (the log's
-/// "UI stalled … database lock held by <file:line>").
-pub struct Db(std::sync::Mutex<Connection>);
+/// A profile's database: one connection that writes, and [READERS] read-only ones beside it. The file is in WAL mode, so
+/// a read never waits for a sync's or a guide import's writes (it sees everything committed before it, so also the
+/// app's own last change). Use [Db::read] for anything that only selects, [Db::lock] for the rest: a write through a
+/// reader fails with "attempt to write a readonly database". Each guard records its call site, and a wait or a hold of
+/// at least [crate::diag::SLOW_LOCK] goes into the diagnostics log with both sites. A UI-thread (sync) call waiting
+/// for the writer freezes the whole app, so this is the first place to look at a hang (the log's "UI stalled …
+/// database lock held by <file:line>").
+pub struct Db {
+    writer: std::sync::Mutex<Connection>,
+    /// Empty for an in-memory database (tests): its reads share the writer.
+    readers: Vec<std::sync::Mutex<Connection>>,
+}
 
-/// A locked [Db]: derefs to the connection; logs a slow hold when dropped.
+/// Two, so a slow search or guide read in the background doesn't hold up the UI thread's small reads.
+const READERS: usize = 2;
+
+/// A locked connection of [Db]: derefs to it; logs a slow hold when dropped.
 pub struct DbGuard<'a> {
     conn: std::sync::MutexGuard<'a, Connection>,
     at: &'static std::panic::Location<'static>,
     since: std::time::Instant,
+    /// Only the writer is named as the holder in a stall's log line.
+    writes: bool,
 }
 
 impl Db {
-    pub fn new(conn: Connection) -> Db {
-        Db(std::sync::Mutex::new(conn))
+    pub fn new(conn: Connection) -> Result<Db> {
+        let path = conn.path().unwrap_or_default().to_string();
+        let mut readers = Vec::new();
+        if !path.is_empty() {
+            for _ in 0..READERS {
+                let reader = Connection::open(&path)?;
+                reader.pragma_update(None, "query_only", true)?;
+                readers.push(std::sync::Mutex::new(reader));
+            }
+        }
+        Ok(Db {
+            writer: std::sync::Mutex::new(conn),
+            readers,
+        })
     }
 
-    /// Waits for the connection (a poisoned lock panics, as `lock().unwrap()` did).
+    /// Waits for the writing connection (a poisoned lock panics, as `lock().unwrap()` did).
     #[track_caller]
     pub fn lock(&self) -> DbGuard<'_> {
         let at = std::panic::Location::caller();
@@ -616,7 +640,7 @@ impl Db {
         // Who holds it as we start waiting (one global slot: with two profiles' databases open it may name the
         // other one; good enough for a log line).
         let holder = crate::diag::holder();
-        let conn = self.0.lock().unwrap();
+        let conn = self.writer.lock().unwrap();
         let since = std::time::Instant::now();
         crate::diag::set_holder(Some((at, since)));
         let waited = since - asked;
@@ -627,7 +651,39 @@ impl Db {
                 waited.as_millis()
             ));
         }
-        DbGuard { conn, at, since }
+        DbGuard {
+            conn,
+            at,
+            since,
+            writes: true,
+        }
+    }
+
+    /// A connection that only reads: whichever is free first.
+    #[track_caller]
+    pub fn read(&self) -> DbGuard<'_> {
+        if self.readers.is_empty() {
+            return self.lock();
+        }
+        // Asked in turn, not waiting for a fixed one: that could be the one a slow search holds.
+        let conn = loop {
+            let free = self.readers.iter().find_map(|r| match r.try_lock() {
+                Ok(conn) => Some(conn),
+                // A panic during a read leaves nothing half done.
+                Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
+                Err(std::sync::TryLockError::WouldBlock) => None,
+            });
+            if let Some(conn) = free {
+                break conn;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        DbGuard {
+            conn,
+            at: std::panic::Location::caller(),
+            since: std::time::Instant::now(),
+            writes: false,
+        }
     }
 }
 
@@ -647,7 +703,9 @@ impl std::ops::DerefMut for DbGuard<'_> {
 impl Drop for DbGuard<'_> {
     fn drop(&mut self) {
         let held = self.since.elapsed();
-        crate::diag::set_holder(None);
+        if self.writes {
+            crate::diag::set_holder(None);
+        }
         if held >= crate::diag::SLOW_LOCK {
             crate::diag::append(&format!(
                 "database: {} held the lock {} ms",
@@ -667,6 +725,8 @@ pub struct Sync {
     generation: i64,
     position: i64,
     categories: Vec<(Kind, String, String)>,
+    /// The (kind, id) pairs in `categories`: an M3U names its group on every entry.
+    known: std::collections::HashSet<(i64, String)>,
     queue: Vec<(Kind, NewItem)>,
 }
 
@@ -680,17 +740,14 @@ impl Sync {
             generation,
             position: 0,
             categories: Vec::new(),
+            known: Default::default(),
             queue: Vec::new(),
         })
     }
 
     /// A category in provider order (`id` = provider category id, or the group name for M3U).
     pub fn category(&mut self, kind: Kind, id: &str, name: &str) {
-        if !self
-            .categories
-            .iter()
-            .any(|(k, i, _)| *k == kind && i == id)
-        {
+        if self.known.insert((kind as i64, id.to_string())) {
             self.categories
                 .push((kind, id.to_string(), name.to_string()));
         }
@@ -1658,8 +1715,9 @@ pub const FINISHED_AT: f64 = 0.95;
 
 /// Remembers how far a movie or episode played. Under 2 min nothing is kept (zapping through isn't "started"), from
 /// 95 % it counts as finished: it leaves continue watching and is marked as watched.
-pub fn save_progress(conn: &Connection, key: &str, position: u32, duration: u32) -> Result<()> {
-    if duration > 0 && position as f64 >= duration as f64 * FINISHED_AT {
+pub fn save_progress(conn: &Connection, key: &str, position: u32, duration: u32) -> Result<bool> {
+    let finished = duration > 0 && position as f64 >= duration as f64 * FINISHED_AT;
+    if finished {
         remove_user_row(
             conn,
             "DELETE FROM resume WHERE key = ?1",
@@ -1676,7 +1734,7 @@ pub fn save_progress(conn: &Connection, key: &str, position: u32, duration: u32)
         )?;
         unmark_removed(conn, "resume", key, "")?;
     }
-    Ok(())
+    Ok(finished)
 }
 
 /// Marks a movie or episode as watched or not (by hand, or at 95 %). An Xtream Codes episode also updates its
@@ -1857,11 +1915,83 @@ pub fn recent_channels(conn: &Connection, limit: usize) -> Result<Vec<Hit>> {
     rows.collect()
 }
 
+/// A mood for "What should I watch?" ([picks]): each maps to German and English words looked up case-insensitively
+/// in a title's `items.genre` or its category's name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mood {
+    #[default]
+    Any,
+    Funny,
+    Exciting,
+    Scary,
+    Heart,
+    Family,
+    Real,
+}
+
+impl Mood {
+    /// Lowercase German and English substrings that place a title in this mood (empty for [Mood::Any]).
+    const fn words(self) -> &'static [&'static str] {
+        match self {
+            Mood::Any => &[],
+            Mood::Funny => &["comedy", "komödie", "komodie", "humor"],
+            Mood::Exciting => &[
+                "action",
+                "thriller",
+                "krimi",
+                "crime",
+                "abenteuer",
+                "adventure",
+            ],
+            Mood::Scary => &["horror", "grusel", "mystery"],
+            Mood::Heart => &["romance", "romantik", "liebe", "drama"],
+            Mood::Family => &["family", "familie", "kinder", "kids", "animation"],
+            Mood::Real => &["documentary", "dokument", "doku"],
+        }
+    }
+}
+
+/// "What should I watch?": up to `limit` random unseen movies or series (hidden groups left out), leaning toward the
+/// provider's better ratings (a random number times the rating, so a 9 wins about twice as often as a 4; no rating
+/// counts as 5). A specific [Mood] keeps only titles whose `items.genre` or category name contains one of its words.
+/// Movies and series only.
+pub fn picks(conn: &Connection, kind: Kind, mood: Mood, limit: usize) -> Result<Vec<Hit>> {
+    if !matches!(kind, Kind::Movie | Kind::Series) || limit == 0 {
+        return Ok(Vec::new());
+    }
+    let mood_sql = match mood.words() {
+        [] => String::new(),
+        words => {
+            // SQLite's lower() is ASCII-only; fold German uppercase umlauts too so "KOMÖDIE" matches "komödie".
+            let hay = "replace(replace(replace(lower(i.genre || ' ' || coalesce(c.name, '')), 'Ä', 'ä'), 'Ö', 'ö'), 'Ü', 'ü')";
+            let checks = words
+                .iter()
+                .map(|w| format!("instr({hay}, '{w}') > 0"))
+                .collect::<Vec<_>>()
+                .join(" OR ");
+            format!("AND ({checks})")
+        }
+    };
+    let mut st = conn.prepare(&format!(
+        "SELECT {HIT_COLS} FROM items i
+         LEFT JOIN categories c ON c.kind = i.kind AND c.id = i.category
+         WHERE i.kind = ?1 AND {} {mood_sql} {}
+         ORDER BY (abs(random()) % 1000) * (5 + coalesce(nullif(i.rating, 0), 5)) DESC
+         LIMIT ?2",
+        unseen_sql(kind),
+        visible_and(conn, "i")?
+    ))?;
+    let rows = st.query_map(params![kind as i64, limit as i64], hit)?;
+    rows.collect()
+}
+
 /// "Surprise me": one random title of `kind` the user hasn't watched or started (hidden groups left out), leaning
-/// toward the provider's better ratings (a random number times the rating, so a 9 wins about twice as often as a 4;
-/// no rating counts as 5). Series: none of their episodes started (only episodes of series opened before are
-/// known). Live: a random favourite, else any channel. None when nothing is left.
+/// toward the provider's better ratings. Movies and series reuse [picks]; live picks a random favourite, else any
+/// channel. None when nothing is left.
 pub fn surprise(conn: &Connection, kind: Kind) -> Result<Option<Hit>> {
+    if matches!(kind, Kind::Movie | Kind::Series) {
+        return Ok(picks(conn, kind, Mood::Any, 1)?.into_iter().next());
+    }
     let order = if kind == Kind::Live {
         "(i.key IN (SELECT key FROM favourites)) DESC, random()"
     } else {
@@ -1918,8 +2048,8 @@ pub fn spotlight(conn: &Connection, day: i64, first: &str) -> Result<Option<Hit>
     Ok(Some(picks.swap_remove(i)))
 }
 
-/// How many days of watch time are kept: "Your week" shows 7, the rest is room for a longer view later.
-pub const WATCH_DAYS: i64 = 35;
+/// How many days of watch time are kept: a full year plus slack for "Your year" (and "Your week").
+pub const WATCH_DAYS: i64 = 400;
 
 /// Adds `secs` of watching `key` on the local `day` (days since 1970-01-01 of the local date; the app's 10 s tick).
 pub fn add_watch_time(conn: &Connection, day: i64, key: &str, secs: i64) -> Result<()> {
@@ -1934,34 +2064,131 @@ pub fn add_watch_time(conn: &Connection, day: i64, key: &str, secs: i64) -> Resu
 /// Seconds per day (7, oldest first), the top channels and the top titles with their seconds (watch_week).
 pub type Week = (Vec<i64>, Vec<(Hit, i64)>, Vec<(Hit, i64)>);
 
-/// "Your week": seconds watched on each of the 7 local days up to `today` (oldest first, a gone item still counts),
-/// and the channels and the titles (movies, and series with their episodes summed) watched most in them (hidden
-/// groups left out), with their seconds.
-pub fn watch_week(conn: &Connection, today: i64, top: usize) -> Result<Week> {
-    let mut days = vec![0; 7];
-    let mut st = conn.prepare_cached(
-        "SELECT day, sum(secs) FROM watch_time WHERE day > ?1 - 7 AND day <= ?1 GROUP BY day",
-    )?;
-    let mut rows = st.query([today])?;
-    while let Some(r) = rows.next()? {
-        let day: i64 = r.get(0)?;
-        days[(day - today + 6) as usize] = r.get(1)?;
-    }
+/// "Your year": a calendar year's watch time, monthly totals, counts, highlights and top channels/titles.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Year {
+    pub total_secs: i64,
+    /// Seconds per calendar month (matching the 13 month-start boundaries passed to [watch_year]).
+    pub months: Vec<i64>,
+    /// Distinct movies with at least 10 minutes watched in the year.
+    pub movies: u32,
+    /// Distinct series (episodes summed) with at least 10 minutes watched in the year.
+    pub series: u32,
+    /// The busiest local day and its seconds; None when nothing was watched.
+    pub busiest: Option<(i64, i64)>,
+    /// Longest run of consecutive days with anything watched.
+    pub streak: u32,
+    pub channels: Vec<(Hit, i64)>,
+    pub titles: Vec<(Hit, i64)>,
+}
+
+/// Top live channels (`live = true`) or titles (`live = false`: movies, and series with their episodes summed)
+/// watched most in the half-open local-day range `[from, to)` (hidden groups left out), with their seconds.
+/// Shared by [watch_week] and [watch_year].
+fn top_watched(
+    conn: &Connection,
+    from: i64,
+    to: i64,
+    top: usize,
+    live: bool,
+) -> Result<Vec<(Hit, i64)>> {
     // `e` is what played, `i` what it counts for: an episode's series (its category is the series' key).
     let mut st = conn.prepare_cached(&format!(
         "SELECT {HIT_COLS}, sum(w.secs) FROM watch_time w JOIN items e ON e.key = w.key
          JOIN items i ON i.key = CASE WHEN e.kind = 2 THEN e.category ELSE e.key END
-         WHERE w.day > ?1 - 7 AND w.day <= ?1 AND (e.kind = 0) = ?3 {}
-         GROUP BY i.key ORDER BY sum(w.secs) DESC, i.position LIMIT ?2",
+         WHERE w.day >= ?1 AND w.day < ?2 AND (e.kind = 0) = ?4 {}
+         GROUP BY i.key ORDER BY sum(w.secs) DESC, i.position LIMIT ?3",
         visible_and(conn, "i")?
     ))?;
-    let mut top_of = |live: bool| -> Result<Vec<(Hit, i64)>> {
-        st.query_map(params![today, top as i64, live], |r| {
-            Ok((hit(r)?, r.get(HIT_LEN)?))
-        })?
-        .collect()
-    };
-    Ok((days, top_of(true)?, top_of(false)?))
+    let rows = st.query_map(params![from, to, top as i64, live], |r| {
+        Ok((hit(r)?, r.get(HIT_LEN)?))
+    })?;
+    rows.collect()
+}
+
+/// "Your week": seconds watched on each of the 7 local days up to `today` (oldest first, a gone item still counts),
+/// and the channels and the titles (movies, and series with their episodes summed) watched most in them (hidden
+/// groups left out), with their seconds.
+pub fn watch_week(conn: &Connection, today: i64, top: usize) -> Result<Week> {
+    let (from, to) = (today - 6, today + 1);
+    let mut days = vec![0; 7];
+    let mut st = conn.prepare_cached(
+        "SELECT day, sum(secs) FROM watch_time WHERE day >= ?1 AND day < ?2 GROUP BY day",
+    )?;
+    let mut rows = st.query(params![from, to])?;
+    while let Some(r) = rows.next()? {
+        let day: i64 = r.get(0)?;
+        days[(day - from) as usize] = r.get(1)?;
+    }
+    Ok((
+        days,
+        top_watched(conn, from, to, top, true)?,
+        top_watched(conn, from, to, top, false)?,
+    ))
+}
+
+/// "Your year": watch time across the calendar year bounded by `months` (13 local-day boundaries: Jan 1 .. Jan 1
+/// next year, half-open per month). A gone item still counts toward totals, monthly bars, busiest day and streak;
+/// movies and series count once they reach at least 10 minutes (600 s). Top channels and titles share [top_watched].
+pub fn watch_year(conn: &Connection, months: &[i64], top: usize) -> Result<Year> {
+    if months.len() < 2 {
+        return Ok(Year::default());
+    }
+    let (from, to) = (months[0], *months.last().unwrap());
+    let mut per_month = vec![0i64; months.len() - 1];
+    let mut total_secs = 0i64;
+    let mut busiest: Option<(i64, i64)> = None;
+    let (mut streak, mut run, mut prev) = (0u32, 0u32, None::<i64>);
+    let mut st = conn.prepare_cached(
+        "SELECT day, sum(secs) FROM watch_time WHERE day >= ?1 AND day < ?2 GROUP BY day ORDER BY day",
+    )?;
+    let mut rows = st.query(params![from, to])?;
+    while let Some(r) = rows.next()? {
+        let (day, secs): (i64, i64) = (r.get(0)?, r.get(1)?);
+        if secs <= 0 {
+            continue;
+        }
+        total_secs += secs;
+        let m = months.partition_point(|&b| b <= day).saturating_sub(1);
+        if m < per_month.len() {
+            per_month[m] += secs;
+        }
+        if busiest.is_none_or(|(_, best)| secs > best) {
+            busiest = Some((day, secs));
+        }
+        run = if prev == Some(day - 1) { run + 1 } else { 1 };
+        prev = Some(day);
+        streak = streak.max(run);
+    }
+    // Distinct movies and series (summing episodes) watched for at least 10 minutes in the year.
+    let mut st = conn.prepare_cached(
+        "SELECT kind, count(*) FROM (
+            SELECT i.kind FROM watch_time w JOIN items e ON e.key = w.key
+            JOIN items i ON i.key = CASE WHEN e.kind = 2 THEN e.category ELSE e.key END
+            WHERE w.day >= ?1 AND w.day < ?2 AND i.kind IN (1, 3)
+            GROUP BY i.key HAVING sum(w.secs) >= 600
+        ) GROUP BY kind",
+    )?;
+    let (mut movies, mut series) = (0u32, 0u32);
+    let mut rows = st.query(params![from, to])?;
+    while let Some(r) = rows.next()? {
+        let (kind, n): (i64, u32) = (r.get(0)?, r.get(1)?);
+        if kind == Kind::Movie as i64 {
+            movies = n;
+        } else if kind == Kind::Series as i64 {
+            series = n;
+        }
+    }
+    Ok(Year {
+        total_secs,
+        months: per_month,
+        movies,
+        series,
+        busiest,
+        streak,
+        channels: top_watched(conn, from, to, top, true)?,
+        titles: top_watched(conn, from, to, top, false)?,
+    })
 }
 
 /// Removes an item from what was watched (Your week's "Remove from history"): its watch time, its place in Continue
@@ -2587,6 +2814,41 @@ http://h.example.invalid/live/alice/s3cret/404.ts
         assert_eq!(surprise(&c, Kind::Live).as_deref(), Some("live:102"));
         assert_eq!(surprise(&c, Kind::Movie).as_deref(), Some("movie:201"));
         assert_eq!(surprise(&c, Kind::Series).as_deref(), Some("series:9"));
+        // Mood picks: matched in items.genre or categories.name (case-insensitive, German umlauts folded); live
+        // returns none.
+        c.execute_batch(
+            "INSERT INTO categories (kind, id, name, position) VALUES
+                (1, 'g_fun', 'DE | KOMÖDIE', 10), (1, 'g_doc', 'Dokumentation', 11);
+             INSERT INTO items (key, kind, name, category, position, seen, genre) VALUES
+                ('movie:202', 1, 'Laugh', 'g_fun', 202, 1, ''),
+                ('movie:203', 1, 'Facts', 'g_doc', 203, 1, ''),
+                ('series:10', 3, 'Dark Case', 'k', 10, 1, 'Krimi, Drama');",
+        )
+        .unwrap();
+        let pick_keys = |c: &Connection, kind, mood| -> Vec<String> {
+            let mut ks: Vec<_> = picks(c, kind, mood, 10)
+                .unwrap()
+                .into_iter()
+                .map(|h| h.key)
+                .collect();
+            ks.sort();
+            ks
+        };
+        assert_eq!(pick_keys(&c, Kind::Live, Mood::Any), Vec::<String>::new());
+        assert_eq!(pick_keys(&c, Kind::Movie, Mood::Funny), ["movie:202"]);
+        assert_eq!(pick_keys(&c, Kind::Movie, Mood::Real), ["movie:203"]);
+        assert_eq!(
+            pick_keys(&c, Kind::Movie, Mood::Scary),
+            Vec::<String>::new()
+        );
+        assert_eq!(pick_keys(&c, Kind::Series, Mood::Exciting), ["series:10"]);
+        assert_eq!(pick_keys(&c, Kind::Series, Mood::Heart), ["series:10"]);
+        // Clean up the extra mood titles before spotlight/watched checks below.
+        c.execute_batch(
+            "DELETE FROM items WHERE key IN ('movie:202', 'movie:203', 'series:10');
+             DELETE FROM categories WHERE id IN ('g_fun', 'g_doc');",
+        )
+        .unwrap();
         // Home's spotlight: the same unseen titles, one per day in turn.
         let spot = |day| spotlight(&c, day, "").unwrap().map(|h| h.key);
         let days: std::collections::BTreeSet<_> = (0..4).map(spot).collect();
@@ -2749,6 +3011,45 @@ http://h.example.invalid/live/alice/s3cret/404.ts
         set_group_hidden(&c, Kind::Live, "DE | Regional", true).unwrap();
         let (_, top, _) = watch_week(&c, today, 5).unwrap();
         assert_eq!(top.len(), 1, "the hidden group's channel is left out");
+
+        // Your year: totals, monthly buckets, 10-min threshold for distinct films/series, busiest day, longest streak,
+        // and the shared top-channels/top-titles query (hidden groups still left out).
+        c.execute_batch(
+            "INSERT INTO items (key, kind, name, category, position, seen) VALUES
+                ('movie:202', 1, 'Short Peek', 'm', 202, 1);",
+        )
+        .unwrap();
+        // 13 boundaries for 12 30-day months starting at `jan1` (today sits inside month 4).
+        let jan1 = today - 100;
+        let months: Vec<i64> = (0..=12).map(|m| jan1 + m * 30).collect();
+        // Month 0: 3-day streak (days 0, 1, 2) with a 300 s movie peek (too short to count) and live watching.
+        add_watch_time(&c, jan1, "movie:202", 300).unwrap();
+        add_watch_time(&c, jan1 + 1, "live:101", 900).unwrap();
+        add_watch_time(&c, jan1 + 2, "episode:91", 700).unwrap();
+        // Before the year: must be ignored.
+        add_watch_time(&c, jan1 - 1, "live:101", 5000).unwrap();
+        let y = watch_year(&c, &months, 5).unwrap();
+        // Existing rows still in the year: today-7 (live:101, 999), today-6 (movie:201, 600), today (live:101 20 + live:102 30 = 50).
+        // (episode:91/92 from today-1 were removed by forget_watched above.)
+        assert_eq!(y.total_secs, 300 + 900 + 700 + 999 + 600 + 50);
+        assert_eq!(y.months[0], 300 + 900 + 700);
+        assert_eq!(y.months[3], 999 + 600 + 50); // today-7=jan1+93, today-6=jan1+94, today=jan1+100 (all in [90, 120))
+        assert_eq!(y.movies, 1, "only movie:201 reached 10 minutes");
+        assert_eq!(y.series, 1, "series:9 reached 10 minutes via episode:91");
+        assert_eq!(y.busiest, Some((today - 7, 999)));
+        assert_eq!(
+            y.streak, 3,
+            "jan1..=jan1+2 is longer than today-7..=today-6"
+        );
+        assert_eq!(keys(&y.channels), [("live:101".into(), 900 + 999 + 20)]);
+        assert_eq!(
+            keys(&y.titles),
+            [
+                ("series:9".into(), 700),
+                ("movie:201".into(), 600),
+                ("movie:202".into(), 300)
+            ]
+        );
     }
 
     #[test]

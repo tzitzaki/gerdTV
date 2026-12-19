@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/player/picture.dart';
 import 'package:gerdtv/player/track_prefs.dart';
 import 'package:gerdtv/player/watchdog_adapter.dart';
+import 'package:gerdtv/src/rust/api/playback.dart' show MpvOption;
 
 import 'support.dart' show initCore;
 
@@ -57,11 +58,13 @@ void main() {
       await tester.runAsync(() async {
         final player = await headlessPlayer();
         final health = <(String, bool)>[];
+        var paused = false;
         final adapter = WatchdogAdapter(
           player,
           onHealth: (trigger, attempts, recovered, secs) {
             health.add((trigger, recovered));
           },
+          userPaused: () => paused,
         );
         var maxAttempt = 0;
         adapter.reconnecting.addListener(() {
@@ -93,11 +96,11 @@ void main() {
           live: true,
         );
         expect(await native.getProperty('user-agent'), mpvDefault);
-        // Balanced: mpv waits for 8 s of cache before starting.
+        // Balanced: it starts with 2 s; mpv waits for the whole 8 s only after a stutter (FullBuffer).
         final wait = await (player.platform as NativePlayer).getProperty(
           'cache-pause-wait',
         );
-        expect(double.parse(wait), 8.0);
+        expect(double.parse(wait), 2.0);
         await waitFor(
           () => player.state.position > const Duration(seconds: 1),
           const Duration(seconds: 30),
@@ -130,6 +133,46 @@ void main() {
           reason: 'the recovery is logged for stream_health',
         );
         expect(health.last.$2, isTrue);
+
+        // An engine without a filter: it plays on without it (it reconnected for good, without a picture).
+        await adapter.play(
+          ({required hls}) => '$faultServer/live/ch3.${hls ? 'm3u8' : 'ts'}',
+          live: true,
+          extraOptions: const [
+            MpvOption(name: 'af', value: 'lavfi=[nosuchfilter]'),
+          ],
+        );
+        await waitFor(
+          () =>
+              adapter.reconnecting.value == 0 &&
+              player.state.position > const Duration(seconds: 1),
+          const Duration(seconds: 30),
+          'playback without the missing filter',
+        );
+
+        // Paused while a channel opens, or before a reload: it opens paused (it played on under a paused player).
+        paused = true;
+        await adapter.play(
+          ({required hls}) => '$faultServer/live/ch2.${hls ? 'm3u8' : 'ts'}',
+          live: true,
+        );
+        for (final what in ['the new channel', 'the reload']) {
+          await waitFor(
+            () => player.state.buffer > Duration.zero,
+            const Duration(seconds: 30),
+            what,
+          );
+          expect(player.state.playing, isFalse, reason: what);
+          expect(await native.getProperty('pause'), 'yes', reason: what);
+          if (what == 'the new channel') {
+            // The reload's own start: the old stream's buffer would pass for the new one's.
+            final reopened = player.stream.buffer.firstWhere(
+              (b) => b == Duration.zero,
+            );
+            adapter.networkChanged();
+            await reopened.timeout(const Duration(seconds: 10));
+          }
+        }
         await adapter.stop();
         await player.dispose();
       });

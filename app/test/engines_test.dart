@@ -29,6 +29,15 @@ class _Engine extends PlatformPlayer {
   @override
   Future<void> pause() async => calls.add('pause');
   @override
+  Future<Uint8List?> screenshot({
+    String? format = 'image/jpeg',
+    bool includeLibassSubtitles = false,
+  }) async {
+    calls.add('screenshot $format');
+    return Uint8List(4);
+  }
+
+  @override
   Future<void> setVolume(double volume) async =>
       calls.add('volume ${volume.round()}');
 }
@@ -51,7 +60,9 @@ void main() {
     expect(front.state.position, const Duration(seconds: 100));
     await front.seek(const Duration(seconds: 90));
     await front.pause();
-    expect(av.calls, ['seek 90', 'pause']);
+    // The seek bar's previews: not forwarded, they stayed empty without a word.
+    expect(await front.screenshot(format: null), hasLength(4));
+    expect(av.calls, ['seek 90', 'pause', 'screenshot null']);
     expect(mpv.calls, isEmpty);
 
     // A muted player stays muted when the other engine takes over.

@@ -27,6 +27,7 @@ import 'home_screen.dart';
 import 'list_modes.dart' show ListSort, sortLabel, sortOptions, sortSetting;
 import 'now_playing_bar.dart';
 import 'premiumize_library.dart';
+import 'search_all_screen.dart';
 import 'section_search.dart';
 import 'recordings_screen.dart';
 import 'remote_sheet.dart';
@@ -492,11 +493,13 @@ class _ShellState extends State<Shell> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _enterSection());
     }
 
-    // Search: TV's list with the field focused (the keyboard opens on OK, FieldDpadKeys).
+    // Search: TV's search field focused — the guide's when TV shows the guide, else the channel list's
+    // (the keyboard opens on OK, FieldDpadKeys).
     void searchTv() {
       go(search);
       WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _focus[SearchSection.live]!.requestFocus(),
+        (_) => _focus[_guide ? SearchSection.guide : SearchSection.live]!
+            .requestFocus(),
       );
     }
 
@@ -826,8 +829,10 @@ class _ShellState extends State<Shell> {
       ),
       child: body,
     );
-    // Typing in a section searches it; `/` and Ctrl/Cmd+F focus its field (in Settings: the settings search).
+    // Typing in a section searches it; `/` and Ctrl/Cmd+F focus its field (in Settings: the settings search; on Home
+    // and Premiumize, which have no field of their own: Search everything).
     // SectionScope: everything in the shell (the menu too) knows the section's colour.
+    final searchAll = _page == ShellPage.home || _page == ShellPage.premiumize;
     return SectionScope(
       section: _colours,
       child: PopScope(
@@ -836,8 +841,21 @@ class _ShellState extends State<Shell> {
           if (!didPop) _back();
         },
         child: TypeToSearch(
-          focus: section == null ? _settingsFocus : _focus[section]!,
+          focus: searchAll
+              ? null
+              : (section == null ? _settingsFocus : _focus[section]!),
           field: section == null ? null : _queries[section],
+          onSearch: searchAll
+              ? (q) {
+                  // Two keys within a frame open one page.
+                  if (ModalRoute.of(context)?.isCurrent == false) return;
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SearchAllScreen(session: s, query: q),
+                    ),
+                  );
+                }
+              : null,
           child: LayoutBuilder(
             builder: (context, c) {
               if (_tv && nav) {

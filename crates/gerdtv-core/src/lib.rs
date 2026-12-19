@@ -7,6 +7,7 @@ pub mod cast;
 pub mod db;
 pub mod diag;
 pub mod epg;
+pub mod filmcache;
 pub mod fixtures;
 pub mod free;
 pub mod groups;

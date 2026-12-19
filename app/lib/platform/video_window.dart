@@ -14,6 +14,7 @@
 
 import 'dart:io';
 import 'dart:ui' as ui;
+import 'dart:ui' show VoidCallback;
 
 import 'package:window_manager/window_manager.dart' as wm;
 
@@ -65,6 +66,21 @@ class VideoWindow {
 
   /// The picture's ratio while the player follows it, null otherwise.
   double? _ratio;
+
+  /// Whether macOS has the window in fullscreen (or on its way there). False elsewhere, where nothing asks.
+  bool get isFullScreen => Platform.isMacOS && (_window?.isFullScreen ?? false);
+
+  /// Calls [changed] when the system took the window into or out of fullscreen by itself (macOS: the green button, the
+  /// menu, a swipe), so the player's layout follows. Returns what ends it.
+  VoidCallback onFullScreen(void Function(bool on) changed) {
+    final w = Platform.isMacOS ? _window : null;
+    if (w == null) return () {};
+    final id = w.addListener((e) {
+      if (e is wm.WindowEnteredFullScreenEvent) changed(true);
+      if (e is wm.WindowExitedFullScreenEvent) changed(false);
+    });
+    return () => w.removeListener(id);
+  }
 
   /// Why the lock is off for now ('fullscreen', 'mini'); the ratio applies again once this is empty.
   final Set<String> _unlockedFor = {};

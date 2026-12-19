@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/src/rust/api/library.dart' show setPlutoBootUrl;
 import 'package:gerdtv/src/rust/frb_generated.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:media_kit_video/media_kit_video.dart' show Video;
 
 // The one in-memory Secrets, shared with the widget tests.
 export '../test/support/memory_secrets.dart';
@@ -81,11 +82,32 @@ Future<void> tapReady(WidgetTester tester, Finder found) async {
 /// fades 3 s after the last activity, ActivityScope), so the mouse moves first.
 Future<void> tapControl(WidgetTester tester, Finder found) async {
   final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-  final centre = tester.getCenter(find.byType(Scaffold).last);
+  // On an upright phone the picture is only the top of the page.
+  final picture = find.byType(Video);
+  final centre = tester.getCenter(
+    picture.evaluate().isEmpty ? find.byType(Scaffold).last : picture.last,
+  );
   await mouse.addPointer(location: centre);
   await mouse.moveTo(centre + const Offset(5, 5));
   await tapReady(tester, found);
   await mouse.removePointer();
+}
+
+/// The CI's Mac can't bring the app to the front, so once a window changes its size to fullscreen macOS reports the app
+/// inactive, and Flutter parks the keyboard focus until it is active again: keys then reach nothing. This makes it
+/// active, as it is for a user, and the focus returns.
+void toFront(WidgetTester tester) {
+  debugPrint(
+    'JOURNEY: ${tester.binding.lifecycleState}, '
+    'focus ${FocusManager.instance.primaryFocus}',
+  );
+  const steps = [AppLifecycleState.inactive, AppLifecycleState.resumed];
+  if (tester.binding.lifecycleState case final now?
+      when now != AppLifecycleState.resumed) {
+    for (final s in steps) {
+      if (s != now) tester.binding.handleAppLifecycleStateChanged(s);
+    }
+  }
 }
 
 /// Desktop: Stop sits in media_kit's bar.

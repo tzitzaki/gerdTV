@@ -11,12 +11,35 @@ import 'package:media_kit_video/media_kit_video_controls/src/controls/methods/vi
 
 import 'package:media_kit_video/media_kit_video_controls/src/controls/widgets/video_controls_theme_data_injector.dart';
 
+/// gerdTV patch: the app's own fullscreen above a [Video]. With one of these in the tree, the functions below ask and
+/// call it instead of pushing a second page with a second [Video], which hid everything the app draws over the picture.
+class AppFullscreen extends InheritedWidget {
+  const AppFullscreen({
+    super.key,
+    required this.on,
+    required this.onToggle,
+    required super.child,
+  });
+
+  final bool on;
+  final Future<void> Function() onToggle;
+
+  static AppFullscreen? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AppFullscreen>();
+
+  @override
+  bool updateShouldNotify(AppFullscreen oldWidget) => on != oldWidget.on;
+}
+
 /// Whether a [Video] present in the current [BuildContext] is in fullscreen or not.
 bool isFullscreen(BuildContext context) =>
-    FullscreenInheritedWidget.maybeOf(context) != null;
+    AppFullscreen.maybeOf(context)?.on ??
+    (FullscreenInheritedWidget.maybeOf(context) != null);
 
 /// Makes the [Video] present in the current [BuildContext] enter fullscreen.
 Future<void> enterFullscreen(BuildContext context) {
+  final app = AppFullscreen.maybeOf(context);
+  if (app != null) return app.on ? Future.value() : app.onToggle();
   return lock.synchronized(() async {
     if (!isFullscreen(context)) {
       if (context.mounted) {
@@ -91,6 +114,8 @@ Future<void> enterFullscreen(BuildContext context) {
 
 /// Makes the [Video] present in the current [BuildContext] exit fullscreen.
 Future<void> exitFullscreen(BuildContext context) {
+  final app = AppFullscreen.maybeOf(context);
+  if (app != null) return app.on ? app.onToggle() : Future.value();
   return lock.synchronized(() async {
     if (isFullscreen(context)) {
       if (context.mounted) {

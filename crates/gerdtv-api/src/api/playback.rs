@@ -66,25 +66,34 @@ pub struct MpvOption {
 
 /// Every buffer option of a stream (core::mpv_options: the preset's and timeshift's, one consistent set), set before
 /// opening and again whenever one changes. Bitrate unknown → the core's default estimate; `cache_dir`: the app's
-/// cache folder for a buffer on disk (empty = in RAM); `timeshift_seconds` 0 = no back buffer (films, timeshift off);
+/// cache folder for a buffer on disk (empty = in RAM); `live` false: a film; `timeshift_seconds` 0 = timeshift off;
+/// `waited`: the stream stuttered (CommandKind::FullBuffer), so pauses fill the whole target;
 /// `free_disk_bytes`: the back buffer takes at most a quarter of it.
+#[allow(clippy::too_many_arguments)] // Dart names them all at the call
 #[flutter_rust_bridge::frb(sync)]
 pub fn buffer_options(
     preset: BufferPreset,
     custom_seconds: u32,
     bitrate_bps: Option<u64>,
     cache_dir: String,
+    live: bool,
     timeshift_seconds: u32,
     free_disk_bytes: u64,
+    waited: bool,
 ) -> Vec<MpvOption> {
     core::mpv_options(
         self::preset(preset, custom_seconds),
         bitrate_bps.unwrap_or(core::DEFAULT_BITRATE_BPS),
         &cache_dir,
-        (timeshift_seconds > 0).then_some(core::Timeshift {
-            window_secs: timeshift_seconds,
-            free_disk_bytes,
-        }),
+        if live {
+            core::Content::Live((timeshift_seconds > 0).then_some(core::Timeshift {
+                window_secs: timeshift_seconds,
+                free_disk_bytes,
+            }))
+        } else {
+            core::Content::Film
+        },
+        waited,
     )
     .into_iter()
     .map(|(name, value)| MpvOption { name, value })
@@ -109,6 +118,7 @@ pub fn behind_live(cache_end_seconds: f64, position_seconds: f64) -> u32 {
 
 pub enum CommandKind {
     RaiseBuffer,
+    FullBuffer,
     Reload,
     ShowReconnecting,
     HideReconnecting,
@@ -218,6 +228,7 @@ impl Watchdog {
                     attempt,
                     ..WatchdogCommand::of(CommandKind::ShowReconnecting)
                 },
+                core::Command::FullBuffer => WatchdogCommand::of(CommandKind::FullBuffer),
                 core::Command::RaiseBuffer => WatchdogCommand::of(CommandKind::RaiseBuffer),
                 core::Command::HideReconnecting => {
                     WatchdogCommand::of(CommandKind::HideReconnecting)
