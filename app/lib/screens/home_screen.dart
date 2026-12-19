@@ -788,12 +788,17 @@ class _HomeScreenState extends State<HomeScreen> {
             );
           }
         }
-        final list = ListView(
-          key: const Key('home'),
-          padding: EdgeInsets.only(
-            bottom: Tokens.space * 4 + (phone ? padding.bottom : 0),
+        // No poster Heroes here: one title stands in several rows (Trending, Recently added), and two Heroes with
+        // one tag in a route are an error.
+        final list = HeroMode(
+          enabled: false,
+          child: ListView(
+            key: const Key('home'),
+            padding: EdgeInsets.only(
+              bottom: Tokens.space * 4 + (phone ? padding.bottom : 0),
+            ),
+            children: children,
           ),
-          children: children,
         );
         // The TV: the hero stays put at the top and the rows scroll under it (the focused one to the top).
         if (tv) {
