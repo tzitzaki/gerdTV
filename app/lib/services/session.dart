@@ -1232,7 +1232,9 @@ class Session extends ChangeNotifier {
       lastChannel = _channel;
       _channel = item;
     }
-    lib.touchRecent(key: item.key);
+    unawaited(
+      _written(lib.touchRecent(key: item.key), (_) => historyChanged.value++),
+    );
     nowPlaying.value = item;
     _playingKey = item.key;
     _loadPicture();
@@ -1579,12 +1581,18 @@ class Session extends ChangeNotifier {
       preferHls: false,
       extraOptions: await _startOptions(lib),
       start: switch (item.key.startsWith('premiumize:')
-          ? lib.resumePosition(key: item.key)
+          ? await _resumeAt(lib, item)
           : null) {
         final secs? => Duration(seconds: secs),
         null => null,
       },
     );
+  }
+
+  /// Where [item] stopped last time, once the save of a stop just before is written.
+  Future<int?> _resumeAt(Library lib, ItemInfo item) async {
+    await _saved;
+    return lib.resumePosition(key: item.key);
   }
 
   /// Everything mpv gets before each start besides the buffer: tracks, sound, the item's picture, deinterlacing.
@@ -1990,7 +1998,7 @@ class Session extends ChangeNotifier {
       adaptive: lib.setting(key: settingAdaptive) == '1',
       preferHls: live && lib.preferHls(key: item.key),
       userAgent: profile?.userAgent ?? '',
-      start: switch (live ? null : lib.resumePosition(key: item.key)) {
+      start: switch (live ? null : await _resumeAt(lib, item)) {
         final secs? => Duration(seconds: secs),
         null => null,
       },
@@ -2143,13 +2151,14 @@ class Session extends ChangeNotifier {
   /// Every 10 s while something plays: its progress and the watch time (Your week).
   void _startProgressTimer() =>
       _progressTimer ??= Timer.periodic(const Duration(seconds: 10), (_) {
-        _saveProgress();
+        _saveProgress(ticks: true);
         _tickWatch();
       });
 
   /// Continue watching: how far the playing movie, episode or Premiumize cloud file got (the core keeps it from
   /// 2 min, drops it at 95 %). Catch-up archives, recordings and Mediathek films play as movies but aren't kept.
-  void _saveProgress({bool ended = false}) {
+  /// [ticks]: the 10 s timer's save, which doesn't make the lists read again.
+  void _saveProgress({bool ended = false, bool ticks = false}) {
     final it = nowPlaying.value;
     final lib = library;
     if (it == null ||
@@ -2163,11 +2172,32 @@ class Session extends ChangeNotifier {
     final duration = player.state.duration.inSeconds;
     final pos = ended ? duration : player.state.position.inSeconds;
     if (pos <= 0) return;
-    lib.saveProgress(key: it.key, position: pos, duration: duration);
-    _resumesOf = null; // the tiles' "Stopped at" reads again
-    // The core marks it from 95 %; the check marks follow.
-    if (!watched.contains(it.key) && lib.watchedKeys().contains(it.key)) {
-      reloadWatched();
+    _saved = _written(
+      lib.saveProgress(key: it.key, position: pos, duration: duration),
+      (finished) {
+        _resumesOf = null; // the tiles' "Stopped at" reads again
+        // The core marks it from 95 %; the check marks follow.
+        if (finished && !watched.contains(it.key)) reloadWatched();
+        if (!ticks) historyChanged.value++;
+      },
+    );
+  }
+
+  /// The last progress save: the next start waits for it before it asks where to resume.
+  Future<void> _saved = Future.value();
+
+  /// Bumped once what was just played is in the database: the rows showing it (Continue watching, Recently watched)
+  /// read again. Not [nowPlaying], which changes before the write is done.
+  final historyChanged = ValueNotifier<int>(0);
+
+  /// Runs [then] after a write of the history; a failed one is only logged, it must never stop playback.
+  Future<void> _written<T>(Future<T> write, void Function(T) then) async {
+    final lib = library;
+    try {
+      final result = await write;
+      if (identical(lib, library)) then(result);
+    } catch (e) {
+      debugPrint('history: $e');
     }
   }
 

@@ -188,7 +188,7 @@ class _Library extends Fake implements Library {
   // leaves out).
   List<ItemInfo> fresh = const [];
   @override
-  List<ItemInfo> newEpisodes({required int limit}) => fresh;
+  Future<List<ItemInfo>> newEpisodes({required int limit}) async => fresh;
 
   @override
   Future<BecauseRow?> because({

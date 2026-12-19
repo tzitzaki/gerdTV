@@ -374,7 +374,7 @@ fn cached(conn: &crate::db::Db, key: &str) -> Result<Option<Value>> {
 /// [cached] for answers that go stale sooner (`max_age` seconds).
 fn cached_for(conn: &crate::db::Db, key: &str, max_age: i64) -> Result<Option<Value>> {
     let data: Option<String> = conn
-        .lock()
+        .read()
         .query_row(
             "SELECT data FROM tmdb WHERE key = ?1 AND fetched_at > ?2",
             params![key, now() - max_age],
@@ -749,7 +749,7 @@ mod tests {
     use gerdtv_testkit::mock_tmdb::{KEY, MockTmdb};
 
     fn cache() -> crate::db::Db {
-        crate::db::Db::new(crate::db::open(std::path::Path::new(":memory:")).unwrap())
+        crate::db::Db::new(crate::db::open(std::path::Path::new(":memory:")).unwrap()).unwrap()
     }
 
     fn wanted<'a>(key: &'a str, name: &'a str, series: bool) -> Wanted<'a> {

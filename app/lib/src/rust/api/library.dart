@@ -129,7 +129,7 @@ abstract class Library implements RustOpaqueInterface {
   });
 
   /// Notes recordings that ended by themselves; how many still run.
-  int checkRecordings();
+  Future<int> checkRecordings();
 
   Future<CollectionInfo?> collection({
     required String key,
@@ -280,7 +280,7 @@ abstract class Library implements RustOpaqueInterface {
   /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
   /// Home's "New episodes": per followed series the next episode, when the provider added it after the last one
   /// was watched.
-  List<ItemInfo> newEpisodes({required int limit});
+  Future<List<ItemInfo>> newEpisodes({required int limit});
 
   /// The episode after this one in its series; None after the last.
   Future<ItemInfo?> nextEpisode({required String key});
@@ -395,7 +395,9 @@ abstract class Library implements RustOpaqueInterface {
   List<PmResume> resumes();
 
   /// How far a movie or episode played (seconds); kept from 2 min, dropped from 95 % (continue watching).
-  void saveProgress({
+  /// True when that marked it as watched. Not sync, like everything written while something plays: the UI thread
+  /// would wait for a sync's write in progress.
+  Future<bool> saveProgress({
     required String key,
     required int position,
     required int duration,
@@ -584,7 +586,7 @@ abstract class Library implements RustOpaqueInterface {
   });
 
   /// Something started playing: search ranks recently watched items first.
-  void touchRecent({required String key});
+  Future<void> touchRecent({required String key});
 
   /// What Trakt and Simkl get told for a movie or episode (None: nothing to track).
   Future<TrackItem?> trackItem({required String key});

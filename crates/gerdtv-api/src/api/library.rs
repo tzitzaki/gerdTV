@@ -928,7 +928,6 @@ impl Library {
     }
 
     /// Notes recordings that ended by themselves; how many still run.
-    #[flutter_rust_bridge::frb(sync)]
     pub fn check_recordings(&self) -> Result<u32, String> {
         self.0.check_recordings().map(|n| n as u32).map_err(err)
     }
@@ -988,7 +987,6 @@ impl Library {
     /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
     /// Home's "New episodes": per followed series the next episode, when the provider added it after the last one
     /// was watched.
-    #[flutter_rust_bridge::frb(sync)]
     pub fn new_episodes(&self, limit: u32) -> Result<Vec<ItemInfo>, String> {
         Ok(self
             .0
@@ -1248,8 +1246,9 @@ impl Library {
     }
 
     /// How far a movie or episode played (seconds); kept from 2 min, dropped from 95 % (continue watching).
-    #[flutter_rust_bridge::frb(sync)]
-    pub fn save_progress(&self, key: String, position: u32, duration: u32) -> Result<(), String> {
+    /// True when that marked it as watched. Not sync, like everything written while something plays: the UI thread
+    /// would wait for a sync's write in progress.
+    pub fn save_progress(&self, key: String, position: u32, duration: u32) -> Result<bool, String> {
         self.0.save_progress(&key, position, duration).map_err(err)
     }
 
@@ -1469,7 +1468,6 @@ impl Library {
     }
 
     /// Something started playing: search ranks recently watched items first.
-    #[flutter_rust_bridge::frb(sync)]
     pub fn touch_recent(&self, key: String) -> Result<(), String> {
         self.0.touch_recent(&key).map_err(err)
     }

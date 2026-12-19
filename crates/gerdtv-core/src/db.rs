@@ -590,25 +590,49 @@ impl Steps for &Db {
     }
 }
 
-/// The app's shared connection behind one lock that knows who holds it: each [Db::lock] records its call site, and a
-/// wait or a hold of at least [crate::diag::SLOW_LOCK] goes into the diagnostics log with both sites. A UI-thread
-/// (sync) call waiting for this lock freezes the whole app, so this is the first place to look at a hang (the log's
-/// "UI stalled … database lock held by <file:line>").
-pub struct Db(std::sync::Mutex<Connection>);
+/// A profile's database: one connection that writes, and [READERS] read-only ones beside it. The file is in WAL mode, so
+/// a read never waits for a sync's or a guide import's writes (it sees everything committed before it, so also the
+/// app's own last change). Use [Db::read] for anything that only selects, [Db::lock] for the rest: a write through a
+/// reader fails with "attempt to write a readonly database". Each guard records its call site, and a wait or a hold of
+/// at least [crate::diag::SLOW_LOCK] goes into the diagnostics log with both sites. A UI-thread (sync) call waiting
+/// for the writer freezes the whole app, so this is the first place to look at a hang (the log's "UI stalled …
+/// database lock held by <file:line>").
+pub struct Db {
+    writer: std::sync::Mutex<Connection>,
+    /// Empty for an in-memory database (tests): its reads share the writer.
+    readers: Vec<std::sync::Mutex<Connection>>,
+}
 
-/// A locked [Db]: derefs to the connection; logs a slow hold when dropped.
+/// Two, so a slow search or guide read in the background doesn't hold up the UI thread's small reads.
+const READERS: usize = 2;
+
+/// A locked connection of [Db]: derefs to it; logs a slow hold when dropped.
 pub struct DbGuard<'a> {
     conn: std::sync::MutexGuard<'a, Connection>,
     at: &'static std::panic::Location<'static>,
     since: std::time::Instant,
+    /// Only the writer is named as the holder in a stall's log line.
+    writes: bool,
 }
 
 impl Db {
-    pub fn new(conn: Connection) -> Db {
-        Db(std::sync::Mutex::new(conn))
+    pub fn new(conn: Connection) -> Result<Db> {
+        let path = conn.path().unwrap_or_default().to_string();
+        let mut readers = Vec::new();
+        if !path.is_empty() {
+            for _ in 0..READERS {
+                let reader = Connection::open(&path)?;
+                reader.pragma_update(None, "query_only", true)?;
+                readers.push(std::sync::Mutex::new(reader));
+            }
+        }
+        Ok(Db {
+            writer: std::sync::Mutex::new(conn),
+            readers,
+        })
     }
 
-    /// Waits for the connection (a poisoned lock panics, as `lock().unwrap()` did).
+    /// Waits for the writing connection (a poisoned lock panics, as `lock().unwrap()` did).
     #[track_caller]
     pub fn lock(&self) -> DbGuard<'_> {
         let at = std::panic::Location::caller();
@@ -616,7 +640,7 @@ impl Db {
         // Who holds it as we start waiting (one global slot: with two profiles' databases open it may name the
         // other one; good enough for a log line).
         let holder = crate::diag::holder();
-        let conn = self.0.lock().unwrap();
+        let conn = self.writer.lock().unwrap();
         let since = std::time::Instant::now();
         crate::diag::set_holder(Some((at, since)));
         let waited = since - asked;
@@ -627,7 +651,31 @@ impl Db {
                 waited.as_millis()
             ));
         }
-        DbGuard { conn, at, since }
+        DbGuard {
+            conn,
+            at,
+            since,
+            writes: true,
+        }
+    }
+
+    /// A connection that only reads: a free one, else the first as soon as it is.
+    #[track_caller]
+    pub fn read(&self) -> DbGuard<'_> {
+        let Some(first) = self.readers.first() else {
+            return self.lock();
+        };
+        let conn = self
+            .readers
+            .iter()
+            .find_map(|r| r.try_lock().ok())
+            .unwrap_or_else(|| first.lock().unwrap());
+        DbGuard {
+            conn,
+            at: std::panic::Location::caller(),
+            since: std::time::Instant::now(),
+            writes: false,
+        }
     }
 }
 
@@ -647,7 +695,9 @@ impl std::ops::DerefMut for DbGuard<'_> {
 impl Drop for DbGuard<'_> {
     fn drop(&mut self) {
         let held = self.since.elapsed();
-        crate::diag::set_holder(None);
+        if self.writes {
+            crate::diag::set_holder(None);
+        }
         if held >= crate::diag::SLOW_LOCK {
             crate::diag::append(&format!(
                 "database: {} held the lock {} ms",
@@ -667,6 +717,8 @@ pub struct Sync {
     generation: i64,
     position: i64,
     categories: Vec<(Kind, String, String)>,
+    /// The (kind, id) pairs in `categories`: an M3U names its group on every entry.
+    known: std::collections::HashSet<(i64, String)>,
     queue: Vec<(Kind, NewItem)>,
 }
 
@@ -680,17 +732,14 @@ impl Sync {
             generation,
             position: 0,
             categories: Vec::new(),
+            known: Default::default(),
             queue: Vec::new(),
         })
     }
 
     /// A category in provider order (`id` = provider category id, or the group name for M3U).
     pub fn category(&mut self, kind: Kind, id: &str, name: &str) {
-        if !self
-            .categories
-            .iter()
-            .any(|(k, i, _)| *k == kind && i == id)
-        {
+        if self.known.insert((kind as i64, id.to_string())) {
             self.categories
                 .push((kind, id.to_string(), name.to_string()));
         }
@@ -1658,8 +1707,9 @@ pub const FINISHED_AT: f64 = 0.95;
 
 /// Remembers how far a movie or episode played. Under 2 min nothing is kept (zapping through isn't "started"), from
 /// 95 % it counts as finished: it leaves continue watching and is marked as watched.
-pub fn save_progress(conn: &Connection, key: &str, position: u32, duration: u32) -> Result<()> {
-    if duration > 0 && position as f64 >= duration as f64 * FINISHED_AT {
+pub fn save_progress(conn: &Connection, key: &str, position: u32, duration: u32) -> Result<bool> {
+    let finished = duration > 0 && position as f64 >= duration as f64 * FINISHED_AT;
+    if finished {
         remove_user_row(
             conn,
             "DELETE FROM resume WHERE key = ?1",
@@ -1676,7 +1726,7 @@ pub fn save_progress(conn: &Connection, key: &str, position: u32, duration: u32)
         )?;
         unmark_removed(conn, "resume", key, "")?;
     }
-    Ok(())
+    Ok(finished)
 }
 
 /// Marks a movie or episode as watched or not (by hand, or at 95 %). An Xtream Codes episode also updates its

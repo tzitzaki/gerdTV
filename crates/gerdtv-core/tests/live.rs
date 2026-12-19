@@ -434,7 +434,7 @@ async fn live_tmdb_matching() {
     let t = Tmdb::new(BASE, &env("GERDTV_TMDB_KEY"));
     let dir = std::env::temp_dir().join(format!("gerdtv-live-tmdb-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let cache = db::Db::new(db::open(&dir.join("tmdb.db")).unwrap());
+    let cache = db::Db::new(db::open(&dir.join("tmdb.db")).unwrap()).unwrap();
     let known = Wanted {
         key: "movie:known",
         name: "EN - Inception (2010) 4K",
@@ -515,7 +515,7 @@ async fn live_free_tv() {
     );
     assert!(broken.is_empty(), "no playlist from: {broken:?}");
 
-    let conn = db::Db::new(db::open(std::path::Path::new(":memory:")).unwrap());
+    let conn = db::Db::new(db::open(std::path::Path::new(":memory:")).unwrap()).unwrap();
     free::sync(&conn).await.unwrap();
     let key: String = conn
         .lock()

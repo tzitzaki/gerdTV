@@ -168,7 +168,7 @@ abstract class RustLibApi extends BaseApi {
     required String sort,
   });
 
-  int crateApiLibraryLibraryCheckRecordings({required Library that});
+  Future<int> crateApiLibraryLibraryCheckRecordings({required Library that});
 
   Future<CollectionInfo?> crateApiLibraryLibraryCollection({
     required Library that,
@@ -341,7 +341,7 @@ abstract class RustLibApi extends BaseApi {
     required int limit,
   });
 
-  List<ItemInfo> crateApiLibraryLibraryNewEpisodes({
+  Future<List<ItemInfo>> crateApiLibraryLibraryNewEpisodes({
     required Library that,
     required int limit,
   });
@@ -479,7 +479,7 @@ abstract class RustLibApi extends BaseApi {
 
   List<PmResume> crateApiLibraryLibraryResumes({required Library that});
 
-  void crateApiLibraryLibrarySaveProgress({
+  Future<bool> crateApiLibraryLibrarySaveProgress({
     required Library that,
     required String key,
     required int position,
@@ -709,7 +709,7 @@ abstract class RustLibApi extends BaseApi {
     required String language,
   });
 
-  void crateApiLibraryLibraryTouchRecent({
+  Future<void> crateApiLibraryLibraryTouchRecent({
     required Library that,
     required String key,
   });
@@ -1749,16 +1749,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  int crateApiLibraryLibraryCheckRecordings({required Library that}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
+  Future<int> crateApiLibraryLibraryCheckRecordings({required Library that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrary(
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 17,
+            port: port_,
+          );
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_u_32,
@@ -3012,20 +3017,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  List<ItemInfo> crateApiLibraryLibraryNewEpisodes({
+  Future<List<ItemInfo>> crateApiLibraryLibraryNewEpisodes({
     required Library that,
     required int limit,
   }) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrary(
             that,
             serializer,
           );
           sse_encode_u_32(limit, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 51)!;
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 51,
+            port: port_,
+          );
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_item_info,
@@ -3964,15 +3974,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "Library_resumes", argNames: ["that"]);
 
   @override
-  void crateApiLibraryLibrarySaveProgress({
+  Future<bool> crateApiLibraryLibrarySaveProgress({
     required Library that,
     required String key,
     required int position,
     required int duration,
   }) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrary(
             that,
@@ -3981,10 +3991,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(key, serializer);
           sse_encode_u_32(position, serializer);
           sse_encode_u_32(duration, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 77)!;
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 77,
+            port: port_,
+          );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_unit,
+          decodeSuccessData: sse_decode_bool,
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiLibraryLibrarySaveProgressConstMeta,
@@ -5427,24 +5442,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  void crateApiLibraryLibraryTouchRecent({
+  Future<void> crateApiLibraryLibraryTouchRecent({
     required Library that,
     required String key,
   }) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrary(
             that,
             serializer,
           );
           sse_encode_String(key, serializer);
-          return pdeCallFfi(
+          pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
             funcId: 115,
-          )!;
+            port: port_,
+          );
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -16035,7 +16051,7 @@ class LibraryImpl extends RustOpaque implements Library {
   );
 
   /// Notes recordings that ended by themselves; how many still run.
-  int checkRecordings() =>
+  Future<int> checkRecordings() =>
       RustLib.instance.api.crateApiLibraryLibraryCheckRecordings(that: this);
 
   Future<CollectionInfo?> collection({
@@ -16279,7 +16295,9 @@ class LibraryImpl extends RustOpaque implements Library {
   /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
   /// Home's "New episodes": per followed series the next episode, when the provider added it after the last one
   /// was watched.
-  List<ItemInfo> newEpisodes({required int limit}) => RustLib.instance.api
+  Future<List<ItemInfo>> newEpisodes({required int limit}) => RustLib
+      .instance
+      .api
       .crateApiLibraryLibraryNewEpisodes(that: this, limit: limit);
 
   /// The episode after this one in its series; None after the last.
@@ -16454,7 +16472,9 @@ class LibraryImpl extends RustOpaque implements Library {
       RustLib.instance.api.crateApiLibraryLibraryResumes(that: this);
 
   /// How far a movie or episode played (seconds); kept from 2 min, dropped from 95 % (continue watching).
-  void saveProgress({
+  /// True when that marked it as watched. Not sync, like everything written while something plays: the UI thread
+  /// would wait for a sync's write in progress.
+  Future<bool> saveProgress({
     required String key,
     required int position,
     required int duration,
@@ -16799,7 +16819,7 @@ class LibraryImpl extends RustOpaque implements Library {
   );
 
   /// Something started playing: search ranks recently watched items first.
-  void touchRecent({required String key}) => RustLib.instance.api
+  Future<void> touchRecent({required String key}) => RustLib.instance.api
       .crateApiLibraryLibraryTouchRecent(that: this, key: key);
 
   /// What Trakt and Simkl get told for a movie or episode (None: nothing to track).
