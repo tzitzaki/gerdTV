@@ -17,6 +17,7 @@ import 'package:gerdtv/screens/guide_screen.dart' show GroupColumn;
 import 'package:gerdtv/screens/guide_settings.dart';
 import 'package:gerdtv/screens/library_screen.dart' show LibraryScreen;
 import 'package:gerdtv/screens/list_modes.dart';
+import 'package:gerdtv/screens/player_panel.dart' show PlayerTab;
 import 'package:gerdtv/screens/player_screen.dart';
 import 'package:gerdtv/screens/title_rows.dart' show LibraryTile;
 import 'package:gerdtv/theme.dart';
@@ -592,7 +593,11 @@ void main() {
       // makes FFmpeg reconnect without the throttle.
       await tester.runAsync(() => control('/_fault/set?kind=throttle&n=25000'));
       await tapReady(tester, find.byType(ItemRow));
-      await waitFor(tester, find.byKey(const Key('player.banner')));
+      // An upright phone has what's on below the picture instead of a banner over it.
+      await waitFor(
+        tester,
+        find.byKey(Key(form == 'phone' ? 'player.below' : 'player.banner')),
+      );
       await waitFor(tester, find.byKey(const Key('player.bufferingBar')));
       await checkScreen(tester, form, 'player', size);
       await tester.runAsync(() async {
@@ -620,16 +625,36 @@ void main() {
       await waitFor(tester, find.byKey(const Key('player.behind')));
       await checkScreen(tester, form, 'player-behind', size);
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
-      await tester.sendKeyEvent(
-        form == 'tv' ? LogicalKeyboardKey.arrowDown : LogicalKeyboardKey.enter,
-      );
-      await waitFor(tester, find.byKey(const Key('player.panel')));
-      await checkScreen(tester, form, 'player-channels', size);
-      // A remote's Back (the system's pop, not Escape) closes the channel list first and leaves the player open.
+      // Audio, subtitles and More in the panel, where the picture stays in view; a remote's Back closes it.
+      await tapControl(tester, find.byKey(const Key('player.buffer')));
+      for (final tab in [
+        PlayerTab.subtitles,
+        PlayerTab.audio,
+        PlayerTab.picture,
+        PlayerTab.more,
+      ]) {
+        await tapReady(tester, find.byKey(Key('player.tab.${tab.name}')));
+        await checkScreen(tester, form, 'player-${tab.name}', size);
+      }
       await tester.binding.handlePopRoute();
       await tester.pump();
-      expect(find.byKey(const Key('player.panel')), findsNothing);
+      expect(find.byKey(const Key('player.sheet')), findsNothing);
       expect(find.byType(PlayerScreen), findsOneWidget);
+      // An upright phone has the channels below the picture already.
+      if (form != 'phone') {
+        await tester.sendKeyEvent(
+          form == 'tv'
+              ? LogicalKeyboardKey.arrowDown
+              : LogicalKeyboardKey.enter,
+        );
+        await waitFor(tester, find.byKey(const Key('player.panel')));
+        await checkScreen(tester, form, 'player-channels', size);
+        // A remote's Back (the system's pop, not Escape) closes the channel list first and leaves the player open.
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        expect(find.byKey(const Key('player.panel')), findsNothing);
+        expect(find.byType(PlayerScreen), findsOneWidget);
+      }
       if (form == 'tv') {
         // OK on a channel: the list with the groups beside it; Down: the controls, whose Guide opens the guide over
         // the picture (Back closes it); the info key: the controls again, with Stop among them.
