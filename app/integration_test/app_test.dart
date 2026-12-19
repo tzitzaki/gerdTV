@@ -243,13 +243,19 @@ void main() {
     await tester.pump();
     expect(full(), isFalse);
     expect(find.byKey(const Key('player.back')), findsOneWidget);
-    // macOS animates the window back; what follows measures it.
-    for (var i = 0; i < 100 && MiniWindow().size.width != windowed; i++) {
+    // macOS animates the window back, also when Escape came while it was still growing; what follows measures it.
+    final window = session.videoWindow;
+    for (
+      var i = 0;
+      i < 200 && (window.isFullScreen || MiniWindow().size.width != windowed);
+      i++
+    ) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
       await tester.pump();
     }
+    expect(window.isFullScreen, isFalse);
     expect(MiniWindow().size.width, windowed);
     toFront(tester);
 

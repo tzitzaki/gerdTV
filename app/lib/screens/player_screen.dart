@@ -238,9 +238,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
     await _nativeFull(on);
   }
 
+  /// macOS: our own change of the window is on its way; its event ends it. macOS ignores a second change during the
+  /// animation (F, then Esc at once), so when the window arrives where it is no longer wanted, it is asked again.
+  bool _windowChanging = false;
+
   /// The window's ratio lock is off while it fills the screen (VideoWindow.unlock).
   Future<void> _nativeFull(bool on) async {
     final window = widget.session.videoWindow;
+    // Already there (the green button, before the player opened): no event will come.
+    if (on != window.isFullScreen) _windowChanging = true;
     if (on) {
       window.unlock('fullscreen');
       await defaultEnterNativeFullscreen();
@@ -366,7 +372,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _followPicture(); // a stream already playing (opened from the bar)
     }
     _endFullScreenWatch = session.videoWindow.onFullScreen((on) {
+      final ours = _windowChanging;
+      _windowChanging = false;
       if (!mounted || on == _full) return; // our own toggle's echo
+      if (ours) return unawaited(_nativeFull(_full));
       setState(() => _full = on);
       on
           ? session.videoWindow.unlock('fullscreen')
