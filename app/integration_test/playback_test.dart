@@ -57,11 +57,13 @@ void main() {
       await tester.runAsync(() async {
         final player = await headlessPlayer();
         final health = <(String, bool)>[];
+        var paused = false;
         final adapter = WatchdogAdapter(
           player,
           onHealth: (trigger, attempts, recovered, secs) {
             health.add((trigger, recovered));
           },
+          userPaused: () => paused,
         );
         var maxAttempt = 0;
         adapter.reconnecting.addListener(() {
@@ -130,6 +132,23 @@ void main() {
           reason: 'the recovery is logged for stream_health',
         );
         expect(health.last.$2, isTrue);
+
+        // Paused while a channel opens, or before a reload: it opens paused (it played on under a paused player).
+        paused = true;
+        await adapter.play(
+          ({required hls}) => '$faultServer/live/ch2.${hls ? 'm3u8' : 'ts'}',
+          live: true,
+        );
+        for (final what in ['the new channel', 'the reload']) {
+          await waitFor(
+            () => player.state.buffer > Duration.zero,
+            const Duration(seconds: 30),
+            what,
+          );
+          expect(player.state.playing, isFalse, reason: what);
+          expect(await native.getProperty('pause'), 'yes', reason: what);
+          if (what == 'the new channel') adapter.networkChanged();
+        }
         await adapter.stop();
         await player.dispose();
       });

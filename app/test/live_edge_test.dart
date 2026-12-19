@@ -26,6 +26,20 @@ void main() {
     },
   );
 
+  test(
+    'paused while a channel opens: live is known from its first cache end on',
+    () {
+      final e = LiveEdge()..cache(130, at(0)); // still the previous channel's
+      e.detach(); // paused right after zapping
+      e.cache(0, at(1)); // the new stream opens (media_kit resets its buffer)
+      expect(e.live(at(1)), isNull);
+      e.cache(2, at(2));
+      e.cache(5, at(3));
+      expect(e.live(at(32)), 32, reason: 'the first value, in real time');
+      expect(e.behind(0, at(32)), 32);
+    },
+  );
+
   test('AVPlayer: its seekable end is live even while paused or rewound (it lags the clock by a segment or two)', () {
     final e = LiveEdge(seekableEndIsLive: true)..position(100);
     e.cache(130, at(0));

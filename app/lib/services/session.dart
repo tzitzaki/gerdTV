@@ -414,6 +414,7 @@ class Session extends ChangeNotifier {
   WatchdogAdapter get adapter => _adapter ??= WatchdogAdapter(
     _mpv,
     cacheDir: _mpvCacheDir,
+    userPaused: () => userPaused.value,
     // Owner decision: 1 GB on disk, half of it on a TV's small flash; it goes when playback stops.
     filmCacheBytes: () async =>
         (await PlatformBridge.isTv() ? 512 : 1024) * 1024 * 1024,
@@ -2073,6 +2074,7 @@ class Session extends ChangeNotifier {
       bufferSecs: choice.seconds,
       userAgent: profile?.userAgent ?? '',
     );
+    if (userPaused.value) await av.pause(); // pressed while it was opening
     // The safety net: AVPlayer waits silently (no error) on a stream it can't decode. Not playing 15 s after the
     // start, unpaused, the channel goes to mpv for this run.
     final from = av.state.position;

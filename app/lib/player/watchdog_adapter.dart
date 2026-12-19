@@ -37,7 +37,13 @@ class WatchdogAdapter {
     this.onBitrate,
     this.cacheDir,
     this.filmCacheBytes,
+    this.userPaused,
   });
+
+  /// Whether the user paused. A stream opens paused then: a pause pressed while a channel was still opening (or before
+  /// a reload) was lost, and it played on under a "paused" player.
+  final bool Function()? userPaused;
+  bool get _paused => userPaused?.call() ?? false;
 
   /// The folder for a buffer kept on disk (large presets); without one mpv keeps it in RAM.
   final Future<String> Function()? cacheDir;
@@ -180,6 +186,7 @@ class WatchdogAdapter {
       preferHls: preferHls,
       adaptive: adaptive,
     );
+    if (_paused) _run(_watchdog?.onUserPause(paused: true));
     _bitrateReported = false;
     // mpv's measured video bitrate (bit/s): reported once per stream; the cache is resized for it right away.
     await native.observeProperty('video-bitrate', (v) async {
@@ -236,8 +243,9 @@ class WatchdogAdapter {
     // last tick), since a stream that kept playing in the background is fine.
     _lifecycle = AppLifecycleListener(onResume: wake);
     await player.open(
-      Media(urlFor(hls: preferHls), start: start),
-    ); // start: continue watching
+      Media(urlFor(hls: preferHls), start: start), // start: continue watching
+      play: !_paused,
+    );
   }
 
   /// The film's address on this device (core filmcache.rs: a switched track or a short skip is then read from disk),
@@ -367,6 +375,7 @@ class WatchdogAdapter {
                 _urlFor!(hls: c.hls),
                 start: ms == null ? null : Duration(milliseconds: ms.toInt()),
               ),
+              play: !_paused,
             ),
           );
         case CommandKind.showReconnecting:

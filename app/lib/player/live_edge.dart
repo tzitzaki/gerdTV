@@ -40,8 +40,14 @@ class LiveEdge {
   double? start;
 
   /// mpv's cache end (seconds) at [now]; taken as live unless the user paused or seeked back.
+  /// 0 is a stream that opens (media_kit resets its buffer): live is unknown then, until the first value counts, also
+  /// while detached. Paused right after zapping, the edge stayed the previous channel's or unknown for good.
   void cache(double cacheEnd, DateTime now) {
-    if (_detached && !seekableEndIsLive) return;
+    if (cacheEnd == 0) {
+      _edge = null;
+      return;
+    }
+    if (_detached && !seekableEndIsLive && _edge != null) return;
     _edge = cacheEnd;
     _edgeAt = now;
   }
