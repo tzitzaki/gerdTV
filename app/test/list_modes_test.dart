@@ -591,7 +591,6 @@ void main() {
     'accessibility: item row and card merge into one node with marks and progress labels',
     (tester) async {
       final semantics = tester.ensureSemantics();
-      addTearDown(semantics.dispose);
       const started = ItemInfo(
         key: 'movie:2',
         kind: ItemKind.movie,
@@ -673,34 +672,32 @@ void main() {
 
       // Tiles mode: each poster merges into one semantics node with its marks and progress.
       await show(ListMode.tiles);
-      final freshCard = tester.getSemantics(
-        find.byKey(const Key('item.movie:1')),
-      );
-      expect(freshCard.label, contains('Classic Krimi'));
-      expect(freshCard.label, contains('New'));
-      expect(freshCard.childrenCount, 0);
+      // What a screen reader hears of the keyed tile: its own node's text with everything merged into it.
+      Finder merged(String key) => find.byKey(Key(key));
+      final freshCard = tester.getSemantics(merged('item.movie:1'));
+      expect(freshCard.getSemanticsData().label, contains('Classic Krimi'));
+      expect(freshCard.getSemanticsData().label, contains('New'));
+      expect(freshCard.mergeAllDescendantsIntoThisNode, isTrue);
 
-      final watchedCard = tester.getSemantics(
-        find.byKey(const Key('item.movie:3')),
-      );
-      expect(watchedCard.label, contains('Watched Film'));
-      expect(watchedCard.label, contains('Watched'));
-      expect(watchedCard.childrenCount, 0);
+      final watchedCard = tester.getSemantics(merged('item.movie:3'));
+      expect(watchedCard.getSemanticsData().label, contains('Watched Film'));
+      expect(watchedCard.getSemanticsData().label, contains('Watched'));
+      expect(watchedCard.mergeAllDescendantsIntoThisNode, isTrue);
 
-      final finishedCard = tester.getSemantics(
-        find.byKey(const Key('item.series:1')),
-      );
-      expect(finishedCard.label, contains('Finished Show'));
-      expect(finishedCard.label, contains('Finished'));
-      expect(finishedCard.childrenCount, 0);
+      final finishedCard = tester.getSemantics(merged('item.series:1'));
+      expect(finishedCard.getSemanticsData().label, contains('Finished Show'));
+      expect(finishedCard.getSemanticsData().label, contains('Finished'));
+      expect(finishedCard.mergeAllDescendantsIntoThisNode, isTrue);
 
-      final startedCard = tester.getSemantics(
-        find.byKey(const Key('item.movie:2')),
+      final startedCard = tester.getSemantics(merged('item.movie:2'));
+      expect(startedCard.getSemanticsData().label, contains('Started Film'));
+      expect(
+        startedCard.getSemanticsData().label,
+        contains('Stopped at 1:00:00'),
       );
-      expect(startedCard.label, contains('Started Film'));
-      expect(startedCard.label, contains('Stopped at 1:00:00'));
-      expect(startedCard.value, '50%');
-      expect(startedCard.childrenCount, 0);
+      expect(startedCard.getSemanticsData().value, '50%');
+      expect(startedCard.mergeAllDescendantsIntoThisNode, isTrue);
+      semantics.dispose(); // checked before any tear-down runs
     },
   );
 }

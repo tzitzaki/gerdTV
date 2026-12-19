@@ -657,6 +657,9 @@ void main() {
         for (final (platform, tv, wantGestures, wantFrameRate) in cases) {
           debugDefaultTargetPlatformOverride = platform;
           addTearDown(() => debugDefaultTargetPlatformOverride = null);
+          await tester.pumpWidget(
+            const SizedBox(),
+          ); // nothing open from the case before
           await pump(
             tester,
             const Size(1280, 900),

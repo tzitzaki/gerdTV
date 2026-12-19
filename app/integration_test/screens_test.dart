@@ -621,10 +621,14 @@ void main() {
         await tester.pump();
       }
       // On TV the pause brings up the remote's controls, where "behind" shows; Down from them opens the list.
-      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      // On a phone the focus may be on the page below the picture, where Space is that control's.
+      Future<void> togglePause() => form == 'phone'
+          ? tapControl(tester, find.byKey(const Key('player.pause')))
+          : tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await togglePause();
       await waitFor(tester, find.byKey(const Key('player.behind')));
       await checkScreen(tester, form, 'player-behind', size);
-      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await togglePause();
       // Audio, subtitles and More in the panel, where the picture stays in view; a remote's Back closes it.
       await tapControl(tester, find.byKey(const Key('player.buffer')));
       for (final tab in [
