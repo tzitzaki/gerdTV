@@ -11,8 +11,8 @@ ffmpeg -loglevel error -y "${src[@]}" "${enc[@]}" -f mpegts clip.ts
 rm -f seg*.ts
 ffmpeg -loglevel error -y "${src[@]}" "${enc[@]}" -f hls -hls_time 2 -hls_list_size 0 -hls_segment_filename 'seg%d.ts' clip.m3u8
 rm -f clip.m3u8   # the fault server writes its own (sliding, looping) playlists
-# The film (/vod/<name>.mkv and, the same streams, .mp4): 25 s, two audio (AAC, AC-3) and three subtitle tracks, for
-# switching tracks.
+# The film (/vod/<name>.mkv and, the same streams, .mp4 with its index first): 25 s, two audio (AAC, AC-3) and three
+# subtitle tracks, for switching tracks.
 subs=$(mktemp -d)
 for lang in eng deu fra; do
   for i in $(seq 0 11); do
@@ -25,6 +25,6 @@ ffmpeg -loglevel error -y -f lavfi -i "testsrc2=size=320x180:rate=25:duration=25
   -metadata:s:s:0 language=eng -metadata:s:s:1 language=deu -metadata:s:s:2 language=fra \
   -c:v libx264 -preset veryfast -b:v 250k -minrate 250k -maxrate 250k -bufsize 250k -x264-params nal-hrd=cbr -g 50 \
   -c:a:0 aac -b:a:0 48k -c:a:1 ac3 -b:a:1 64k -ac 1 -c:s srt -map_metadata -1 -fflags +bitexact film.mkv
-ffmpeg -loglevel error -y -i film.mkv -map 0 -c copy -c:s mov_text -map_metadata -1 -fflags +bitexact film.mp4
+ffmpeg -loglevel error -y -i film.mkv -map 0 -c copy -c:s mov_text -movflags +faststart -map_metadata -1 -fflags +bitexact film.mp4
 rm -r "$subs"
 ls -l film.mkv film.mp4 clip.ts seg*.ts

@@ -483,8 +483,9 @@ fn live_can_be_rewound_with_timeshift() {
 
 /// Switching the audio or subtitle track of a film doesn't stop the picture or reach the provider again: mpv reads
 /// its whole buffer once more after a switch, from the film cache (straight from a server this held the picture for
-/// as long as the line needed for it). The line here is half again as fast as the film, which
-/// has AAC and AC-3 sound and comes as MKV and as MP4.
+/// as long as the line needed for it). The line here is three times as fast as the film, which has AAC and AC-3 sound
+/// and comes as MKV and as MP4. In MP4 a new subtitle track waits for the piece being fetched: 32 KB, a quarter of a
+/// second on this line and a few hundredths on a real film's.
 #[test]
 #[ignore = "libmpv harness: just test-harness"]
 fn a_track_switch_keeps_a_film_playing() {
@@ -498,7 +499,7 @@ fn track_switches(name: &str) {
     let rt = runtime();
     let srv = rt.block_on(FaultServer::start());
     srv.set(Fault::Throttle {
-        bytes_per_sec: FILM_RATE * 3 / 2,
+        bytes_per_sec: FILM_RATE * 3,
     });
     let dir = std::env::temp_dir().join(format!("gerdtv-film-{}", std::process::id()));
     let film = rt

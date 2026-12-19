@@ -8,7 +8,7 @@
 //!   /hls/<name>/<n>.ts   HLS segment n (with `?rotate=1` on the playlist, URLs carry a changing token: /<n>-<t>.ts)
 //!   /vod/<name>.ts       the clip as a file, with Range support (seeking)
 //!   /vod/<name>.mkv      a 25 s film with two audio (AAC, AC-3) and three subtitle tracks, its index at the end as usual
-//!   /vod/<name>.mp4      the same film as MP4, its index (moov) at the end too
+//!   /vod/<name>.mp4      the same film as MP4, its index first: at the end, the throttled line of the tests needs 16 s to start
 //!   /_fault/<set|once>?kind=<none|drop|stall|throttle|status|eof>&n=<bytes|code|bytes-per-s>&secs=<stall s>
 //!                        injects a fault over HTTP, for tests that can't call `set`/`once` (the Flutter app's
 //!                        integration tests); /_fault/cut closes every open stream (see `cut`);
