@@ -22,22 +22,27 @@ BufferChoice parseBuffer({required String key}) =>
 
 /// Every buffer option of a stream (core::mpv_options: the preset's and timeshift's, one consistent set), set before
 /// opening and again whenever one changes. Bitrate unknown → the core's default estimate; `cache_dir`: the app's
-/// cache folder for a buffer on disk (empty = in RAM); `timeshift_seconds` 0 = no back buffer (films, timeshift off);
+/// cache folder for a buffer on disk (empty = in RAM); `live` false: a film; `timeshift_seconds` 0 = timeshift off;
+/// `waited`: the stream stuttered (CommandKind::FullBuffer), so pauses fill the whole target;
 /// `free_disk_bytes`: the back buffer takes at most a quarter of it.
 List<MpvOption> bufferOptions({
   required BufferPreset preset,
   required int customSeconds,
   BigInt? bitrateBps,
   required String cacheDir,
+  required bool live,
   required int timeshiftSeconds,
   required BigInt freeDiskBytes,
+  required bool waited,
 }) => RustLib.instance.api.crateApiPlaybackBufferOptions(
   preset: preset,
   customSeconds: customSeconds,
   bitrateBps: bitrateBps,
   cacheDir: cacheDir,
+  live: live,
   timeshiftSeconds: timeshiftSeconds,
   freeDiskBytes: freeDiskBytes,
+  waited: waited,
 );
 
 /// The default timeshift window for this form factor, in seconds.
@@ -112,6 +117,7 @@ enum BufferPreset { fastZap, balanced, smooth, maxSmooth, custom }
 
 enum CommandKind {
   raiseBuffer,
+  fullBuffer,
   reload,
   showReconnecting,
   hideReconnecting,

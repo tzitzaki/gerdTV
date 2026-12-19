@@ -406,6 +406,9 @@ class Session extends ChangeNotifier {
   WatchdogAdapter get adapter => _adapter ??= WatchdogAdapter(
     _mpv,
     cacheDir: _mpvCacheDir,
+    // Owner decision: 1 GB on disk, half of it on a TV's small flash; it goes when playback stops.
+    filmCacheBytes: () async =>
+        (await PlatformBridge.isTv() ? 512 : 1024) * 1024 * 1024,
     onHealth: (trigger, attempts, recovered, secs) {
       final key = _playingKey;
       if (key != null) {

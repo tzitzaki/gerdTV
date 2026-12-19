@@ -14,6 +14,7 @@ import 'package:media_kit/media_kit.dart';
 
 import '../services/diagnostics.dart';
 import '../src/rust/api/diag.dart';
+import '../src/rust/api/film.dart';
 import '../src/rust/api/playback.dart';
 
 /// Builds the play URL: `hls` asks for the `.m3u8` form of a live channel (it holds credentials: never log it).
@@ -35,10 +36,14 @@ class WatchdogAdapter {
     this.onRaiseBuffer,
     this.onBitrate,
     this.cacheDir,
+    this.filmCacheBytes,
   });
 
   /// The folder for a buffer kept on disk (large presets); without one mpv keeps it in RAM.
   final Future<String> Function()? cacheDir;
+
+  /// The disk budget of the film cache (core filmcache.rs); without it films play from their own address.
+  final Future<int> Function()? filmCacheBytes;
 
   /// Adaptive mode asked for more buffer on this channel; returns the new target seconds (applied at once).
   final int Function()? onRaiseBuffer;
@@ -72,6 +77,19 @@ class WatchdogAdapter {
   int _customSeconds = 0;
   int _timeshiftSeconds = 0;
   int _freeDiskBytes = 0;
+
+  /// The running stream's bitrate, stored or measured (bit/s); null until known.
+  int? _bitrate;
+  bool _live = true;
+
+  /// The running stream stuttered (CommandKind.fullBuffer): its pauses now fill the whole target.
+  bool _waited = false;
+
+  /// The film cache of what plays, null for a live channel or a film that plays from its own address.
+  FilmStream? _film;
+
+  /// Counts every start and stop, so a start that waited for the provider knows it was overtaken.
+  int _starts = 0;
   bool _bitrateReported = false;
 
   /// Sets a preset's mpv options (sized for [bitrate] when known) and the target the overlay compares with.
@@ -79,15 +97,16 @@ class WatchdogAdapter {
     NativePlayer native,
     BufferPreset preset,
     int customSeconds,
-    int? bitrate,
   ) async {
     // Always the whole set, timeshift included (core mpv_options): set apart, a re-applied preset once turned the
     // back buffer's disk off and it grew in RAM.
     final options = bufferOptions(
       preset: preset,
       customSeconds: customSeconds,
-      bitrateBps: bitrate == null || bitrate <= 0 ? null : BigInt.from(bitrate),
+      bitrateBps: _bitrate == null ? null : BigInt.from(_bitrate!),
       cacheDir: await cacheDir?.call() ?? '',
+      live: _live,
+      waited: _waited,
       timeshiftSeconds: _timeshiftSeconds,
       freeDiskBytes: BigInt.from(_freeDiskBytes),
     );
@@ -126,13 +145,23 @@ class WatchdogAdapter {
     Duration? start,
   }) async {
     await stop();
+    final run = _starts;
+    _live = live;
+    _waited = false;
+    final url = live
+        ? null
+        : await _throughCache(urlFor(hls: false), userAgent);
+    // Zapped or stopped while the provider was asked.
+    if (run != _starts) return;
+    if (url != null) urlFor = ({required hls}) => url;
     _urlFor = urlFor;
     _preset = preset;
     _customSeconds = customSeconds;
     _timeshiftSeconds = timeshiftSeconds;
     _freeDiskBytes = freeDiskBytes;
+    _bitrate = bitrate;
     final native = player.platform as NativePlayer;
-    await _applyBuffer(native, preset, customSeconds, bitrate);
+    await _applyBuffer(native, preset, customSeconds);
     for (final o in extraOptions) {
       await native.setProperty(o.name, o.value);
     }
@@ -144,7 +173,10 @@ class WatchdogAdapter {
     );
     _watchdog = Watchdog(
       live: live,
-      targetSeconds: target.value,
+      // The preset's own seconds, not the shorter wait at the start.
+      targetSeconds: parseBuffer(
+        key: bufferKey(preset: preset, customSeconds: customSeconds),
+      ).seconds,
       preferHls: preferHls,
       adaptive: adaptive,
     );
@@ -155,11 +187,11 @@ class WatchdogAdapter {
       if (bps > 0 && !_bitrateReported) {
         _bitrateReported = true;
         onBitrate?.call(bps);
+        _bitrate = bps;
         await _applyBuffer(
           native,
           _preset,
           _customSeconds,
-          bps,
         ); // demuxer-max-bytes can change while playing
       }
     });
@@ -208,16 +240,42 @@ class WatchdogAdapter {
     ); // start: continue watching
   }
 
+  /// The film's address on this device (core filmcache.rs: a switched track or a short skip is then read from disk),
+  /// or its own when it can't be cached: a recording, a playlist, a server without ranges, a refusal (which mpv then
+  /// runs into itself, so the watchdog shows why).
+  Future<String> _throughCache(String url, String userAgent) async {
+    final bytes = await filmCacheBytes?.call();
+    final path = Uri.parse(url);
+    if (bytes == null ||
+        !path.scheme.startsWith('http') ||
+        path.path.endsWith('.m3u8')) {
+      return url;
+    }
+    final run = _starts;
+    try {
+      final film = await startFilm(
+        url: url,
+        userAgent: userAgent.isEmpty ? 'libmpv' : userAgent,
+        cacheDir: await cacheDir?.call() ?? '',
+        maxBytes: BigInt.from(bytes),
+      );
+      if (run != _starts) {
+        film.stop();
+        return url;
+      }
+      _film = film;
+      return film.url();
+    } catch (e) {
+      Diagnostics.log('film cache: $e; playing directly');
+      return url;
+    }
+  }
+
   /// A new buffer for the running stream (the player's "Buffer for this channel"); mpv applies it at once.
   Future<void> applyBuffer(BufferPreset preset, int customSeconds) async {
     _preset = preset;
     _customSeconds = customSeconds;
-    await _applyBuffer(
-      player.platform as NativePlayer,
-      preset,
-      customSeconds,
-      null,
-    );
+    await _applyBuffer(player.platform as NativePlayer, preset, customSeconds);
   }
 
   /// User pause/resume: a paused stream is never treated as stalled.
@@ -240,6 +298,9 @@ class WatchdogAdapter {
   void networkChanged() => _run(_watchdog?.onNetworkChanged());
 
   Future<void> stop() async {
+    _starts++;
+    _film?.stop();
+    _film = null;
     _ticker?.cancel();
     for (final p in ['video-bitrate', ..._diagProperties]) {
       try {
@@ -315,14 +376,12 @@ class WatchdogAdapter {
             _preset = BufferPreset.custom;
             _customSeconds = secs;
             unawaited(
-              _applyBuffer(
-                player.platform as NativePlayer,
-                _preset,
-                secs,
-                null,
-              ),
+              _applyBuffer(player.platform as NativePlayer, _preset, secs),
             );
           }
+        case CommandKind.fullBuffer:
+          _waited = true;
+          unawaited(applyBuffer(_preset, _customSeconds));
         case CommandKind.hideReconnecting:
           reconnecting.value = 0;
         case CommandKind.fail:

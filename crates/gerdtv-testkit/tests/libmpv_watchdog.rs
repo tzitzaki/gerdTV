@@ -9,8 +9,10 @@
 //! callback is process-wide, so with several mpv instances in one process the "HTTP error 403" warnings reach only
 //! one of them. The app has one player, so this only concerns tests.
 
-use gerdtv_core::playback::{BufferPreset, Command, PlayerEvent, State, Watchdog, mpv_options};
-use gerdtv_testkit::fault::{Fault, FaultServer};
+use gerdtv_core::playback::{
+    BufferPreset, Command, Content, PlayerEvent, State, Watchdog, mpv_options,
+};
+use gerdtv_testkit::fault::{FILM_RATE, Fault, FaultServer};
 use libmpv2::events::{Event, PropertyData};
 use libmpv2::{Format, Mpv};
 use std::time::{Duration, Instant};
@@ -43,7 +45,14 @@ impl Harness {
             Ok(())
         })
         .expect("libmpv");
-        for (k, v) in mpv_options(preset, 1_000_000, "", None) {
+        for (k, v) in {
+            let content = if live {
+                Content::Live(None)
+            } else {
+                Content::Film
+            };
+            mpv_options(preset, 1_000_000, "", content, false)
+        } {
             mpv.set_property(&k, v.as_str())
                 .unwrap_or_else(|e| panic!("mpv option {k}={v}: {e:?}"));
         }
@@ -437,7 +446,8 @@ fn live_can_be_rewound_with_timeshift() {
         BufferPreset::FastZap,
         1_000_000,
         cache.to_str().unwrap(),
-        Some(timeshift),
+        Content::Live(Some(timeshift)),
+        false,
     ) {
         h.mpv.set_property(&k, v.as_str()).unwrap();
     }
@@ -469,6 +479,63 @@ fn live_can_be_rewound_with_timeshift() {
     assert_eq!(h.reloads, 0);
     drop(h);
     let _ = std::fs::remove_dir_all(&cache);
+}
+
+/// Switching the audio or subtitle track of a film doesn't stop the picture or reach the provider again: mpv reads
+/// its whole buffer once more after a switch, from the film cache (straight from a server this held the picture for
+/// as long as the line needed for it). The line here is half again as fast as the film.
+#[test]
+#[ignore = "libmpv harness: just test-harness"]
+fn a_track_switch_keeps_a_film_playing() {
+    let _serial = serial();
+    let rt = runtime();
+    let srv = rt.block_on(FaultServer::start());
+    srv.set(Fault::Throttle {
+        bytes_per_sec: FILM_RATE * 3 / 2,
+    });
+    let dir = std::env::temp_dir().join(format!("gerdtv-film-{}", std::process::id()));
+    let film = rt
+        .block_on(gerdtv_core::filmcache::FilmCache::start(
+            srv.url("/vod/film.mkv"),
+            "gerdTV",
+            dir.clone(),
+            100_000_000,
+        ))
+        .expect("a server with ranges");
+    let mut h = Harness::new(String::new(), false, BufferPreset::FastZap);
+    h.mpv.command("loadfile", &[film.url(), "replace"]).unwrap();
+    h.run_until(Duration::from_secs(30), |h| h.position > 2.0);
+    // Switches, plays 1.5 s more of the film, and returns how long the picture stood still at most.
+    let longest = |h: &mut Harness, property: &str, id: i64| {
+        h.mpv.set_property(property, id).unwrap();
+        let (from, mut at) = (h.position, h.position);
+        let (mut moved, mut stop) = (Instant::now(), Duration::ZERO);
+        h.run_until(Duration::from_secs(20), |h| {
+            stop = stop.max(moved.elapsed());
+            if h.position != at {
+                (at, moved) = (h.position, Instant::now());
+            }
+            at >= from + 1.5
+        });
+        stop
+    };
+    // The film's index sits at its end: the first switch fetches it, once.
+    longest(&mut h, "sid", 2);
+    let asked = film.connections();
+    for (property, id) in [("sid", 3), ("aid", 2), ("sid", 1), ("aid", 1)] {
+        let stop = longest(&mut h, property, id);
+        println!(
+            "{property} {id}: the picture stood for {} ms at most",
+            stop.as_millis()
+        );
+        assert!(
+            stop < Duration::from_millis(500),
+            "{property} {id}: {stop:?}"
+        );
+    }
+    assert_eq!(film.connections(), asked, "the provider wasn't asked again");
+    drop(film);
+    assert!(!dir.exists(), "the cache goes with the film");
 }
 
 /// The soak (nightly, `just soak`): GERDTV_SOAK_MINUTES (default 30) of live playback with a random fault every

@@ -11,4 +11,18 @@ ffmpeg -loglevel error -y "${src[@]}" "${enc[@]}" -f mpegts clip.ts
 rm -f seg*.ts
 ffmpeg -loglevel error -y "${src[@]}" "${enc[@]}" -f hls -hls_time 2 -hls_list_size 0 -hls_segment_filename 'seg%d.ts' clip.m3u8
 rm -f clip.m3u8   # the fault server writes its own (sliding, looping) playlists
-ls -l clip.ts seg*.ts
+# The film (/vod/<name>.mkv): 25 s, two audio and three subtitle tracks, for switching tracks.
+subs=$(mktemp -d)
+for lang in eng deu fra; do
+  for i in $(seq 0 11); do
+    printf '%d\n00:00:%02d,000 --> 00:00:%02d,500\n%s line %d\n\n' $((i + 1)) $((i * 2)) $((i * 2 + 1)) "$lang" "$i"
+  done > "$subs/$lang.srt"
+done
+ffmpeg -loglevel error -y -f lavfi -i "testsrc2=size=320x180:rate=25:duration=25" -f lavfi -i "sine=frequency=440:duration=25" \
+  -f lavfi -i "sine=frequency=880:duration=25" -i "$subs/eng.srt" -i "$subs/deu.srt" -i "$subs/fra.srt" \
+  -map 0 -map 1 -map 2 -map 3 -map 4 -map 5 -metadata:s:a:0 language=eng -metadata:s:a:1 language=deu \
+  -metadata:s:s:0 language=eng -metadata:s:s:1 language=deu -metadata:s:s:2 language=fra \
+  -c:v libx264 -preset veryfast -b:v 250k -minrate 250k -maxrate 250k -bufsize 250k -x264-params nal-hrd=cbr -g 50 \
+  -c:a aac -b:a 48k -ac 1 -c:s srt -map_metadata -1 -fflags +bitexact film.mkv
+rm -r "$subs"
+ls -l film.mkv clip.ts seg*.ts
