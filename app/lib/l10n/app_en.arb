@@ -274,6 +274,7 @@
   "goLive": "Live",
   "groupAdd": "Add to a group",
   "groupDelete": "Delete this group",
+  "groupEmpty": "Nothing in this group.",
   "groupNew": "New group",
   "groupRemove": "Remove from this group",
   "guideAddUrl": "Extra XMLTV URL",
@@ -479,7 +480,7 @@
   "logoScreen": "TV screen",
   "logoSignal": "Signal",
   "matchFrameRate": "Match the TV's refresh rate",
-  "matchFrameRateHint": "Android TV only, from the next start: smoother motion; the screen goes black for a moment when it switches.",
+  "matchFrameRateHint": "From the next start: smoother motion; the screen goes black for a moment when it switches.",
   "mediathek": "Mediathek",
   "mediathekAll": "All",
   "mediathekEmpty": "No films found",
@@ -676,6 +677,7 @@
   "programmeNow": "Now",
   "programmeRemind": "Remind me",
   "programmeReminded": "Reminder set",
+  "progressLabel": "Progress",
   "quickLastChannel": "Last channel",
   "@quickLastChannel": {
     "description": "Subtitle of the app icon quick action that plays the channel watched last."

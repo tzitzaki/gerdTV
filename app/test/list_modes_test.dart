@@ -586,4 +586,121 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'accessibility: item row and card merge into one node with marks and progress labels',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      addTearDown(semantics.dispose);
+      const started = ItemInfo(
+        key: 'movie:2',
+        kind: ItemKind.movie,
+        name: 'Started Film',
+        category: 'g',
+        logo: '',
+        archiveDays: 0,
+        group: '',
+      );
+      const watchedMovie = ItemInfo(
+        key: 'movie:3',
+        kind: ItemKind.movie,
+        name: 'Watched Film',
+        category: 'g',
+        logo: '',
+        archiveDays: 0,
+        group: '',
+      );
+      const finishedSeries = ItemInfo(
+        key: 'series:1',
+        kind: ItemKind.series,
+        name: 'Finished Show',
+        category: 'g',
+        logo: '',
+        archiveDays: 0,
+        group: '',
+      );
+      Future<void> show(ListMode mode) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            home: Scaffold(
+              body: ItemsView(
+                mode: mode,
+                items: [
+                  channel(1),
+                  movie,
+                  started,
+                  watchedMovie,
+                  finishedSeries,
+                ],
+                nowNext: nowNext,
+                now: now,
+                onTap: (_) {},
+                favourites: const {'live:1'},
+                watched: const {'movie:3', 'series:1'},
+                resumes: const {
+                  'movie:2': PmResume(
+                    key: 'movie:2',
+                    position: 3600,
+                    duration: 7200,
+                  ),
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      // List mode: row merges name, now/next, favourite mark, and progress bar (50%) without monogram initials.
+      await show(ListMode.list);
+      final rowNode = tester.getSemantics(find.byKey(const Key('item.live:1')));
+      expect(rowNode.label, contains('Channel 1 with a rather long name HD'));
+      expect(rowNode.label, contains('News at eight'));
+      expect(rowNode.label, contains('Favourites'));
+      expect(rowNode.label, contains('Progress'));
+      expect(rowNode.value, '50%');
+      expect(rowNode.childrenCount, 0);
+      final rowBar = tester.widget<LinearProgressIndicator>(
+        find.descendant(
+          of: find.byKey(const Key('item.live:1')),
+          matching: find.byType(LinearProgressIndicator),
+        ),
+      );
+      expect(rowBar.semanticsLabel, 'Progress');
+      expect(rowBar.semanticsValue, '50%');
+
+      // Tiles mode: each poster merges into one semantics node with its marks and progress.
+      await show(ListMode.tiles);
+      final freshCard = tester.getSemantics(
+        find.byKey(const Key('item.movie:1')),
+      );
+      expect(freshCard.label, contains('Classic Krimi'));
+      expect(freshCard.label, contains('New'));
+      expect(freshCard.childrenCount, 0);
+
+      final watchedCard = tester.getSemantics(
+        find.byKey(const Key('item.movie:3')),
+      );
+      expect(watchedCard.label, contains('Watched Film'));
+      expect(watchedCard.label, contains('Watched'));
+      expect(watchedCard.childrenCount, 0);
+
+      final finishedCard = tester.getSemantics(
+        find.byKey(const Key('item.series:1')),
+      );
+      expect(finishedCard.label, contains('Finished Show'));
+      expect(finishedCard.label, contains('Finished'));
+      expect(finishedCard.childrenCount, 0);
+
+      final startedCard = tester.getSemantics(
+        find.byKey(const Key('item.movie:2')),
+      );
+      expect(startedCard.label, contains('Started Film'));
+      expect(startedCard.label, contains('Stopped at 1:00:00'));
+      expect(startedCard.value, '50%');
+      expect(startedCard.childrenCount, 0);
+    },
+  );
 }

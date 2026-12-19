@@ -128,9 +128,6 @@ class _SectionSearchState extends State<SectionSearch> {
   /// Null until "Show earlier" was tapped for this query.
   List<ProgrammeHit>? _earlier;
   List<String> _recent = const [];
-
-  /// Android with a speech recognizer installed: the mic shows in the empty field.
-  bool _voice = false;
   final Map<String, NowNext> _nowNext = {};
 
   /// The section's group names by (kind, id): the core's search leaves them out (they cost it a sixth of a short
@@ -169,9 +166,6 @@ class _SectionSearchState extends State<SectionSearch> {
             });
           });
     }
-    widget.session.platform.voiceAvailable.then((v) {
-      if (mounted && v) setState(() => _voice = true);
-    });
   }
 
   @override
@@ -323,16 +317,6 @@ class _SectionSearchState extends State<SectionSearch> {
     }
   }
 
-  /// The mic: what the recognizer heard becomes the query.
-  Future<void> _listen(String prompt) async {
-    final heard = await widget.session.platform.listen(prompt);
-    if (heard == null || !mounted) return;
-    widget.controller.value = TextEditingValue(
-      text: heard,
-      selection: TextSelection.collapsed(offset: heard.length),
-    );
-  }
-
   /// [h] with its group's name, when the hit came without one.
   ItemInfo _withGroup(ItemInfo h) {
     final name = _groupNames[(h.kind, h.category)];
@@ -414,21 +398,12 @@ class _SectionSearchState extends State<SectionSearch> {
             border: phone ? pill : null,
             enabledBorder: phone ? pill : null,
             focusedBorder: phone ? focusedPill : null,
-            suffixIcon: q.isEmpty
-                ? (_voice
-                      ? IconButton(
-                          key: const Key('search.voice'),
-                          icon: const Icon(Icons.mic_none),
-                          tooltip: l10n.searchVoice,
-                          onPressed: () => _listen(_hint(l10n)),
-                        )
-                      : null)
-                : IconButton(
-                    key: const Key('search.clear'),
-                    icon: const Icon(Icons.clear),
-                    tooltip: l10n.clear,
-                    onPressed: widget.controller.clear,
-                  ),
+            suffixIcon: SearchFieldSuffix(
+              session: widget.session,
+              controller: widget.controller,
+              prompt: _hint(l10n),
+            ),
+            suffixIconConstraints: const BoxConstraints(),
           ),
           onSubmitted: (_) => _openTop(),
         ),
@@ -770,19 +745,118 @@ class _ProgrammeResultsScreenState extends State<ProgrammeResultsScreen> {
   }
 }
 
+/// The trailing button of a search field: Clear while it has text, else Android's voice search mic when a speech
+/// recognizer is installed (shared by SectionSearch and SearchAllScreen). Pair with
+/// `suffixIconConstraints: const BoxConstraints()` so it takes no width when neither button shows.
+class SearchFieldSuffix extends StatefulWidget {
+  const SearchFieldSuffix({
+    super.key,
+    required this.session,
+    required this.controller,
+    required this.prompt,
+    this.onChanged,
+  });
+  final Session session;
+  final TextEditingController controller;
+  final String prompt;
+
+  /// Called with the new text when Clear or voice edits [controller] (TextField's onChanged doesn't fire for
+  /// controller edits; callers listening to the controller leave this null).
+  final ValueChanged<String>? onChanged;
+
+  @override
+  State<SearchFieldSuffix> createState() => _SearchFieldSuffixState();
+}
+
+class _SearchFieldSuffixState extends State<SearchFieldSuffix> {
+  bool _voice = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onText);
+    widget.session.platform.voiceAvailable.then((v) {
+      if (mounted && v) setState(() => _voice = true);
+    });
+  }
+
+  @override
+  void didUpdateWidget(SearchFieldSuffix old) {
+    super.didUpdateWidget(old);
+    if (old.controller != widget.controller) {
+      old.controller.removeListener(_onText);
+      widget.controller.addListener(_onText);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onText);
+    super.dispose();
+  }
+
+  void _onText() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _listen() async {
+    final heard = await widget.session.platform.listen(widget.prompt);
+    if (heard == null || !mounted) return;
+    widget.controller.value = TextEditingValue(
+      text: heard,
+      selection: TextSelection.collapsed(offset: heard.length),
+    );
+    widget.onChanged?.call(heard);
+  }
+
+  void _clear() {
+    widget.controller.clear();
+    widget.onChanged?.call('');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    if (widget.controller.text.isNotEmpty) {
+      return IconButton(
+        key: const Key('search.clear'),
+        icon: const Icon(Icons.clear),
+        tooltip: l10n.clear,
+        onPressed: _clear,
+      );
+    }
+    if (!_voice) return const SizedBox.shrink();
+    return IconButton(
+      key: const Key('search.voice'),
+      icon: const Icon(Icons.mic_none),
+      tooltip: l10n.searchVoice,
+      onPressed: _listen,
+    );
+  }
+}
+
 /// Typing a letter or digit anywhere in [child], outside a text field, starts the search of [field] with it (owner
-/// decision: fewer steps). `/` and Ctrl/Cmd+F focus the field. D-pad and other keys pass through untouched.
+/// decision: fewer steps). `/` and Ctrl/Cmd+F focus the field. When [onSearch] is given instead (Home, Premiumize),
+/// `/` and Ctrl/Cmd+F call it with `''` and typing calls it with the typed character. D-pad and other keys pass
+/// through untouched.
 class TypeToSearch extends StatelessWidget {
   const TypeToSearch({
     super.key,
-    required this.focus,
+    this.focus,
     required this.child,
     this.field,
-  });
-  final FocusNode focus;
+    this.onSearch,
+  }) : assert(focus != null || onSearch != null);
+
+  /// The search field to focus; null when [onSearch] opens a search page instead.
+  final FocusNode? focus;
 
   /// Null: only the shortcuts (Settings, whose search filters rather than searches).
   final TextEditingController? field;
+
+  /// Opens a search page (Search everything from Home and Premiumize) with the typed character, or `''` for `/` and
+  /// Ctrl/Cmd+F.
+  final void Function(String initial)? onSearch;
   final Widget child;
 
   static final _typable = RegExp(r'^[\p{L}\p{N}]$', unicode: true);
@@ -800,18 +874,33 @@ class TypeToSearch extends StatelessWidget {
     final keys = HardwareKeyboard.instance;
     final command = keys.isControlPressed || keys.isMetaPressed;
     if (command && e.logicalKey == LogicalKeyboardKey.keyF) {
-      focus.requestFocus();
+      if (onSearch != null) {
+        onSearch!('');
+      } else {
+        focus!.requestFocus();
+      }
       return KeyEventResult.handled;
     }
     if (_editing() || command || keys.isAltPressed) {
       return KeyEventResult.ignored;
     }
     if (e.logicalKey == LogicalKeyboardKey.slash) {
-      focus.requestFocus();
+      if (onSearch != null) {
+        onSearch!('');
+      } else {
+        focus!.requestFocus();
+      }
       return KeyEventResult.handled;
     }
     final ch = e.character;
-    if (field == null || ch == null || !_typable.hasMatch(ch)) {
+    if (ch == null || !_typable.hasMatch(ch)) {
+      return KeyEventResult.ignored;
+    }
+    if (onSearch != null) {
+      onSearch!(ch);
+      return KeyEventResult.handled;
+    }
+    if (field == null) {
       return KeyEventResult.ignored;
     }
     final text = field!.text + ch;
@@ -819,7 +908,7 @@ class TypeToSearch extends StatelessWidget {
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
     );
-    focus.requestFocus();
+    focus!.requestFocus();
     return KeyEventResult.handled;
   }
 

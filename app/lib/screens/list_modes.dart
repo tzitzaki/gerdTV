@@ -397,7 +397,10 @@ class _ItemRowState extends State<ItemRow> with StarPop {
       dense: compact,
       // Compact: one line per channel, 32 px a row (owner decision: as little scrolling as possible).
       visualDensity: compact ? listCompactDensity : null,
-      leading: Logo.item(item, size: compact ? 24 : 40),
+      // Decorative monogram initials shouldn't be spoken before the item's title.
+      leading: ExcludeSemantics(
+        child: Logo.item(item, size: compact ? 24 : 40),
+      ),
       title: highlight == null
           ? Text(name, maxLines: 1, overflow: TextOverflow.ellipsis)
           : Text.rich(
@@ -451,6 +454,9 @@ class _ItemRowState extends State<ItemRow> with StarPop {
                   LinearProgressIndicator(
                     value: progressOf(current, widget.now),
                     minHeight: 3,
+                    semanticsLabel: _progressLabel(context),
+                    semanticsValue:
+                        '${(progressOf(current, widget.now) * 100).round()}%',
                   ),
                 ],
               ],
@@ -802,6 +808,9 @@ class _ItemCardState extends State<ItemCard> with StarPop {
           LinearProgressIndicator(
             value: progressOf(current, DateTime.now()),
             minHeight: 3,
+            semanticsLabel: _progressLabel(context),
+            semanticsValue:
+                '${(progressOf(current, DateTime.now()) * 100).round()}%',
           ),
         ],
       ],
@@ -819,7 +828,9 @@ class _ItemCardState extends State<ItemCard> with StarPop {
                 // poster dims, so what is left to watch stands out (owner request: finished stays listed).
                 child: Opacity(
                   opacity: widget.watched ? 0.55 : 1,
-                  child: Logo.item(item, size: c.maxWidth, fill: true),
+                  child: ExcludeSemantics(
+                    child: Logo.item(item, size: c.maxWidth, fill: true),
+                  ),
                 ),
               ),
             ),
@@ -891,9 +902,11 @@ class _ItemCardState extends State<ItemCard> with StarPop {
                         padding: const EdgeInsets.all(Tokens.space),
                         child: LayoutBuilder(
                           builder: (context, c) => Center(
-                            child: Logo.item(
-                              item,
-                              size: c.biggest.shortestSide,
+                            child: ExcludeSemantics(
+                              child: Logo.item(
+                                item,
+                                size: c.biggest.shortestSide,
+                              ),
                             ),
                           ),
                         ),
@@ -964,28 +977,31 @@ class _LiftCardState extends State<LiftCard> {
       scale: _lifted && !still ? (tv ? TvScope.focusScale : 1.05) : 1,
       duration: still ? Duration.zero : Tokens.motion,
       curve: Curves.easeOutCubic,
-      child: Card(
+      // MergeSemantics on the keyed card reads the whole tile (name, now, marks, progress) as one accessibility node.
+      child: MergeSemantics(
         key: widget.cardKey,
-        clipBehavior: Clip.antiAlias,
-        elevation: _lifted ? 8 : 1,
-        // Lifted, the tile glows in its section's colour (Lively motion); at rest the theme's shadow.
-        shadowColor: _lifted ? sectionColour(context) : null,
-        shape: tv
-            ? RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(Tokens.radius),
-                side: _lifted
-                    ? BorderSide(color: theme.colorScheme.primary, width: 3)
-                    : BorderSide.none,
-              )
-            : null,
-        child: InkWell(
-          onTap: widget.onTap,
-          onLongPress: widget.onLongPress,
-          onSecondaryTap: widget.onSecondaryTap,
-          autofocus: widget.autofocus,
-          onFocusChange: _lift,
-          onHover: _lift,
-          child: widget.child,
+        child: Card(
+          clipBehavior: Clip.antiAlias,
+          elevation: _lifted ? 8 : 1,
+          // Lifted, the tile glows in its section's colour (Lively motion); at rest the theme's shadow.
+          shadowColor: _lifted ? sectionColour(context) : null,
+          shape: tv
+              ? RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(Tokens.radius),
+                  side: _lifted
+                      ? BorderSide(color: theme.colorScheme.primary, width: 3)
+                      : BorderSide.none,
+                )
+              : null,
+          child: InkWell(
+            onTap: widget.onTap,
+            onLongPress: widget.onLongPress,
+            onSecondaryTap: widget.onSecondaryTap,
+            autofocus: widget.autofocus,
+            onFocusChange: _lift,
+            onHover: _lift,
+            child: widget.child,
+          ),
         ),
       ),
     );
@@ -1121,31 +1137,36 @@ class ResumeLine extends StatelessWidget {
   final bool center;
 
   @override
-  Widget build(BuildContext context) => Column(
-    key: const Key('resume'),
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: center
-        ? CrossAxisAlignment.stretch
-        : CrossAxisAlignment.start,
-    children: [
-      if (duration > 0)
-        Padding(
-          padding: const EdgeInsets.only(top: Tokens.space / 2, bottom: 2),
-          child: LinearProgressIndicator(
-            value: (position / duration).clamp(0.0, 1.0),
-            minHeight: 3,
-            borderRadius: BorderRadius.circular(2),
+  Widget build(BuildContext context) {
+    final fraction = duration > 0 ? (position / duration).clamp(0.0, 1.0) : 0.0;
+    return Column(
+      key: const Key('resume'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: center
+          ? CrossAxisAlignment.stretch
+          : CrossAxisAlignment.start,
+      children: [
+        if (duration > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: Tokens.space / 2, bottom: 2),
+            child: LinearProgressIndicator(
+              value: fraction,
+              minHeight: 3,
+              borderRadius: BorderRadius.circular(2),
+              semanticsLabel: _progressLabel(context),
+              semanticsValue: '${(fraction * 100).round()}%',
+            ),
           ),
+        Text(
+          AppLocalizations.of(context).stoppedAt(clockLabel(position)),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: center ? TextAlign.center : null,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: color),
         ),
-      Text(
-        AppLocalizations.of(context).stoppedAt(clockLabel(position)),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        textAlign: center ? TextAlign.center : null,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: color),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 /// A finished series' mark on its poster: the check with "Finished" spelled out, since a series has no single
@@ -1154,29 +1175,43 @@ class FinishedMark extends StatelessWidget {
   const FinishedMark({super.key});
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: const Color(0x99000000),
-      borderRadius: BorderRadius.circular(Tokens.radius),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(2, 2, Tokens.space, 2),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.check_circle, size: 20, color: Colors.white),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              AppLocalizations.of(context).finishedLabel,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelMedium
-                  ?.copyWith(color: Colors.white),
-            ),
+  Widget build(BuildContext context) {
+    final label = AppLocalizations.of(context).finishedLabel;
+    return Semantics(
+      label: label,
+      excludeSemantics: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0x99000000),
+          borderRadius: BorderRadius.circular(Tokens.radius),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(2, 2, Tokens.space, 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.check_circle, size: 20, color: Colors.white),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelMedium
+                      ?.copyWith(color: Colors.white),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
+
+String _progressLabel(BuildContext context) =>
+    Localizations.of<AppLocalizations>(
+      context,
+      AppLocalizations,
+    )?.progressLabel ??
+    'Progress';

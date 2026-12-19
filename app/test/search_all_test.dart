@@ -2,15 +2,21 @@
 // movies, series, episodes) and the guide's programmes at once, and after a pause TMDB's people (with a key) and the
 // Premiumize cloud's playable files (while linked) and the Mediathek's films; a cleared field empties the page.
 // The Mediathek's own page (the same service, browsed) is checked here too, and a phone's remote typing into it.
+// Extended: no "nothing found" while local or debounced remote searches run (loading bar shows, errors end loading),
+// plus the shared Clear and Android voice buttons.
+
+import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
+import 'package:gerdtv/platform/platform_bridge.dart';
 import 'package:gerdtv/screens/mediathek_screen.dart';
 import 'package:gerdtv/screens/search_all_screen.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
 import 'package:gerdtv/src/rust/api/mediathek.dart';
 import 'package:gerdtv/src/rust/api/premiumize.dart';
+import 'package:gerdtv/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/fake_core.dart';
@@ -230,4 +236,123 @@ void main() {
     expect(find.text('Tatort film 0'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'loading hides "nothing found" until local and remote settle, errors end loading, clear and voice work',
+    (tester) async {
+      final core = useFakeCore()
+        ..people = const []
+        ..cloud = const []
+        ..films = const [];
+      final localGate = Completer<SearchPage>();
+      final lib = _PendingLibrary(localGate);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        PlatformBridge.channel,
+        (call) async => switch (call.method) {
+          'voiceAvailable' => true,
+          'listen' => 'spoken',
+          _ => null,
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          PlatformBridge.channel,
+          null,
+        ),
+      );
+      final session = Session(appDir: 'unused-by-the-fake')..library = lib;
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: SearchAllScreen(session: session),
+        ),
+      );
+      await tester.pump();
+      // Empty field with Android voice recognizer available shows the mic button.
+      expect(find.byKey(const Key('search.voice')), findsOneWidget);
+      expect(find.byKey(const Key('search.clear')), findsNothing);
+
+      // Typing a 3+ letter query starts local search and schedules debounced remote search.
+      core.mediathekDown = true; // remote error must still end loading
+      addTearDown(() => core.mediathekDown = false);
+      await tester.enterText(find.byKey(const Key('searchAll.field')), 'zzz');
+      await tester.pump();
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.byType(EmptyState), findsNothing);
+      expect(find.byKey(const Key('search.clear')), findsOneWidget);
+      expect(find.byKey(const Key('search.voice')), findsNothing);
+
+      // Local completes empty, but debounced remote hasn't fired yet: still loading, no "nothing found".
+      localGate.complete(
+        SearchPage(
+          seq: BigInt.one,
+          hits: const [],
+          counts: const [],
+          groups: const [],
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.byType(EmptyState), findsNothing);
+
+      // Remote runs after the debounce and fails (HTTP 503): error ends loading and EmptyState shows.
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.byType(EmptyState), findsOneWidget);
+
+      // Clear resets the field and brings back the voice button.
+      await tester.tap(find.byKey(const Key('search.clear')));
+      await tester.pump();
+      expect(find.byType(EmptyState), findsNothing);
+      expect(find.byKey(const Key('search.voice')), findsOneWidget);
+
+      // Voice fills the field and triggers search.
+      core.mediathekDown = false;
+      await tester.tap(find.byKey(const Key('search.voice')));
+      await tester.pump();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('searchAll.field')))
+            .controller!
+            .text,
+        'spoken',
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+class _PendingLibrary extends Fake implements Library {
+  _PendingLibrary(this.first);
+  final Completer<SearchPage> first;
+
+  @override
+  Future<SearchPage> search({
+    required BigInt seq,
+    required String query,
+    required List<ItemKind> kinds,
+    String? category,
+    required int limit,
+    required int offset,
+  }) => first.isCompleted
+      ? Future.value(
+          SearchPage(
+            seq: seq,
+            hits: const [],
+            counts: const [],
+            groups: const [],
+          ),
+        )
+      : first.future;
+
+  @override
+  Future<List<ProgrammeHit>> searchProgrammes({
+    required String query,
+    required int limit,
+    required ProgrammeWhen when,
+    String? category,
+  }) async => const [];
 }

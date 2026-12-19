@@ -34,6 +34,17 @@ class _WeekLibrary extends Fake implements Library {
   int? asked;
   final forgotten = <String>[];
   final list = <Followed>[];
+  final settings = <String, String>{};
+
+  @override
+  String? setting({required String key}) => settings[key];
+
+  @override
+  void setSetting({required String key, required String value}) =>
+      settings[key] = value;
+
+  @override
+  Future<List<HealthInfo>> health({required int limit}) async => const [];
 
   @override
   List<Followed> followed() => List.of(list);
@@ -281,8 +292,9 @@ void main() {
       double beside = 0,
       String appDir = 'unused-by-the-fake',
       bool tv = false,
+      Library? library,
     }) async {
-      final session = Session(appDir: appDir);
+      final session = Session(appDir: appDir)..library = library;
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -570,6 +582,116 @@ void main() {
       await tester.pumpAndSettle();
       expect(focusIn(find.byKey(const Key('settings.cat.appearance'))), isTrue);
     });
+
+    testWidgets(
+      'TV search: Right enters results, Left returns to search field, OK on category enters its results without clearing',
+      (tester) async {
+        await pump(tester, const Size(960, 540), tv: true);
+        bool focusIn(Finder f) => find
+            .descendant(
+              of: f,
+              matching: find.byWidgetPredicate(
+                (w) => w == FocusManager.instance.primaryFocus?.context?.widget,
+              ),
+            )
+            .evaluate()
+            .isNotEmpty;
+        // 'e' matches multiple categories including Streaming, Services, Devices, Appearance, About.
+        await tester.enterText(
+          find.byKey(const Key('settings.search')),
+          'licen',
+        );
+        await tester.pumpAndSettle();
+        // Focus the matching About category tile and press Right: enters results pane.
+        Focus.of(
+          tester.element(
+            find
+                .descendant(
+                  of: find.byKey(const Key('settings.cat.about')),
+                  matching: find.byType(Text),
+                )
+                .first,
+          ),
+        ).requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        expect(focusIn(find.byKey(const Key('settings.content'))), isTrue);
+        // Left from results returns focus to the search field.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.pumpAndSettle();
+        expect(focusIn(find.byKey(const Key('settings.search'))), isTrue);
+
+        // Query matching two categories: OK on the second category tile enters its results without clearing the query.
+        await tester.enterText(find.byKey(const Key('settings.search')), 'a');
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('settings.cat.about')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('settings.cat.about')));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<TextField>(find.byKey(const Key('settings.search')))
+              .controller!
+              .text,
+          'a',
+          reason: 'TV keeps the search query',
+        );
+        expect(
+          focusIn(find.byKey(const Key('settings.result.about'))),
+          isTrue,
+          reason: 'OK on a category jumps into that category\'s results',
+        );
+      },
+    );
+
+    testWidgets(
+      'gestures only on touch devices; matchFrameRate only on Android TV',
+      (tester) async {
+        final cases = [
+          (TargetPlatform.android, false, true, false),
+          (TargetPlatform.iOS, false, true, false),
+          (TargetPlatform.android, true, false, true),
+          (TargetPlatform.linux, false, false, false),
+          (TargetPlatform.linux, true, false, false),
+        ];
+        for (final (platform, tv, wantGestures, wantFrameRate) in cases) {
+          debugDefaultTargetPlatformOverride = platform;
+          addTearDown(() => debugDefaultTargetPlatformOverride = null);
+          await pump(
+            tester,
+            const Size(1280, 900),
+            tv: tv,
+            library: _WeekLibrary(const [0, 0, 0, 0, 0, 0, 0]),
+          );
+          await tester.tap(find.byKey(const Key('settings.cat.playback')));
+          await tester.pumpAndSettle();
+          if (!tv) {
+            await tester.tap(find.byKey(const Key('settings.section.Player')));
+            await tester.pumpAndSettle();
+          }
+          expect(
+            find.byKey(const Key('settings.gestures'), skipOffstage: false),
+            wantGestures ? findsOneWidget : findsNothing,
+            reason: '$platform tv=$tv gestures',
+          );
+          expect(
+            find.byKey(
+              const Key('settings.matchFrameRate'),
+              skipOffstage: false,
+            ),
+            wantFrameRate ? findsOneWidget : findsNothing,
+            reason: '$platform tv=$tv matchFrameRate',
+          );
+          if (wantFrameRate) {
+            expect(
+              find.textContaining('Android TV only', skipOffstage: false),
+              findsNothing,
+            );
+          }
+        }
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
 
     testWidgets('phone: a category list that opens a page', (tester) async {
       await pump(tester, const Size(390, 844));

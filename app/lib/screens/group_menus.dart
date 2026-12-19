@@ -172,11 +172,14 @@ Future<void> showGroupMenu(
 }
 
 /// An item's extra entries. [group]: the own group it is shown in with its items' keys in order, or null.
+/// [inHistory]: true when opened from a watch-history row (Continue watching, Recently watched), so "Remove from
+/// history" shows even without a cached resume entry.
 List<MenuEntry> itemMenu(
   BuildContext context,
   Session session,
   ItemInfo item, {
   ({String id, List<String> keys})? group,
+  bool inHistory = false,
 }) {
   final l10n = AppLocalizations.of(context);
   final lib = session.library!;
@@ -206,6 +209,20 @@ List<MenuEntry> itemMenu(
             ? l10n.watchlistRemove
             : l10n.watchlistAdd,
         run: () => session.toggleWatchlist(item),
+      ),
+    // Remove from history (Continue watching, recent channels, Your week): always on live channels (recents is async
+    // and not cached), and on other items when started or opened from a history row.
+    if (inHistory ||
+        item.kind == ItemKind.live ||
+        session.resumes.containsKey(item.key))
+      (
+        key: 'forgetWatched',
+        icon: Icons.history_toggle_off,
+        label: l10n.weekForget,
+        run: () {
+          lib.forgetWatched(key: item.key);
+          session.forgotWatched();
+        },
       ),
     (
       key: 'addToGroup',

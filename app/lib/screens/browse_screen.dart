@@ -787,42 +787,68 @@ class ContinueRow extends StatelessWidget {
                   for (final r in rows)
                     SizedBox(
                       width: 130,
-                      child: Card(
-                        key: Key('continue.${r.item.key}'),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: () =>
-                              openItem(context, session, r.item, page: false),
-                          child: Column(
-                            children: [
-                              Expanded(
-                                child: LayoutBuilder(
-                                  builder: (context, c) => Logo.item(
-                                    r.item,
-                                    size: c.maxWidth,
-                                    fill: true,
-                                  ),
+                      child: Builder(
+                        builder: (context) {
+                          void open() =>
+                              openItem(context, session, r.item, page: false);
+                          void menu() => showChannelMenu(
+                            context,
+                            r.item,
+                            favourite: session.favourites.contains(r.item.key),
+                            onWatch: null,
+                            onFavourite: () => session.toggleFavourite(r.item),
+                            extra: itemMenu(
+                              context,
+                              session,
+                              r.item,
+                              inHistory: true,
+                            ),
+                          );
+                          return LongOk(
+                            onTap: open,
+                            onLong: menu,
+                            child: Card(
+                              key: Key('continue.${r.item.key}'),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                onTap: open,
+                                onLongPress: menu,
+                                onSecondaryTap: menu,
+                                child: Column(
+                                  children: [
+                                    Expanded(
+                                      child: LayoutBuilder(
+                                        builder: (context, c) => Logo.item(
+                                          r.item,
+                                          size: c.maxWidth,
+                                          fill: true,
+                                        ),
+                                      ),
+                                    ),
+                                    Padding(
+                                      padding: const EdgeInsets.all(
+                                        Tokens.space / 2,
+                                      ),
+                                      child: Text(
+                                        r.item.label,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.center,
+                                        style: text.bodySmall,
+                                      ),
+                                    ),
+                                    LinearProgressIndicator(
+                                      value: r.duration > 0
+                                          ? r.position / r.duration
+                                          : null,
+                                      minHeight: 3,
+                                    ),
+                                  ],
                                 ),
                               ),
-                              Padding(
-                                padding: const EdgeInsets.all(Tokens.space / 2),
-                                child: Text(
-                                  r.item.label,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: text.bodySmall,
-                                ),
-                              ),
-                              LinearProgressIndicator(
-                                value: r.duration > 0
-                                    ? r.position / r.duration
-                                    : null,
-                                minHeight: 3,
-                              ),
-                            ],
-                          ),
-                        ),
+                            ),
+                          );
+                        },
                       ),
                     ),
                 ],
@@ -900,6 +926,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
   final List<ItemInfo> _items = [];
   bool _loading = false;
   bool _done = false;
+  Object? _error;
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
 
@@ -955,6 +982,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
       _items.clear();
       _done = false;
       _loading = false;
+      _error = null;
     });
     _more();
   }
@@ -1029,20 +1057,34 @@ class _ItemsScreenState extends State<ItemsScreen> {
 
   Future<void> _more() async {
     if (_loading || _done) return;
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     final lib = widget.session.library!;
     final sort = _sort;
     final jumps = _jumps;
     final pinned = widget.pinned;
-    final next = pinned != null
-        ? await pinned.load(lib, widget.kind, sort.value)
-        : await lib.items(
-            kind: widget.kind,
-            category: widget.group.id,
-            sort: sort.value,
-            limit: page,
-            offset: _base + _items.length,
-          );
+    final List<ItemInfo> next;
+    try {
+      next = pinned != null
+          ? await pinned.load(lib, widget.kind, sort.value)
+          : await lib.items(
+              kind: widget.kind,
+              category: widget.group.id,
+              sort: sort.value,
+              limit: page,
+              offset: _base + _items.length,
+            );
+    } catch (e) {
+      // Reset _loading so Retry can ask for this page again instead of leaving a stuck skeleton.
+      if (!mounted || sort != _sort || jumps != _jumps) return;
+      setState(() {
+        _loading = false;
+        _error = e;
+      });
+      return;
+    }
     // The order or the rail's letter changed while this page loaded: the list started over, this page is stale.
     if (!mounted || sort != _sort || jumps != _jumps) return;
     setState(() {
@@ -1075,6 +1117,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
       _items.clear();
       _done = false;
       _loading = false;
+      _error = null;
     });
     _more();
   }
@@ -1106,53 +1149,79 @@ class _ItemsScreenState extends State<ItemsScreen> {
         widget.session.watchlistChanged,
         widget.session.watchedChanged,
       ]),
-      builder: (context, _) => _withRail(
-        context,
-        _withDetails(
+      builder: (context, _) {
+        // In Favourites or My list, an item taken off leaves the list at once.
+        final shown = switch (widget.pinned) {
+          final p? => [
+            for (final i in _items)
+              if (p.keys(widget.session).contains(i.key)) i,
+          ],
+          null => _items,
+        };
+        if (shown.isEmpty && _error != null) {
+          return EmptyState(
+            l10n.syncFailed('$_error'),
+            icon: Icons.cloud_off,
+            action: (l10n.retry, _more),
+          );
+        }
+        if (shown.isEmpty && !_loading) {
+          return EmptyState(l10n.groupEmpty);
+        }
+        return _withRail(
           context,
-          ItemsView(
-            // A letter starts a fresh list (scrolled to its top).
-            key: ValueKey(_base),
-            // Embedded, the focus stays on the groups until OK or Right.
-            autofocusFirst: TvScope.of(context) && !widget.embedded,
-            onFocusItem: _details
-                ? (it) => setState(() => _focused = it)
-                : null,
-            watched: widget.session.watched,
-            resumes: widget.session.resumes,
-            mode: _mode,
-            // In Favourites or My list, an item taken off leaves the list at once.
-            items: switch (widget.pinned) {
-              final p? => [
-                for (final i in _items)
-                  if (p.keys(widget.session).contains(i.key)) i,
-              ],
-              null => _items,
-            },
-            nowNext: _nowNext,
-            now: DateTime.now(),
-            loading: _loading,
-            onNearEnd: _more,
-            favourites: widget.session.favourites,
-            onFavourite: widget.session.toggleFavourite,
-            menu: (it) => itemMenu(
-              context,
-              widget.session,
-              it,
-              // Moving shows only in the group's own order.
-              group: _own && _sort == ListSort.provider
-                  ? (id: widget.group.id, keys: [for (final i in _items) i.key])
+          _withDetails(
+            context,
+            ItemsView(
+              // A letter starts a fresh list (scrolled to its top).
+              key: ValueKey(_base),
+              // Embedded, the focus stays on the groups until OK or Right.
+              autofocusFirst: TvScope.of(context) && !widget.embedded,
+              onFocusItem: _details
+                  ? (it) => setState(() => _focused = it)
                   : null,
-            ),
-            onTap: (it) => openItem(
-              context,
-              widget.session,
-              it,
-              channels: widget.kind == ItemKind.live ? List.of(_items) : null,
+              watched: widget.session.watched,
+              resumes: widget.session.resumes,
+              mode: _mode,
+              items: shown,
+              nowNext: _nowNext,
+              now: DateTime.now(),
+              loading: _loading,
+              onNearEnd: _error == null ? _more : null,
+              trailing: [
+                if (_error != null)
+                  SliverToBoxAdapter(
+                    child: EmptyState(
+                      l10n.syncFailed('$_error'),
+                      icon: Icons.cloud_off,
+                      action: (l10n.retry, _more),
+                    ),
+                  ),
+              ],
+              favourites: widget.session.favourites,
+              onFavourite: widget.session.toggleFavourite,
+              menu: (it) => itemMenu(
+                context,
+                widget.session,
+                it,
+                // Moving shows only in the group's own order.
+                group: _own && _sort == ListSort.provider
+                    ? (
+                        id: widget.group.id,
+                        keys: [for (final i in _items) i.key],
+                      )
+                    : null,
+              ),
+              onTap: (it) => openItem(
+                context,
+                widget.session,
+                it,
+                channels: widget.kind == ItemKind.live ? List.of(_items) : null,
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
     if (widget.embedded) {
       return Column(

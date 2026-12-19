@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/main.dart' show AppFrame;
 import 'package:gerdtv/screens/player_screen.dart' show closeFromOutside;
+import 'package:gerdtv/screens/search_all_screen.dart';
 import 'package:gerdtv/screens/settings_screen.dart';
 import 'package:gerdtv/screens/shell.dart';
 import 'package:gerdtv/services/session.dart';
@@ -182,5 +183,44 @@ void main() {
     expect(calls, isNot(contains('SystemNavigator.pop')));
     expect(focusIn(rail), isFalse, reason: 'the focus stays where it was');
     debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('/, Ctrl+F and typing on Premiumize open SearchAllScreen', (
+    tester,
+  ) async {
+    await pump(tester, const Size(1280, 800));
+    // Starts on Premiumize (no provider, Premiumize linked).
+    await tester.sendKeyEvent(LogicalKeyboardKey.slash);
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchAllScreen), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('searchAll.field')))
+          .controller!
+          .text,
+      isEmpty,
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchAllScreen), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyT, character: 't');
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchAllScreen), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('searchAll.field')))
+          .controller!
+          .text,
+      't',
+    );
+    expect(tester.takeException(), isNull);
   });
 }

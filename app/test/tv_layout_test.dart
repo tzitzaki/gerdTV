@@ -24,6 +24,7 @@ import 'package:gerdtv/screens/home_screen.dart';
 import 'package:gerdtv/screens/list_modes.dart' show ListSort, SkeletonRow;
 import 'package:gerdtv/screens/names.dart' show Pill;
 import 'package:gerdtv/screens/phone_hero.dart' show PhoneTitleHero;
+import 'package:gerdtv/screens/search_all_screen.dart';
 import 'package:gerdtv/screens/settings_screen.dart';
 import 'package:gerdtv/screens/shell.dart';
 import 'package:gerdtv/screens/title_rows.dart' show TitleRows;
@@ -273,6 +274,8 @@ class _Library extends Fake implements Library {
 
   /// Each list asked for (group id, sort, offset): the library page's lists and the A–Z rail's jumps.
   final itemsAsked = <(String, String, int)>[];
+  bool itemsFail = false;
+  bool itemsEmpty = false;
 
   @override
   Future<List<ItemInfo>> items({
@@ -283,10 +286,19 @@ class _Library extends Fake implements Library {
     required int offset,
   }) async {
     itemsAsked.add((category, sort, offset));
+    if (itemsFail) throw 'catalogue offline';
+    if (itemsEmpty) return const [];
     return offset > 0
         ? const []
         : [for (var i = 1; i < 4; i++) _item('live:$i', ItemKind.live)];
   }
+
+  @override
+  Future<List<GuideRow>> guideWindow({
+    required List<String> keys,
+    required int from,
+    required int to,
+  }) async => [for (final _ in keys) const GuideRow(programmes: [])];
 
   // The library page of a movie group: one decade (no genres: movies), two letters for the rail, and no service
   // logos (none known: the tiles show the names).
@@ -430,9 +442,12 @@ void main() {
     Size size = const Size(960, 540),
     ItemInfo? spot,
     String? tmdb,
+    bool guide = false,
   }) async {
+    final lib = _Library()..spot = spot;
+    if (guide) lib.settings[tvViewSetting] = 'guide';
     final session = Session(appDir: 'unused-by-the-fake')
-      ..library = (_Library()..spot = spot)
+      ..library = lib
       ..tmdbKey = tmdb
       ..profile = const ProfileInfo(
         id: 'p',
@@ -1673,6 +1688,102 @@ void main() {
       expect(lib.continueWatchingCalls, baseResume + 2);
       expect(lib.recentChannelsCalls, baseRecent + 2);
       expect(otherCounts(), baseOther);
+    },
+  );
+
+  testWidgets('TV Search focuses guide search field when TV shows the guide', (
+    tester,
+  ) async {
+    await pump(tester, guide: true);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp); // Search, above Home
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('search.guide'))), isTrue);
+    expect(find.byKey(const Key('search.live')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('/, Ctrl+F and typing on Home open SearchAllScreen', (
+    tester,
+  ) async {
+    await pump(tester, tv: false, size: const Size(1280, 800));
+    expect(find.byType(HomeScreen), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.slash);
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchAllScreen), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchAllScreen), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA, character: 'a');
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchAllScreen), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('searchAll.field')))
+          .controller!
+          .text,
+      'a',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'ItemsScreen shows EmptyState for an empty group and Retry on a failed load',
+    (tester) async {
+      final lib = _Library()..itemsEmpty = true;
+      final session = Session(appDir: 'unused-by-the-fake')..library = lib;
+      const group = CategoryInfo(id: 'g', name: 'Group', count: 0);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: ItemsScreen(
+            session: session,
+            kind: ItemKind.live,
+            group: group,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(EmptyState), findsOneWidget);
+      expect(find.text('Nothing in this group.'), findsOneWidget);
+
+      // Failed page load resets loading and shows EmptyState with Retry that recovers.
+      lib
+        ..itemsEmpty = false
+        ..itemsFail = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: ItemsScreen(
+            key: const ValueKey('retry'),
+            session: session,
+            kind: ItemKind.live,
+            group: group,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(EmptyState), findsOneWidget);
+      expect(find.textContaining('catalogue offline'), findsOneWidget);
+      expect(find.byKey(const Key('empty.action')), findsOneWidget);
+
+      lib.itemsFail = false;
+      await tester.tap(find.byKey(const Key('empty.action')));
+      await tester.pumpAndSettle();
+      expect(find.byType(EmptyState), findsNothing);
+      expect(find.byKey(const Key('item.live:1')), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 }
