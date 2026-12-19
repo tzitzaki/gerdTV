@@ -1233,7 +1233,7 @@ class Session extends ChangeNotifier {
       _channel = item;
     }
     unawaited(
-      _written(lib.touchRecent(key: item.key), (_) => historyChanged.value++),
+      _written(lib.touchRecent(key: item.key), (_) => recentsChanged.value++),
     );
     nowPlaying.value = item;
     _playingKey = item.key;
@@ -2178,7 +2178,7 @@ class Session extends ChangeNotifier {
         _resumesOf = null; // the tiles' "Stopped at" reads again
         // The core marks it from 95 %; the check marks follow.
         if (finished && !watched.contains(it.key)) reloadWatched();
-        if (!ticks) historyChanged.value++;
+        if (!ticks) progressChanged.value++;
       },
     );
   }
@@ -2186,9 +2186,10 @@ class Session extends ChangeNotifier {
   /// The last progress save: the next start waits for it before it asks where to resume.
   Future<void> _saved = Future.value();
 
-  /// Bumped once what was just played is in the database: the rows showing it (Continue watching, Recently watched)
-  /// read again. Not [nowPlaying], which changes before the write is done.
-  final historyChanged = ValueNotifier<int>(0);
+  /// Bumped once a stopped film's place, or a started channel, is in the database: the rows showing them (Continue
+  /// watching, Recently watched) read again. Not [nowPlaying], which changes before the write is done.
+  final progressChanged = ValueNotifier<int>(0),
+      recentsChanged = ValueNotifier<int>(0);
 
   /// Runs [then] after a write of the history; a failed one is only logged, it must never stop playback.
   Future<void> _written<T>(Future<T> write, void Function(T) then) async {

@@ -1380,12 +1380,12 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
     super.initState();
     _load(tmdb: false);
     _details.then((_) => _load(tmdb: true));
-    session.historyChanged.addListener(_reload);
+    session.progressChanged.addListener(_reload);
   }
 
   @override
   void dispose() {
-    session.historyChanged.removeListener(_reload);
+    session.progressChanged.removeListener(_reload);
     super.dispose();
   }
 

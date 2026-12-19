@@ -230,13 +230,13 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
     super.initState();
     // A file played here, from Folders or the mini player moves Continue watching and the watched marks.
     session.watchedChanged.addListener(_reread);
-    session.historyChanged.addListener(_reread);
+    session.progressChanged.addListener(_reread);
   }
 
   @override
   void dispose() {
     session.watchedChanged.removeListener(_reread);
-    session.historyChanged.removeListener(_reread);
+    session.progressChanged.removeListener(_reread);
     _spot.dispose();
     super.dispose();
   }
@@ -463,13 +463,13 @@ class _CloudShowScreenState extends State<CloudShowScreen> {
     super.initState();
     // An episode reaching 95 % (watched) or the player stopping moves the marks and progress here.
     widget.session.watchedChanged.addListener(_reread);
-    widget.session.historyChanged.addListener(_reread);
+    widget.session.progressChanged.addListener(_reread);
   }
 
   @override
   void dispose() {
     widget.session.watchedChanged.removeListener(_reread);
-    widget.session.historyChanged.removeListener(_reread);
+    widget.session.progressChanged.removeListener(_reread);
     super.dispose();
   }
 
