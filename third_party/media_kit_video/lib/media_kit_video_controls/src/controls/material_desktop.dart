@@ -714,42 +714,8 @@ class _MaterialDesktopVideoControlsState
                             clipBehavior: Clip.none,
                             alignment: Alignment.bottomCenter,
                             children: [
-                              // Top gradient.
-                              if (_theme(context).topButtonBar.isNotEmpty)
-                                Container(
-                                  decoration: const BoxDecoration(
-                                    gradient: LinearGradient(
-                                      begin: Alignment.topCenter,
-                                      end: Alignment.bottomCenter,
-                                      stops: [
-                                        0.0,
-                                        0.2,
-                                      ],
-                                      colors: [
-                                        Color(0x61000000),
-                                        Color(0x00000000),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              // Bottom gradient.
-                              if (_theme(context).bottomButtonBar.isNotEmpty)
-                                Container(
-                                  decoration: const BoxDecoration(
-                                    gradient: LinearGradient(
-                                      begin: Alignment.topCenter,
-                                      end: Alignment.bottomCenter,
-                                      stops: [
-                                        0.5,
-                                        1.0,
-                                      ],
-                                      colors: [
-                                        Color(0x00000000),
-                                        Color(0x61000000),
-                                      ],
-                                    ),
-                                  ),
-                                ),
+                              // gerdTV: media_kit's own top and bottom gradients are gone: the app's bars
+                              // bring their scrims, and these dimmed the whole picture on top of them.
                               if (mount)
                                 Padding(
                                   padding: _theme(context).padding ??

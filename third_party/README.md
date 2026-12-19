@@ -35,6 +35,8 @@ commits of their own, so `git log -p third_party/` shows every change. Its licen
 - `media_kit_video` 2.0.1, fullscreen: with an `AppFullscreen` above the `Video`, its buttons, double click and
   functions (`toggleFullscreen` and the like) call the app's own fullscreen instead of pushing a second page with a second
   `Video`, which hid everything gerdTV draws over the picture (menus, panels, banners).
+- `media_kit_video` 2.0.1, desktop controls: no gradients of their own (the app's bars bring their scrims; media_kit's dimmed
+  the whole picture on top).
 - `media_kit_video` 2.0.1: `SubtitleView` takes a changed `padding` (the subtitles' position is a setting).
 
 Updating it: copy the new release over the folder in one commit, then re-apply the patches (see git log).

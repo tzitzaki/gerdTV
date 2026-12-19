@@ -7,7 +7,8 @@
 //!   /live/<name>.m3u8    live HLS: a 3-segment sliding window of 2 s segments, looping the clip with discontinuities
 //!   /hls/<name>/<n>.ts   HLS segment n (with `?rotate=1` on the playlist, URLs carry a changing token: /<n>-<t>.ts)
 //!   /vod/<name>.ts       the clip as a file, with Range support (seeking)
-//!   /vod/<name>.mkv      a 25 s film with two audio and three subtitle tracks, its index at the end as usual
+//!   /vod/<name>.mkv      a 25 s film with two audio (AAC, AC-3) and three subtitle tracks, its index at the end as usual
+//!   /vod/<name>.mp4      the same film as MP4, its index (moov) at the end too
 //!   /_fault/<set|once>?kind=<none|drop|stall|throttle|status|eof>&n=<bytes|code|bytes-per-s>&secs=<stall s>
 //!                        injects a fault over HTTP, for tests that can't call `set`/`once` (the Flutter app's
 //!                        integration tests); /_fault/cut closes every open stream (see `cut`);
@@ -25,6 +26,7 @@ use tokio::net::TcpStream;
 
 const CLIP_TS: &[u8] = include_bytes!("../media/clip.ts");
 const FILM_MKV: &[u8] = include_bytes!("../media/film.mkv");
+const FILM_MP4: &[u8] = include_bytes!("../media/film.mp4");
 /// The film's bytes per second, for throttling it to a line a little faster than it plays.
 pub const FILM_RATE: usize = FILM_MKV.len() / 25;
 const SEGMENTS: [&[u8]; 5] = [
@@ -453,6 +455,8 @@ pub fn hls_playlist(name: &str, elapsed: Duration, rotate: bool) -> String {
 async fn serve_vod(req: Request, mut stream: TcpStream, fault: Fault, state: &Mutex<State>) {
     let (file, kind) = if req.path.ends_with(".mkv") {
         (FILM_MKV, "video/x-matroska")
+    } else if req.path.ends_with(".mp4") {
+        (FILM_MP4, "video/mp4")
     } else {
         (CLIP_TS, "video/mp2t")
     };

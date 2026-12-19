@@ -483,10 +483,17 @@ fn live_can_be_rewound_with_timeshift() {
 
 /// Switching the audio or subtitle track of a film doesn't stop the picture or reach the provider again: mpv reads
 /// its whole buffer once more after a switch, from the film cache (straight from a server this held the picture for
-/// as long as the line needed for it). The line here is half again as fast as the film.
+/// as long as the line needed for it). The line here is half again as fast as the film, which
+/// has AAC and AC-3 sound and comes as MKV and as MP4.
 #[test]
 #[ignore = "libmpv harness: just test-harness"]
 fn a_track_switch_keeps_a_film_playing() {
+    for name in ["film.mkv", "film.mp4"] {
+        track_switches(name);
+    }
+}
+
+fn track_switches(name: &str) {
     let _serial = serial();
     let rt = runtime();
     let srv = rt.block_on(FaultServer::start());
@@ -496,7 +503,7 @@ fn a_track_switch_keeps_a_film_playing() {
     let dir = std::env::temp_dir().join(format!("gerdtv-film-{}", std::process::id()));
     let film = rt
         .block_on(gerdtv_core::filmcache::FilmCache::start(
-            srv.url("/vod/film.mkv"),
+            srv.url(&format!("/vod/{name}")),
             "gerdTV",
             dir.clone(),
             100_000_000,
@@ -525,12 +532,12 @@ fn a_track_switch_keeps_a_film_playing() {
     for (property, id) in [("sid", 3), ("aid", 2), ("sid", 1), ("aid", 1)] {
         let stop = longest(&mut h, property, id);
         println!(
-            "{property} {id}: the picture stood for {} ms at most",
+            "{name} {property} {id}: the picture stood for {} ms at most",
             stop.as_millis()
         );
         assert!(
             stop < Duration::from_millis(500),
-            "{property} {id}: {stop:?}"
+            "{name} {property} {id}: {stop:?}"
         );
     }
     assert_eq!(film.connections(), asked, "the provider wasn't asked again");
