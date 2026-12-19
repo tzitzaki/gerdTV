@@ -147,7 +147,14 @@ void main() {
           );
           expect(player.state.playing, isFalse, reason: what);
           expect(await native.getProperty('pause'), 'yes', reason: what);
-          if (what == 'the new channel') adapter.networkChanged();
+          if (what == 'the new channel') {
+            // The reload's own start: the old stream's buffer would pass for the new one's.
+            final reopened = player.stream.buffer.firstWhere(
+              (b) => b == Duration.zero,
+            );
+            adapter.networkChanged();
+            await reopened.timeout(const Duration(seconds: 10));
+          }
         }
         await adapter.stop();
         await player.dispose();

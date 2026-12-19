@@ -273,6 +273,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         TvScope.of(context) ||
         _previewBusy ||
         _buffering ||
+        w == 0 || // no frame yet: the moment keeps its one try
         w > 1920 ||
         widget.session.onAvPlayer.value) {
       return;
