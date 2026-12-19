@@ -21,6 +21,7 @@ import '../theme.dart';
 import 'buffer_picker.dart';
 import 'item_tile.dart' show EpisodeTile;
 import 'list_modes.dart' show SkeletonRow;
+import 'track_prefs_settings.dart' show NightModeSwitch;
 import 'track_sheet.dart';
 
 enum PlayerTab { episodes, subtitles, audio, picture, more }
@@ -402,10 +403,8 @@ class _PlayerPanelState extends State<PlayerPanel> {
           value: _setting(settingClearSpeech) == '1',
           onChanged: (on) => _sound(settingClearSpeech, on ? '1' : ''),
         ),
-        SwitchListTile(
+        NightModeSwitch(
           key: const Key('sound.night'),
-          title: Text(l10n.nightMode),
-          subtitle: Text(l10n.nightModeHint),
           value: _setting(settingNightMode) == '1',
           onChanged: (on) => _sound(settingNightMode, on ? '1' : '0'),
         ),

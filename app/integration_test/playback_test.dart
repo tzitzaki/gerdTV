@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/player/picture.dart';
 import 'package:gerdtv/player/track_prefs.dart';
 import 'package:gerdtv/player/watchdog_adapter.dart';
+import 'package:gerdtv/src/rust/api/playback.dart' show MpvOption;
 
 import 'support.dart' show initCore;
 
@@ -132,6 +133,22 @@ void main() {
           reason: 'the recovery is logged for stream_health',
         );
         expect(health.last.$2, isTrue);
+
+        // An engine without a filter: it plays on without it (it reconnected for good, without a picture).
+        await adapter.play(
+          ({required hls}) => '$faultServer/live/ch3.${hls ? 'm3u8' : 'ts'}',
+          live: true,
+          extraOptions: const [
+            MpvOption(name: 'af', value: 'lavfi=[nosuchfilter]'),
+          ],
+        );
+        await waitFor(
+          () =>
+              adapter.reconnecting.value == 0 &&
+              player.state.position > const Duration(seconds: 1),
+          const Duration(seconds: 30),
+          'playback without the missing filter',
+        );
 
         // Paused while a channel opens, or before a reload: it opens paused (it played on under a paused player).
         paused = true;

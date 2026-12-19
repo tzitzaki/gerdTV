@@ -12,6 +12,7 @@ import 'package:flutter/painting.dart';
 import 'package:media_kit/media_kit.dart' show SubtitleTrack;
 import 'package:media_kit_video/media_kit_video.dart';
 
+import '../platform/engine.dart' show allFilters;
 import '../src/rust/api/playback.dart';
 
 const settingAudioLanguage = 'audio_language';
@@ -33,15 +34,17 @@ const settingSecondSubtitle = 'second_subtitle_language';
 String seriesTracksSetting(String seriesKey) => 'series_tracks:$seriesKey';
 
 /// Night mode's filter: the dynamic audio normaliser, quick to lift quiet speech and hold back explosions (frame
-/// 150 ms, gain at most 15×). Debugging: no effect means the libmpv build lacks libavfilter's dynaudnorm (mpv logs it).
+/// 150 ms, gain at most 15×). Only where the engine has it ([allFilters]).
 const nightFilter = 'lavfi=[dynaudnorm=f=150:g=15]';
 
-/// Clearer speech: rumble below voices cut, the range that carries consonants (about 2–4 kHz) lifted.
-const speechFilter = 'lavfi=[highpass=f=90,equalizer=f=2800:t=q:w=0.8:g=6]';
+/// Clearer speech: rumble below voices lowered, the range that carries consonants (about 2–4 kHz) lifted. Equalizer
+/// alone: the one sound filter every engine has ([allFilters]).
+const speechFilter =
+    'lavfi=[equalizer=f=50:t=o:w=2:g=-12,equalizer=f=2800:t=q:w=0.8:g=6]';
 
 /// mpv's `af` for the two sound switches, in this order: speech is lifted first, then levels are evened out.
 String audioFilters({required bool night, required bool speech}) =>
-    [if (speech) speechFilter, if (night) nightFilter].join(',');
+    [if (speech) speechFilter, if (night && allFilters) nightFilter].join(',');
 
 /// The subtitle colours offered (stored value → ARGB); white is the default.
 const subtitleColours = {'white': 0xFFFFFFFF, 'yellow': 0xFFFFE500};

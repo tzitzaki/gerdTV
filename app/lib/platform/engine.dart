@@ -89,6 +89,11 @@ void writeLivePlayer(String supportDir, LivePlayer player) {
   }
 }
 
+/// Whether the running engine has all of FFmpeg's sound filters: every engine on Linux and gerdTV's own build.
+/// media_kit's libmpv for Android and Apple is built with two filters only (overlay, equalizer), so night mode's is
+/// missing there. Set by [startEngine].
+bool allFilters = true;
+
 /// Starts media_kit with the chosen engine. On Linux the runner already chose (see above); on Android and Apple
 /// media_kit is told which library to open. Android: FFmpeg inside the own build gets the JavaVM that media_kit's
 /// helper holds (media_kit only hands it to its own libmpv). Apple: the video plugin learns the library from
@@ -98,6 +103,7 @@ void startEngine(String supportDir) {
   if (Platform.isLinux ||
       own == null ||
       readEngine(supportDir) != PlayerEngine.gerdtv) {
+    allFilters = Platform.isLinux;
     MediaKit.ensureInitialized();
     return;
   }

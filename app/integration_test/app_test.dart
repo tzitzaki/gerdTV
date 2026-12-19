@@ -228,7 +228,7 @@ void main() {
     expect(full(), isTrue);
     await tapControl(tester, find.byKey(const Key('player.buffer')));
     await tapReady(tester, find.byKey(const Key('player.tab.audio')));
-    await tapReady(tester, find.byKey(const Key('sound.night')));
+    await tapReady(tester, find.byKey(const Key('sound.speech')));
     await tester.pump();
     expect(full(), isTrue);
     toFront(tester);

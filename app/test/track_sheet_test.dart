@@ -3,6 +3,7 @@
 // extended: the player's panel, whose choices apply at once; the second subtitle; night mode's filter and the subtitle colour; a series' remembered language passes as the stream named it; the seek bar.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
+import 'package:gerdtv/platform/engine.dart' show allFilters;
 import 'package:gerdtv/player/seek_bar.dart';
 import 'package:gerdtv/player/picture.dart';
 import 'package:gerdtv/player/player_prefs.dart';
@@ -146,6 +147,12 @@ void main() {
       audioFilters(night: true, speech: true),
       '$speechFilter,$nightFilter',
     );
+    // media_kit's Android and Apple engines have the equalizer only: a missing filter stops the stream.
+    expect(speechFilter, isNot(matches('highpass|dynaudnorm')));
+    allFilters = false;
+    addTearDown(() => allFilters = true);
+    expect(audioFilters(night: true, speech: true), speechFilter);
+    allFilters = true;
     // The second subtitle: the first of its language that isn't the one shown already.
     const tracks = [subEn, subEn2];
     for (final (language, first, want) in [

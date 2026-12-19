@@ -221,7 +221,12 @@ class WatchdogAdapter {
       player.stream.completed.listen((done) {
         if (done) _run(_watchdog?.onEndOfFile());
       }),
-      player.stream.error.listen((e) => _run(_watchdog?.onError(message: e))),
+      player.stream.error.listen((e) async {
+        // A sound filter this libmpv lacks ("Audio filter initialized failed!"): mpv gives up the sound, and every
+        // reload failed the same way. Without the filter the reload below plays.
+        if (e.startsWith('Audio filter')) await native.setProperty('af', '');
+        _run(_watchdog?.onError(message: e));
+      }),
       // FFmpeg reports HTTP status errors ("http: HTTP error 403 Forbidden") as warnings, which media_kit
       // never puts on `error`; read them from mpv's log (needs [playerConfiguration]).
       player.stream.log.listen((l) {

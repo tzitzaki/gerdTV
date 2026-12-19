@@ -252,6 +252,7 @@
   "nextEpisodePlay": "Jetzt abspielen",
   "nightMode": "Nachtmodus",
   "nightModeHint": "Leise Stimmen lauter, laute Szenen leiser",
+  "nightModeNeedsEngine": "Braucht die neuere Version des gerdTV-Players (Einstellungen → Wiedergabe)",
   "onNow": "Läuft gerade",
   "oneHand": "Einhandbedienung",
   "oneHandLeft": "Linkshänder",

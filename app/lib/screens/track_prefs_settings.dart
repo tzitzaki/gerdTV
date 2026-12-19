@@ -5,6 +5,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../platform/engine.dart' show allFilters;
 import '../player/player_prefs.dart';
 import '../player/track_prefs.dart';
 import '../src/rust/api/library.dart';
@@ -94,15 +95,37 @@ class _TrackPrefsSettingsState extends State<TrackPrefsSettings> {
           value: widget.library.setting(key: settingClearSpeech) == '1',
           onChanged: (on) => _set(settingClearSpeech, on ? '1' : ''),
         ),
-        // Night mode: quiet speech louder, loud scenes softer (from the next start).
-        SwitchListTile(
+        // Quiet speech louder, loud scenes softer (from the next start).
+        NightModeSwitch(
           key: const Key('settings.$settingNightMode'),
-          title: Text(l10n.nightMode),
-          subtitle: Text(l10n.nightModeHint),
           value: widget.library.setting(key: settingNightMode) == '1',
           onChanged: (on) => _set(settingNightMode, on ? '1' : '0'),
         ),
       ],
+    );
+  }
+}
+
+/// The night mode switch, in Settings and in the player: off, with the reason, where the engine can't do it.
+class NightModeSwitch extends StatelessWidget {
+  const NightModeSwitch({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return SwitchListTile(
+      title: Text(l10n.nightMode),
+      subtitle: Text(
+        allFilters ? l10n.nightModeHint : l10n.nightModeNeedsEngine,
+      ),
+      value: value && allFilters,
+      onChanged: allFilters ? onChanged : null,
     );
   }
 }
