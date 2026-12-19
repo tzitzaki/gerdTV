@@ -819,14 +819,6 @@
       }
     }
   },
-  "seconds": "{n} s",
-  "@seconds": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
   "secondsShort": "{seconds} s",
   "@secondsShort": {
     "placeholders": {
