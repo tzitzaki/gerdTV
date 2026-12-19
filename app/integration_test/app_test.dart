@@ -3,6 +3,7 @@
 // top result, programmes, Also in, typos, recent searches, a group with All groups, the guide) → remove the account. Needs the mock panel: `just test-integration` starts it (GERDTV_MOCK_XC).
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
@@ -19,6 +20,7 @@ import 'package:gerdtv/src/rust/api/library.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart' show Video;
 import 'package:media_kit_video/media_kit_video_controls/media_kit_video_controls.dart'
     show AppFullscreen;
 
@@ -220,6 +222,7 @@ void main() {
     // Fullscreen stays on while a menu is open and used (its page once lay over the player's, so every menu left it):
     // Escape closes the menu first, then fullscreen, and the player stays.
     bool full() => tester.widget<AppFullscreen>(find.byType(AppFullscreen)).on;
+    final windowed = MiniWindow().size.width;
     await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
     await tester.pump();
     expect(full(), isTrue);
@@ -228,14 +231,27 @@ void main() {
     await tapReady(tester, find.byKey(const Key('sound.night')));
     await tester.pump();
     expect(full(), isTrue);
+    toFront(tester);
+    await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
     expect(find.byKey(const Key('player.sheet')), findsNothing);
     expect(full(), isTrue);
+    toFront(tester);
+    await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
     expect(full(), isFalse);
     expect(find.byKey(const Key('player.back')), findsOneWidget);
+    // macOS animates the window back; what follows measures it.
+    for (var i = 0; i < 100 && MiniWindow().size.width != windowed; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+    }
+    expect(MiniWindow().size.width, windowed);
+    toFront(tester);
 
     // Desktop mini player: the window shrinks to the floating player, playback continues, Restore brings it back.
     final mini = MiniWindow();
@@ -507,6 +523,21 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('player.nextUp')), findsNothing);
     expect(session.nowPlaying.value!.key, episodes.first.key);
+    // The mouse over a part of the seek bar that played shows its picture (mpv's own frame).
+    final bar = find.byKey(const Key('player.seekBar'));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(find.byType(Video)));
+    await mouse.moveBy(const Offset(5, 5)); // the bar comes up
+    await waitFor(tester, bar.hitTestable());
+    await mouse.moveTo(tester.getRect(bar).centerLeft + const Offset(20, 0));
+    await waitFor(
+      tester,
+      find.descendant(
+        of: find.byKey(const Key('player.seek.bubble')),
+        matching: find.byType(RawImage),
+      ),
+    );
+    await mouse.removePointer();
     // A stop from outside the player (the floating window's X, the menu bar) closes the player as well.
     await tester.runAsync(session.stopPlayback);
     await waitFor(tester, liveField.hitTestable());

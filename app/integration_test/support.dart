@@ -93,6 +93,23 @@ Future<void> tapControl(WidgetTester tester, Finder found) async {
   await mouse.removePointer();
 }
 
+/// The CI's Mac can't bring the app to the front, so once a window changes its size to fullscreen macOS reports the app
+/// inactive, and Flutter parks the keyboard focus until it is active again: keys then reach nothing. This makes it
+/// active, as it is for a user, and the focus returns.
+void toFront(WidgetTester tester) {
+  debugPrint(
+    'JOURNEY: ${tester.binding.lifecycleState}, '
+    'focus ${FocusManager.instance.primaryFocus}',
+  );
+  const steps = [AppLifecycleState.inactive, AppLifecycleState.resumed];
+  if (tester.binding.lifecycleState case final now?
+      when now != AppLifecycleState.resumed) {
+    for (final s in steps) {
+      if (s != now) tester.binding.handleAppLifecycleStateChanged(s);
+    }
+  }
+}
+
 /// Desktop: Stop sits in media_kit's bar.
 Future<void> tapStop(WidgetTester tester) =>
     tapControl(tester, find.byKey(const Key('player.stop')));
