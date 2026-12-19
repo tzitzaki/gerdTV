@@ -138,16 +138,21 @@ class NewMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: scheme.primary,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        AppLocalizations.of(context).tileNew,
-        style: Theme.of(context).textTheme.labelSmall
-            ?.copyWith(color: scheme.onPrimary),
+    final label = AppLocalizations.of(context).tileNew;
+    return Semantics(
+      label: label,
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: scheme.primary,
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.labelSmall
+              ?.copyWith(color: scheme.onPrimary),
+        ),
       ),
     );
   }

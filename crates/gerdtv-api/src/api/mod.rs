@@ -1,5 +1,6 @@
 pub mod cast;
 pub mod diag;
+pub mod film;
 pub mod hls;
 pub mod library;
 pub mod logos;

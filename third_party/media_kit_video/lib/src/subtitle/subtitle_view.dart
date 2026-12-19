@@ -58,6 +58,16 @@ class SubtitleViewState extends State<SubtitleView> {
     super.initState();
   }
 
+  /// gerdTV patch: a changed configuration's padding applies at once (the subtitles' position is a setting the
+  /// player changes while it shows).
+  @override
+  void didUpdateWidget(SubtitleView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.configuration.padding != oldWidget.configuration.padding) {
+      padding = widget.configuration.padding;
+    }
+  }
+
   @override
   void dispose() {
     subscription?.cancel();

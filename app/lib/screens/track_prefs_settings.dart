@@ -1,13 +1,15 @@
 // Settings → Playback → Audio and subtitles: the preferred languages and the subtitles' look, per profile. They apply
-// from the next start (player/track_prefs.dart), night mode too; the size, colour and background the next time the
-// player opens.
+// from the next start (player/track_prefs.dart), the sound's too; the subtitles' look the next time the player opens. The
+// player's panel (player_panel.dart) changes the same settings while something plays.
 
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../player/player_prefs.dart';
 import '../player/track_prefs.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
+import 'player_panel.dart' show subtitleFontNames, subtitleOutlineNames;
 
 class TrackPrefsSettings extends StatefulWidget {
   const TrackPrefsSettings({super.key, required this.library});
@@ -23,28 +25,13 @@ class _TrackPrefsSettingsState extends State<TrackPrefsSettings> {
     setState(() {});
   }
 
-  Widget _choice(String key, String title, Map<String, String> options) {
-    final stored = widget.library.setting(key: key) ?? '';
-    final value = options.containsKey(stored) ? stored : options.keys.first;
-    return TvChoice<String>(
-      title: title,
-      value: value,
-      options: [for (final o in options.entries) (o.key, o.value, '')],
-      onChanged: (v) => _set(key, v),
-      child: ListTile(
-        title: Text(title),
-        trailing: DropdownButton<String>(
-          key: Key('settings.$key'),
-          value: value,
-          onChanged: (v) => _set(key, v!),
-          items: [
-            for (final o in options.entries)
-              DropdownMenuItem(value: o.key, child: Text(o.value)),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _choice(String key, String title, Map<String, String> options) =>
+      SettingChoice(
+        library: widget.library,
+        setting: key,
+        title: title,
+        options: options,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -77,11 +64,35 @@ class _TrackPrefsSettingsState extends State<TrackPrefsSettings> {
           'white': l10n.colourWhite,
           'yellow': l10n.colourYellow,
         }),
+        _choice(settingSubtitlePosition, l10n.subtitlePosition, {
+          for (final p in subtitlePositions) '$p': '$p %',
+        }),
+        _choice(
+          settingSubtitleFont,
+          l10n.subtitleFont,
+          subtitleFontNames(l10n),
+        ),
+        _choice(
+          settingSubtitleOutline,
+          l10n.subtitleOutline,
+          subtitleOutlineNames(l10n),
+        ),
         SwitchListTile(
           key: const Key('settings.$settingSubtitleBackground'),
           title: Text(l10n.subtitleBackground),
           value: widget.library.setting(key: settingSubtitleBackground) != '0',
           onChanged: (on) => _set(settingSubtitleBackground, on ? '1' : '0'),
+        ),
+        _choice(settingVolumeBoost, l10n.volumeBoost, {
+          for (final db in boostChoices)
+            '$db': db == 0 ? l10n.playerSubtitlesOff : '+$db dB',
+        }),
+        SwitchListTile(
+          key: const Key('settings.$settingClearSpeech'),
+          title: Text(l10n.clearSpeech),
+          subtitle: Text(l10n.clearSpeechHint),
+          value: widget.library.setting(key: settingClearSpeech) == '1',
+          onChanged: (on) => _set(settingClearSpeech, on ? '1' : ''),
         ),
         // Night mode: quiet speech louder, loud scenes softer (from the next start).
         SwitchListTile(
@@ -92,6 +103,91 @@ class _TrackPrefsSettingsState extends State<TrackPrefsSettings> {
           onChanged: (on) => _set(settingNightMode, on ? '1' : '0'),
         ),
       ],
+    );
+  }
+}
+
+/// How far a skip goes and how long the controls stay (from the next time the player opens).
+class PlayerControlsSettings extends StatelessWidget {
+  const PlayerControlsSettings({super.key, required this.library});
+  final Library library;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Column(
+      children: [
+        SettingChoice(
+          library: library,
+          setting: settingSkip,
+          title: l10n.playerSkip,
+          options: {for (final s in skipChoices) '$s': l10n.secondsShort(s)},
+          fallback: '${skipSeconds(null)}',
+        ),
+        SettingChoice(
+          library: library,
+          setting: settingControlsTime,
+          title: l10n.playerControlsTime,
+          options: {
+            for (final s in controlsTimeChoices) '$s': l10n.secondsShort(s),
+          },
+          fallback: '${controlsTime(null, tv: TvScope.of(context)).inSeconds}',
+        ),
+      ],
+    );
+  }
+}
+
+/// A setting with a few values: a list to open, on a TV a page of its own ([TvChoice]).
+class SettingChoice extends StatefulWidget {
+  const SettingChoice({
+    super.key,
+    required this.library,
+    required this.setting,
+    required this.title,
+    required this.options,
+    this.fallback,
+  });
+  final Library library;
+  final String setting, title;
+
+  /// Stored value to label.
+  final Map<String, String> options;
+
+  /// What counts while nothing is stored (null: the first option).
+  final String? fallback;
+
+  @override
+  State<SettingChoice> createState() => _SettingChoiceState();
+}
+
+class _SettingChoiceState extends State<SettingChoice> {
+  @override
+  Widget build(BuildContext context) {
+    final SettingChoice(:library, :setting, :title, :options) = widget;
+    final stored = library.setting(key: setting) ?? '';
+    final value = options.containsKey(stored)
+        ? stored
+        : widget.fallback ?? options.keys.first;
+    void set(String v) =>
+        setState(() => library.setSetting(key: setting, value: v));
+    return TvChoice<String>(
+      title: title,
+      value: value,
+      options: [for (final o in options.entries) (o.key, o.value, '')],
+      onChanged: set,
+      child: ListTile(
+        title: Text(title),
+        trailing: DropdownButton<String>(
+          key: Key('settings.$setting'),
+          value: value,
+          onChanged: (v) => set(v!),
+          items: [
+            for (final o in options.entries)
+              DropdownMenuItem(value: o.key, child: Text(o.value)),
+          ],
+        ),
+      ),
     );
   }
 }

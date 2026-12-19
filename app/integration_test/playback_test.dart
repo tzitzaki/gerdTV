@@ -93,11 +93,11 @@ void main() {
           live: true,
         );
         expect(await native.getProperty('user-agent'), mpvDefault);
-        // Balanced: mpv waits for 8 s of cache before starting.
+        // Balanced: it starts with 2 s; mpv waits for the whole 8 s only after a stutter (FullBuffer).
         final wait = await (player.platform as NativePlayer).getProperty(
           'cache-pause-wait',
         );
-        expect(double.parse(wait), 8.0);
+        expect(double.parse(wait), 2.0);
         await waitFor(
           () => player.state.position > const Duration(seconds: 1),
           const Duration(seconds: 30),

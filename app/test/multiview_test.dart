@@ -1,10 +1,15 @@
 // New, because nothing owns multiview: four free channels (favourites first) as cells with what runs on each, and a
 // cell's ⋮ puts another free channel in its place. (Playing in a cell needs the real player: a device check.)
+// Extended: right click, held OK and the cell's multiview.pick.<i> button (with tooltip, hidden on TV) all open the
+// picker.
+import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/screens/multiview_screen.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
+import 'package:gerdtv/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/fake_core.dart';
@@ -101,6 +106,66 @@ void main() {
     await tester.pumpAndSettle();
     expect(cellChannel(2), 'Channel free:pluto:4');
     expect(find.text('On free:pluto:4'), findsOneWidget);
+    // The cell's ⋮ button also carries key multiview.pick.<i> and a tooltip.
+    final pickBtn = tester.widget<IconButton>(
+      find.byKey(const Key('multiview.pick.1')),
+    );
+    expect(pickBtn.tooltip, isNotEmpty);
+    await tester.tap(find.byKey(const Key('multiview.pick.1')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('multiview.pick.free:pluto:4')),
+      findsOneWidget,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    // Right click on a cell opens the picker too.
+    await tester.tap(
+      find.byKey(const Key('multiview.cell.0')),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('multiview.pick.free:pluto:4')),
+      findsOneWidget,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('TV hides the cell ⋮ button and opens the picker on held OK', (
+    tester,
+  ) async {
+    useFakeCore();
+    final session = Session(appDir: 'unused-by-the-fake')..library = _Library();
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        builder: (context, child) => TvScope(tv: true, child: child!),
+        home: MultiviewScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('multiview.pick.0')), findsNothing);
+    expect(find.byIcon(Icons.more_vert), findsNothing);
+    // Focus the first cell (inside its InkWell, below LongOk) and hold OK: opens the channel picker.
+    final inside = find
+        .descendant(
+          of: find.byKey(const Key('multiview.cell.0')),
+          matching: find.byType(Text),
+        )
+        .first;
+    Focus.of(tester.element(inside)).requestFocus();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('multiview.pick.free:pluto:4')),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 }

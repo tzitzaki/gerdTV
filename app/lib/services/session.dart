@@ -23,6 +23,7 @@ import '../player/floating.dart';
 import '../player/frame_rate.dart';
 import '../player/next_up.dart';
 import '../player/picture.dart';
+import '../player/player_prefs.dart';
 import '../player/sleep_timer.dart';
 import '../player/stream_facts.dart';
 import '../player/switch_player.dart';
@@ -46,6 +47,7 @@ import 'devices.dart';
 import 'diagnostics.dart';
 import 'updater.dart';
 import 'secrets.dart';
+import 'together.dart';
 import 'tracking.dart';
 import '../screens/names.dart';
 
@@ -80,9 +82,11 @@ class Session extends ChangeNotifier {
     ); // a new stream plays
     // The playback speed (the tune sheet, movies and episodes) is the item's: mpv keeps its speed across files, so a
     // movie left at 1.5× would play the next channel fast. Only once a player exists (unit tests have none).
+    // An episode starts at its series' own speed, once one was picked there.
     nowPlaying.addListener(() {
-      if (_front != null && player.state.rate != 1) {
-        unawaited(player.setRate(1));
+      final rate = _startSpeed;
+      if (rate != 1 || (_front != null && player.state.rate != 1)) {
+        unawaited(player.setRate(rate));
       }
     });
     // Paused while the player isn't open (left paused, or paused from the lock screen, a headset or the floating
@@ -255,6 +259,9 @@ class Session extends ChangeNotifier {
   /// Another paired gerdTV steering this one (services/remote.dart); it starts with the pairing listener.
   late final remote = RemoteTarget(this);
 
+  /// A film on two devices at the same place (together.dart).
+  late final together = Together(this);
+
   /// The open player screen's part of a remote's commands ("next", "prev", "back10", "fwd10"): true when it took the
   /// command. Set while the player screen is open.
   bool Function(String command)? playerRemote;
@@ -380,6 +387,7 @@ class Session extends ChangeNotifier {
 
   Player _newPlayer() {
     final p = Player(configuration: WatchdogAdapter.playerConfiguration);
+    p.stream.tracks.listen((t) => unawaited(_pickSecondSubtitle(t)));
     // iPhone/iPad: mpv's built-in "fast" profile (bilinear scaling, no dithering or HDR peak detection): less GPU
     // and battery for a slightly softer picture when scaled (owner decision). An mpv without the profile only logs.
     if (!kIsWeb && Platform.isIOS) {
@@ -406,6 +414,9 @@ class Session extends ChangeNotifier {
   WatchdogAdapter get adapter => _adapter ??= WatchdogAdapter(
     _mpv,
     cacheDir: _mpvCacheDir,
+    // Owner decision: 1 GB on disk, half of it on a TV's small flash; it goes when playback stops.
+    filmCacheBytes: () async =>
+        (await PlatformBridge.isTv() ? 512 : 1024) * 1024 * 1024,
     onHealth: (trigger, attempts, recovered, secs) {
       final key = _playingKey;
       if (key != null) {
@@ -1225,10 +1236,12 @@ class Session extends ChangeNotifier {
       lastChannel = _channel;
       _channel = item;
     }
-    lib.touchRecent(key: item.key);
+    unawaited(
+      _written(lib.touchRecent(key: item.key), (_) => recentsChanged.value++),
+    );
     nowPlaying.value = item;
     _playingKey = item.key;
-    _loadPictureFormat();
+    _loadPicture();
     await _start(item, lib);
     _track('start', item: item);
     unawaited(_matchFrameRate(item));
@@ -1559,7 +1572,7 @@ class Session extends ChangeNotifier {
     _mpvPip(true);
     nowPlaying.value = item;
     _playingKey = item.key;
-    _loadPictureFormat();
+    _loadPicture();
     bufferRaisedTo.value = null;
     timeshiftWindow.value = 0;
     final choice = lib.bufferFor(key: item.key);
@@ -1570,9 +1583,9 @@ class Session extends ChangeNotifier {
       customSeconds: choice.seconds,
       adaptive: false,
       preferHls: false,
-      extraOptions: [..._trackOptions(lib), ...await _deinterlaceOptions(lib)],
+      extraOptions: await _startOptions(lib),
       start: switch (item.key.startsWith('premiumize:')
-          ? lib.resumePosition(key: item.key)
+          ? await _resumeAt(lib, item)
           : null) {
         final secs? => Duration(seconds: secs),
         null => null,
@@ -1580,10 +1593,25 @@ class Session extends ChangeNotifier {
     );
   }
 
+  /// Where [item] stopped last time, once the save of a stop just before is written.
+  Future<int?> _resumeAt(Library lib, ItemInfo item) async {
+    await _saved;
+    return lib.resumePosition(key: item.key);
+  }
+
+  /// Everything mpv gets before each start besides the buffer: tracks, sound, the item's picture, deinterlacing.
+  Future<List<MpvOption>> _startOptions(Library lib) async => [
+    ..._trackOptions(lib),
+    boostOption(lib.setting(key: settingVolumeBoost)),
+    ...pictureAdjust.value.options,
+    ...await _deinterlaceOptions(lib),
+  ];
+
   /// The profile's audio and subtitle languages (an episode's series' own, when one was picked by hand) and night
   /// mode, set (or put back) before each start.
   List<MpvOption> _trackOptions(Library? lib) {
     delays = TrackDelays();
+    secondSubtitleId = 'no';
     final item = nowPlaying.value;
     final series = item?.kind == ItemKind.episode
         ? lib?.setting(key: seriesTracksSetting(item!.category))?.split('|')
@@ -1596,7 +1624,99 @@ class Session extends ChangeNotifier {
       audio: pick(0, settingAudioLanguage),
       subtitle: pick(1, settingSubtitleLanguage),
       night: lib?.setting(key: settingNightMode) == '1',
+      speech: lib?.setting(key: settingClearSpeech) == '1',
     );
+  }
+
+  /// A sound setting changed in the player's panel: stored, and heard at once (the filters restart only mpv's audio
+  /// chain, the stream goes on).
+  Future<void> setSound(String key, String value) async {
+    final lib = library;
+    if (lib == null) return;
+    lib.setSetting(key: key, value: value);
+    final o = key == settingVolumeBoost
+        ? boostOption(value)
+        : MpvOption(
+            name: 'af',
+            value: audioFilters(
+              night: lib.setting(key: settingNightMode) == '1',
+              speech: lib.setting(key: settingClearSpeech) == '1',
+            ),
+          );
+    await adapter.setProperty(o.name, o.value);
+  }
+
+  /// The tracks playing now, by id. mpv is asked: media_kit's state says "auto" until one is picked by hand.
+  Future<({String audio, String subtitle})> playingTracks() async {
+    if (onAvPlayer.value) {
+      final t = player.state.track;
+      return (audio: t.audio.id, subtitle: t.subtitle.id);
+    }
+    final mpv = _mpv.platform as NativePlayer;
+    return (
+      audio: await mpv.getProperty('aid'),
+      subtitle: await mpv.getProperty('sid'),
+    );
+  }
+
+  /// The second subtitle's track id, 'no' for none (mpv's secondary-sid).
+  String secondSubtitleId = 'no';
+
+  /// Shows [track] under the first subtitle (null: none) and remembers its language for the next films.
+  Future<void> setSecondSubtitle(SubtitleTrack? track) async {
+    library?.setSetting(
+      key: settingSecondSubtitle,
+      value: track?.language ?? '',
+    );
+    await _showSecondSubtitle(track?.id ?? 'no');
+  }
+
+  Future<void> _showSecondSubtitle(String id) {
+    secondSubtitleId = id;
+    return adapter.setProperty('secondary-sid', id);
+  }
+
+  /// The remembered second subtitle, once per start when the stream's tracks are known.
+  Future<void> _pickSecondSubtitle(Tracks tracks) async {
+    final language = library?.setting(key: settingSecondSubtitle) ?? '';
+    if (language.isEmpty ||
+        secondSubtitleId != 'no' ||
+        onAvPlayer.value ||
+        tracks.subtitle.length < 4) {
+      return; // "auto", "no" and fewer than two real ones
+    }
+    final key = nowPlaying.value?.key;
+    final first = (await playingTracks()).subtitle;
+    // Switched meanwhile, or subtitles are off: then the second stays off too.
+    if (key != nowPlaying.value?.key || first == 'no') return;
+    final second = secondSubtitle(
+      tracks.subtitle,
+      language: language,
+      first: first,
+    );
+    if (second != null) await _showSecondSubtitle(second.id);
+  }
+
+  /// The speed the running item starts with: its series' (episodes), else 1.
+  double get _startSpeed {
+    final item = nowPlaying.value;
+    if (item?.kind != ItemKind.episode) return 1;
+    final stored = double.tryParse(
+      library?.setting(key: seriesSpeedSetting(item!.category)) ?? '',
+    );
+    return speeds.contains(stored) ? stored! : 1;
+  }
+
+  /// The player's speed choice; an episode's is kept for its series.
+  Future<void> setSpeed(double rate) async {
+    final item = nowPlaying.value;
+    if (item?.kind == ItemKind.episode) {
+      library?.setSetting(
+        key: seriesSpeedSetting(item!.category),
+        value: rate == 1 ? '' : '$rate',
+      );
+    }
+    await player.setRate(rate);
   }
 
   /// A track picked by hand in an episode: its series keeps the language ([audio] or [subtitle], "off" for none)
@@ -1657,18 +1777,42 @@ class Session extends ChangeNotifier {
   /// The running item's picture format (player/picture.dart), remembered per item.
   final pictureFormat = ValueNotifier(PictureFormat.fit);
 
-  void _loadPictureFormat() => pictureFormat.value = PictureFormat.parse(
-    library?.setting(key: PictureFormat.settingFor(_playingKey ?? '')),
-  );
+  /// Its brightness, contrast and saturation (mpv only), remembered with the format.
+  final pictureAdjust = ValueNotifier(PictureAdjust.none);
+
+  /// Whose picture settings apply: the channel's or movie's own, an episode's are its series'.
+  String? get _pictureKey => nowPlaying.value?.kind == ItemKind.episode
+      ? nowPlaying.value!.category
+      : _playingKey;
+
+  void _loadPicture() {
+    final key = _pictureKey ?? '';
+    pictureFormat.value = PictureFormat.parse(
+      library?.setting(key: PictureFormat.settingFor(key)),
+    );
+    pictureAdjust.value = PictureAdjust.parse(
+      library?.setting(key: PictureAdjust.settingFor(key)),
+    );
+  }
 
   void setPictureFormat(PictureFormat f) {
-    final key = _playingKey;
+    final key = _pictureKey;
     if (key == null) return;
     library?.setSetting(
       key: PictureFormat.settingFor(key),
       value: f == PictureFormat.fit ? '' : f.name,
     );
     pictureFormat.value = f;
+  }
+
+  Future<void> setPictureAdjust(PictureAdjust a) async {
+    final key = _pictureKey;
+    if (key == null) return;
+    library?.setSetting(key: PictureAdjust.settingFor(key), value: a.stored);
+    pictureAdjust.value = a;
+    for (final o in a.options) {
+      await adapter.setProperty(o.name, o.value);
+    }
   }
 
   /// The delays of what plays, as the track sheet shows them.
@@ -1707,7 +1851,7 @@ class Session extends ChangeNotifier {
     _mpvPip(true);
     nowPlaying.value = item;
     _playingKey = channel.key;
-    _loadPictureFormat();
+    _loadPicture();
     final choice = lib.bufferFor(key: channel.key);
     bufferRaisedTo.value = null;
     timeshiftWindow.value =
@@ -1719,7 +1863,7 @@ class Session extends ChangeNotifier {
       customSeconds: choice.seconds,
       adaptive: false,
       preferHls: false,
-      extraOptions: [..._trackOptions(lib), ...await _deinterlaceOptions(lib)],
+      extraOptions: await _startOptions(lib),
       userAgent: profile?.userAgent ?? '',
     );
     return true;
@@ -1862,14 +2006,14 @@ class Session extends ChangeNotifier {
       adaptive: lib.setting(key: settingAdaptive) == '1',
       preferHls: live && lib.preferHls(key: item.key),
       userAgent: profile?.userAgent ?? '',
-      start: switch (live ? null : lib.resumePosition(key: item.key)) {
+      start: switch (live ? null : await _resumeAt(lib, item)) {
         final secs? => Duration(seconds: secs),
         null => null,
       },
       timeshiftSeconds: timeshiftWindow.value,
       // The back buffer's disk budget: a quarter of this. A free-space query per platform is a follow-up.
       freeDiskBytes: isDesktop ? 16000000000 : 4000000000,
-      extraOptions: [..._trackOptions(lib), ...await _deinterlaceOptions(lib)],
+      extraOptions: await _startOptions(lib),
     );
   }
 
@@ -1966,6 +2110,8 @@ class Session extends ChangeNotifier {
     await _stopAv();
     _switch?.switchTo(_mpv.platform!);
     onAvPlayer.value = false;
+    // [nowPlaying] changed while Apple's player still ran, so that one got the new item's speed.
+    if (player.state.rate != _startSpeed) await player.setRate(_startSpeed);
   }
 
   Future<void> _stopAv() async {
@@ -2015,13 +2161,14 @@ class Session extends ChangeNotifier {
   /// Every 10 s while something plays: its progress and the watch time (Your week).
   void _startProgressTimer() =>
       _progressTimer ??= Timer.periodic(const Duration(seconds: 10), (_) {
-        _saveProgress();
+        _saveProgress(ticks: true);
         _tickWatch();
       });
 
   /// Continue watching: how far the playing movie, episode or Premiumize cloud file got (the core keeps it from
   /// 2 min, drops it at 95 %). Catch-up archives, recordings and Mediathek films play as movies but aren't kept.
-  void _saveProgress({bool ended = false}) {
+  /// [ticks]: the 10 s timer's save, which doesn't make the lists read again.
+  void _saveProgress({bool ended = false, bool ticks = false}) {
     final it = nowPlaying.value;
     final lib = library;
     if (it == null ||
@@ -2035,11 +2182,38 @@ class Session extends ChangeNotifier {
     final duration = player.state.duration.inSeconds;
     final pos = ended ? duration : player.state.position.inSeconds;
     if (pos <= 0) return;
-    lib.saveProgress(key: it.key, position: pos, duration: duration);
-    _resumesOf = null; // the tiles' "Stopped at" reads again
-    // The core marks it from 95 %; the check marks follow.
-    if (!watched.contains(it.key) && lib.watchedKeys().contains(it.key)) {
-      reloadWatched();
+    // One after the other: two at once, waiting for a sync's write, could land in the wrong order.
+    _saved = _saved
+        .then(
+          (_) => _written(
+            lib.saveProgress(key: it.key, position: pos, duration: duration),
+            (finished) {
+              _resumesOf = null; // the tiles' "Stopped at" reads again
+              // The core marks it from 95 %; the check marks follow.
+              if (finished && !watched.contains(it.key)) reloadWatched();
+              if (!ticks) progressChanged.value++;
+            },
+          ),
+        )
+        .catchError((Object _) {}); // the next save goes on
+  }
+
+  /// The last progress save: the next start waits for it before it asks where to resume.
+  Future<void> _saved = Future.value();
+
+  /// Bumped once a stopped film's place, or a started channel, is in the database: the rows showing them (Continue
+  /// watching, Recently watched) read again. Not [nowPlaying], which changes before the write is done.
+  final progressChanged = ValueNotifier<int>(0),
+      recentsChanged = ValueNotifier<int>(0);
+
+  /// Runs [then] after a write of the history; a failed one is only logged, it must never stop playback.
+  Future<void> _written<T>(Future<T> write, void Function(T) then) async {
+    final lib = library;
+    try {
+      final result = await write;
+      if (identical(lib, library)) then(result);
+    } catch (e) {
+      debugPrint('history: $e');
     }
   }
 

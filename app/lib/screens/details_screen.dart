@@ -178,6 +178,7 @@ class _DetailsBackdropState extends State<DetailsBackdrop> {
     final surface = Theme.of(context).colorScheme.surface;
     final still = MediaQuery.disableAnimationsOf(context);
     final run = _run;
+    final tv = TvScope.of(context);
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -246,9 +247,14 @@ class _DetailsBackdropState extends State<DetailsBackdrop> {
         ),
         if (!widget.quiet)
           Positioned(
-            right: Tokens.space * 2,
+            // On a TV the picture fills the screen (TitlePage), so its buttons keep the overscan margin themselves.
+            right: tv ? TvScope.overscan.right : Tokens.space * 2,
             top: widget.controlsTop,
-            bottom: widget.controlsTop == null ? Tokens.space : null,
+            bottom: widget.controlsTop != null
+                ? null
+                : tv
+                ? TvScope.overscan.bottom
+                : Tokens.space,
             child: TrailerControls(
               playing: _preview && _playing,
               // Reduced motion shows no trailer, so nothing to replay.

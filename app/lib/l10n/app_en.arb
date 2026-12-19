@@ -112,6 +112,8 @@
   },
   "choose": "Choose",
   "clear": "Clear",
+  "clearSpeech": "Clearer speech",
+  "clearSpeechHint": "Voices stand out from music and effects",
   "close": "Close",
   "collectionHere": "You're here",
   "colourWhite": "White",
@@ -254,6 +256,7 @@
     }
   },
   "exitBackAgain": "Press Back again to exit",
+  "favourite": "Favourite",
   "favouriteAdd": "Add to favourites",
   "favouriteRemove": "Remove from favourites",
   "favourites": "Favourites",
@@ -271,6 +274,7 @@
   "goLive": "Live",
   "groupAdd": "Add to a group",
   "groupDelete": "Delete this group",
+  "groupEmpty": "Nothing in this group.",
   "groupNew": "New group",
   "groupRemove": "Remove from this group",
   "guideAddUrl": "Extra XMLTV URL",
@@ -409,6 +413,7 @@
   "homeTrending": "Trending this week",
   "homeYourMatches": "Your matches",
   "lastChannel": "Last channel",
+  "lastEpisode": "That was the last episode.",
   "libraryAll": "All {count} titles",
   "@libraryAll": {
     "placeholders": {
@@ -475,7 +480,7 @@
   "logoScreen": "TV screen",
   "logoSignal": "Signal",
   "matchFrameRate": "Match the TV's refresh rate",
-  "matchFrameRateHint": "Android TV only, from the next start: smoother motion; the screen goes black for a moment when it switches.",
+  "matchFrameRateHint": "From the next start: smoother motion; the screen goes black for a moment when it switches.",
   "mediathek": "Mediathek",
   "mediathekAll": "All",
   "mediathekEmpty": "No films found",
@@ -505,6 +510,7 @@
   "navSearch": "Search",
   "navSeries": "Series",
   "navSettings": "Settings",
+  "nextEpisode": "Next episode",
   "nextEpisodeIn": "Next episode in {seconds} s",
   "@nextEpisodeIn": {
     "placeholders": {
@@ -533,8 +539,28 @@
       }
     }
   },
+  "pickAgain": "Pick again",
+  "pickGo": "Pick something",
+  "pickMoodAny": "Any",
+  "pickMoodExciting": "Exciting",
+  "pickMoodFamily": "Family",
+  "pickMoodFunny": "Funny",
+  "pickMoodHeart": "Heartfelt",
+  "pickMoodReal": "Documentary",
+  "pickMoodScary": "Scary",
+  "pickTime120": "Up to 2 h",
+  "pickTime90": "Up to 90 min",
+  "pickTimeAny": "Any",
+  "pickTitle": "What should I watch?",
+  "pictureBrightness": "Brightness",
+  "pictureContrast": "Contrast",
   "pictureFit": "Whole picture",
+  "pictureForChannel": "Remembered for this channel.",
+  "pictureForMovie": "Remembered for this movie.",
+  "pictureForSeries": "Remembered for this series.",
   "pictureFormat": "Picture format",
+  "pictureReset": "Picture as sent",
+  "pictureSaturation": "Saturation",
   "pictureStretch": "Stretch",
   "pictureZoom": "Zoom",
   "playOn": "Play on…",
@@ -547,19 +573,45 @@
     }
   },
   "playbackSpeed": "Playback speed",
+  "playbackSpeedSeries": "Playback speed, remembered for this series",
   "playerAudio": "Audio",
-  "playerBack10": "Back 10 s",
+  "playerBack": "Back {seconds} s",
+  "@playerBack": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "playerBackAgain": "Back again: the channel before",
   "playerChannels": "Channels",
+  "playerControlsTime": "Controls stay for",
+  "playerEndsAt": "ends {time}",
+  "@playerEndsAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "playerEngine": "gerdTV player version",
   "playerEngineGerdtv": "Newer",
   "playerEngineGerdtvHint": "gerdTV's own build with newer mpv and FFmpeg.",
   "playerEngineStandard": "Standard",
   "playerEngineStandardHint": "The proven version.",
-  "playerForward10": "Forward 10 s",
+  "playerEpisodes": "Episodes",
+  "playerForward": "Forward {seconds} s",
+  "@playerForward": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "playerGestures": "Player gestures",
   "playerGesturesHint": "Swipe sideways or double-tap to seek in movies and episodes (double-tap in paused live TV too); swipe up or down on the right to change the volume.",
   "playerLiveBadge": "LIVE",
+  "playerLock": "Lock the touchscreen",
   "playerMore": "More",
   "playerNext": "Next: {title}",
   "@playerNext": {
@@ -569,7 +621,9 @@
       }
     }
   },
+  "playerNoSubtitles": "This stream has no subtitles.",
   "playerPause": "Pause",
+  "playerPicture": "Picture",
   "playerPipFailed": "Picture-in-Picture didn’t start ({reason}).",
   "@playerPipFailed": {
     "placeholders": {
@@ -588,6 +642,9 @@
       }
     }
   },
+  "playerSecondSubtitle": "Second subtitles, shown with the first",
+  "playerSkip": "Skip length",
+  "playerSubtitleLook": "Look, for every title",
   "playerSubtitles": "Subtitles",
   "playerSubtitlesOff": "Off",
   "playerTrack": "Track {n}",
@@ -599,8 +656,9 @@
     }
   },
   "playerTracks": "Audio and subtitles",
+  "playerUnlock": "Unlock",
   "playerZapHint": "↑ ↓ channels · OK channel list",
-  "playerZapHintTv": "↑ ↓ channels · OK controls · 0–9 channel number",
+  "playerZapHintTv": "OK channels · ↓ controls · 0–9 channel number",
   "premiumize": "Premiumize",
   "premiumizeClientId": "Client ID for the code login (optional)",
   "premiumizeClientIdHint": "Register your own at premiumize.me/registerclient; then Sign in with a code appears.",
@@ -634,6 +692,7 @@
   "programmeNow": "Now",
   "programmeRemind": "Remind me",
   "programmeReminded": "Reminder set",
+  "progressLabel": "Progress",
   "quickLastChannel": "Last channel",
   "@quickLastChannel": {
     "description": "Subtitle of the app icon quick action that plays the channel watched last."
@@ -795,6 +854,7 @@
   "settingsKeywordsAdaptive": "buffer automatic",
   "settingsKeywordsAutoplayNext": "autoplay series continue",
   "settingsKeywordsBuffer": "cache delay zapping",
+  "settingsKeywordsControls": "skip seek seconds forward rewind hide controls time",
   "settingsKeywordsCountries": "countries country language region",
   "settingsKeywordsData": "export import backup favourites file transfer",
   "settingsKeywordsDeinterlace": "interlaced combing picture",
@@ -955,6 +1015,8 @@
   "spotlightMore": "More info",
   "startLastChannel": "Start with the last channel",
   "startLastChannelHint": "Opening gerdTV plays the channel that played last.",
+  "stepLess": "Less",
+  "stepMore": "More",
   "stop": "Stop",
   "stoppedAt": "Stopped at {time}",
   "@stoppedAt": {
@@ -977,7 +1039,17 @@
   "subtitleBackground": "Dark background behind subtitles",
   "subtitleColour": "Subtitle colour",
   "subtitleDelay": "Subtitle delay",
+  "subtitleFont": "Subtitle font",
+  "subtitleFontBold": "Bold",
+  "subtitleFontMono": "Typewriter",
+  "subtitleFontSerif": "Serif",
+  "subtitleFontStandard": "Standard",
   "subtitleLanguage": "Subtitle language",
+  "subtitleOutline": "Subtitle outline",
+  "subtitleOutlineNone": "None",
+  "subtitleOutlineThick": "Thick",
+  "subtitleOutlineThin": "Thin",
+  "subtitlePosition": "Subtitle position",
   "subtitleSize": "Subtitle size",
   "subtitlesFind": "Find subtitles online",
   "subtitlesHearingImpaired": "for the hearing impaired",
@@ -1038,6 +1110,24 @@
   },
   "tmdbKey": "TMDB API key",
   "tmdbKeyHint": "Optional, your own (themoviedb.org → Settings → API): movie and series pages get what the provider leaves out. Press Enter to save; empty removes it.",
+  "together": "Watch together",
+  "togetherEnded": "{device} no longer watches along",
+  "@togetherEnded": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "togetherStop": "Stop watching together",
+  "togetherWith": "{device} starts at the same place. Each device uses its own connection to your provider.",
+  "@togetherWith": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
   "trackAutomatic": "Automatic",
   "trackClientId": "Client ID",
   "trackClientSecret": "Client secret",
@@ -1183,6 +1273,7 @@
       }
     }
   },
+  "volumeBoost": "Volume boost",
   "watchBuy": "Buy",
   "watchJustWatch": "Streaming data by JustWatch",
   "watchRent": "Rent",
@@ -1253,8 +1344,56 @@
   },
   "welcomeSkip": "Skip to the app",
   "welcomeTitle": "Welcome to gerdTV",
+  "yearBusiest": "Busiest day",
+  "yearChannels": "Top channels",
+  "yearLocal": "Counted on this device only. Watch time has been kept for a full year since this version.",
+  "yearLongestRun": "Longest run",
+  "yearMovies": "{count, plural, =1{1 film} other{{count} films}}",
+  "@yearMovies": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "yearSeries": "{count, plural, =1{1 series} other{{count} series}}",
+  "@yearSeries": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "yearStreak": "{days, plural, =1{1 day in a row} other{{days} days in a row}}",
+  "@yearStreak": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "yearTotal": "{time} in {year}",
+  "@yearTotal": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      },
+      "year": {
+        "type": "int"
+      }
+    }
+  },
   "yourWeek": "Your week",
   "@yourWeek": {
     "description": "Settings → Playback card: watch time per day of the last 7 days and the top channels."
+  },
+  "yourYear": "Your year",
+  "yourYearTitle": "Your year {year}",
+  "@yourYearTitle": {
+    "placeholders": {
+      "year": {
+        "type": "int"
+      }
+    }
   }
 }

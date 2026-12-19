@@ -152,7 +152,7 @@ class Recordings extends ChangeNotifier {
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final ended = _running;
     try {
-      _running = lib.checkRecordings();
+      _running = await lib.checkRecordings();
     } catch (_) {}
     final all = list();
     for (final r in all) {

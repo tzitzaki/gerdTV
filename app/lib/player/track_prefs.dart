@@ -9,6 +9,7 @@
 // Apple's player picks its own tracks (the device's language); only these properties of mpv are set here.
 
 import 'package:flutter/painting.dart';
+import 'package:media_kit/media_kit.dart' show SubtitleTrack;
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../src/rust/api/playback.dart';
@@ -18,7 +19,15 @@ const settingSubtitleLanguage = 'subtitle_language';
 const settingSubtitleSize = 'subtitle_size';
 const settingSubtitleBackground = 'subtitle_background';
 const settingSubtitleColour = 'subtitle_colour';
+const settingSubtitlePosition = 'subtitle_position';
+const settingSubtitleFont = 'subtitle_font';
+const settingSubtitleOutline = 'subtitle_outline';
 const settingNightMode = 'night_mode';
+const settingClearSpeech = 'clear_speech';
+
+/// A second subtitle language shown with the first (learning a language); '' for none. Matched to the stream's
+/// tracks once they are known (secondSubtitle).
+const settingSecondSubtitle = 'second_subtitle_language';
 
 /// A series' remembered languages: "audio|subtitle" (either may be empty: no choice; subtitle "off": switched off).
 String seriesTracksSetting(String seriesKey) => 'series_tracks:$seriesKey';
@@ -26,6 +35,13 @@ String seriesTracksSetting(String seriesKey) => 'series_tracks:$seriesKey';
 /// Night mode's filter: the dynamic audio normaliser, quick to lift quiet speech and hold back explosions (frame
 /// 150 ms, gain at most 15×). Debugging: no effect means the libmpv build lacks libavfilter's dynaudnorm (mpv logs it).
 const nightFilter = 'lavfi=[dynaudnorm=f=150:g=15]';
+
+/// Clearer speech: rumble below voices cut, the range that carries consonants (about 2–4 kHz) lifted.
+const speechFilter = 'lavfi=[highpass=f=90,equalizer=f=2800:t=q:w=0.8:g=6]';
+
+/// mpv's `af` for the two sound switches, in this order: speech is lifted first, then levels are evened out.
+String audioFilters({required bool night, required bool speech}) =>
+    [if (speech) speechFilter, if (night) nightFilter].join(',');
 
 /// The subtitle colours offered (stored value → ARGB); white is the default.
 const subtitleColours = {'white': 0xFFFFFFFF, 'yellow': 0xFFFFE500};
@@ -69,12 +85,18 @@ List<MpvOption> trackOptions({
   String? audio,
   String? subtitle,
   bool night = false,
+  bool speech = false,
 }) => [
-  MpvOption(name: 'af', value: night ? nightFilter : ''),
+  MpvOption(
+    name: 'af',
+    value: audioFilters(night: night, speech: speech),
+  ),
   MpvOption(name: 'alang', value: _languages(audio)),
   MpvOption(name: 'slang', value: _languages(subtitle)),
   const MpvOption(name: 'aid', value: 'auto'),
   MpvOption(name: 'sid', value: subtitle == subtitlesOff ? 'no' : 'auto'),
+  // The second subtitle is picked once the tracks are known (Session._pickSecondSubtitle).
+  const MpvOption(name: 'secondary-sid', value: 'no'),
   const MpvOption(name: 'audio-delay', value: '0'),
   const MpvOption(name: 'sub-delay', value: '0'),
 ];
@@ -82,29 +104,92 @@ List<MpvOption> trackOptions({
 /// Subtitle sizes in percent of media_kit's default.
 const subtitleSizes = [75, 100, 125, 150, 200];
 
-SubtitleViewConfiguration subtitleLook({
-  String? size,
-  String? background,
-  String? colour,
+/// How far above the picture's bottom edge subtitles sit, in percent of its height.
+const subtitlePositions = [2, 5, 10, 15, 20, 30];
+
+/// The fonts offered: the system's own families, so none is bundled (the fallbacks cover the platforms' names).
+const subtitleFonts = {
+  '': <String>[],
+  'bold': <String>[],
+  'serif': ['serif', 'Georgia', 'Noto Serif', 'DejaVu Serif'],
+  'mono': ['monospace', 'Menlo', 'Roboto Mono', 'DejaVu Sans Mono'],
+};
+
+/// The outline's width in pixels at the base size.
+const subtitleOutlines = {'': 0.0, 'thin': 1.5, 'thick': 3.0};
+
+/// The text subtitles' look from its settings ([setting] reads one by its key). [height]: of the box the picture is
+/// in, for the position; [right]: kept clear at that side (the player's panel).
+SubtitleViewConfiguration subtitleLook(
+  String? Function(String key) setting, {
+  double height = 0,
+  double right = 0,
 }) {
   const base = SubtitleViewConfiguration();
-  final percent = int.tryParse(size ?? '');
+  final percent = int.tryParse(setting(settingSubtitleSize) ?? '');
+  final position = int.tryParse(setting(settingSubtitlePosition) ?? '');
+  final plate = setting(settingSubtitleBackground) != '0';
+  final font = setting(settingSubtitleFont) ?? '';
+  final families = subtitleFonts[font] ?? const <String>[];
+  final outline = subtitleOutlines[setting(settingSubtitleOutline)] ?? 0;
   return SubtitleViewConfiguration(
+    padding: base.padding.copyWith(
+      right: base.padding.right + right,
+      bottom: subtitlePositions.contains(position)
+          ? height * position! / 100
+          : null,
+    ),
     style: base.style.copyWith(
-      color: Color(subtitleColours[colour] ?? subtitleColours['white']!),
+      color: Color(
+        subtitleColours[setting(settingSubtitleColour)] ??
+            subtitleColours['white']!,
+      ),
       fontSize:
           base.style.fontSize! *
           (subtitleSizes.contains(percent) ? percent! : 100) /
           100,
-      backgroundColor: background == '0'
-          ? const Color(0x00000000)
-          : base.style.backgroundColor,
-      // Without the plate an outline-like shadow keeps white text readable on white pictures.
-      shadows: background == '0'
-          ? const [Shadow(blurRadius: 6), Shadow(blurRadius: 3)]
-          : null,
+      fontWeight: font == 'bold' ? FontWeight.bold : null,
+      fontFamily: families.firstOrNull,
+      fontFamilyFallback: families.isEmpty ? null : families,
+      backgroundColor: plate
+          ? base.style.backgroundColor
+          : const Color(0x00000000),
+      shadows: outline > 0
+          ? [
+              // An outline is the text's shadow once in each of eight directions (a stroked copy would need a second
+              // text, which media_kit's view has no room for).
+              for (final (x, y) in const [
+                (-1.0, 0.0),
+                (1.0, 0.0),
+                (0.0, -1.0),
+                (0.0, 1.0),
+                (-0.7, -0.7),
+                (0.7, -0.7),
+                (-0.7, 0.7),
+                (0.7, 0.7),
+              ])
+                Shadow(offset: Offset(x * outline, y * outline)),
+            ]
+          : plate
+          ? null
+          // Without plate or outline a soft shadow keeps white text readable on white pictures.
+          : const [Shadow(blurRadius: 6), Shadow(blurRadius: 3)],
     ),
   );
+}
+
+/// The second subtitle's track: the first one in [language] that isn't the [first] one shown; null when the stream
+/// has none.
+SubtitleTrack? secondSubtitle(
+  List<SubtitleTrack> tracks, {
+  required String language,
+  required String first,
+}) {
+  final tags = _languages(language).split(',');
+  for (final t in tracks) {
+    if (t.id != first && tags.contains(t.language)) return t;
+  }
+  return null;
 }
 
 /// The delays of what plays, in milliseconds.

@@ -1126,9 +1126,11 @@ pub fn now_next(
     keys: &[String],
     now: i64,
 ) -> Result<Vec<(Option<Programme>, Option<Programme>)>> {
+    // The index is by start: without the lower bound every past programme of the channel is looked at first. No
+    // programme runs for two days.
     let mut st = conn.prepare_cached(&format!(
         "SELECT {COLS} FROM item_epg e JOIN programmes p ON p.channel = e.channel
-         WHERE e.item_key = ?1 AND p.stop > ?2 ORDER BY p.start LIMIT 2"
+         WHERE e.item_key = ?1 AND p.start > ?2 - 172800 AND p.stop > ?2 ORDER BY p.start LIMIT 2"
     ))?;
     keys.iter()
         .map(|k| {

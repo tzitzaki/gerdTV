@@ -13,9 +13,11 @@ import 'package:gerdtv/screens/remote_sheet.dart';
 import 'package:gerdtv/services/devices.dart';
 import 'package:gerdtv/services/remote.dart';
 import 'package:gerdtv/services/session.dart';
+import 'package:gerdtv/services/together.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
 import 'package:gerdtv/src/rust/api/pairing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart' show Player, PlayerState;
 
 import 'support/fake_core.dart';
 
@@ -71,6 +73,70 @@ const _tv = PeerInfo(
   addr: '192.0.2.5:4100',
   web: '',
 );
+
+/// Watch together's two sides, joined without a network: each session's player is only a place and a pause.
+class _Player extends Fake implements Player {
+  @override
+  PlayerState state = const PlayerState(duration: Duration(hours: 1));
+  final seeks = <int>[];
+  void at(int secs) =>
+      state = state.copyWith(position: Duration(seconds: secs));
+  @override
+  Future<void> seek(Duration to) async {
+    seeks.add(to.inSeconds);
+    at(to.inSeconds);
+  }
+}
+
+class _Side extends Fake implements Session {
+  _Side? other;
+  bool gone = false;
+  final opened = <String>[];
+  @override
+  final nowPlaying = ValueNotifier<ItemInfo?>(null);
+  @override
+  final userPaused = ValueNotifier<bool>(false);
+  @override
+  final _Player player = _Player();
+  @override
+  late final Devices devices = _Line(this);
+  @override
+  late final Together together = Together(this);
+  @override
+  Future<void> userPause(bool pause) async => userPaused.value = pause;
+
+  Future<void> open(String item, Object? pos) async {
+    opened.add(item);
+    nowPlaying.value = _movie;
+    player.at((pos! as num).round());
+  }
+}
+
+/// Answers with the other side's status as it was before the command, as the core's listener does.
+class _Line extends Fake implements Devices {
+  _Line(this.from);
+  final _Side from;
+  @override
+  Future<RemoteStatus> remote(
+    PeerInfo peer,
+    Map<String, Object?> command,
+  ) async {
+    final to = from.other!;
+    if (to.gone) throw 'no answer';
+    final answer = parseRemoteStatus(
+      jsonEncode({
+        'item': to.nowPlaying.value?.key ?? '',
+        'playing': !to.userPaused.value,
+      }),
+      DateTime(2026),
+    );
+    await to.together.follow(
+      jsonDecode(jsonEncode(command)) as Map<String, Object?>,
+      to.open,
+    );
+    return answer;
+  }
+}
 
 void main() {
   late _RemoteCore core;
@@ -186,6 +252,70 @@ void main() {
       ..fails = null
       ..lan = true;
   });
+
+  testWidgets(
+    'watch together: the other device follows, pausing works on both, stopping on one ends it',
+    (tester) async {
+      final lead = _Side(), other = _Side();
+      lead.other = other;
+      lead.nowPlaying.value = _movie;
+      lead.player.at(600);
+      Future<void> round() async {
+        await tester.pump(Together.every);
+        await tester.pump();
+      }
+
+      // Started while paused: the other one opens there and pauses too, and isn't taken for a user who pressed play.
+      lead.userPaused.value = true;
+      lead.together.start(_tv);
+      await round();
+      await round();
+      expect(other.opened, ['movie:7']);
+      expect(lead.userPaused.value, isTrue);
+      expect(other.userPaused.value, isTrue);
+
+      await lead.userPause(false);
+      await round();
+      expect(other.userPaused.value, isFalse);
+
+      // A little off is left alone, a jump is followed.
+      other.player.at(601);
+      await round();
+      expect(other.player.seeks, isEmpty);
+      lead.player.at(900);
+      await round();
+      expect(other.player.seeks, [900]);
+
+      // Paused on the other device: this one follows, and goes on when it does.
+      await other.userPause(true);
+      await round();
+      await round();
+      expect(lead.userPaused.value, isTrue);
+      expect(other.userPaused.value, isTrue);
+      await other.userPause(false);
+      await round();
+      await round();
+      expect(lead.userPaused.value, isFalse);
+
+      // Stopped there: it ends here and isn't opened there again; a new start opens it again.
+      other.nowPlaying.value = null;
+      await round();
+      expect(lead.together.peer.value, isNull);
+      expect(lead.together.ended.value?.device.name, _tv.device.name);
+      expect(other.opened, hasLength(1));
+      lead.together.start(_tv);
+      await round();
+      expect(other.opened, hasLength(2));
+
+      // Gone without a word: a few missed answers, not one, end it.
+      other.gone = true;
+      await round();
+      expect(lead.together.peer.value, isNotNull);
+      await round();
+      await round();
+      expect(lead.together.peer.value, isNull);
+    },
+  );
 
   testWidgets(
     'the remote button shows while an app answers; its sheet sends presses; Play on… hands over',

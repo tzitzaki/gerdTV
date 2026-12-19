@@ -13,8 +13,8 @@ import 'playback.dart';
 import 'premiumize.dart';
 import 'tracking.dart';
 
-// These functions are ignored because they are not marked as `pub`: `err`, `facet_id`, `from_core`, `listed`, `new`, `refs`, `resumes_with`, `search_for_subtitles`, `to_core`, `watch_info`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `err`, `facet_id`, `from_core`, `listed`, `new`, `refs`, `resumes_with`, `search_for_subtitles`, `to_core`, `watch_info`, `watched_channels`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 Future<List<ProfileInfo>> listProfiles({required String dir}) =>
     RustLib.instance.api.crateApiLibraryListProfiles(dir: dir);
@@ -129,7 +129,7 @@ abstract class Library implements RustOpaqueInterface {
   });
 
   /// Notes recordings that ended by themselves; how many still run.
-  int checkRecordings();
+  Future<int> checkRecordings();
 
   Future<CollectionInfo?> collection({
     required String key,
@@ -280,7 +280,7 @@ abstract class Library implements RustOpaqueInterface {
   /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
   /// Home's "New episodes": per followed series the next episode, when the provider added it after the last one
   /// was watched.
-  List<ItemInfo> newEpisodes({required int limit});
+  Future<List<ItemInfo>> newEpisodes({required int limit});
 
   /// The episode after this one in its series; None after the last.
   Future<ItemInfo?> nextEpisode({required String key});
@@ -312,6 +312,16 @@ abstract class Library implements RustOpaqueInterface {
   Future<List<ItemInfo>> person({
     required PlatformInt64 id,
     required String tmdbKey,
+  });
+
+  /// "What should I watch?": up to `count` unwatched picks of `kind` matching `mood`; movies with `max_minutes`
+  /// check runtimes via `details` (panel / TMDB cache) until enough fit.
+  Future<List<Pick>> pick({
+    required ItemKind kind,
+    required Mood mood,
+    int? maxMinutes,
+    String? tmdbKey,
+    required int count,
   });
 
   /// A cloud title's poster, backdrop and plot from TMDB (cached 30 days per title).
@@ -395,7 +405,9 @@ abstract class Library implements RustOpaqueInterface {
   List<PmResume> resumes();
 
   /// How far a movie or episode played (seconds); kept from 2 min, dropped from 95 % (continue watching).
-  void saveProgress({
+  /// True when that marked it as watched. Not sync, like everything written while something plays: the UI thread
+  /// would wait for a sync's write in progress.
+  Future<bool> saveProgress({
     required String key,
     required int position,
     required int duration,
@@ -584,7 +596,7 @@ abstract class Library implements RustOpaqueInterface {
   });
 
   /// Something started playing: search ranks recently watched items first.
-  void touchRecent({required String key});
+  Future<void> touchRecent({required String key});
 
   /// What Trakt and Simkl get told for a movie or episode (None: nothing to track).
   Future<TrackItem?> trackItem({required String key});
@@ -628,6 +640,9 @@ abstract class Library implements RustOpaqueInterface {
 
   /// "Your week" up to the local `today`, with the five channels and the five titles watched most.
   Future<WatchWeek> watchWeek({required PlatformInt64 today});
+
+  /// "Your year" across the calendar year's 13 local-day month boundaries, with the `top` channels and titles.
+  Future<WatchYear> watchYear({required Int64List months, required int top});
 
   /// Every watched movie's and episode's key, for the lists' check marks.
   List<String> watchedKeys();
@@ -1323,6 +1338,9 @@ class MappedChannel {
           guide == other.guide;
 }
 
+/// A mood for "What should I watch?" (core `db::Mood`).
+enum Mood { any, funny, exciting, scary, heart, family, real }
+
 /// What is on a channel now and next (either may be missing).
 class NowNext {
   final ProgrammeInfo? now;
@@ -1380,6 +1398,25 @@ class PersonInfo {
           id == other.id &&
           name == other.name &&
           role == other.role;
+}
+
+/// One title suggested by "What should I watch?", with its runtime in seconds when known.
+class Pick {
+  final ItemInfo item;
+  final int? durationSecs;
+
+  const Pick({required this.item, this.durationSecs});
+
+  @override
+  int get hashCode => item.hashCode ^ durationSecs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Pick &&
+          runtimeType == other.runtimeType &&
+          item == other.item &&
+          durationSecs == other.durationSecs;
 }
 
 /// A profile's non-secret settings (secrets stay in the app's secure storage).
@@ -1967,6 +2004,60 @@ class WatchWeek {
       other is WatchWeek &&
           runtimeType == other.runtimeType &&
           days == other.days &&
+          channels == other.channels &&
+          titles == other.titles;
+}
+
+/// "Your year": a calendar year's watch time, monthly totals, counts, highlights and top channels/titles.
+class WatchYear {
+  final PlatformInt64 totalSecs;
+  final Int64List months;
+  final int movies;
+  final int series;
+
+  /// Local day (days since 1970-01-01) with the most watch time; None when nothing was watched.
+  final PlatformInt64? busiestDay;
+  final PlatformInt64 busiestSecs;
+  final int streak;
+  final List<WatchedChannel> channels;
+  final List<WatchedChannel> titles;
+
+  const WatchYear({
+    required this.totalSecs,
+    required this.months,
+    required this.movies,
+    required this.series,
+    this.busiestDay,
+    required this.busiestSecs,
+    required this.streak,
+    required this.channels,
+    required this.titles,
+  });
+
+  @override
+  int get hashCode =>
+      totalSecs.hashCode ^
+      months.hashCode ^
+      movies.hashCode ^
+      series.hashCode ^
+      busiestDay.hashCode ^
+      busiestSecs.hashCode ^
+      streak.hashCode ^
+      channels.hashCode ^
+      titles.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WatchYear &&
+          runtimeType == other.runtimeType &&
+          totalSecs == other.totalSecs &&
+          months == other.months &&
+          movies == other.movies &&
+          series == other.series &&
+          busiestDay == other.busiestDay &&
+          busiestSecs == other.busiestSecs &&
+          streak == other.streak &&
           channels == other.channels &&
           titles == other.titles;
 }

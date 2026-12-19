@@ -1,7 +1,7 @@
 //! Bridge surface for profiles and the library (logic: gerdtv_core::library). Errors cross as messages that are
 //! already free of credentials (gerdtv_core redacts at the source).
 
-use gerdtv_core::db::{Follow, Kind as CoreKind, Sort, UserList};
+use gerdtv_core::db::{Follow, Kind as CoreKind, Mood as CoreMood, Sort, UserList};
 use gerdtv_core::library as core;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -449,6 +449,37 @@ pub struct ResumeItem {
     pub duration: u32,
 }
 
+/// A mood for "What should I watch?" (core `db::Mood`).
+pub enum Mood {
+    Any,
+    Funny,
+    Exciting,
+    Scary,
+    Heart,
+    Family,
+    Real,
+}
+
+impl From<Mood> for CoreMood {
+    fn from(m: Mood) -> Self {
+        match m {
+            Mood::Any => CoreMood::Any,
+            Mood::Funny => CoreMood::Funny,
+            Mood::Exciting => CoreMood::Exciting,
+            Mood::Scary => CoreMood::Scary,
+            Mood::Heart => CoreMood::Heart,
+            Mood::Family => CoreMood::Family,
+            Mood::Real => CoreMood::Real,
+        }
+    }
+}
+
+/// One title suggested by "What should I watch?", with its runtime in seconds when known.
+pub struct Pick {
+    pub item: ItemInfo,
+    pub duration_secs: Option<u32>,
+}
+
 /// "Your week" (Settings → Playback): seconds watched on each of the last 7 local days, oldest first, and the
 /// channels watched most in them.
 pub struct WatchWeek {
@@ -458,9 +489,32 @@ pub struct WatchWeek {
     pub titles: Vec<WatchedChannel>,
 }
 
+/// "Your year": a calendar year's watch time, monthly totals, counts, highlights and top channels/titles.
+pub struct WatchYear {
+    pub total_secs: i64,
+    pub months: Vec<i64>,
+    pub movies: u32,
+    pub series: u32,
+    /// Local day (days since 1970-01-01) with the most watch time; None when nothing was watched.
+    pub busiest_day: Option<i64>,
+    pub busiest_secs: i64,
+    pub streak: u32,
+    pub channels: Vec<WatchedChannel>,
+    pub titles: Vec<WatchedChannel>,
+}
+
 pub struct WatchedChannel {
     pub item: ItemInfo,
     pub secs: i64,
+}
+
+fn watched_channels(top: Vec<(gerdtv_core::db::Hit, i64)>) -> Vec<WatchedChannel> {
+    top.into_iter()
+        .map(|(h, secs)| WatchedChannel {
+            item: h.into(),
+            secs,
+        })
+        .collect()
 }
 
 /// A group whose name matches a search (opens like a group in the browse list).
@@ -928,7 +982,6 @@ impl Library {
     }
 
     /// Notes recordings that ended by themselves; how many still run.
-    #[flutter_rust_bridge::frb(sync)]
     pub fn check_recordings(&self) -> Result<u32, String> {
         self.0.check_recordings().map(|n| n as u32).map_err(err)
     }
@@ -988,7 +1041,6 @@ impl Library {
     /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
     /// Home's "New episodes": per followed series the next episode, when the provider added it after the last one
     /// was watched.
-    #[flutter_rust_bridge::frb(sync)]
     pub fn new_episodes(&self, limit: u32) -> Result<Vec<ItemInfo>, String> {
         Ok(self
             .0
@@ -1248,8 +1300,9 @@ impl Library {
     }
 
     /// How far a movie or episode played (seconds); kept from 2 min, dropped from 95 % (continue watching).
-    #[flutter_rust_bridge::frb(sync)]
-    pub fn save_progress(&self, key: String, position: u32, duration: u32) -> Result<(), String> {
+    /// True when that marked it as watched. Not sync, like everything written while something plays: the UI thread
+    /// would wait for a sync's write in progress.
+    pub fn save_progress(&self, key: String, position: u32, duration: u32) -> Result<bool, String> {
         self.0.save_progress(&key, position, duration).map_err(err)
     }
 
@@ -1368,18 +1421,26 @@ impl Library {
     /// "Your week" up to the local `today`, with the five channels and the five titles watched most.
     pub fn watch_week(&self, today: i64) -> Result<WatchWeek, String> {
         let (days, channels, titles) = self.0.watch_week(today, 5).map_err(err)?;
-        let watched = |top: Vec<(gerdtv_core::db::Hit, i64)>| {
-            top.into_iter()
-                .map(|(h, secs)| WatchedChannel {
-                    item: h.into(),
-                    secs,
-                })
-                .collect()
-        };
         Ok(WatchWeek {
             days,
-            channels: watched(channels),
-            titles: watched(titles),
+            channels: watched_channels(channels),
+            titles: watched_channels(titles),
+        })
+    }
+
+    /// "Your year" across the calendar year's 13 local-day month boundaries, with the `top` channels and titles.
+    pub fn watch_year(&self, months: Vec<i64>, top: u32) -> Result<WatchYear, String> {
+        let y = self.0.watch_year(&months, top as usize).map_err(err)?;
+        Ok(WatchYear {
+            total_secs: y.total_secs,
+            months: y.months,
+            movies: y.movies,
+            series: y.series,
+            busiest_day: y.busiest.map(|(day, _)| day),
+            busiest_secs: y.busiest.map(|(_, secs)| secs).unwrap_or(0),
+            streak: y.streak,
+            channels: watched_channels(y.channels),
+            titles: watched_channels(y.titles),
         })
     }
 
@@ -1469,7 +1530,6 @@ impl Library {
     }
 
     /// Something started playing: search ranks recently watched items first.
-    #[flutter_rust_bridge::frb(sync)]
     pub fn touch_recent(&self, key: String) -> Result<(), String> {
         self.0.touch_recent(&key).map_err(err)
     }
@@ -2000,6 +2060,38 @@ impl Library {
     /// A random unwatched, not started pick of `kind`, leaning to the better rated (a favourite first for live).
     pub fn surprise(&self, kind: ItemKind) -> Result<Option<ItemInfo>, String> {
         Ok(self.0.surprise(to_core(kind)).map_err(err)?.map(Into::into))
+    }
+
+    /// "What should I watch?": up to `count` unwatched picks of `kind` matching `mood`; movies with `max_minutes`
+    /// check runtimes via `details` (panel / TMDB cache) until enough fit.
+    pub async fn pick(
+        &self,
+        kind: ItemKind,
+        mood: Mood,
+        max_minutes: Option<u32>,
+        tmdb_key: Option<String>,
+        count: u32,
+    ) -> Result<Vec<Pick>, String> {
+        let tmdb = tmdb_key
+            .filter(|k| !k.trim().is_empty())
+            .map(|k| gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &k));
+        Ok(self
+            .0
+            .pick(
+                to_core(kind),
+                mood.into(),
+                max_minutes,
+                tmdb.as_ref(),
+                count as usize,
+            )
+            .await
+            .map_err(err)?
+            .into_iter()
+            .map(|(h, duration_secs)| Pick {
+                item: h.into(),
+                duration_secs,
+            })
+            .collect())
     }
 
     /// Home's spotlight for the local `day` (days since 1970-01-01 of the local date): an unwatched, well-rated new

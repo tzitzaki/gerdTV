@@ -608,7 +608,7 @@ impl Library {
             .then(|| Xtream::new(&profile.server, &secrets[0], &secrets[1], ua));
         let lib = Library {
             profile,
-            conn: db::Db::new(conn),
+            conn: db::Db::new(conn)?,
             recording: Mutex::default(),
             secrets,
             xc,
@@ -832,7 +832,7 @@ impl Library {
     /// The user's own groups in their order, then the categories of a kind in `sort` order (provider order or by
     /// name), with their item counts (of the provider's, empty ones and the ones the user hid left out).
     pub fn categories(&self, kind: Kind, sort: Sort) -> Result<Vec<Category>> {
-        let own = groups::list(&self.conn.lock(), kind)?;
+        let own = groups::list(&self.conn.read(), kind)?;
         let mut provider: Vec<Category> = self
             .all_categories(kind, sort)?
             .into_iter()
@@ -841,7 +841,7 @@ impl Library {
             .collect();
         // Groups named after a language the user doesn't speak go last (stable: their order otherwise stays), in the
         // provider's order only: sorted by name, or put in order by the user, the groups stay as they are.
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let ordered: bool = conn.query_row(
             "SELECT EXISTS (SELECT 1 FROM group_prefs WHERE kind = ?1 AND position IS NOT NULL)",
             [kind as i64],
@@ -894,7 +894,7 @@ impl Library {
 
     /// Every non-empty category of a kind with whether the user hid it (Settings → Hidden groups).
     pub fn all_categories(&self, kind: Kind, sort: Sort) -> Result<Vec<(Category, bool)>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT c.id, c.name, count(i.key),
                     EXISTS (SELECT 1 FROM hidden_groups h WHERE h.kind = c.kind AND h.category = c.id)
@@ -997,7 +997,7 @@ impl Library {
     /// Every provider group of TV, Movies and Series that names a country: (kind, id, country). Categories are few
     /// (hundreds), so the names are taken apart in Rust.
     fn country_groups(&self) -> Result<Vec<(Kind, String, String)>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut st =
             conn.prepare_cached("SELECT kind, id, name FROM categories WHERE kind != ?1")?;
         let rows = st.query_map([Kind::Episode as i64], |r| {
@@ -1022,7 +1022,7 @@ impl Library {
     pub fn item(&self, key: &str) -> Result<Option<Hit>> {
         Ok(self
             .conn
-            .lock()
+            .read()
             .query_row(
                 "SELECT key, kind, name, category, logo, number, archive_days, added, rating FROM items WHERE key = ?1",
                 [key],
@@ -1085,7 +1085,7 @@ impl Library {
     ) -> Result<Vec<Hit>> {
         if let Some(genre) = category.strip_prefix(GENRE) {
             let ids = serde_json::json!(self.genre_groups(kind, genre)?).to_string();
-            let conn = self.conn.lock();
+            let conn = self.conn.read();
             let mut stmt = conn.prepare_cached(&format!(
                 "SELECT key, kind, name, category, logo, number, archive_days, added, rating FROM items
                  WHERE kind = ?1 AND category IN (SELECT value FROM json_each(?2)) ORDER BY {}{} LIMIT ?3 OFFSET ?4",
@@ -1098,7 +1098,7 @@ impl Library {
             )?;
             return Ok(rows.collect::<rusqlite::Result<_>>()?);
         }
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         if category.starts_with(groups::CUSTOM) {
             return Ok(groups::items(&conn, category, sort, limit, offset)?);
         }
@@ -1132,7 +1132,7 @@ impl Library {
         category: &str,
         min: usize,
     ) -> Result<Vec<(String, usize)>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut stmt = conn.prepare_cached(
             "SELECT genre FROM items WHERE kind = ?1 AND category = ?2 AND genre != ''",
         )?;
@@ -1155,7 +1155,7 @@ impl Library {
         category: &str,
         min: usize,
     ) -> Result<Vec<(u32, usize)>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut stmt = conn.prepare_cached(
             "SELECT year / 10 * 10 AS d, count(*) FROM items WHERE kind = ?1 AND category = ?2 AND year IS NOT NULL
              GROUP BY d HAVING count(*) >= ?3 ORDER BY d DESC",
@@ -1170,7 +1170,7 @@ impl Library {
     /// before it (the offset [Library::items] starts at with [Sort::NameAsc]). `folded` is the cleaned, accent-free,
     /// lower-case name, so this follows that sort exactly; digits and signs come first as "#".
     pub fn group_letters(&self, kind: Kind, category: &str) -> Result<Vec<(String, usize)>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let (facet, category) = Facet::parse(category);
         let (genre, decade) = facet.sql_params();
         let mut stmt = conn.prepare_cached(&format!(
@@ -1210,7 +1210,7 @@ impl Library {
         limit: usize,
         offset: usize,
     ) -> Result<SearchResult> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let hits = db::search(&conn, query, kinds, category, limit, offset)?;
         if offset > 0 {
             return Ok((hits, vec![], vec![]));
@@ -1235,7 +1235,7 @@ impl Library {
     }
 
     pub fn listed(&self, list: UserList, kinds: &[Kind], sort: Sort) -> Result<Vec<Hit>> {
-        Ok(db::listed(&self.conn.lock(), list, kinds, sort)?)
+        Ok(db::listed(&self.conn.read(), list, kinds, sort)?)
     }
 
     /// The service's (Simkl's or Trakt's) watched marks and paused positions since the last import (watch_import.rs),
@@ -1290,7 +1290,7 @@ impl Library {
     /// Every recording, newest start first; a running one with its bytes so far.
     pub fn recordings(&self) -> Result<Vec<RecordingRow>> {
         let running = self.recording.lock().unwrap();
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut st = conn.prepare(
             "SELECT id, item_key, title, start, stop, state, file, message, bytes FROM recordings
              ORDER BY start DESC, id DESC",
@@ -1320,7 +1320,7 @@ impl Library {
     /// Starts recording `id` into `file` (created by the app: a path, or an Android file descriptor) until its stop.
     /// `place`: what to show and play later (the path, or the document's content URI).
     pub async fn start_recording(&self, id: i64, file: std::fs::File, place: &str) -> Result<()> {
-        let (key, stop): (String, i64) = self.conn.lock().query_row(
+        let (key, stop): (String, i64) = self.conn.read().query_row(
             "SELECT item_key, stop FROM recordings WHERE id = ?1",
             [id],
             |r| Ok((r.get(0)?, r.get(1)?)),
@@ -1455,7 +1455,7 @@ impl Library {
     }
 
     pub fn watched_keys(&self) -> Result<Vec<String>> {
-        Ok(db::watched_keys(&self.conn.lock())?)
+        Ok(db::watched_keys(&self.conn.read())?)
     }
 
     /// The episode after `key` (db::next_episode). An Xtream Codes series is asked first: its episodes are dropped by
@@ -1463,7 +1463,7 @@ impl Library {
     pub async fn next_episode(&self, key: &str) -> Result<Option<Hit>> {
         let series: Option<String> = self
             .conn
-            .lock()
+            .read()
             .query_row(
                 "SELECT category FROM items WHERE key = ?1 AND kind = 2",
                 [key],
@@ -1475,10 +1475,10 @@ impl Library {
         {
             tracing::warn!("next episode: {e}");
         }
-        Ok(db::next_episode(&self.conn.lock(), key)?)
+        Ok(db::next_episode(&self.conn.read(), key)?)
     }
 
-    pub fn save_progress(&self, key: &str, position: u32, duration: u32) -> Result<()> {
+    pub fn save_progress(&self, key: &str, position: u32, duration: u32) -> Result<bool> {
         Ok(db::save_progress(
             &self.conn.lock(),
             key,
@@ -1488,11 +1488,11 @@ impl Library {
     }
 
     pub fn resume_position(&self, key: &str) -> Result<Option<u32>> {
-        Ok(db::resume_position(&self.conn.lock(), key)?)
+        Ok(db::resume_position(&self.conn.read(), key)?)
     }
 
     pub fn continue_watching(&self, kinds: &[Kind], limit: usize) -> Result<Vec<(Hit, u32, u32)>> {
-        Ok(db::continue_watching(&self.conn.lock(), kinds, limit)?)
+        Ok(db::continue_watching(&self.conn.read(), kinds, limit)?)
     }
 
     pub fn touch_recent(&self, key: &str) -> Result<()> {
@@ -1500,11 +1500,11 @@ impl Library {
     }
 
     pub fn recent_channels(&self, limit: usize) -> Result<Vec<Hit>> {
-        Ok(db::recent_channels(&self.conn.lock(), limit)?)
+        Ok(db::recent_channels(&self.conn.read(), limit)?)
     }
 
     pub fn recently_added(&self, kind: Kind, limit: usize) -> Result<Vec<Hit>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         Ok(db::recently_added(
             &conn,
             kind,
@@ -1525,15 +1525,20 @@ impl Library {
 
     /// "Your week" (db::watch_week).
     pub fn watch_week(&self, today: i64, top: usize) -> Result<db::Week> {
-        Ok(db::watch_week(&self.conn.lock(), today, top)?)
+        Ok(db::watch_week(&self.conn.read(), today, top)?)
+    }
+
+    /// "Your year" (db::watch_year): watch time across a calendar year's 13 month-start boundaries.
+    pub fn watch_year(&self, months: &[i64], top: usize) -> Result<db::Year> {
+        Ok(db::watch_year(&self.conn.read(), months, top)?)
     }
 
     pub fn listed_keys(&self, list: UserList) -> Result<Vec<String>> {
-        Ok(db::listed_keys(&self.conn.lock(), list)?)
+        Ok(db::listed_keys(&self.conn.read(), list)?)
     }
 
     pub fn recent_searches(&self, section: &str, limit: usize) -> Result<Vec<String>> {
-        Ok(db::recent_searches(&self.conn.lock(), section, limit)?)
+        Ok(db::recent_searches(&self.conn.read(), section, limit)?)
     }
 
     /// A series' episodes in season/episode order. Xtream Codes fetches them now (and caches them until the next
@@ -1552,7 +1557,7 @@ impl Library {
             // A newer episode makes a finished series unfinished; marks Simkl or Trakt brought may finish it.
             db::refresh_finished(&conn, series_key)?;
         }
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut stmt = conn.prepare_cached(
             "SELECT key, kind, name, category, logo, number, archive_days, added, rating FROM items
              WHERE kind = 2 AND category = ?1 ORDER BY season, episode, position",
@@ -1572,7 +1577,7 @@ impl Library {
     ) -> Result<Vec<Episode>> {
         self.episodes(series_key).await?;
         let (mut out, id) = {
-            let conn = self.conn.lock();
+            let conn = self.conn.read();
             let mut stmt = conn.prepare_cached(&format!(
                 "SELECT {}, coalesce(i.season, 0), coalesce(i.episode, 0), coalesce(r.position, 0),
                         coalesce(r.duration, 0)
@@ -1623,7 +1628,7 @@ impl Library {
 
     /// What watch tracking sends for a movie or episode; None for other kinds and unknown keys. An episode's show is its series' name (`category` is the series key).
     pub fn track_info(&self, key: &str) -> Result<Option<crate::tracking::TrackInfo>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         Ok(conn
             .query_row(
                 "SELECT i.kind, i.name, i.year, coalesce(s.name, ''), coalesce(i.season, 0), coalesce(i.episode, 0),
@@ -1713,7 +1718,7 @@ impl Library {
         let Some(item) = self.item(key)? else {
             return Ok(Vec::new());
         };
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let data: Option<String> = conn
             .query_row("SELECT data FROM tmdb WHERE key = ?1", [key], |r| r.get(0))
             .optional()?;
@@ -1734,7 +1739,7 @@ impl Library {
     pub fn watch(&self, key: &str, region: &str) -> Result<Option<(String, Vec<tmdb::Service>)>> {
         let data: Option<String> = self
             .conn
-            .lock()
+            .read()
             .query_row("SELECT data FROM tmdb WHERE key = ?1", [key], |r| r.get(0))
             .optional()?;
         Ok(data
@@ -1752,7 +1757,7 @@ impl Library {
     ) -> Result<Option<(String, Vec<Hit>)>> {
         let data: Option<String> = self
             .conn
-            .lock()
+            .read()
             .query_row("SELECT data FROM tmdb WHERE key = ?1", [key], |r| r.get(0))
             .optional()?;
         let Some((id, name)) = data
@@ -1762,7 +1767,7 @@ impl Library {
             return Ok(None);
         };
         let v = tmdb.collection(&self.conn, id).await?;
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let parts = in_catalogue(
             &conn,
             &self.foreign(&conn)?,
@@ -1775,7 +1780,7 @@ impl Library {
 
     /// The series the user follows: one with an episode watched or started, the most recent first, at most `limit`.
     fn followed_series(&self, limit: usize) -> Result<Vec<String>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut st = conn.prepare_cached(
             "SELECT i.category FROM (SELECT key, updated_at t FROM watched WHERE watched = 1
                                      UNION ALL SELECT key, updated_at FROM resume) w
@@ -1793,7 +1798,7 @@ impl Library {
     pub fn new_episodes(&self, limit: usize) -> Result<Vec<Hit>> {
         let mut out = Vec::new();
         for series in self.followed_series(20)? {
-            let conn = self.conn.lock();
+            let conn = self.conn.read();
             let last: Option<(String, i64)> = conn
                 .query_row(
                     "SELECT i.key, w.updated_at FROM watched w JOIN items i ON i.key = w.key
@@ -1833,7 +1838,7 @@ impl Library {
         for series in self.followed_series(20)? {
             let id: Option<i64> = self
                 .conn
-                .lock()
+                .read()
                 .query_row(
                     "SELECT json_extract(data, '$.id') FROM tmdb WHERE key = ?1",
                     [&series],
@@ -1872,7 +1877,7 @@ impl Library {
     ) -> Result<Option<(Hit, Vec<Hit>)>> {
         let last: Option<String> = self
             .conn
-            .lock()
+            .read()
             .query_row(
                 "SELECT CASE i.kind WHEN 2 THEN i.category ELSE i.key END
                  FROM watched w JOIN items i ON i.key = w.key
@@ -1905,7 +1910,7 @@ impl Library {
             .into_iter()
             .map(|l| l.title)
             .collect();
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let foreign = self.foreign(&conn)?;
         Ok(sink(
             &foreign,
@@ -1933,7 +1938,7 @@ impl Library {
                 .filter(|l| l.title.series == series)
                 .collect(),
         };
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let foreign = self.foreign(&conn)?;
         let first = foreign.order_sql("i.");
         let mut out = list
@@ -2002,7 +2007,7 @@ impl Library {
     pub async fn person(&self, id: u64, tmdb: &tmdb::Tmdb, limit: usize) -> Result<Vec<Hit>> {
         let v = tmdb.person(&self.conn, id).await?;
         let refs = tmdb::person_titles(&v);
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         Ok(in_catalogue(&conn, &self.foreign(&conn)?, refs, "", limit)?)
     }
 
@@ -2020,7 +2025,7 @@ impl Library {
         };
         let days: u32 = self
             .conn
-            .lock()
+            .read()
             .query_row(
                 "SELECT archive_days FROM items WHERE key = ?1",
                 [key],
@@ -2088,7 +2093,7 @@ impl Library {
 
     /// The series rules (the TV section's Every episode list), by channel and title.
     pub fn series_rules(&self) -> Result<Vec<SeriesRule>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut st = conn.prepare_cached(
             "SELECT item_key, title, record FROM series_rules ORDER BY title COLLATE NOCASE, item_key, record",
         )?;
@@ -2130,7 +2135,7 @@ impl Library {
         horizon: i64,
     ) -> Result<Vec<(SeriesRule, epg::Programme)>> {
         let rules = self.series_rules()?;
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let t = now();
         let mut out = Vec::new();
         for rule in rules {
@@ -2181,7 +2186,7 @@ impl Library {
             return Ok(crate::free::pluto_url(key)?);
         }
         if key.starts_with(crate::free::PREFIX) {
-            let conn = self.conn.lock();
+            let conn = self.conn.read();
             return Ok(conn.query_row("SELECT url FROM items WHERE key = ?1", [key], |r| r.get(0))?);
         }
         if let Some(xc) = &self.xc {
@@ -2195,7 +2200,7 @@ impl Library {
             // Movies and episodes use their own container (mp4, mkv …); fall back to the panel's usual default.
             let ext: String = self
                 .conn
-                .lock()
+                .read()
                 .query_row("SELECT ext FROM items WHERE key = ?1", [key], |r| r.get(0))
                 .optional()?
                 .filter(|e: &String| !e.is_empty())
@@ -2213,7 +2218,7 @@ impl Library {
             };
             return Ok(xc.stream_url(kind, id, &ext));
         }
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let url: String =
             conn.query_row("SELECT url FROM items WHERE key = ?1", [key], |r| r.get(0))?;
         Ok(db::fill_secrets(&url, &self.secret_refs()))
@@ -2400,7 +2405,7 @@ impl Library {
                 params![BUILTIN, now()],
             )?;
         }
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut st = conn.prepare_cached(
             // matched: a channel's programmes come from one source, so any one of them names it.
             "SELECT s.id, s.url, s.builtin, s.last_fetch, s.status, s.channels, s.programmes, coalesce(m.n, 0), s.offset_hours
@@ -2569,19 +2574,19 @@ impl Library {
 
     /// Guide channels that an unmatched item may be (epg::suggest).
     pub fn suggest_guide_channels(&self, key: &str, limit: usize) -> Result<Vec<(String, String)>> {
-        Ok(epg::suggest(&self.conn.lock(), key, limit)?)
+        Ok(epg::suggest(&self.conn.read(), key, limit)?)
     }
 
     /// The items mapped by hand: key, name, guide channel's name.
     pub fn mapped_channels(&self) -> Result<Vec<(String, String, String)>> {
-        Ok(epg::mapped(&self.conn.lock())?)
+        Ok(epg::mapped(&self.conn.read())?)
     }
 
     pub fn now_next(
         &self,
         keys: &[String],
     ) -> Result<Vec<(Option<epg::Programme>, Option<epg::Programme>)>> {
-        Ok(epg::now_next(&self.conn.lock(), keys, now())?)
+        Ok(epg::now_next(&self.conn.read(), keys, now())?)
     }
 
     /// What runs at `at` on the live channels, favourites first (epg::on_at): Home's "on now" rows.
@@ -2591,12 +2596,12 @@ impl Library {
         genre: Option<epg::Genre>,
         limit: usize,
     ) -> Result<Vec<(epg::Programme, db::Hit)>> {
-        Ok(epg::on_at(&self.conn.lock(), at, genre, limit)?)
+        Ok(epg::on_at(&self.conn.read(), at, genre, limit)?)
     }
 
     /// Films of the last days on channels with catch-up (epg::missed): Home's "Missed it?".
     pub fn missed(&self, limit: usize) -> Result<Vec<(epg::Programme, db::Hit)>> {
-        Ok(epg::missed(&self.conn.lock(), now(), limit)?)
+        Ok(epg::missed(&self.conn.read(), now(), limit)?)
     }
 
     /// The Sport page (sport::listing): what is on now and in the next `days`, with the fixtures of the free lists
@@ -2619,7 +2624,7 @@ impl Library {
             to,
         )
         .await;
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let follow = db::followed(&conn)?;
         Ok(crate::sport::listing(&conn, now, to, &fixtures, &follow)?)
     }
@@ -2631,17 +2636,69 @@ impl Library {
 
     /// Whether `name` (in any spelling that folds alike) is followed as `kind`: the Sport page's Follow/Unfollow.
     pub fn follows(&self, kind: db::Follow, name: &str) -> Result<bool> {
-        Ok(db::follows(&self.conn.lock(), kind, name)?)
+        Ok(db::follows(&self.conn.read(), kind, name)?)
     }
 
     /// What the user follows on the Sport page, by kind and name (db::followed).
     pub fn followed(&self) -> Result<Vec<(db::Follow, String)>> {
-        Ok(db::followed(&self.conn.lock())?)
+        Ok(db::followed(&self.conn.read())?)
     }
 
     /// A random unwatched pick of `kind` leaning to the better rated (db::surprise): "Surprise me".
     pub fn surprise(&self, kind: db::Kind) -> Result<Option<db::Hit>> {
-        Ok(db::surprise(&self.conn.lock(), kind)?)
+        Ok(db::surprise(&self.conn.read(), kind)?)
+    }
+
+    /// "What should I watch?": up to `count` unseen movies or series matching `mood`. When `max_minutes` is set for
+    /// movies, checks each candidate's runtime via [Self::details] (cached TMDB / panel answers) one after another
+    /// and stops as soon as `count` fit; titles with unknown runtime or failed details only fill in at the end.
+    /// Without `max_minutes` (or for series, which ignore it) no network is asked.
+    pub async fn pick(
+        &self,
+        kind: db::Kind,
+        mood: db::Mood,
+        max_minutes: Option<u32>,
+        tmdb: Option<&tmdb::Tmdb>,
+        count: usize,
+    ) -> Result<Vec<(Hit, Option<u32>)>> {
+        if !matches!(kind, Kind::Movie | Kind::Series) || count == 0 {
+            return Ok(Vec::new());
+        }
+        let max_secs = if kind == Kind::Movie {
+            max_minutes.map(|m| m.saturating_mul(60))
+        } else {
+            None
+        };
+        let Some(limit_secs) = max_secs else {
+            let hits = db::picks(&self.conn.read(), kind, mood, count)?;
+            return Ok(hits.into_iter().map(|h| (h, None)).collect());
+        };
+        // Draw ~12 candidates and drop the DB guard before awaiting details.
+        let candidates = db::picks(&self.conn.read(), kind, mood, count.max(12))?;
+        let mut fits = Vec::with_capacity(count);
+        let mut unknown = Vec::new();
+        for hit in candidates {
+            let duration = self
+                .details(&hit.key, tmdb)
+                .await
+                .ok()
+                .and_then(|d| d.duration_secs)
+                .filter(|&s| s >= 60);
+            match duration {
+                Some(secs) if secs <= limit_secs => {
+                    fits.push((hit, Some(secs)));
+                    if fits.len() >= count {
+                        break;
+                    }
+                }
+                Some(_) => {} // known to be longer than the limit: skip
+                None => unknown.push((hit, None)),
+            }
+        }
+        if fits.len() < count {
+            fits.extend(unknown.into_iter().take(count - fits.len()));
+        }
+        Ok(fits)
     }
 
     /// The Premiumize cloud as a library (premiumize::library), titles in a language the user doesn't speak (by
@@ -2651,7 +2708,7 @@ impl Library {
         files: &[crate::premiumize::CloudFile],
     ) -> Result<crate::premiumize::CloudLibrary> {
         let mut lib = crate::premiumize::library(files);
-        let foreign = self.foreign(&self.conn.lock())?;
+        let foreign = self.foreign(&self.conn.read())?;
         for m in &mut lib.movies {
             m.foreign = foreign.title(-1, "", &m.title);
         }
@@ -2692,7 +2749,7 @@ impl Library {
         let d = tmdb.details(&self.conn, &w).await?;
         let data: Option<String> = self
             .conn
-            .lock()
+            .read()
             .query_row("SELECT data FROM tmdb WHERE key = ?1", [&key], |r| r.get(0))
             .optional()?;
         let poster = data
@@ -2705,12 +2762,12 @@ impl Library {
     /// Started, unfinished items whose key starts with `prefix` ("premiumize:": cloud files; "": everything), last
     /// watched first, with (position, duration).
     pub fn resumes(&self, prefix: &str) -> Result<Vec<(String, u32, u32)>> {
-        Ok(db::resume_with_prefix(&self.conn.lock(), prefix)?)
+        Ok(db::resume_with_prefix(&self.conn.read(), prefix)?)
     }
 
     /// Home's spotlight for the local `day` (db::spotlight).
     pub fn spotlight(&self, day: i64) -> Result<Option<db::Hit>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         Ok(db::spotlight(
             &conn,
             day,
@@ -2719,11 +2776,11 @@ impl Library {
     }
 
     pub fn guide_window(&self, keys: &[String], from: i64, to: i64) -> Result<Vec<epg::GuideRow>> {
-        Ok(epg::window(&self.conn.lock(), keys, from, to)?)
+        Ok(epg::window(&self.conn.read(), keys, from, to)?)
     }
 
     pub fn programme(&self, id: i64) -> Result<Option<epg::Programme>> {
-        Ok(epg::programme(&self.conn.lock(), id)?)
+        Ok(epg::programme(&self.conn.read(), id)?)
     }
 
     pub fn search_programmes(
@@ -2734,7 +2791,7 @@ impl Library {
         category: Option<&str>,
     ) -> Result<Vec<(epg::Programme, Hit)>> {
         Ok(epg::search(
-            &self.conn.lock(),
+            &self.conn.read(),
             query,
             now(),
             limit,
@@ -2749,11 +2806,11 @@ impl Library {
         offset: usize,
         query: &str,
     ) -> Result<Vec<(String, String)>> {
-        Ok(epg::unmatched(&self.conn.lock(), limit, offset, query)?)
+        Ok(epg::unmatched(&self.conn.read(), limit, offset, query)?)
     }
 
     pub fn find_guide_channels(&self, query: &str, limit: usize) -> Result<Vec<(String, String)>> {
-        Ok(epg::find_channels(&self.conn.lock(), query, limit)?)
+        Ok(epg::find_channels(&self.conn.read(), query, limit)?)
     }
 
     pub fn map_channel(&self, item_key: &str, channel: Option<&str>) -> Result<()> {
@@ -2788,7 +2845,7 @@ impl Library {
 
     /// The newest stream_health rows first, with the item's current name.
     pub fn health(&self, limit: usize) -> Result<Vec<HealthEntry>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut stmt = conn.prepare_cached(
             "SELECT h.at, h.key, coalesce(i.name, h.key), h.trigger, h.attempts, h.recovered, h.secs
              FROM stream_health h LEFT JOIN items i ON i.key = h.key ORDER BY h.id DESC LIMIT ?1",
@@ -2809,7 +2866,7 @@ impl Library {
 
     /// The profile's user data as JSON (Settings → Streaming → Your data; crate::userdata).
     pub fn export_user_data(&self) -> Result<String> {
-        Ok(crate::userdata::export(&self.conn.lock())?)
+        Ok(crate::userdata::export(&self.conn.read())?)
     }
 
     /// Merges an exported file into this profile (newer rows win, a newer recorded removal removes a row). A guide
@@ -2829,7 +2886,7 @@ impl Library {
 
     /// A profile setting, or None when never set.
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         Ok(conn
             .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
                 r.get(0)
@@ -2850,7 +2907,7 @@ impl Library {
     pub fn buffer_for(&self, key: &str) -> Result<crate::playback::BufferPreset> {
         let own: Option<String> = self
             .conn
-            .lock()
+            .read()
             .query_row(
                 "SELECT buffer FROM stream_prefs WHERE key = ?1 AND buffer != ''",
                 [key],
@@ -2865,7 +2922,7 @@ impl Library {
     pub fn channel_buffer(&self, key: &str) -> Result<Option<crate::playback::BufferPreset>> {
         let own: Option<String> = self
             .conn
-            .lock()
+            .read()
             .query_row(
                 "SELECT buffer FROM stream_prefs WHERE key = ?1 AND buffer != ''",
                 [key],
@@ -2900,7 +2957,7 @@ impl Library {
     pub fn bitrate(&self, key: &str) -> Result<u64> {
         let v: Option<i64> = self
             .conn
-            .lock()
+            .read()
             .query_row(
                 "SELECT bitrate FROM stream_prefs WHERE key = ?1",
                 [key],
@@ -2921,7 +2978,7 @@ impl Library {
 
     /// Whether this channel last worked as HLS (false = TS, the default).
     pub fn prefer_hls(&self, key: &str) -> Result<bool> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let v: Option<bool> = conn
             .query_row(
                 "SELECT prefer_hls FROM stream_prefs WHERE key = ?1",
@@ -3074,6 +3131,30 @@ mod tests {
             "no intermediate count seen: {:?}",
             seen.iter().collect::<std::collections::BTreeSet<_>>()
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Reading goes on while something writes: a screen opened during a sync or a guide import must not wait for the
+    /// write in progress. On one shared connection the read below only comes back once the writer lets go.
+    #[test]
+    fn reads_do_not_wait_for_a_write_in_progress() {
+        let dir = tempdir("readers");
+        let p = save_profile(&dir, profile(SourceKind::None, "")).unwrap();
+        let lib = Library::open(&dir, &p.id, vec![]).unwrap();
+        lib.set_setting("a", "1").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            let writer = lib.conn.lock();
+            writer
+                .execute_batch("BEGIN IMMEDIATE; UPDATE settings SET value = '2';")
+                .unwrap();
+            s.spawn(|| tx.send(lib.setting("a").unwrap()).unwrap());
+            let seen = rx.recv_timeout(std::time::Duration::from_secs(5));
+            writer.execute_batch("COMMIT").unwrap();
+            drop(writer);
+            assert_eq!(seen.unwrap().as_deref(), Some("1")); // what was committed, not the half-done change
+        });
+        assert_eq!(lib.setting("a").unwrap().as_deref(), Some("2")); // and the change right after its commit
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -4474,6 +4555,80 @@ mod tests {
             !String::from_utf8_lossy(&raw).contains(PASS),
             "no password in the database file"
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// "What should I watch?": movies with `max_minutes` check cached runtimes via `details`, skip titles known to be
+    /// too long, and fill remaining slots with unknown-runtime titles at the end; without `max_minutes` or for series
+    /// no network is asked.
+    #[tokio::test]
+    async fn pick_respects_runtime_limit_and_fills_with_unknown() {
+        let dir = tempdir("pick");
+        std::fs::create_dir_all(&dir).unwrap();
+        let list = dir.join("list.m3u");
+        let m3u = "#EXTM3U\n\
+            #EXTINF:-1 group-title=\"Comedy\",Short Film\nhttp://example.invalid/movie/u/p/1.mkv\n\
+            #EXTINF:-1 group-title=\"Comedy\",Long Film\nhttp://example.invalid/movie/u/p/2.mkv\n\
+            #EXTINF:-1 group-title=\"Comedy\",Mystery Length\nhttp://example.invalid/movie/u/p/3.mkv\n";
+        std::fs::write(&list, m3u).unwrap();
+        let p = save_profile(&dir, profile(SourceKind::M3uFile, list.to_str().unwrap())).unwrap();
+        let lib = Library::open(&dir, &p.id, vec![]).unwrap();
+        lib.sync().await.unwrap();
+        // Add a series row too (series ignore max_minutes).
+        lib.conn
+            .lock()
+            .execute_batch(
+                "INSERT INTO items (key, kind, name, category, position, seen, genre) VALUES
+                    ('series:1', 3, 'Funny Show', 'g', 10, 1, 'Comedy');",
+            )
+            .unwrap();
+        // Seed fresh TMDB cache answers so `details` needs no network: 80 min (fits), 150 min (too long), {} (unknown).
+        let fresh = now();
+        let cached = |mins: u32| {
+            format!(
+                r#"{{"runtime":{mins},"recommendations":{{"results":[]}},"watch/providers":{{"results":{{}}}}}}"#
+            )
+        };
+        for (key, data) in [
+            ("movie:1", cached(80)),
+            ("movie:2", cached(150)),
+            ("movie:3", "{}".to_string()),
+        ] {
+            lib.conn
+                .lock()
+                .execute(
+                    "INSERT INTO tmdb (key, data, fetched_at) VALUES (?1, ?2, ?3)",
+                    params![key, data, fresh],
+                )
+                .unwrap();
+        }
+        // Unreachable base URL proves cached answers are used and no-limit / series paths never hit the network.
+        let t = tmdb::Tmdb::new("http://127.0.0.1:1", "k");
+        let picked = lib
+            .pick(Kind::Movie, db::Mood::Funny, Some(90), Some(&t), 2)
+            .await
+            .unwrap();
+        assert_eq!(picked.len(), 2);
+        assert_eq!(picked[0].0.key, "movie:1", "known fit comes first");
+        assert_eq!(picked[0].1, Some(80 * 60));
+        assert_eq!(picked[1].0.key, "movie:3", "unknown fills up at the end");
+        assert_eq!(picked[1].1, None);
+        // Without max_minutes: no details fetched, runtimes stay None.
+        let any_time = lib
+            .pick(Kind::Movie, db::Mood::Funny, None, Some(&t), 2)
+            .await
+            .unwrap();
+        assert_eq!(any_time.len(), 2);
+        assert!(any_time.iter().all(|(_, d)| d.is_none()));
+        // Series ignore max_minutes.
+        let shows = lib
+            .pick(Kind::Series, db::Mood::Funny, Some(90), Some(&t), 2)
+            .await
+            .unwrap();
+        assert_eq!(shows.len(), 1);
+        assert_eq!(shows[0].0.key, "series:1");
+        assert_eq!(shows[0].1, None);
+        drop(lib);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

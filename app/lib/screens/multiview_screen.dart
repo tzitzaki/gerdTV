@@ -14,7 +14,7 @@ import '../l10n/gen/app_localizations.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
-import 'list_modes.dart' show ListSort;
+import 'list_modes.dart' show ListSort, LongOk;
 import 'logo.dart';
 import 'names.dart';
 import 'player_screen.dart';
@@ -153,6 +153,7 @@ class _MultiviewScreenState extends State<MultiviewScreen> {
                   for (final (i, c) in _cells.indexed)
                     _Cell(
                       key: Key('multiview.cell.$i'),
+                      index: i,
                       channel: c,
                       now: _now[c.key]?.now,
                       playing: _playing(c),
@@ -174,6 +175,7 @@ class _MultiviewScreenState extends State<MultiviewScreen> {
 class _Cell extends StatelessWidget {
   const _Cell({
     super.key,
+    required this.index,
     required this.channel,
     required this.now,
     required this.playing,
@@ -181,6 +183,7 @@ class _Cell extends StatelessWidget {
     required this.onTap,
     required this.onPick,
   });
+  final int index;
   final ItemInfo channel;
   final ProgrammeInfo? now;
   final bool playing;
@@ -200,84 +203,103 @@ class _Cell extends StatelessWidget {
         color: scheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(Tokens.radius),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          onLongPress: onPick,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (playing)
-                playerVideo(session.video, controls: NoVideoControls)
-              else if (p != null && hasProgrammePicture(p))
-                Opacity(
-                  opacity: 0.6,
-                  child: FittedBox(
-                    fit: BoxFit.cover,
-                    clipBehavior: Clip.hardEdge,
-                    child: ProgrammePicture(programme: p, width: 320),
-                  ),
-                )
-              else
-                Center(child: Logo.item(channel, size: 64)),
-              // The channel and what runs, over a shade at the bottom; the playing cell names itself only.
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: DecoratedBox(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Color(0x00000000), Color(0xCC000000)],
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(Tokens.space),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          channel.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: text.labelLarge?.copyWith(color: Colors.white),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // LongOk wraps only the cell's InkWell so pressing OK on the ⋮ button (off TV) still picks a channel.
+            LongOk(
+              onTap: onTap,
+              onLong: onPick,
+              child: InkWell(
+                onTap: onTap,
+                onLongPress: onPick,
+                onSecondaryTap: onPick,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (playing)
+                      playerVideo(session.video, controls: NoVideoControls)
+                    else if (p != null && hasProgrammePicture(p))
+                      Opacity(
+                        opacity: 0.6,
+                        child: FittedBox(
+                          fit: BoxFit.cover,
+                          clipBehavior: Clip.hardEdge,
+                          child: ProgrammePicture(programme: p, width: 320),
                         ),
-                        if (p != null && !playing) ...[
-                          Text(
-                            p.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: text.bodySmall?.copyWith(
-                              color: Colors.white,
-                            ),
+                      )
+                    else
+                      Center(child: Logo.item(channel, size: 64)),
+                    // The channel and what runs, over a shade at the bottom; the playing cell names itself only.
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: DecoratedBox(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0x00000000), Color(0xCC000000)],
                           ),
-                          LinearProgressIndicator(
-                            value: p.stop > p.start
-                                ? ((t - p.start) / (p.stop - p.start)).clamp(
-                                    0.0,
-                                    1.0,
-                                  )
-                                : 0,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(Tokens.space),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                channel.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: text.labelLarge?.copyWith(
+                                  color: Colors.white,
+                                ),
+                              ),
+                              if (p != null && !playing) ...[
+                                Text(
+                                  p.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: text.bodySmall?.copyWith(
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                LinearProgressIndicator(
+                                  value: p.stop > p.start
+                                      ? ((t - p.start) / (p.stop - p.start))
+                                            .clamp(0.0, 1.0)
+                                      : 0,
+                                ),
+                              ],
+                            ],
                           ),
-                        ],
-                      ],
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ),
+            ),
+            // Hidden on TV: a remote picks another channel by holding OK or pressing the menu key (LongOk).
+            if (!TvScope.of(context))
               Positioned(
                 top: 0,
                 right: 0,
-                child: IconButton(
+                child: KeyedSubtree(
                   key: Key('multiview.menu.${channel.key}'),
-                  icon: const Icon(Icons.more_vert, color: Colors.white),
-                  onPressed: onPick,
+                  child: IconButton(
+                    key: Key('multiview.pick.$index'),
+                    tooltip: MaterialLocalizations.of(context).showMenuTooltip,
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 20,
+                    icon: const Icon(Icons.more_vert, color: Colors.white),
+                    onPressed: onPick,
+                  ),
                 ),
               ),
-            ],
-          ),
+          ],
         ),
       ),
     );

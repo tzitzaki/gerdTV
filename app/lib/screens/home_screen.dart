@@ -11,8 +11,8 @@
 // to row, Left/Right along a row (the focused tile is scrolled into view, revealFocus in main.dart), OK opens or
 // plays, holding OK or the menu key opens a channel's menu or toggles a movie's or series' favourite (LongOk).
 //
-// Debugging: a row that never fills means its library call failed (FutureBuilder's error is swallowed: print
-// snap.error); the backdrop not following the focus means a tile without the _Spot wrapper.
+// Debugging: a load failure shows EmptyState with Retry (TMDB rows swallow their own errors and stay empty);
+// the backdrop not following the focus means a tile without the _Spot wrapper.
 
 import 'dart:math' show min;
 import 'dart:ui' as ui;
@@ -28,6 +28,7 @@ import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'app_logo.dart';
 import 'browse_screen.dart' show openItem, tmdbLanguage;
+import 'pick_sheet.dart' show showPickSheet;
 import 'discover_screen.dart';
 import 'mediathek_screen.dart' show MediathekScreen;
 import 'multiview_screen.dart' show MultiviewScreen;
@@ -109,13 +110,15 @@ class _HomeScreenState extends State<HomeScreen> {
   /// The focused tile's item: its name and picture fill the top.
   final _spot = ValueNotifier<ItemInfo?>(null);
 
-  /// Favourites, My list, Sport follows and what plays change the rows (a channel just watched moves to the front of
-  /// Recently watched).
+  /// Favourites, My list and Sport follows reload all rows; playing something only its own ([_reloadPlayback]).
   late final _changes = Listenable.merge([
     session.favouritesChanged,
     session.watchlistChanged,
     session.followedChanged,
-    session.nowPlaying,
+  ]);
+  late final _played = Listenable.merge([
+    session.progressChanged,
+    session.recentsChanged,
   ]);
   late Future<_Rows> _rows = _load();
 
@@ -162,17 +165,82 @@ class _HomeScreenState extends State<HomeScreen> {
     _rows = _load();
   });
 
+  /// Starting or stopping a stream: Jump in's Now playing tile comes or goes.
+  void _onNowPlaying() {
+    if (mounted) setState(() {});
+  }
+
+  /// What was played is written: only the rows that show it (Continue watching, the cloud's, Recently watched) are
+  /// read again, not all of Home's.
+  void _reloadPlayback() {
+    final current = _rows;
+    setState(() {
+      // A failed read keeps the rows shown; after a failed first load everything is asked again.
+      _rows = current.then(
+        (prev) => _refreshPlayback(prev).catchError((Object _) => prev),
+        onError: (Object _) => _load(),
+      );
+    });
+  }
+
+  Future<_Rows> _refreshPlayback(_Rows prev) async {
+    if (!mounted || session.library == null) return prev;
+    final lib = session.library!;
+    final (resume, recent, cloud, newEpisodes) = await (
+      lib.continueWatching(
+        kinds: const [ItemKind.movie, ItemKind.episode],
+        limit: 20,
+      ),
+      lib.recentChannels(limit: 20),
+      _cloudResume(lib),
+      lib.newEpisodes(limit: 20), // a finished one leaves
+    ).wait;
+    // Ask now/next only for newly recent channels not already in the map.
+    final missing = [
+      for (final c in recent)
+        if (!prev.nowNext.containsKey(c.key)) c.key,
+    ];
+    final extra = missing.isEmpty
+        ? const <NowNext>[]
+        : await lib.nowNext(keys: missing);
+    return (
+      resume: resume,
+      cloud: cloud,
+      watchlist: prev.watchlist,
+      channels: prev.channels,
+      recent: recent,
+      titles: prev.titles,
+      nowNext: missing.isEmpty
+          ? prev.nowNext
+          : {
+              ...prev.nowNext,
+              for (var i = 0; i < missing.length; i++) missing[i]: extra[i],
+            },
+      films: prev.films,
+      followed: prev.followed,
+      sport: prev.sport,
+      tonight: prev.tonight,
+      missed: prev.missed,
+      added: prev.added,
+      newEpisodes: newEpisodes,
+    );
+  }
+
   @override
   void initState() {
     super.initState();
     _generation = session.generation;
     _changes.addListener(_reload);
+    session.nowPlaying.addListener(_onNowPlaying);
+    _played.addListener(_reloadPlayback);
     session.addListener(_onSession);
   }
 
   @override
   void dispose() {
     _changes.removeListener(_reload);
+    session.nowPlaying.removeListener(_onNowPlaying);
+    _played.removeListener(_reloadPlayback);
     session.removeListener(_onSession);
     _spot.dispose();
     super.dispose();
@@ -212,6 +280,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       lib.missed(limit: 20),
       _followedSport(lib, secs(now)),
+      lib.newEpisodes(limit: 20),
     ]);
     final channels = results[1] as List<ItemInfo>;
     final recent = results[2] as List<ItemInfo>;
@@ -234,7 +303,7 @@ class _HomeScreenState extends State<HomeScreen> {
       tonight: results[6] as List<OnNow>,
       missed: results[10] as List<OnNow>,
       added: [...results[7] as List<ItemInfo>, ...results[8] as List<ItemInfo>],
-      newEpisodes: lib.newEpisodes(limit: 20),
+      newEpisodes: results[12] as List<ItemInfo>,
       cloud: await _cloudResume(lib),
     );
   }
@@ -281,17 +350,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _surprise() async {
-    final kinds = [ItemKind.movie, ItemKind.series]..shuffle();
-    for (final kind in kinds) {
-      final pick = await session.library!.surprise(kind: kind);
-      if (!mounted) return;
-      if (pick != null) return openItem(context, session, pick);
-    }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(AppLocalizations.of(context).surpriseNone)),
-    );
-  }
+  Future<void> _surprise() => showPickSheet(context, session);
 
   /// Jump in: big tiles to the sections and Home's pages. Smaller off the TV: a phone shows two tiles and a half, so
   /// the row reads as swipeable; on the TV slimmer than a poster row, so the hero and a row of posters still show.
@@ -328,10 +387,10 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         )),
         for (final j in widget.jumps) _JumpTile(j),
-        // A random movie or series, the other kind when one has nothing left to pick.
+        // Pick a movie or series by mood and time.
         _JumpTile((
           icon: Icons.casino_outlined,
-          label: l10n.surpriseMe,
+          label: l10n.pickTitle,
           key: const Key('home.surprise'),
           section: Section.home,
           onTap: _surprise,
@@ -501,7 +560,19 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ];
-        if (rows != null) {
+        if (snap.hasError) {
+          children.add(
+            EmptyState(
+              l10n.syncFailed('${snap.error}'),
+              icon: Icons.cloud_off,
+              action: (l10n.retry, _reload),
+            ),
+          );
+        } else if (rows == null) {
+          for (var i = 0; i < 6; i++) {
+            children.add(const SkeletonRow());
+          }
+        } else {
           if (rows.resume.isNotEmpty || rows.cloud.isNotEmpty) {
             children.add(
               spotRow(label: RowLabel(l10n.continueWatching), poster: true, [
@@ -519,7 +590,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     session: session,
                     spot: _spot,
                     entry: e,
-                    onPlayed: _reload,
+                    onPlayed: _reloadPlayback,
                   ),
               ]),
             );
@@ -717,12 +788,17 @@ class _HomeScreenState extends State<HomeScreen> {
             );
           }
         }
-        final list = ListView(
-          key: const Key('home'),
-          padding: EdgeInsets.only(
-            bottom: Tokens.space * 4 + (phone ? padding.bottom : 0),
+        // No poster Heroes here: one title stands in several rows (Trending, Recently added), and two Heroes with
+        // one tag in a route are an error.
+        final list = HeroMode(
+          enabled: false,
+          child: ListView(
+            key: const Key('home'),
+            padding: EdgeInsets.only(
+              bottom: Tokens.space * 4 + (phone ? padding.bottom : 0),
+            ),
+            children: children,
           ),
-          children: children,
         );
         // The TV: the hero stays put at the top and the rows scroll under it (the focused one to the top).
         if (tv) {

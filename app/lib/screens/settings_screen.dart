@@ -46,6 +46,7 @@ import 'licences_screen.dart';
 import 'update_settings.dart';
 import 'save_text_field.dart';
 import 'user_data_settings.dart';
+import 'your_year.dart';
 
 /// What the provider says about the account, as the last sync stored it (gerdtv-core, SETTING_ACCOUNT_*): when it ends
 /// and how many streams it plays at once. Empty before the first sync and for M3U, which tells neither.
@@ -90,10 +91,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Session get session => widget.session;
 
-  /// TV: each category tile's node (Left from the content returns to the shown one) and the content's root (OK or
-  /// Right on a tile enters it at its first control).
+  /// TV: each category tile's node (Left from the content returns to the shown one), the search field's node (Left
+  /// from search results returns there), and the content's root (OK or Right enters it at its first control).
   final _tiles = <String, FocusNode>{};
   final _content = FocusNode(skipTraversal: true, canRequestFocus: false);
+  late final FocusNode _searchFocus = widget.focus ?? FocusNode();
 
   @override
   void dispose() {
@@ -102,6 +104,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       n.dispose();
     }
     _content.dispose();
+    if (widget.focus == null) _searchFocus.dispose();
     super.dispose();
   }
 
@@ -547,8 +550,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   '${l10n.settingsKeywordsEngine} ${l10n.settingsKeywordsLivePlayer}',
               build: (_) => PlayerSettings(session: session),
             ),
-          // Touch screens only: desktop and TV have no swipes.
-          if (lib != null && !isDesktop)
+          if (lib != null)
+            SettingsEntry(
+              id: 'playerControls',
+              section: l10n.settingsPlayer,
+              title: l10n.playerControlsTime,
+              keywords: l10n.settingsKeywordsControls,
+              build: (_) => PlayerControlsSettings(library: lib),
+            ),
+          // Touch screens only: desktop and TV have no swipes (defaultTargetPlatform so widget tests can stand in for
+          // touch and desktop platforms alike).
+          if (lib != null &&
+              (defaultTargetPlatform == TargetPlatform.iOS ||
+                  defaultTargetPlatform == TargetPlatform.android) &&
+              !TvScope.of(context))
             SettingsEntry(
               id: 'gestures',
               section: l10n.settingsPlayer,
@@ -615,8 +630,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ),
-          // Works on TVs only (phones report no modes), which the hint says.
-          if (lib != null && defaultTargetPlatform == TargetPlatform.android)
+          // Android TV only (phones report no display modes).
+          if (lib != null &&
+              defaultTargetPlatform == TargetPlatform.android &&
+              TvScope.of(context))
             SettingsEntry(
               id: 'matchFrameRate',
               section: l10n.settingsPlayer,
@@ -986,7 +1003,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: TextField(
         key: const Key('settings.search'),
         controller: _query,
-        focusNode: widget.focus,
+        focusNode: _searchFocus,
         decoration: InputDecoration(
           prefixIcon: const Icon(Icons.search),
           hintText: l10n.settingsSearchHint,
@@ -1034,9 +1051,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           search,
                           Expanded(
                             child: TvPaneList(
-                              onRight: searching
-                                  ? null
-                                  : () => enterPane(_content),
+                              onRight: () => enterPane(_content),
                               child: ListView(
                                 children: [
                                   for (final cat in shown)
@@ -1056,6 +1071,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                             )
                                           : null,
                                       onTap: () {
+                                        if (tv && searching) {
+                                          // On TV keep the search query and jump straight to this category's results.
+                                          enterPane(
+                                            _content,
+                                            prefer: (n) =>
+                                                keyedAncestor(
+                                                  n,
+                                                  'settings.result.',
+                                                ) ==
+                                                'settings.result.${cat.id}',
+                                          );
+                                          return;
+                                        }
                                         setState(() {
                                           _query.clear();
                                           _selected = cat.id;
@@ -1074,7 +1102,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     Expanded(
                       child: TvPane(
                         focusNode: _content,
-                        back: () => searching ? null : _tiles[selected.id],
+                        back: () =>
+                            searching ? _searchFocus : _tiles[selected.id],
                         child: searching
                             ? _results(context, l10n, matches)
                             : _CategoryContent(
@@ -1169,15 +1198,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [ListTile(title: Text(l10n.settingsNoMatch))],
       );
     }
-    return ListView(
+    // SingleChildScrollView builds every matching category so OK on a category tile on TV can focus its results
+    // even when they sit below the fold (revealFocus then scrolls them into view).
+    return SingleChildScrollView(
       key: const Key('settings.content'),
       padding: const EdgeInsets.only(bottom: Tokens.space * 2),
-      children: [
-        for (final cat in matches) ...[
-          SectionLabel(cat.title),
-          ..._cards(context, cat.entries, allOpen: true),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final cat in matches)
+            KeyedSubtree(
+              key: Key('settings.result.${cat.id}'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SectionLabel(cat.title),
+                  ..._cards(context, cat.entries, allOpen: true),
+                ],
+              ),
+            ),
         ],
-      ],
+      ),
     );
   }
 }
@@ -1401,7 +1442,7 @@ class YourWeek extends StatefulWidget {
   final VoidCallback? onForgot;
 
   /// The tallest bar (the week's longest day).
-  static const barHeight = 64.0;
+  static const barHeight = WatchBars.defaultBarHeight;
 
   @override
   State<YourWeek> createState() => _YourWeekState();
@@ -1418,9 +1459,21 @@ class _YourWeekState extends State<YourWeek> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).toLanguageTag();
-    final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final today = DateTime.now();
+    Widget yearButton() => Padding(
+      padding: const EdgeInsets.only(top: Tokens.space),
+      child: OutlinedButton.icon(
+        key: const Key('week.year'),
+        icon: const Icon(Icons.calendar_month_outlined),
+        label: Text(l10n.yourYear),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => YourYear(library: widget.library),
+          ),
+        ),
+      ),
+    );
     Widget watched(WatchedChannel c) => ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
@@ -1459,9 +1512,19 @@ class _YourWeekState extends State<YourWeek> {
             : [for (final d in week.days) d.toInt()];
         final total = days.fold<int>(0, (a, d) => a + d);
         if (week == null || total < 60) {
-          return ListTile(title: Text(l10n.weekEmpty));
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ListTile(title: Text(l10n.weekEmpty)),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Tokens.space * 2,
+                ),
+                child: yearButton(),
+              ),
+            ],
+          );
         }
-        final longest = days.reduce((a, b) => a > b ? a : b);
         return Padding(
           key: const Key('settings.week'),
           padding: const EdgeInsets.all(Tokens.space * 2),
@@ -1473,51 +1536,18 @@ class _YourWeekState extends State<YourWeek> {
                 style: text.titleMedium,
               ),
               const SizedBox(height: Tokens.space * 2),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  for (final (i, secs) in days.indexed)
-                    Expanded(
-                      child: Tooltip(
-                        message: hoursMinutes(secs),
-                        child: Column(
-                          children: [
-                            // At least a sliver, so an empty day still reads as a day.
-                            Container(
-                              key: Key('settings.week.bar$i'),
-                              height: (barHeight * secs / longest).clamp(
-                                2.0,
-                                barHeight,
-                              ),
-                              margin: const EdgeInsets.symmetric(
-                                horizontal: Tokens.space / 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: i == 6
-                                    ? scheme.primary
-                                    : scheme.primaryContainer,
-                                borderRadius: BorderRadius.circular(
-                                  Tokens.space / 2,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: Tokens.space / 2),
-                            Text(
-                              DateFormat.E(locale).format(
-                                // Calendar days, not 24 h steps (a summer time change would skip one).
-                                DateTime(
-                                  today.year,
-                                  today.month,
-                                  today.day - 6 + i,
-                                ),
-                              ),
-                              style: text.labelSmall,
-                            ),
-                          ],
-                        ),
-                      ),
+              WatchBars(
+                values: days,
+                labels: [
+                  for (var i = 0; i < days.length; i++)
+                    DateFormat.E(locale).format(
+                      // Calendar days, not 24 h steps (a summer time change would skip one).
+                      DateTime(today.year, today.month, today.day - 6 + i),
                     ),
                 ],
+                keyPrefix: 'settings.week.bar',
+                highlight: 6,
+                barHeight: barHeight,
               ),
               for (final c in week.channels) watched(c),
               if (week.titles.isNotEmpty) ...[
@@ -1526,6 +1556,7 @@ class _YourWeekState extends State<YourWeek> {
                 for (final c in week.titles) watched(c),
               ],
               Text(l10n.weekLocal, style: text.bodySmall),
+              yearButton(),
             ],
           ),
         );

@@ -3,6 +3,7 @@
 // calls that aren't overridden throw (noSuchMethod), which points straight at the missing fake.
 import 'package:gerdtv/src/rust/api/mediathek.dart';
 import 'package:gerdtv/src/rust/api/pairing.dart';
+import 'package:gerdtv/src/rust/api/playback.dart';
 import 'package:gerdtv/src/rust/api/premiumize.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
 import 'package:gerdtv/src/rust/api/tracking.dart';
@@ -212,6 +213,14 @@ class FakeCore implements RustLibApi {
   @override
   Future<String?> crateApiLogosLogoFile({required String url}) async =>
       logoPath;
+
+  @override
+  BufferChoice crateApiPlaybackParseBuffer({required String key}) =>
+      const BufferChoice(preset: BufferPreset.balanced, seconds: 5);
+
+  @override
+  int crateApiPlaybackDefaultTimeshiftSeconds({required bool desktop}) =>
+      desktop ? 3600 : 1800;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError(

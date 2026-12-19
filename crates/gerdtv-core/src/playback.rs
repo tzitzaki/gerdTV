@@ -84,6 +84,24 @@ const MIN_DEMUXER_BYTES: u64 = 32 * 1024 * 1024;
 /// (`paused-for-cache` yes, `demuxer-cache-idle` yes, `cache-buffering-state` stuck below 100).
 const READAHEAD_EXTRA_SECS: u32 = 5;
 
+/// A stream starts once this much is buffered, whatever the preset (owner decision: a channel whose provider sends in
+/// real time took the full 8 s of Balanced to show a picture). The preset's own seconds count from the first stutter
+/// on ([Command::FullBuffer]).
+pub const START_SECS: u32 = 2;
+/// Films read this far ahead at least, and keep [FILM_BACK_BYTES] behind: a skip of a few seconds either way then
+/// stays inside mpv's own buffer instead of asking the provider (3 s of waiting each).
+const FILM_AHEAD_SECS: u32 = 30;
+const FILM_BACK_BYTES: u64 = 32 * 1024 * 1024;
+/// What [FILM_AHEAD_SECS] may take in RAM beyond the preset's own need (a 4K film on a TV box with 2 GB).
+const FILM_AHEAD_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+/// What plays, for [mpv_options]: a live channel with or without its back buffer, or a film (anything with an end).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Content {
+    Live(Option<Timeshift>),
+    Film,
+}
+
 /// Pausing and rewinding live TV: the back buffer's window and the disk it may use (a quarter of `free_disk_bytes`;
 /// a recording or the system needs the rest).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -96,27 +114,35 @@ pub struct Timeshift {
 /// anything changes while it plays (a measured bitrate, another preset, Adaptive's raise). One set on purpose: the
 /// preset's and timeshift's options used to be applied apart, and a re-applied preset turned `cache-on-disk` off
 /// under a running timeshift, so up to 1 GB of back buffer grew in RAM; and a film after a live channel kept the
-/// channel's back buffer. `timeshift` None (a film, or the window set to 0) clears the back buffer.
+/// channel's back buffer. `Live(None)` (the window set to 0) has no back buffer, a film its own small one.
+/// `waited`: the stream stuttered before, so a pause to buffer now fills the preset's whole target.
 /// `bitrate_bps`: the stream's estimated bitrate, used to size the demuxer cache (target × bitrate × 1.5 headroom).
 /// `cache_dir`: where a large buffer goes on disk (the app's cache folder; empty = keep it in RAM).
 pub fn mpv_options(
     preset: BufferPreset,
     bitrate_bps: u64,
     cache_dir: &str,
-    timeshift: Option<Timeshift>,
+    content: Content,
+    waited: bool,
 ) -> Vec<(String, String)> {
     let secs = preset.seconds();
-    let bytes = (secs as u64 * bitrate_bps / 8 * 3 / 2).max(MIN_DEMUXER_BYTES);
-    let mut opts =
-        vec![
+    let bytes_for = |secs: u32| secs as u64 * bitrate_bps / 8 * 3 / 2;
+    let mut ahead = secs + READAHEAD_EXTRA_SECS;
+    let mut bytes = bytes_for(secs).max(MIN_DEMUXER_BYTES);
+    if content == Content::Film {
+        ahead = ahead.max(FILM_AHEAD_SECS);
+        bytes = bytes.max(bytes_for(ahead).min(FILM_AHEAD_MAX_BYTES));
+    }
+    let wait = if waited { secs } else { secs.min(START_SECS) };
+    let mut opts = vec![
         ("cache", "yes".to_string()),
         // Read ahead past the target ([READAHEAD_EXTRA_SECS]); mpv waits for `cache-pause-wait` seconds before
         // resuming.
-        ("cache-secs", (secs + READAHEAD_EXTRA_SECS).to_string()),
-        ("demuxer-readahead-secs", (secs + READAHEAD_EXTRA_SECS).to_string()),
+        ("cache-secs", ahead.to_string()),
+        ("demuxer-readahead-secs", ahead.to_string()),
         ("cache-pause", "yes".to_string()),
         ("cache-pause-initial", "yes".to_string()),
-        ("cache-pause-wait", secs.to_string()),
+        ("cache-pause-wait", wait.to_string()),
         ("demuxer-max-bytes", bytes.to_string()),
         // Transport layer: FFmpeg reconnects inside one HTTP stream before the watchdog has to step in.
         // (reconnect_max_retries / reconnect_delay_total_max are FFmpeg 7+, absent from the 6.0 builds.)
@@ -128,10 +154,18 @@ pub fn mpv_options(
         ("network-timeout", "10".to_string()),
     ];
     // The back buffer: a window at the bitrate, within the disk budget; 0 turns timeshift off (live not seekable).
-    let back = timeshift.map_or(0, |t| {
-        (t.window_secs as u64 * bitrate_bps / 8).min(t.free_disk_bytes / 4)
-    });
-    opts.push(("demuxer-max-back-bytes", back.to_string()));
+    let back = match content {
+        Content::Live(Some(t)) => {
+            (t.window_secs as u64 * bitrate_bps / 8).min(t.free_disk_bytes / 4)
+        }
+        _ => 0,
+    };
+    let kept = if content == Content::Film {
+        FILM_BACK_BYTES
+    } else {
+        back
+    };
+    opts.push(("demuxer-max-back-bytes", kept.to_string()));
     opts.push((
         "force-seekable",
         if back > 0 { "yes" } else { "no" }.to_string(),
@@ -232,6 +266,8 @@ pub enum Command {
     RememberHls(bool),
     /// Adaptive mode: this channel rebuffered too often; raise its buffer one step (and tell the user).
     RaiseBuffer,
+    /// The first stutter: from now on a pause to buffer fills the preset's whole target (see [START_SECS]).
+    FullBuffer,
     /// One recovery episode ended: log it (stream_health).
     Health {
         trigger: Trigger,
@@ -314,6 +350,8 @@ pub struct Watchdog {
     rebuffers: std::collections::VecDeque<u64>,
     /// When the current pause to buffer began (clock seconds); its end reports a Buffer health entry.
     buffering_since: u64,
+    /// [Command::FullBuffer] went out.
+    full: bool,
 }
 
 const ADAPTIVE_REBUFFERS: usize = 3;
@@ -338,6 +376,7 @@ impl Watchdog {
             clock: 0,
             rebuffers: Default::default(),
             buffering_since: 0,
+            full: false,
         }
     }
 
@@ -378,7 +417,11 @@ impl Watchdog {
                 self.state = State::Buffering;
                 self.idle = 0;
                 self.buffering_since = self.clock;
-                self.note_rebuffer()
+                let mut out = self.note_rebuffer();
+                if !std::mem::replace(&mut self.full, true) {
+                    out.insert(0, Command::FullBuffer);
+                }
+                out
             }
             // Only a pause that ends in playback is reported here; one stuck long enough to reload leaves Buffering
             // through the stall rule and is logged as that recovery instead.
@@ -571,8 +614,22 @@ mod tests {
             (BufferPreset::Custom(0), 1, MIN_DEMUXER_BYTES, "no"),
         ];
         for (preset, secs, bytes, disk) in table {
-            let o = mpv_options(preset, DEFAULT_BITRATE_BPS, "/cache", None);
-            assert_eq!(opt(&o, "cache-pause-wait"), secs.to_string(), "{preset:?}");
+            let live = Content::Live(None);
+            let o = mpv_options(preset, DEFAULT_BITRATE_BPS, "/cache", live, false);
+            // Starting waits for 2 s at most; after a stutter it is the preset's target.
+            assert_eq!(opt(&o, "cache-pause-wait"), secs.min(2).to_string());
+            let full = mpv_options(preset, DEFAULT_BITRATE_BPS, "/cache", live, true);
+            assert_eq!(opt(&full, "cache-pause-wait"), secs.to_string());
+            // A film reads 30 s ahead at least and keeps a little behind for short skips, never a live window.
+            let film = mpv_options(preset, DEFAULT_BITRATE_BPS, "/cache", Content::Film, false);
+            let film_ahead = (secs + READAHEAD_EXTRA_SECS).max(30).to_string();
+            assert_eq!(opt(&film, "demuxer-readahead-secs"), film_ahead);
+            assert_eq!(
+                opt(&film, "demuxer-max-back-bytes"),
+                FILM_BACK_BYTES.to_string()
+            );
+            assert_eq!(opt(&film, "force-seekable"), "no");
+            assert_eq!(opt(&film, "cache-on-disk"), disk);
             // Reading ahead stops later than mpv's wait: equal, mpv waited for data the demuxer no longer fetched
             // and froze (paused for cache at 83–89 %, demuxer idle; the app journey's "keeps playing" step).
             let ahead = (secs + READAHEAD_EXTRA_SECS).to_string();
@@ -587,7 +644,7 @@ mod tests {
             // On disk always names its folder (mpv has none of its own on Android/iOS); without one it stays in RAM.
             let dir = o.iter().find(|(k, _)| k == "demuxer-cache-dir");
             assert_eq!(dir.is_some(), disk == "yes", "{preset:?}");
-            let no_dir = mpv_options(preset, DEFAULT_BITRATE_BPS, "", None);
+            let no_dir = mpv_options(preset, DEFAULT_BITRATE_BPS, "", live, false);
             assert_eq!(opt(&no_dir, "cache-on-disk"), "no", "{preset:?}");
             assert_eq!(opt(&o, "cache-pause-initial"), "yes");
             assert!(opt(&o, "stream-lavf-o").contains("reconnect_streamed=1"));
@@ -596,12 +653,12 @@ mod tests {
             assert_eq!(opt(&o, "force-seekable"), "no", "{preset:?}");
             // With timeshift every preset keeps its back buffer on disk, also when it is set again with a measured
             // bitrate (the Shield's case: the re-applied preset turned the disk off and the buffer grew in RAM).
-            let ts = Some(Timeshift {
+            let ts = Content::Live(Some(Timeshift {
                 window_secs: TIMESHIFT_MOBILE_SECS,
                 free_disk_bytes: 4_000_000_000,
-            });
+            }));
             for bitrate in [DEFAULT_BITRATE_BPS, 3_000_000] {
-                let o = mpv_options(preset, bitrate, "/cache", ts);
+                let o = mpv_options(preset, bitrate, "/cache", ts, false);
                 assert_eq!(opt(&o, "cache-on-disk"), "yes", "{preset:?} {bitrate}");
                 assert_eq!(opt(&o, "demuxer-cache-dir"), "/cache", "{preset:?}");
                 assert_eq!(opt(&o, "force-seekable"), "yes", "{preset:?}");
@@ -641,6 +698,13 @@ mod tests {
             (
                 true,
                 vec![Playing, Buffering(true)],
+                vec![Command::FullBuffer],
+                State::Buffering,
+            ),
+            // Only the first stutter asks for the whole target.
+            (
+                true,
+                vec![Playing, Buffering(true), Buffering(false), Buffering(true)],
                 vec![],
                 State::Buffering,
             ),
@@ -969,10 +1033,10 @@ mod tests {
             o.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
         };
         let ts = |window_secs, free_disk_bytes| {
-            Some(Timeshift {
+            Content::Live(Some(Timeshift {
                 window_secs,
                 free_disk_bytes,
-            })
+            }))
         };
         let fast = BufferPreset::FastZap;
         // 60 min at 8 Mbit/s = 3.6 GB when the disk has room …
@@ -981,6 +1045,7 @@ mod tests {
             8_000_000,
             "/cache",
             ts(TIMESHIFT_DESKTOP_SECS, 100_000_000_000),
+            false,
         );
         assert_eq!(
             opt(&o, "demuxer-max-back-bytes").as_deref(),
@@ -995,6 +1060,7 @@ mod tests {
             8_000_000,
             "",
             ts(TIMESHIFT_DESKTOP_SECS, 4_000_000_000),
+            false,
         );
         assert_eq!(
             opt(&o, "demuxer-max-back-bytes").as_deref(),
@@ -1008,7 +1074,7 @@ mod tests {
             (None, Some("no"))
         );
         // … and off when the window is 0.
-        let o = mpv_options(fast, 8_000_000, "/cache", ts(0, 100_000_000_000));
+        let o = mpv_options(fast, 8_000_000, "/cache", ts(0, 100_000_000_000), false);
         assert_eq!(
             (
                 opt(&o, "demuxer-max-back-bytes").as_deref(),
@@ -1061,7 +1127,8 @@ mod tests {
     fn adaptive_mode_raises_after_too_many_rebuffers() {
         let rebuffer = |w: &mut Watchdog| {
             w.on_event(Playing);
-            let out = w.on_event(Buffering(true));
+            let mut out = w.on_event(Buffering(true));
+            out.retain(|c| *c != Command::FullBuffer); // the first stutter's own command
             w.on_event(Buffering(false));
             out
         };

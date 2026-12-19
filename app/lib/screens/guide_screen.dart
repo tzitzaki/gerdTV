@@ -234,7 +234,15 @@ class _GuideScreenState extends State<GuideScreen> {
   int _guideSeen = 0;
 
   /// TV: the programme (and its channel) whose details show above the grid: the focused one.
-  (ProgrammeInfo?, ItemInfo)? _focused;
+  /// Kept in a ValueNotifier so D-pad moves rebuild only the details pane, not the whole grid.
+  final _focused = ValueNotifier<(ProgrammeInfo?, ItemInfo)?>(null);
+
+  /// True while groups or the selected group's channels load, so placeholders show instead of the empty state.
+  bool _loadingChannels = true;
+  int _channelLoadId = 0;
+
+  /// Bumped whenever [_pages] is cleared so in-flight page loads from an earlier day or group are ignored.
+  int _pageEpoch = 0;
 
   /// [GuideScreen.start]'s row, and the node its running programme (else its name) gets until it had the focus once.
   int? _startRow;
@@ -293,6 +301,7 @@ class _GuideScreenState extends State<GuideScreen> {
       c.dispose();
     }
     _startNode.dispose();
+    _focused.dispose();
     super.dispose();
   }
 
@@ -305,10 +314,16 @@ class _GuideScreenState extends State<GuideScreen> {
     });
   }
 
+  void _clearPages() {
+    _pages.clear();
+    _loading.clear();
+    _pageEpoch++;
+  }
+
   void _onSession() {
     if (widget.session.guideGeneration != _guideSeen) {
       _guideSeen = widget.session.guideGeneration;
-      setState(_pages.clear);
+      setState(_clearPages);
     }
   }
 
@@ -321,17 +336,42 @@ class _GuideScreenState extends State<GuideScreen> {
     CategoryInfo? keep,
     bool favourites = false,
   }) async {
-    // The guide follows the Live section's orders (groups and channels).
-    final groups = await liveGroups(context, widget.session);
-    if (groups == null || groups.all.isEmpty) return;
+    final ({List<CategoryInfo> all, CategoryInfo? favourites})? groups;
+    try {
+      // The guide follows the Live section's orders (groups and channels).
+      groups = await liveGroups(context, widget.session);
+    } catch (_) {
+      if (mounted && _loadingChannels) {
+        setState(() => _loadingChannels = false);
+      }
+      return;
+    }
+    if (groups == null) return;
     final (:all, favourites: fav) = groups;
-    setState(() {
-      _favourites = fav;
-      _groups = all;
-    });
+    if (all.isEmpty) {
+      _channelLoadId++; // a group's channels still on their way are of no group any more
+      setState(() {
+        _favourites = null;
+        _groups = const [];
+        _group = null;
+        _channels = const [];
+        _clearPages();
+        _loadingChannels = false;
+      });
+      return;
+    }
     final stay = keep != null && all.contains(keep);
-    // A provider group that stays keeps its loaded rows; only the dropdown's list changed.
-    if (stay) return;
+    if (stay) {
+      // A provider group that stays keeps its loaded rows; only the dropdown's list changed.
+      setState(() {
+        _favourites = fav;
+        _groups = all;
+      });
+      return;
+    }
+    // Updated together with _group in _selectGroup so the dropdown never renders with a stale value.
+    _favourites = fav;
+    _groups = all;
     // The overlay opens where the playing channel is: Favourites for a favourite, else its own group.
     final start = widget.start;
     final startGroup = start == null || keep != null || favourites
@@ -369,16 +409,35 @@ class _GuideScreenState extends State<GuideScreen> {
   }
 
   Future<void> _selectGroup(CategoryInfo g, {bool keepTime = false}) async {
-    final items = await liveChannels(
-      widget.session,
-      g,
-      favourites: identical(g, _favourites),
-    );
     if (!mounted) return;
+    final seq = ++_channelLoadId;
+    // Show placeholders while the group's channels load instead of the empty state or stale rows.
+    setState(() {
+      _group = g;
+      _loadingChannels = true;
+    });
+    final List<ItemInfo> items;
+    try {
+      items = await liveChannels(
+        widget.session,
+        g,
+        favourites: identical(g, _favourites),
+      );
+    } catch (_) {
+      if (!mounted || seq != _channelLoadId) return;
+      setState(() {
+        _channels = const [];
+        _clearPages();
+        _loadingChannels = false;
+      });
+      return;
+    }
+    if (!mounted || seq != _channelLoadId) return;
     setState(() {
       _group = g;
       _channels = items;
-      _pages.clear();
+      _clearPages();
+      _loadingChannels = false;
     });
     // Favourites spans groups: the search's group chip has nothing to limit to (as in the lists).
     widget.group?.value = identical(g, _favourites) ? null : g;
@@ -401,7 +460,15 @@ class _GuideScreenState extends State<GuideScreen> {
         });
       }
     }
-    if (keepTime) return;
+    if (keepTime) {
+      // The grid unmounted while placeholders showed: bring _h back in step with the ruler's kept offset.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _h.hasClients && _ruler.hasClients) {
+          _h.jumpTo(_ruler.offset.clamp(0, _h.position.maxScrollExtent));
+        }
+      });
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToStart());
   }
 
@@ -423,7 +490,7 @@ class _GuideScreenState extends State<GuideScreen> {
   void _setDay(DateTime d, {DateTime? at}) {
     setState(() {
       _day = d;
-      _pages.clear();
+      _clearPages();
     });
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => at == null ? _jumpToStart() : _jumpTo(at),
@@ -439,16 +506,21 @@ class _GuideScreenState extends State<GuideScreen> {
       final keys = [
         for (final c in _channels.skip(page * _page).take(_page)) c.key,
       ];
-      final day = _day;
-      final channels = _channels;
-      _lib.guideWindow(keys: keys, from: _from, to: _to).then((r) {
-        _loading.remove(page);
-        if (!mounted) return;
-        // Rows of another day, group or order are dropped; the redraw asks again.
-        setState(() {
-          if (day == _day && identical(channels, _channels)) _pages[page] = r;
-        });
-      });
+      final epoch = _pageEpoch;
+      _lib
+          .guideWindow(keys: keys, from: _from, to: _to)
+          .then(
+            (r) {
+              if (epoch == _pageEpoch) _loading.remove(page);
+              if (!mounted || epoch != _pageEpoch) return;
+              setState(() => _pages[page] = r);
+            },
+            onError: (Object _) {
+              // Leave the page loadable on the next build instead of blank forever (no setState, so a persistent error
+              // does not spin in a tight rebuild loop).
+              if (epoch == _pageEpoch) _loading.remove(page);
+            },
+          );
     }
     return null;
   }
@@ -702,7 +774,7 @@ class _GuideScreenState extends State<GuideScreen> {
                   : menu,
               onLongPress: menu,
               onFocusChange: (f) {
-                if (f && tv) setState(() => _focused = (null, c));
+                if (f && tv) _focused.value = (null, c);
               },
               child: Row(
                 children: [
@@ -723,60 +795,70 @@ class _GuideScreenState extends State<GuideScreen> {
       ),
     );
 
-    final body = SingleChildScrollView(
-      controller: _h,
-      scrollDirection: Axis.horizontal,
-      child: SizedBox(
-        width: width,
-        child: Stack(
-          children: [
-            ListView.builder(
-              controller: _v,
-              itemExtent: rowHeight,
-              itemCount: _channels.length,
-              itemBuilder: (context, i) {
-                final row = _row(i);
-                final start = i == _startRow && _startOnCell(row, now);
-                if (start) _focusStart();
-                return _GuideRowView(
-                  scroll: _h,
-                  programmes: row?.programmes ?? const [],
-                  from: _from,
-                  to: _to,
-                  pxPerMin: px,
-                  now: now,
-                  onOpen: (p) => _openProgramme(p, _channels[i]),
-                  genre: _genre,
-                  runningNode: start ? _startNode : null,
-                  onFocus: tv
-                      ? (p) => setState(() => _focused = (p, _channels[i]))
-                      : null,
-                );
-              },
-            ),
-            // The now line: the accent with a 1 px surface-coloured edge on each side. It always crosses the running
-            // programmes, whose fill (the section's colour) can be as light or dark as the accent itself; against
-            // its own edge (accent on surface) it keeps at least 3:1 in every theme (theme_test.dart).
-            if (nowX != null)
-              Positioned(
-                left: nowX - 1,
-                top: 0,
-                bottom: 0,
-                child: IgnorePointer(
-                  child: Container(
-                    key: const Key('guide.now'),
-                    width: 4,
-                    padding: const EdgeInsets.symmetric(horizontal: 1),
-                    color: Theme.of(context).colorScheme.surface,
-                    child: ColoredBox(
-                      color: Theme.of(context).colorScheme.primary,
+    final body = LayoutBuilder(
+      builder: (context, constraints) {
+        // Cells starting at or past maxScroll never cross the viewport's left edge, so their titles never shift.
+        final maxScroll = (width - constraints.maxWidth).clamp(
+          0.0,
+          double.infinity,
+        );
+        return SingleChildScrollView(
+          controller: _h,
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: width,
+            child: Stack(
+              children: [
+                ListView.builder(
+                  controller: _v,
+                  itemExtent: rowHeight,
+                  itemCount: _channels.length,
+                  itemBuilder: (context, i) {
+                    final row = _row(i);
+                    final start = i == _startRow && _startOnCell(row, now);
+                    if (start) _focusStart();
+                    return _GuideRowView(
+                      scroll: _h,
+                      maxScroll: maxScroll,
+                      programmes: row?.programmes ?? const [],
+                      from: _from,
+                      to: _to,
+                      pxPerMin: px,
+                      now: now,
+                      onOpen: (p) => _openProgramme(p, _channels[i]),
+                      genre: _genre,
+                      runningNode: start ? _startNode : null,
+                      onFocus: tv
+                          ? (p) => _focused.value = (p, _channels[i])
+                          : null,
+                    );
+                  },
+                ),
+                // The now line: the accent with a 1 px surface-coloured edge on each side. It always crosses the running
+                // programmes, whose fill (the section's colour) can be as light or dark as the accent itself; against
+                // its own edge (accent on surface) it keeps at least 3:1 in every theme (theme_test.dart).
+                if (nowX != null)
+                  Positioned(
+                    left: nowX - 1,
+                    top: 0,
+                    bottom: 0,
+                    child: IgnorePointer(
+                      child: Container(
+                        key: const Key('guide.now'),
+                        width: 4,
+                        padding: const EdgeInsets.symmetric(horizontal: 1),
+                        color: Theme.of(context).colorScheme.surface,
+                        child: ColoredBox(
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
-          ],
-        ),
-      ),
+              ],
+            ),
+          ),
+        );
+      },
     );
 
     // The overlay: the groups as a list left of the channels (one step Left, TiviMate), instead of the pickers.
@@ -800,12 +882,15 @@ class _GuideScreenState extends State<GuideScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: GuideDetails(
-                      // Before anything has the focus: the first channel's running programme, not an empty band.
-                      focused: _focused ?? _firstRunning(now),
-                      locale: locale,
-                      now: now,
-                      tags: tags,
+                    child: ValueListenableBuilder<(ProgrammeInfo?, ItemInfo)?>(
+                      valueListenable: _focused,
+                      builder: (context, focused, _) => GuideDetails(
+                        // Before anything has the focus: the first channel's running programme, not an empty band.
+                        focused: focused ?? _firstRunning(now),
+                        locale: locale,
+                        now: now,
+                        tags: tags,
+                      ),
                     ),
                   ),
                   if (picture != null)
@@ -832,7 +917,14 @@ class _GuideScreenState extends State<GuideScreen> {
                     children: [
                       ruler,
                       Expanded(
-                        child: _channels.isEmpty
+                        child: _loadingChannels
+                            ? ListView(
+                                children: [
+                                  for (var i = 0; i < 6; i++)
+                                    const SkeletonRow(),
+                                ],
+                              )
+                            : _channels.isEmpty
                             ? EmptyState(l10n.guideEmpty)
                             : Row(
                                 children: [
@@ -858,6 +950,7 @@ class _GuideScreenState extends State<GuideScreen> {
 class _GuideRowView extends StatelessWidget {
   const _GuideRowView({
     required this.scroll,
+    required this.maxScroll,
     required this.programmes,
     required this.from,
     required this.to,
@@ -872,6 +965,9 @@ class _GuideRowView extends StatelessWidget {
   /// The genre filter: other programmes dim.
   final ProgrammeGenre? genre;
   final ScrollController scroll;
+
+  /// Largest horizontal scroll offset for this day/viewport: cells starting at or past it can never shift.
+  final double maxScroll;
   final List<ProgrammeInfo> programmes;
   final int from, to, now;
   final double pxPerMin;
@@ -888,97 +984,106 @@ class _GuideRowView extends StatelessWidget {
   Color _ink(ColorScheme scheme, ProgrammeInfo p) =>
       _running(p) ? Colors.white : scheme.onSurface;
 
+  Widget _cell(
+    BuildContext context,
+    ColorScheme scheme,
+    ProgrammeInfo p,
+    ({double left, double width}) g,
+  ) {
+    final title = Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis);
+    // Only cells wide enough for a shift (> 32 px) that can start left of the viewport listen to the scroll, and
+    // only around the title's padding so scrolling doesn't rebuild the cell's chrome.
+    final maxShift = g.width - 32;
+    final canMove = maxShift > 0 && g.left < maxScroll;
+    return Positioned(
+      left: g.left,
+      width: g.width,
+      top: 2, // the 2 px margins in _rowHeight
+      bottom: 2,
+      child: Opacity(
+        opacity: genre == null || p.genre == genre ? 1 : 0.35,
+        child: Padding(
+          padding: const EdgeInsets.only(right: 2),
+          // Focus and hover: a ring in the title's colour, no tint over the fill (FocusRing).
+          child: FocusRing(
+            colour: _ink(scheme, p),
+            radius: Tokens.radius / 2,
+            child: Material(
+              color: _running(p)
+                  ? sectionColour(context)
+                  : scheme.surfaceContainerHigh,
+              // The title's colour pairs with the fill: white on the section colour (theme_test.dart checks AA
+              // for every section), the surface's own on its grey (the default once read 2:1 on dark orange).
+              textStyle: guideText(context).copyWith(color: _ink(scheme, p)),
+              borderRadius: BorderRadius.circular(Tokens.radius / 2),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: Key('guide.cell.${p.id}'),
+                focusNode: _running(p) ? runningNode : null,
+                onFocusChange: (f) {
+                  if (f) onFocus?.call(p);
+                },
+                borderRadius: BorderRadius.circular(Tokens.radius / 2),
+                focusColor: Colors.transparent,
+                hoverColor: Colors.transparent,
+                onTap: () => onOpen(p),
+                // The genre's stripe along the left edge, over the cell: the text keeps its contrast.
+                child: Stack(
+                  fit: StackFit
+                      .expand, // the text's box as before: the whole cell
+                  children: [
+                    if (canMove)
+                      AnimatedBuilder(
+                        animation: scroll,
+                        builder: (context, child) => Padding(
+                          padding: EdgeInsets.only(
+                            // The part left of the view; 32 px stay for the text.
+                            left:
+                                _cellPadding +
+                                ((scroll.hasClients ? scroll.offset : 0) -
+                                        g.left)
+                                    .clamp(0.0, maxShift),
+                            right: _cellPadding,
+                            top: _cellPadding,
+                            bottom: _cellPadding,
+                          ),
+                          child: child,
+                        ),
+                        child: title,
+                      )
+                    else
+                      Padding(
+                        padding: const EdgeInsets.all(_cellPadding),
+                        child: title,
+                      ),
+                    if (genreColour(p.genre) case final c?)
+                      Positioned(
+                        key: Key('guide.stripe.${p.id}'),
+                        left: 0,
+                        top: 0,
+                        bottom: 0,
+                        width: 3,
+                        child: ColoredBox(color: c),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return AnimatedBuilder(
-      animation: scroll,
-      builder: (context, _) => Stack(
-        children: [
-          for (final p in programmes)
-            if (cellGeometry(p.start, p.stop, from, to, pxPerMin) case final g?)
-              Positioned(
-                left: g.left,
-                width: g.width,
-                top: 2, // the 2 px margins in _rowHeight
-                bottom: 2,
-                child: Opacity(
-                  opacity: genre == null || p.genre == genre ? 1 : 0.35,
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 2),
-                    // Focus and hover: a ring in the title's colour, no tint over the fill (FocusRing).
-                    child: FocusRing(
-                      colour: _ink(scheme, p),
-                      radius: Tokens.radius / 2,
-                      child: Material(
-                        color: _running(p)
-                            ? sectionColour(context)
-                            : scheme.surfaceContainerHigh,
-                        // The title's colour pairs with the fill: white on the section colour (theme_test.dart checks AA
-                        // for every section), the surface's own on its grey (the default once read 2:1 on dark orange).
-                        textStyle: guideText(context)
-                            .copyWith(color: _ink(scheme, p)),
-                        borderRadius: BorderRadius.circular(Tokens.radius / 2),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          key: Key('guide.cell.${p.id}'),
-                          focusNode: _running(p) ? runningNode : null,
-                          onFocusChange: (f) {
-                            if (f) onFocus?.call(p);
-                          },
-                          borderRadius: BorderRadius.circular(
-                            Tokens.radius / 2,
-                          ),
-                          focusColor: Colors.transparent,
-                          hoverColor: Colors.transparent,
-                          onTap: () => onOpen(p),
-                          // The genre's stripe along the left edge, over the cell: the text keeps its contrast.
-                          child: Stack(
-                            fit: StackFit.expand, // the text's box as before: the whole cell
-                            children: [
-                              Padding(
-                                padding: EdgeInsets.only(
-                                  // The part left of the view; 32 px stay for the text.
-                                  left:
-                                      _cellPadding +
-                                      ((scroll.hasClients ? scroll.offset : 0) -
-                                              g.left)
-                                          .clamp(
-                                            0.0,
-                                            (g.width - 32).clamp(
-                                              0.0,
-                                              double.infinity,
-                                            ),
-                                          ),
-                                  right: _cellPadding,
-                                  top: _cellPadding,
-                                  bottom: _cellPadding,
-                                ),
-                                child: Text(
-                                  p.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              if (genreColour(p.genre) case final c?)
-                                Positioned(
-                                  key: Key('guide.stripe.${p.id}'),
-                                  left: 0,
-                                  top: 0,
-                                  bottom: 0,
-                                  width: 3,
-                                  child: ColoredBox(color: c),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-        ],
-      ),
+    return Stack(
+      children: [
+        for (final p in programmes)
+          if (cellGeometry(p.start, p.stop, from, to, pxPerMin) case final g?)
+            _cell(context, scheme, p, g),
+      ],
     );
   }
 }

@@ -10,18 +10,24 @@
 // Series, Surprise me), My list and Recently added, but without the TV's focused name; the spotlight leads it
 // when there is a pick (its My list button and More info work); Movies show rows there too, switched to the groups
 // and back by the section's toggle;
-// the guide's on-now rows show where they have something (tonight's only before 20:15), and load again after a sync.
+// the guide's on-now rows show where they have something (tonight's only before 20:15), and load again after a sync;
+// TitleRows skips core queries on unrelated session notifications and recovers from errors; HomeScreen shows skeletons
+// during first load, recovers from errors, and stream start/stop refreshes only playback-dependent rows.
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/main.dart' show AppFrame, revealFocus;
 import 'package:gerdtv/screens/browse_screen.dart';
 import 'package:gerdtv/screens/home_screen.dart';
-import 'package:gerdtv/screens/list_modes.dart' show ListSort;
+import 'package:gerdtv/screens/list_modes.dart' show ListSort, SkeletonRow;
 import 'package:gerdtv/screens/names.dart' show Pill;
 import 'package:gerdtv/screens/phone_hero.dart' show PhoneTitleHero;
+import 'package:gerdtv/screens/search_all_screen.dart';
 import 'package:gerdtv/screens/settings_screen.dart';
 import 'package:gerdtv/screens/shell.dart';
+import 'package:gerdtv/screens/title_rows.dart' show TitleRows;
 import 'package:gerdtv/screens/tv_hero.dart' show TvHero;
 import 'package:gerdtv/screens/tv_menu.dart';
 import 'package:gerdtv/services/session.dart';
@@ -58,6 +64,10 @@ class _Library extends Fake implements Library {
   List<String> favouriteKeys() => favs.toList();
 
   @override
+  void setFavourite({required String key, required bool favourite}) =>
+      favourite ? favs.add(key) : favs.remove(key);
+
+  @override
   List<String> watchedKeys() => const [];
 
   @override
@@ -66,11 +76,27 @@ class _Library extends Fake implements Library {
   /// The order the favourites were last asked in.
   String? favouritesSort;
 
+  /// Call counters and optional failure/delay hooks for reload-efficiency and error-recovery tests.
+  int categoriesCalls = 0;
+  int continueWatchingCalls = 0;
+  int recentlyAddedCalls = 0;
+  int favouritesCalls = 0;
+  int watchlistCalls = 0;
+  int genresCalls = 0;
+  int recentChannelsCalls = 0;
+  final nowNextAsked = <List<String>>[];
+  int missedCalls = 0;
+  int newEpisodesCalls = 0;
+  bool failCategories = false;
+  Completer<List<CategoryInfo>>? pendingCategories;
+  Completer<List<ResumeItem>>? pendingContinueWatching;
+
   @override
   Future<List<ItemInfo>> favourites({
     required List<ItemKind> kinds,
     required String sort,
   }) async {
+    favouritesCalls++;
     favouritesSort = sort;
     return [
       for (final k in favs)
@@ -88,6 +114,37 @@ class _Library extends Fake implements Library {
     spotCalls++;
     return spot;
   }
+
+  /// "What should I watch?" picks returned and calls recorded as (kind, mood, maxMinutes, count).
+  List<Pick> pickResults = const [];
+  final pickCalls = <(ItemKind, Mood, int?, int)>[];
+
+  @override
+  Future<List<Pick>> pick({
+    required ItemKind kind,
+    required Mood mood,
+    int? maxMinutes,
+    String? tmdbKey,
+    required int count,
+  }) async {
+    pickCalls.add((kind, mood, maxMinutes, count));
+    return pickResults;
+  }
+
+  @override
+  Future<List<ItemInfo>> similar({required String key}) async => const [];
+
+  @override
+  Future<WatchInfo?> watch({
+    required String key,
+    required String region,
+  }) async => null;
+
+  @override
+  Future<CollectionInfo?> collection({
+    required String key,
+    required String tmdbKey,
+  }) async => null;
 
   @override
   Future<ItemDetails> details({required String key, String? tmdbKey}) async =>
@@ -117,10 +174,13 @@ class _Library extends Fake implements Library {
   Future<List<ItemInfo>> watchlist({
     required List<ItemKind> kinds,
     required String sort,
-  }) async => [
-    for (final k in listed)
-      if (kinds.contains(_kind(k))) _item(k, _kind(k)),
-  ];
+  }) async {
+    watchlistCalls++;
+    return [
+      for (final k in listed)
+        if (kinds.contains(_kind(k))) _item(k, _kind(k)),
+    ];
+  }
 
   static ItemKind _kind(String key) =>
       key.startsWith('live') ? ItemKind.live : ItemKind.movie;
@@ -129,47 +189,62 @@ class _Library extends Fake implements Library {
   Future<List<ResumeItem>> continueWatching({
     required List<ItemKind> kinds,
     required int limit,
-  }) async => const [];
+  }) async {
+    continueWatchingCalls++;
+    if (pendingContinueWatching != null) {
+      return pendingContinueWatching!.future;
+    }
+    return const [];
+  }
 
   @override
-  Future<List<ItemInfo>> recentChannels({required int limit}) async => const [];
+  Future<List<ItemInfo>> recentChannels({required int limit}) async {
+    recentChannelsCalls++;
+    return const [];
+  }
 
   @override
-  Future<List<NowNext>> nowNext({required List<String> keys}) async => [
-    for (final _ in keys) const NowNext(),
-  ];
+  Future<List<NowNext>> nowNext({required List<String> keys}) async {
+    nowNextAsked.add(keys);
+    return [for (final _ in keys) const NowNext()];
+  }
 
   @override
   Future<List<CategoryInfo>> categories({
     required ItemKind kind,
     required String sort,
-  }) async => [
-    const CategoryInfo(id: 'g', name: 'Group', count: 1),
-    // Movies: groups of two countries, the DE one between AT's, for the country headers (byCountry).
-    if (kind == ItemKind.movie) ...const [
-      CategoryInfo(
-        id: 'a1',
-        name: 'VOD AT | Drama',
-        count: 1,
-        title: 'Drama',
-        country: 'AT',
-      ),
-      CategoryInfo(
-        id: 'd1',
-        name: 'VOD DE | Krimi',
-        count: 1,
-        title: 'Krimi',
-        country: 'DE',
-      ),
-      CategoryInfo(
-        id: 'a2',
-        name: 'VOD AT | Kids',
-        count: 1,
-        title: 'Kids',
-        country: 'AT',
-      ),
-    ],
-  ];
+  }) async {
+    categoriesCalls++;
+    if (failCategories) throw 'categories failed';
+    if (pendingCategories != null) return pendingCategories!.future;
+    return [
+      const CategoryInfo(id: 'g', name: 'Group', count: 1),
+      // Movies: groups of two countries, the DE one between AT's, for the country headers (byCountry).
+      if (kind == ItemKind.movie) ...const [
+        CategoryInfo(
+          id: 'a1',
+          name: 'VOD AT | Drama',
+          count: 1,
+          title: 'Drama',
+          country: 'AT',
+        ),
+        CategoryInfo(
+          id: 'd1',
+          name: 'VOD DE | Krimi',
+          count: 1,
+          title: 'Krimi',
+          country: 'DE',
+        ),
+        CategoryInfo(
+          id: 'a2',
+          name: 'VOD AT | Kids',
+          count: 1,
+          title: 'Kids',
+          country: 'AT',
+        ),
+      ],
+    ];
+  }
 
   // Trending this week in the catalogue (Home's row, with a TMDB key).
   @override
@@ -188,7 +263,10 @@ class _Library extends Fake implements Library {
   // leaves out).
   List<ItemInfo> fresh = const [];
   @override
-  List<ItemInfo> newEpisodes({required int limit}) => fresh;
+  Future<List<ItemInfo>> newEpisodes({required int limit}) async {
+    newEpisodesCalls++;
+    return fresh;
+  }
 
   @override
   Future<BecauseRow?> because({
@@ -217,13 +295,18 @@ class _Library extends Fake implements Library {
 
   // Movies: one genre across two countries' groups (the core's genres), for the chips above the group rows.
   @override
-  Future<List<CategoryInfo>> genres({required ItemKind kind}) async => [
-    if (kind == ItemKind.movie)
-      const CategoryInfo(id: 'genre:Drama', name: 'Drama', count: 2),
-  ];
+  Future<List<CategoryInfo>> genres({required ItemKind kind}) async {
+    genresCalls++;
+    return [
+      if (kind == ItemKind.movie)
+        const CategoryInfo(id: 'genre:Drama', name: 'Drama', count: 2),
+    ];
+  }
 
   /// Each list asked for (group id, sort, offset): the library page's lists and the A–Z rail's jumps.
   final itemsAsked = <(String, String, int)>[];
+  bool itemsFail = false;
+  bool itemsEmpty = false;
 
   @override
   Future<List<ItemInfo>> items({
@@ -234,10 +317,19 @@ class _Library extends Fake implements Library {
     required int offset,
   }) async {
     itemsAsked.add((category, sort, offset));
+    if (itemsFail) throw 'catalogue offline';
+    if (itemsEmpty) return const [];
     return offset > 0
         ? const []
         : [for (var i = 1; i < 4; i++) _item('live:$i', ItemKind.live)];
   }
+
+  @override
+  Future<List<GuideRow>> guideWindow({
+    required List<String> keys,
+    required int from,
+    required int to,
+  }) async => [for (final _ in keys) const GuideRow(programmes: [])];
 
   // The library page of a movie group: one decade (no genres: movies), two letters for the rail, and no service
   // logos (none known: the tiles show the names).
@@ -306,7 +398,10 @@ class _Library extends Fake implements Library {
   /// first rows down).
   List<OnNow> missedFilms = const [];
   @override
-  Future<List<OnNow>> missed({required int limit}) async => missedFilms;
+  Future<List<OnNow>> missed({required int limit}) async {
+    missedCalls++;
+    return missedFilms;
+  }
 
   /// Followed sport on Home ("Your matches"): empty by default so no fixture fetch runs when nothing is followed.
   List<Followed> list = const [];
@@ -361,7 +456,10 @@ class _Library extends Fake implements Library {
   Future<List<ItemInfo>> recentlyAdded({
     required ItemKind kind,
     required int limit,
-  }) async => [_item('movie:7', ItemKind.movie)];
+  }) async {
+    recentlyAddedCalls++;
+    return [_item('movie:7', ItemKind.movie)];
+  }
 }
 
 void main() {
@@ -375,9 +473,12 @@ void main() {
     Size size = const Size(960, 540),
     ItemInfo? spot,
     String? tmdb,
+    bool guide = false,
   }) async {
+    final lib = _Library()..spot = spot;
+    if (guide) lib.settings[tvViewSetting] = 'guide';
     final session = Session(appDir: 'unused-by-the-fake')
-      ..library = (_Library()..spot = spot)
+      ..library = lib
       ..tmdbKey = tmdb
       ..profile = const ProfileInfo(
         id: 'p',
@@ -1416,4 +1517,373 @@ void main() {
     expect(find.byKey(const Key('browse.onNow')), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'TitleRows skips redundant queries on unrelated notifications and recovers from errors',
+    (tester) async {
+      final lib = _Library()..failCategories = true;
+      final session = Session(appDir: 'unused-by-the-fake')
+        ..library = lib
+        ..profile = const ProfileInfo(
+          id: 'p',
+          name: 'Home',
+          source: SourceKind.m3UUrl,
+          server: 'http://example.invalid',
+          userAgent: '',
+        );
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: TitleRows(session: session, kind: ItemKind.movie),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // Error shows EmptyState with Retry instead of an endless skeleton.
+      expect(find.byType(EmptyState), findsOneWidget);
+      expect(find.byKey(const Key('empty.action')), findsOneWidget);
+      expect(find.byType(SkeletonRow), findsNothing);
+      lib.failCategories = false;
+      await tester.tap(find.byKey(const Key('empty.action')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('rows.movie')), findsOneWidget);
+
+      (int, int, int, int, int, int) counts() => (
+        lib.categoriesCalls,
+        lib.continueWatchingCalls,
+        lib.recentlyAddedCalls,
+        lib.favouritesCalls,
+        lib.watchlistCalls,
+        lib.genresCalls,
+      );
+      final before = counts();
+
+      // Unrelated session notifications and live-channel playback must not re-query Movies rows.
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      session.notifyListeners();
+      session.syncing = true;
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      session.notifyListeners();
+      session.syncing = false;
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      session.notifyListeners();
+      session.guideGeneration++;
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      session.notifyListeners();
+      session.nowPlaying.value = _item('live:1', ItemKind.live);
+      session.recentsChanged.value++;
+      session.nowPlaying.value = null;
+      await tester.pumpAndSettle();
+      expect(counts(), before, reason: 'unrelated notifications ask nothing');
+
+      // A generation change keeps showing old rows while the new ones load.
+      final nextCats = Completer<List<CategoryInfo>>();
+      lib.pendingCategories = nextCats;
+      session.generation++;
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      session.notifyListeners();
+      await tester.pump();
+      expect(
+        find.byKey(const Key('rows.movie')),
+        findsOneWidget,
+        reason: 'old rows stay visible during reload',
+      );
+      expect(find.byType(SkeletonRow), findsNothing);
+      nextCats.complete(const [CategoryInfo(id: 'g', name: 'Group', count: 1)]);
+      lib.pendingCategories = null;
+      await tester.pumpAndSettle();
+      expect(lib.categoriesCalls, before.$1 + 1);
+
+      // Favourites, watchlist, watched, sort setting and a film's saved place each reload once.
+      var expected = lib.categoriesCalls;
+      session.toggleFavourite(_item('movie:2', ItemKind.movie));
+      await tester.pumpAndSettle();
+      expect(lib.categoriesCalls, ++expected);
+
+      session.toggleWatchlist(_item('movie:2', ItemKind.movie));
+      await tester.pumpAndSettle();
+      expect(lib.categoriesCalls, ++expected);
+
+      session.reloadWatched();
+      await tester.pumpAndSettle();
+      expect(lib.categoriesCalls, ++expected);
+
+      lib.setSetting(key: 'sort_movie_items', value: ListSort.nameAsc.value);
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      session.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(lib.categoriesCalls, ++expected);
+
+      session.progressChanged.value++; // a film's place was saved
+      await tester.pumpAndSettle();
+      expect(lib.categoriesCalls, ++expected);
+    },
+  );
+
+  testWidgets(
+    'HomeScreen shows skeletons then retries errors, and stream start/stop refreshes only playback rows',
+    (tester) async {
+      final firstLoad = Completer<List<ResumeItem>>();
+      final lib = _Library()..pendingContinueWatching = firstLoad;
+      final session = Session(appDir: 'unused-by-the-fake')
+        ..library = lib
+        ..profile = const ProfileInfo(
+          id: 'p',
+          name: 'Home',
+          source: SourceKind.xtream,
+          server: 'http://example.invalid',
+          userAgent: '',
+        );
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: HomeScreen(session: session, jumps: const []),
+          ),
+        ),
+      );
+      await tester.pump();
+      // While the first load runs: SkeletonRows show instead of a blank body.
+      expect(find.byType(SkeletonRow), findsWidgets);
+      expect(find.byType(EmptyState), findsNothing);
+
+      // First load fails: EmptyState with Retry shows.
+      firstLoad.completeError('home load failed');
+      await tester.pumpAndSettle();
+      expect(find.byType(SkeletonRow), findsNothing);
+      expect(find.byType(EmptyState), findsOneWidget);
+      expect(find.byKey(const Key('empty.action')), findsOneWidget);
+
+      // Tapping Retry loads the rows.
+      lib.pendingContinueWatching = null;
+      await tester.tap(find.byKey(const Key('empty.action')));
+      await tester.pumpAndSettle();
+      expect(find.byType(EmptyState), findsNothing);
+      expect(find.byType(SkeletonRow), findsNothing);
+      expect(find.text('Favourite channels'), findsOneWidget);
+
+      (int, int, int, int, int, int, int) otherCounts() => (
+        lib.favouritesCalls,
+        lib.watchlistCalls,
+        lib.onNowCalls,
+        lib.recentlyAddedCalls,
+        lib.missedCalls,
+        lib.sportCalls,
+        lib.spotCalls,
+      );
+      final baseResume = lib.continueWatchingCalls;
+      final baseRecent = lib.recentChannelsCalls;
+      final baseOther = otherCounts();
+      lib.nowNextAsked.clear();
+
+      // Unrelated session notifications ask the library nothing.
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      session.notifyListeners();
+      session.syncing = true;
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      session.notifyListeners();
+      session.guideRefreshing = true;
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      session.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(lib.continueWatchingCalls, baseResume);
+      expect(lib.recentChannelsCalls, baseRecent);
+      expect(otherCounts(), baseOther);
+      expect(lib.nowNextAsked, isEmpty);
+
+      // What was played refreshes only continueWatching, recentChannels and newEpisodes, not the other ~12 queries
+      // (Session's MediaCard asks nowNext for the playing live channel itself, not Home's favourite channels).
+      session.nowPlaying.value = _item('live:2', ItemKind.live);
+      session.recentsChanged.value++;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('home.jump.playing')), findsOneWidget);
+      expect(lib.continueWatchingCalls, baseResume + 1);
+      expect(lib.recentChannelsCalls, baseRecent + 1);
+      expect(otherCounts(), baseOther);
+      expect(
+        lib.nowNextAsked.any((keys) => keys.contains('live:1')),
+        isFalse,
+        reason: 'favourite channels now/next not re-queried on playback change',
+      );
+
+      session.nowPlaying.value = null;
+      session.progressChanged.value++;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('home.jump.playing')), findsNothing);
+      expect(lib.continueWatchingCalls, baseResume + 2);
+      expect(lib.recentChannelsCalls, baseRecent + 2);
+      expect(otherCounts(), baseOther);
+    },
+  );
+
+  testWidgets('TV Search focuses guide search field when TV shows the guide', (
+    tester,
+  ) async {
+    await pump(tester, guide: true);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp); // Search, above Home
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byKey(const Key('search.guide'))), isTrue);
+    expect(find.byKey(const Key('search.live')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('/, Ctrl+F and typing on Home open SearchAllScreen', (
+    tester,
+  ) async {
+    await pump(tester, tv: false, size: const Size(1280, 800));
+    expect(find.byType(HomeScreen), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.slash);
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchAllScreen), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchAllScreen), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA, character: 'a');
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchAllScreen), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('searchAll.field')))
+          .controller!
+          .text,
+      'a',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'ItemsScreen shows EmptyState for an empty group and Retry on a failed load',
+    (tester) async {
+      final lib = _Library()..itemsEmpty = true;
+      final session = Session(appDir: 'unused-by-the-fake')..library = lib;
+      const group = CategoryInfo(id: 'g', name: 'Group', count: 0);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: ItemsScreen(
+            session: session,
+            kind: ItemKind.live,
+            group: group,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(EmptyState), findsOneWidget);
+      expect(find.text('Nothing in this group.'), findsOneWidget);
+
+      // Failed page load resets loading and shows EmptyState with Retry that recovers.
+      lib
+        ..itemsEmpty = false
+        ..itemsFail = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: ItemsScreen(
+            key: const ValueKey('retry'),
+            session: session,
+            kind: ItemKind.live,
+            group: group,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(EmptyState), findsOneWidget);
+      expect(find.textContaining('catalogue offline'), findsOneWidget);
+      expect(find.byKey(const Key('empty.action')), findsOneWidget);
+
+      lib.itemsFail = false;
+      await tester.tap(find.byKey(const Key('empty.action')));
+      await tester.pumpAndSettle();
+      expect(find.byType(EmptyState), findsNothing);
+      expect(find.byKey(const Key('item.live:1')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'home.surprise opens the What should I watch? sheet, picks by mood and time, and opens the title',
+    (tester) async {
+      useFakeCore();
+      final lib = _Library()
+        ..pickResults = [
+          Pick(item: _item('movie:42', ItemKind.movie), durationSecs: 5100),
+        ];
+      final session = Session(appDir: 'unused')..library = lib;
+      await tester.binding.setSurfaceSize(const Size(1280, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: gerdTheme(Brightness.dark),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(
+            body: HomeScreen(session: session, jumps: const []),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.dragUntilVisible(
+        find.byKey(const Key('home.surprise')),
+        find.byKey(const Key('home.jumps')),
+        const Offset(-150, 0),
+      );
+      expect(find.text('What should I watch?'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('home.surprise')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pick.sheet')), findsOneWidget);
+
+      // Series hides the time chips; switching back to Movies restores them.
+      await tester.tap(find.byKey(const Key('pick.kind.series')));
+      await tester.pump();
+      expect(find.byKey(const Key('pick.time.90')), findsNothing);
+      await tester.tap(find.byKey(const Key('pick.kind.movie')));
+      await tester.pump();
+      expect(find.byKey(const Key('pick.time.90')), findsOneWidget);
+
+      // Pick Funny, up to 90 min -> shows poster + runtime and switches button to "Pick again".
+      await tester.tap(find.byKey(const Key('pick.mood.funny')));
+      await tester.tap(find.byKey(const Key('pick.time.90')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('pick.go')));
+      await tester.pumpAndSettle();
+      expect(lib.pickCalls, [(ItemKind.movie, Mood.funny, 90, 3)]);
+      expect(find.text('Item movie:42'), findsOneWidget);
+      expect(find.text('1 h 25 min'), findsOneWidget);
+      expect(find.text('Pick again'), findsOneWidget);
+
+      // Nothing found shows the existing surpriseNone message.
+      lib.pickResults = const [];
+      await tester.tap(find.byKey(const Key('pick.go')));
+      await tester.pumpAndSettle();
+      expect(lib.pickCalls.length, 2);
+      expect(find.text('Nothing left to pick here'), findsOneWidget);
+
+      // Pick again with a result and tap the poster -> closes sheet and opens the title's page.
+      lib.pickResults = [
+        Pick(item: _item('movie:42', ItemKind.movie), durationSecs: 5100),
+      ];
+      await tester.tap(find.byKey(const Key('pick.go')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('item.movie:42')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pick.sheet')), findsNothing);
+      expect(find.text('Item movie:42'), findsOneWidget);
+    },
+  );
 }

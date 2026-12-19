@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/src/rust/api/library.dart' show setPlutoBootUrl;
 import 'package:gerdtv/src/rust/frb_generated.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:media_kit_video/media_kit_video.dart' show Video;
 
 // The one in-memory Secrets, shared with the widget tests.
 export '../test/support/memory_secrets.dart';
@@ -81,7 +82,11 @@ Future<void> tapReady(WidgetTester tester, Finder found) async {
 /// fades 3 s after the last activity, ActivityScope), so the mouse moves first.
 Future<void> tapControl(WidgetTester tester, Finder found) async {
   final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-  final centre = tester.getCenter(find.byType(Scaffold).last);
+  // On an upright phone the picture is only the top of the page.
+  final picture = find.byType(Video);
+  final centre = tester.getCenter(
+    picture.evaluate().isEmpty ? find.byType(Scaffold).last : picture.last,
+  );
   await mouse.addPointer(location: centre);
   await mouse.moveTo(centre + const Offset(5, 5));
   await tapReady(tester, found);
