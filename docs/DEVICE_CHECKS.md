@@ -61,7 +61,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Player (also iPhone, both ways): round centre buttons, Stop right, Cast top right, Left-handed mirrors, the sleep timer stops.
 
 ## Shield
-- Player panel: the D-pad reaches every row and chip, Back closes it and returns to the button that opened it; a track switch doesn't stop the picture.
+- Player panel: the D-pad reaches every row and chip, Back closes it and the picture takes the keys again; a track switch doesn't stop the picture.
 - Welcome (fresh install): QR, code and Skip on one screen, Skip focused; the phone's camera pairs (Wi-Fi, then mobile data via the host).
 - Text fields (Settings → Streaming → ⋮ → Add a provider, Settings' search): the arrows leave them; the keyboard opens only on OK; Next goes on.
 - Own engine: Player engine gerdTV, restart; HD channels play smoothly; the D-pad lifts tiles and reaches the sort button.

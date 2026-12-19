@@ -9,6 +9,7 @@ import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'names.dart';
+import 'phone_hero.dart' show chipRowHeight;
 import 'player_panel.dart' show PanelAction, PlayerEpisodes;
 import 'programme_text.dart' show programmeWhen;
 
@@ -82,7 +83,7 @@ class PlayerBelow extends StatelessWidget {
             ),
           ),
           SizedBox(
-            height: 48,
+            height: chipRowHeight(context),
             child: ListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(

@@ -27,7 +27,10 @@ import 'names.dart';
 
 /// Fixed height of the phone's search row (without the status bar), so heroes and lists keep clear of it.
 double phoneBarHeight(BuildContext context) =>
-    Tokens.space * 2 +
+    Tokens.space * 2 + chipRowHeight(context);
+
+/// A row of buttons or chips: a thumb's 48, more with a large system font.
+double chipRowHeight(BuildContext context) =>
     max(48.0, MediaQuery.textScalerOf(context).scale(24) + 24);
 
 /// Full-bleed hero for the top of a phone's vertical [ListView].

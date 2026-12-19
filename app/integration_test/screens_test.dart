@@ -620,7 +620,7 @@ void main() {
         );
         await tester.pump();
       }
-      // On TV the pause brings up the remote's controls, where "behind" shows; Down from them opens the list.
+      // On TV the pause brings up the remote's controls, where "behind" shows.
       // On a phone the focus may be on the page below the picture, where Space is that control's.
       Future<void> togglePause() => form == 'phone'
           ? tapControl(tester, find.byKey(const Key('player.pause')))
@@ -646,12 +646,9 @@ void main() {
       expect(find.byType(PlayerScreen), findsOneWidget);
       // An upright phone has the channels below the picture already.
       if (form != 'phone') {
-        await tester.sendKeyEvent(
-          form == 'tv'
-              ? LogicalKeyboardKey.arrowDown
-              : LogicalKeyboardKey.enter,
-        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await waitFor(tester, find.byKey(const Key('player.panel')));
+        if (form == 'tv') await waitFor(tester, find.byType(GroupColumn));
         await checkScreen(tester, form, 'player-channels', size);
         // A remote's Back (the system's pop, not Escape) closes the channel list first and leaves the player open.
         await tester.binding.handlePopRoute();
@@ -660,13 +657,8 @@ void main() {
         expect(find.byType(PlayerScreen), findsOneWidget);
       }
       if (form == 'tv') {
-        // OK on a channel: the list with the groups beside it; Down: the controls, whose Guide opens the guide over
-        // the picture (Back closes it); the info key: the controls again, with Stop among them.
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        await waitFor(tester, find.byKey(const Key('player.panel')));
-        await waitFor(tester, find.byType(GroupColumn));
-        await tester.binding.handlePopRoute();
-        await tester.pump();
+        // Down on the picture: the controls, whose Guide opens the guide over the picture (Back closes it); the
+        // info key: the controls again, with Stop among them.
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await waitFor(tester, find.byKey(const Key('player.remote.guide')));
         await tapReady(tester, find.byKey(const Key('player.remote.guide')));
