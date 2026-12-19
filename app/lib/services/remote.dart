@@ -32,10 +32,11 @@ import 'session.dart';
 import '../screens/names.dart';
 import '../screens/search_all_screen.dart';
 
-/// What a target answers: what plays there (empty [title]: nothing), and where it stood when it answered. The remote
+/// What a target answers: what plays there ([item]: its key; empty [title]: nothing), and where it stood when it answered. The remote
 /// moves [pos] on by the time since the answer came while it plays ([at] is the remote's own clock: two devices'
 /// clocks may differ).
 typedef RemoteStatus = ({
+  String item,
   String title,
   String sub,
   bool playing,
@@ -55,6 +56,7 @@ RemoteStatus parseRemoteStatus(String raw, DateTime at) {
   }
   double n(Object? v) => v is num ? v.toDouble() : 0;
   return (
+    item: m['item'] as String? ?? '',
     title: m['title'] as String? ?? '',
     sub: m['sub'] as String? ?? '',
     playing: m['playing'] == true,
@@ -144,6 +146,7 @@ class RemoteTarget {
     _pos = st.position.inMilliseconds / 1000;
     _posAt = DateTime.now();
     return {
+      'item': it.key,
       'title': it.label,
       'sub': _sub,
       'playing': !_session.userPaused.value,
@@ -155,7 +158,7 @@ class RemoteTarget {
 
   /// Runs a remote's command (JSON; an unknown or unreadable one is ignored, e.g. from a newer gerdTV):
   /// toggle, stop, next, prev, back10, fwd10, volUp, volDown, mute, key (up, down, left, right, ok, back),
-  /// play (item: key, pos: seconds), search (q: the text typed on the remote; opens the search page), status (only
+  /// play (item: key, pos: seconds), sync (item, pos, playing: watch together, together.dart), search (q: the text typed on the remote; opens the search page), status (only
   /// asks).
   Future<void> handle(String raw) async {
     Map<String, Object?> m;
@@ -195,6 +198,8 @@ class RemoteTarget {
       case 'play':
         final key = m['item'];
         if (key is String) await _play(key, m['pos']);
+      case 'sync':
+        await s.together.follow(m, _play);
       case 'search':
         final q = m['q'];
         if (q is! String) return;

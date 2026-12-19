@@ -572,6 +572,7 @@
   },
   "playerBackAgain": "Back again: the channel before",
   "playerChannels": "Channels",
+  "playerControlsTime": "Controls stay for",
   "playerEndsAt": "ends {time}",
   "@playerEndsAt": {
     "placeholders": {
@@ -629,6 +630,7 @@
     }
   },
   "playerSecondSubtitle": "Second subtitles, shown with the first",
+  "playerSkip": "Skip length",
   "playerSubtitleLook": "Look, for every title",
   "playerSubtitles": "Subtitles",
   "playerSubtitlesOff": "Off",
@@ -817,6 +819,14 @@
       }
     }
   },
+  "seconds": "{n} s",
+  "@seconds": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "secondsShort": "{seconds} s",
   "@secondsShort": {
     "placeholders": {
@@ -839,6 +849,7 @@
   "settingsKeywordsAdaptive": "buffer automatic",
   "settingsKeywordsAutoplayNext": "autoplay series continue",
   "settingsKeywordsBuffer": "cache delay zapping",
+  "settingsKeywordsControls": "skip seek seconds forward rewind hide controls time",
   "settingsKeywordsCountries": "countries country language region",
   "settingsKeywordsData": "export import backup favourites file transfer",
   "settingsKeywordsDeinterlace": "interlaced combing picture",
@@ -1094,6 +1105,24 @@
   },
   "tmdbKey": "TMDB API key",
   "tmdbKeyHint": "Optional, your own (themoviedb.org → Settings → API): movie and series pages get what the provider leaves out. Press Enter to save; empty removes it.",
+  "together": "Watch together",
+  "togetherEnded": "{device} no longer watches along",
+  "@togetherEnded": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "togetherStop": "Stop watching together",
+  "togetherWith": "{device} starts at the same place. Each device uses its own connection to your provider.",
+  "@togetherWith": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
   "trackAutomatic": "Automatic",
   "trackClientId": "Client ID",
   "trackClientSecret": "Client secret",

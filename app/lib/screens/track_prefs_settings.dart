@@ -25,28 +25,13 @@ class _TrackPrefsSettingsState extends State<TrackPrefsSettings> {
     setState(() {});
   }
 
-  Widget _choice(String key, String title, Map<String, String> options) {
-    final stored = widget.library.setting(key: key) ?? '';
-    final value = options.containsKey(stored) ? stored : options.keys.first;
-    return TvChoice<String>(
-      title: title,
-      value: value,
-      options: [for (final o in options.entries) (o.key, o.value, '')],
-      onChanged: (v) => _set(key, v),
-      child: ListTile(
-        title: Text(title),
-        trailing: DropdownButton<String>(
-          key: Key('settings.$key'),
-          value: value,
-          onChanged: (v) => _set(key, v!),
-          items: [
-            for (final o in options.entries)
-              DropdownMenuItem(value: o.key, child: Text(o.value)),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _choice(String key, String title, Map<String, String> options) =>
+      SettingChoice(
+        library: widget.library,
+        setting: key,
+        title: title,
+        options: options,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -118,6 +103,89 @@ class _TrackPrefsSettingsState extends State<TrackPrefsSettings> {
           onChanged: (on) => _set(settingNightMode, on ? '1' : '0'),
         ),
       ],
+    );
+  }
+}
+
+/// How far a skip goes and how long the controls stay (from the next time the player opens).
+class PlayerControlsSettings extends StatelessWidget {
+  const PlayerControlsSettings({super.key, required this.library});
+  final Library library;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Column(
+      children: [
+        SettingChoice(
+          library: library,
+          setting: settingSkip,
+          title: l10n.playerSkip,
+          options: {for (final s in skipChoices) '$s': l10n.seconds(s)},
+          fallback: '${skipSeconds(null)}',
+        ),
+        SettingChoice(
+          library: library,
+          setting: settingControlsTime,
+          title: l10n.playerControlsTime,
+          options: {for (final s in controlsTimeChoices) '$s': l10n.seconds(s)},
+          fallback: '${controlsTime(null, tv: TvScope.of(context)).inSeconds}',
+        ),
+      ],
+    );
+  }
+}
+
+/// A setting with a few values: a list to open, on a TV a page of its own ([TvChoice]).
+class SettingChoice extends StatefulWidget {
+  const SettingChoice({
+    super.key,
+    required this.library,
+    required this.setting,
+    required this.title,
+    required this.options,
+    this.fallback,
+  });
+  final Library library;
+  final String setting, title;
+
+  /// Stored value to label.
+  final Map<String, String> options;
+
+  /// What counts while nothing is stored (null: the first option).
+  final String? fallback;
+
+  @override
+  State<SettingChoice> createState() => _SettingChoiceState();
+}
+
+class _SettingChoiceState extends State<SettingChoice> {
+  @override
+  Widget build(BuildContext context) {
+    final SettingChoice(:library, :setting, :title, :options) = widget;
+    final stored = library.setting(key: setting) ?? '';
+    final value = options.containsKey(stored)
+        ? stored
+        : widget.fallback ?? options.keys.first;
+    void set(String v) =>
+        setState(() => library.setSetting(key: setting, value: v));
+    return TvChoice<String>(
+      title: title,
+      value: value,
+      options: [for (final o in options.entries) (o.key, o.value, '')],
+      onChanged: set,
+      child: ListTile(
+        title: Text(title),
+        trailing: DropdownButton<String>(
+          key: Key('settings.$setting'),
+          value: value,
+          onChanged: (v) => set(v!),
+          items: [
+            for (final o in options.entries)
+              DropdownMenuItem(value: o.key, child: Text(o.value)),
+          ],
+        ),
+      ),
     );
   }
 }

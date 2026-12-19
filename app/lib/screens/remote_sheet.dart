@@ -82,6 +82,40 @@ Future<void> showRemoteSheet(
   builder: (_) => RemoteSheet(session: session, device: device),
 );
 
+/// Which paired app: the only one that answers, else the user's pick under [title]; null: none, or dismissed.
+Future<PeerInfo?> pickPeer(
+  BuildContext context,
+  Session session,
+  String title,
+) async {
+  final d = session.devices;
+  final targets = [
+    for (final p in d.remotePeers)
+      if (d.reachable.value.containsKey(p.device.id)) p,
+  ];
+  if (targets.length < 2) return targets.firstOrNull;
+  return showSheet<PeerInfo>(
+    context: context,
+    builder: (context) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            title: Text(title, style: Theme.of(context).textTheme.titleMedium),
+          ),
+          for (final p in targets)
+            ListTile(
+              key: Key('playOn.${p.device.id}'),
+              leading: const Icon(Icons.tv),
+              title: Text(p.device.name),
+              onTap: () => Navigator.of(context).pop(p),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
 /// Play on…: [item] on another paired app, from [pos] seconds (a movie or episode playing here; 0: where the target
 /// itself starts it). Several apps answer: the user picks one first.
 Future<void> playOn(
@@ -91,38 +125,9 @@ Future<void> playOn(
   double pos = 0,
 }) async {
   final d = session.devices;
-  final targets = [
-    for (final p in d.remotePeers)
-      if (d.reachable.value.containsKey(p.device.id)) p,
-  ];
-  if (targets.isEmpty) return;
   final l10n = AppLocalizations.of(context);
   final messenger = ScaffoldMessenger.maybeOf(context);
-  final peer = targets.length == 1
-      ? targets.single
-      : await showSheet<PeerInfo>(
-          context: context,
-          builder: (context) => SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  title: Text(
-                    l10n.playOn,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ),
-                for (final p in targets)
-                  ListTile(
-                    key: Key('playOn.${p.device.id}'),
-                    leading: const Icon(Icons.tv),
-                    title: Text(p.device.name),
-                    onTap: () => Navigator.of(context).pop(p),
-                  ),
-              ],
-            ),
-          ),
-        );
+  final peer = await pickPeer(context, session, l10n.playOn);
   if (peer == null) return;
   // One stream for the account: this device lets go before the other one starts (the player closes itself).
   if (session.nowPlaying.value != null) await session.stopPlayback();

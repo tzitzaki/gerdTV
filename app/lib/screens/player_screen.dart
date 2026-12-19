@@ -33,6 +33,7 @@ import '../platform/video_window.dart';
 import '../services/casting.dart' show castable;
 import '../services/recordings.dart' show canRecord;
 import '../services/session.dart';
+import '../services/together.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
 import '../player/intro.dart';
@@ -850,6 +851,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     widget.session.floating.removeListener(_onFloating);
     widget.session.userPaused.removeListener(_onPaused);
     widget.session.nextUp.removeListener(_onNextUp);
+    widget.session.together.ended.removeListener(_onTogetherEnded);
     widget.session.nowPlaying.removeListener(_onStopped);
     _endFullScreenWatch();
     if (_full) unawaited(_nativeFull(false));
@@ -946,6 +948,27 @@ class _PlayerScreenState extends State<PlayerScreen> {
             _showUnlock();
           },
         ),
+      if (widget.session.together.peer.value != null)
+        (
+          key: const Key('player.together'),
+          icon: Icons.group_off_outlined,
+          label: l10n.togetherStop,
+          onTap: () {
+            close();
+            widget.session.together.stop();
+          },
+        )
+      else if (Together.possible(_current) &&
+          canPlayOn(widget.session, _current))
+        (
+          key: const Key('player.together'),
+          icon: Icons.group_outlined,
+          label: l10n.together,
+          onTap: () {
+            close();
+            unawaited(_watchTogether());
+          },
+        ),
       if (tv && canPlayOn(widget.session, _current))
         (
           key: const Key('player.playOn'),
@@ -964,6 +987,25 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   /// Unlock, shown for a moment after a tap or Back while [_locked].
+  /// Watch together (together.dart): picks the device and says what it takes, as each one plays its own stream.
+  Future<void> _watchTogether() async {
+    final l10n = AppLocalizations.of(context);
+    final peer = await pickPeer(context, widget.session, l10n.together);
+    if (peer == null || !mounted) return;
+    widget.session.together.start(peer);
+    _note(l10n.togetherWith(peer.device.name));
+  }
+
+  void _onTogetherEnded() {
+    final peer = widget.session.together.ended.value;
+    if (peer == null || !mounted) return;
+    _note(AppLocalizations.of(context).togetherEnded(peer.device.name));
+  }
+
+  void _note(String text) => ScaffoldMessenger.maybeOf(context)
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
+
   bool _unlockShown = false;
   Timer? _unlockTimer;
   void _showUnlock() {

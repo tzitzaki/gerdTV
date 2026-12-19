@@ -47,6 +47,7 @@ import 'devices.dart';
 import 'diagnostics.dart';
 import 'updater.dart';
 import 'secrets.dart';
+import 'together.dart';
 import 'tracking.dart';
 import '../screens/names.dart';
 
@@ -257,6 +258,9 @@ class Session extends ChangeNotifier {
 
   /// Another paired gerdTV steering this one (services/remote.dart); it starts with the pairing listener.
   late final remote = RemoteTarget(this);
+
+  /// A film on two devices at the same place (together.dart).
+  late final together = Together(this);
 
   /// The open player screen's part of a remote's commands ("next", "prev", "back10", "fwd10"): true when it took the
   /// command. Set while the player screen is open.

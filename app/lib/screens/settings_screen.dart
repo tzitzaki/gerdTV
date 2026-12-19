@@ -549,6 +549,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   '${l10n.settingsKeywordsEngine} ${l10n.settingsKeywordsLivePlayer}',
               build: (_) => PlayerSettings(session: session),
             ),
+          if (lib != null)
+            SettingsEntry(
+              id: 'playerControls',
+              section: l10n.settingsPlayer,
+              title: l10n.playerControlsTime,
+              keywords: l10n.settingsKeywordsControls,
+              build: (_) => PlayerControlsSettings(library: lib),
+            ),
           // Touch screens only: desktop and TV have no swipes (defaultTargetPlatform so widget tests can stand in for
           // touch and desktop platforms alike).
           if (lib != null &&
