@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::tcp::OwnedWriteHalf;
 use tokio::net::{TcpListener, TcpStream};
 
 /// One piece of the film. Small enough that mpv's first bytes after a jump don't wait for much.
@@ -257,7 +258,12 @@ impl FilmCache {
         let task = tokio::spawn(async move {
             // The readers live in this set, so stopping the server also ends them and the provider connection.
             let mut readers = tokio::task::JoinSet::new();
-            while let Ok((stream, _)) = listener.accept().await {
+            loop {
+                // A connection that broke off before it was taken, or no file handle free: not the server's end.
+                let Ok((stream, _)) = listener.accept().await else {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    continue;
+                };
                 readers.spawn(answer(stream, token.clone(), film.clone()));
                 while readers.try_join_next().is_some() {}
             }
@@ -309,12 +315,24 @@ fn range_start(head: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// Answers one request of mpv, from the asked byte to the end (or until mpv closes it: a seek, a track switch).
+/// Answers one request of mpv, until mpv closes it (a seek, a track switch).
 async fn answer(mut stream: TcpStream, token: String, film: Arc<Film>) {
     let Some(head) = crate::hls::request_head(&mut stream).await else {
         return;
     };
-    let from = range_start(&head);
+    let (mut gone, out) = stream.into_split();
+    // mpv sends nothing more, so a finished read means it hung up: let go of the provider connection at once, also
+    // while the first piece is still on its way, or mpv's next request would wait behind one nobody reads.
+    let mut byte = [0u8; 1];
+    tokio::select! {
+        () = send(out, &head, &token, &film) => {}
+        _ = gone.read(&mut byte) => {}
+    }
+}
+
+/// The answer itself: from the asked byte to the film's end.
+async fn send(mut stream: OwnedWriteHalf, head: &str, token: &str, film: &Film) {
+    let from = range_start(head);
     let known = head
         .strip_prefix("GET /")
         .and_then(|l| l.split(' ').next())
@@ -346,28 +364,18 @@ async fn answer(mut stream: TcpStream, token: String, film: Arc<Film>) {
     if stream.write_all(head.as_bytes()).await.is_err() {
         return;
     }
-    let (mut gone, mut out) = stream.into_split();
-    let send = async {
-        loop {
-            if out.write_all(&data).await.is_err() {
-                return;
-            }
-            chunk += 1;
-            if chunk * CHUNK >= film.size {
-                return;
-            }
-            match film.chunk(chunk).await {
-                Ok(d) => data = d,
-                Err(_) => return, // mpv reconnects here and gets the status then
-            }
+    loop {
+        if stream.write_all(&data).await.is_err() {
+            return;
         }
-    };
-    // mpv sends nothing more, so a finished read means it hung up: let go of the provider connection at once
-    // instead of fetching one more piece nobody reads.
-    let mut byte = [0u8; 1];
-    tokio::select! {
-        () = send => {}
-        _ = gone.read(&mut byte) => {}
+        chunk += 1;
+        if chunk * CHUNK >= film.size {
+            return;
+        }
+        match film.chunk(chunk).await {
+            Ok(d) => data = d,
+            Err(_) => return, // mpv reconnects here and gets the status then
+        }
     }
 }
 

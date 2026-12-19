@@ -237,6 +237,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double dco_decode_box_autoadd_f_64(dynamic raw);
 
   @protected
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
+
+  @protected
   ItemInfo dco_decode_box_autoadd_item_info(dynamic raw);
 
   @protected
@@ -468,6 +471,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PersonInfo> dco_decode_list_person_info(dynamic raw);
 
   @protected
+  List<Pick> dco_decode_list_pick(dynamic raw);
+
+  @protected
   List<PmEntry> dco_decode_list_pm_entry(dynamic raw);
 
   @protected
@@ -560,6 +566,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MediathekFilm dco_decode_mediathek_film(dynamic raw);
 
   @protected
+  Mood dco_decode_mood(dynamic raw);
+
+  @protected
   MpvOption dco_decode_mpv_option(dynamic raw);
 
   @protected
@@ -593,6 +602,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
+
+  @protected
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
   ItemInfo? dco_decode_opt_box_autoadd_item_info(dynamic raw);
@@ -655,6 +667,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PersonInfo dco_decode_person_info(dynamic raw);
+
+  @protected
+  Pick dco_decode_pick(dynamic raw);
 
   @protected
   PlayLink dco_decode_play_link(dynamic raw);
@@ -808,6 +823,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   WatchWeek dco_decode_watch_week(dynamic raw);
+
+  @protected
+  WatchYear dco_decode_watch_year(dynamic raw);
 
   @protected
   WatchdogCommand dco_decode_watchdog_command(dynamic raw);
@@ -1007,6 +1025,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
   ItemInfo sse_decode_box_autoadd_item_info(SseDeserializer deserializer);
@@ -1266,6 +1287,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PersonInfo> sse_decode_list_person_info(SseDeserializer deserializer);
 
   @protected
+  List<Pick> sse_decode_list_pick(SseDeserializer deserializer);
+
+  @protected
   List<PmEntry> sse_decode_list_pm_entry(SseDeserializer deserializer);
 
   @protected
@@ -1382,6 +1406,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MediathekFilm sse_decode_mediathek_film(SseDeserializer deserializer);
 
   @protected
+  Mood sse_decode_mood(SseDeserializer deserializer);
+
+  @protected
   MpvOption sse_decode_mpv_option(SseDeserializer deserializer);
 
   @protected
@@ -1425,6 +1452,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
   ItemInfo? sse_decode_opt_box_autoadd_item_info(SseDeserializer deserializer);
@@ -1503,6 +1533,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PersonInfo sse_decode_person_info(SseDeserializer deserializer);
+
+  @protected
+  Pick sse_decode_pick(SseDeserializer deserializer);
 
   @protected
   PlayLink sse_decode_play_link(SseDeserializer deserializer);
@@ -1664,6 +1697,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   WatchWeek sse_decode_watch_week(SseDeserializer deserializer);
+
+  @protected
+  WatchYear sse_decode_watch_year(SseDeserializer deserializer);
 
   @protected
   WatchdogCommand sse_decode_watchdog_command(SseDeserializer deserializer);
@@ -1901,6 +1937,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_i_64(
+    PlatformInt64 self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_item_info(
@@ -2248,6 +2290,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_pick(List<Pick> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_pm_entry(List<PmEntry> self, SseSerializer serializer);
 
   @protected
@@ -2404,6 +2449,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_mediathek_film(MediathekFilm self, SseSerializer serializer);
 
   @protected
+  void sse_encode_mood(Mood self, SseSerializer serializer);
+
+  @protected
   void sse_encode_mpv_option(MpvOption self, SseSerializer serializer);
 
   @protected
@@ -2453,6 +2501,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_i_64(
+    PlatformInt64? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_item_info(
@@ -2549,6 +2603,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_person_info(PersonInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pick(Pick self, SseSerializer serializer);
 
   @protected
   void sse_encode_play_link(PlayLink self, SseSerializer serializer);
@@ -2723,6 +2780,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_watch_week(WatchWeek self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_watch_year(WatchYear self, SseSerializer serializer);
 
   @protected
   void sse_encode_watchdog_command(

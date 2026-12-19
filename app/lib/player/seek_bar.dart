@@ -38,6 +38,13 @@ class _SeekBarState extends State<SeekBar> {
   /// Where the mouse is or the finger drags, as a share of the bar.
   double? _hover, _drag;
 
+  @override
+  void didUpdateWidget(SeekBar old) {
+    super.didUpdateWidget(old);
+    // Another title starts under the finger: the gesture ends without its end.
+    if (widget.duration == 0) _drag = null;
+  }
+
   int _secs(double share) => (share * widget.duration).round();
 
   @override
@@ -49,7 +56,8 @@ class _SeekBarState extends State<SeekBar> {
     final at = _drag ?? share(widget.position);
     return LayoutBuilder(
       builder: (context, c) {
-        double x(Offset p) => (p.dx / c.maxWidth).clamp(0.0, 1.0);
+        double x(Offset p) =>
+            c.maxWidth > 0 ? (p.dx / c.maxWidth).clamp(0.0, 1.0) : 0;
         final pointed = _drag ?? _hover;
         Widget line(double share, Color colour) => FractionallySizedBox(
           widthFactor: share,

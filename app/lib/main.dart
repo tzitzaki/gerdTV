@@ -298,61 +298,21 @@ class GerdTvApp extends StatelessWidget {
       theme: gerdTheme(Brightness.light, prefs),
       darkTheme: gerdTheme(Brightness.dark, prefs),
       themeMode: prefs.mode,
-      home: _SessionHome(session: session),
+      // Every change of the session, not only of its state: the shell's sections follow the library (none before the
+      // first login) and Premiumize.
+      home: ListenableBuilder(
+        listenable: session,
+        builder: (context, _) => switch (session.state) {
+          SessionState.loading => const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          ),
+          SessionState.needsSetup => WelcomeScreen(session: session),
+          SessionState.choosing => ProfilePicker(session: session),
+          SessionState.ready => Shell(session: session),
+        },
+      ),
     );
   }
-}
-
-/// Switches the root screen only when [Session.state] changes, not on every [Session.notifyListeners]
-/// (sync flags, guide refreshes, generation bumps).
-class _SessionHome extends StatefulWidget {
-  const _SessionHome({required this.session});
-  final Session session;
-
-  @override
-  State<_SessionHome> createState() => _SessionHomeState();
-}
-
-class _SessionHomeState extends State<_SessionHome> {
-  late SessionState _state = widget.session.state;
-
-  void _onSession() {
-    final next = widget.session.state;
-    if (next == _state) return;
-    setState(() => _state = next);
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    widget.session.addListener(_onSession);
-  }
-
-  @override
-  void didUpdateWidget(_SessionHome old) {
-    super.didUpdateWidget(old);
-    if (old.session != widget.session) {
-      old.session.removeListener(_onSession);
-      widget.session.addListener(_onSession);
-    }
-    _state = widget.session.state;
-  }
-
-  @override
-  void dispose() {
-    widget.session.removeListener(_onSession);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => switch (_state) {
-    SessionState.loading => const Scaffold(
-      body: Center(child: CircularProgressIndicator()),
-    ),
-    SessionState.needsSetup => WelcomeScreen(session: widget.session),
-    SessionState.choosing => ProfilePicker(session: widget.session),
-    SessionState.ready => Shell(session: widget.session),
-  };
 }
 
 /// Moves focus and scrolls the target into view from either side. Flutter's own Tab step only scrolls when the

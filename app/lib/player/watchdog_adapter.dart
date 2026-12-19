@@ -150,7 +150,7 @@ class WatchdogAdapter {
     _waited = false;
     final url = live
         ? null
-        : await _throughCache(urlFor(hls: false), userAgent);
+        : await _throughCache(urlFor(hls: false), userAgent, run);
     // Zapped or stopped while the provider was asked.
     if (run != _starts) return;
     if (url != null) urlFor = ({required hls}) => url;
@@ -159,7 +159,7 @@ class WatchdogAdapter {
     _customSeconds = customSeconds;
     _timeshiftSeconds = timeshiftSeconds;
     _freeDiskBytes = freeDiskBytes;
-    _bitrate = bitrate;
+    _bitrate = (bitrate ?? 0) > 0 ? bitrate : null;
     final native = player.platform as NativePlayer;
     await _applyBuffer(native, preset, customSeconds);
     for (final o in extraOptions) {
@@ -243,15 +243,16 @@ class WatchdogAdapter {
   /// The film's address on this device (core filmcache.rs: a switched track or a short skip is then read from disk),
   /// or its own when it can't be cached: a recording, a playlist, a server without ranges, a refusal (which mpv then
   /// runs into itself, so the watchdog shows why).
-  Future<String> _throughCache(String url, String userAgent) async {
+  Future<String> _throughCache(String url, String userAgent, int run) async {
     final bytes = await filmCacheBytes?.call();
-    final path = Uri.parse(url);
+    final path = Uri.tryParse(url);
     if (bytes == null ||
+        run != _starts ||
+        path == null ||
         !path.scheme.startsWith('http') ||
         path.path.endsWith('.m3u8')) {
       return url;
     }
-    final run = _starts;
     try {
       final film = await startFilm(
         url: url,

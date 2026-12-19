@@ -288,6 +288,10 @@ class _PlayerPanelState extends State<PlayerPanel> {
         current: _subtitle,
         onPick: (t) {
           p.setSubtitleTrack(t);
+          // The second one moves up to be the first: not shown twice.
+          if (t.id != 'no' && t.id == session.secondSubtitleId) {
+            unawaited(session.setSecondSubtitle(null));
+          }
           final l = t.id == 'no' ? subtitlesOff : t.language;
           // Remembered for the series of an episode (Session.rememberTrack).
           if (l != null && l.isNotEmpty) session.rememberTrack(subtitle: l);
@@ -619,7 +623,7 @@ class _PlayerEpisodesState extends State<PlayerEpisodes> {
   void didUpdateWidget(PlayerEpisodes old) {
     super.didUpdateWidget(old);
     if (old.item.category != widget.item.category) {
-      _episodes = null;
+      _episodes = _error = null;
       _season = null;
       _load();
     } else if (old.item.key != widget.item.key) {
@@ -638,7 +642,9 @@ class _PlayerEpisodesState extends State<PlayerEpisodes> {
         setState(() => _episodes = eps);
       }
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (mounted && series == widget.item.category) {
+        setState(() => _error = e);
+      }
     }
   }
 

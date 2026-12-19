@@ -1528,6 +1528,11 @@ impl Library {
         Ok(db::watch_week(&self.conn.read(), today, top)?)
     }
 
+    /// "Your year" (db::watch_year): watch time across a calendar year's 13 month-start boundaries.
+    pub fn watch_year(&self, months: &[i64], top: usize) -> Result<db::Year> {
+        Ok(db::watch_year(&self.conn.read(), months, top)?)
+    }
+
     pub fn listed_keys(&self, list: UserList) -> Result<Vec<String>> {
         Ok(db::listed_keys(&self.conn.read(), list)?)
     }
@@ -2642,6 +2647,58 @@ impl Library {
     /// A random unwatched pick of `kind` leaning to the better rated (db::surprise): "Surprise me".
     pub fn surprise(&self, kind: db::Kind) -> Result<Option<db::Hit>> {
         Ok(db::surprise(&self.conn.read(), kind)?)
+    }
+
+    /// "What should I watch?": up to `count` unseen movies or series matching `mood`. When `max_minutes` is set for
+    /// movies, checks each candidate's runtime via [Self::details] (cached TMDB / panel answers) one after another
+    /// and stops as soon as `count` fit; titles with unknown runtime or failed details only fill in at the end.
+    /// Without `max_minutes` (or for series, which ignore it) no network is asked.
+    pub async fn pick(
+        &self,
+        kind: db::Kind,
+        mood: db::Mood,
+        max_minutes: Option<u32>,
+        tmdb: Option<&tmdb::Tmdb>,
+        count: usize,
+    ) -> Result<Vec<(Hit, Option<u32>)>> {
+        if !matches!(kind, Kind::Movie | Kind::Series) || count == 0 {
+            return Ok(Vec::new());
+        }
+        let max_secs = if kind == Kind::Movie {
+            max_minutes.map(|m| m.saturating_mul(60))
+        } else {
+            None
+        };
+        let Some(limit_secs) = max_secs else {
+            let hits = db::picks(&self.conn.read(), kind, mood, count)?;
+            return Ok(hits.into_iter().map(|h| (h, None)).collect());
+        };
+        // Draw ~12 candidates and drop the DB guard before awaiting details.
+        let candidates = db::picks(&self.conn.read(), kind, mood, count.max(12))?;
+        let mut fits = Vec::with_capacity(count);
+        let mut unknown = Vec::new();
+        for hit in candidates {
+            let duration = self
+                .details(&hit.key, tmdb)
+                .await
+                .ok()
+                .and_then(|d| d.duration_secs)
+                .filter(|&s| s >= 60);
+            match duration {
+                Some(secs) if secs <= limit_secs => {
+                    fits.push((hit, Some(secs)));
+                    if fits.len() >= count {
+                        break;
+                    }
+                }
+                Some(_) => {} // known to be longer than the limit: skip
+                None => unknown.push((hit, None)),
+            }
+        }
+        if fits.len() < count {
+            fits.extend(unknown.into_iter().take(count - fits.len()));
+        }
+        Ok(fits)
     }
 
     /// The Premiumize cloud as a library (premiumize::library), titles in a language the user doesn't speak (by
@@ -4498,6 +4555,80 @@ mod tests {
             !String::from_utf8_lossy(&raw).contains(PASS),
             "no password in the database file"
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// "What should I watch?": movies with `max_minutes` check cached runtimes via `details`, skip titles known to be
+    /// too long, and fill remaining slots with unknown-runtime titles at the end; without `max_minutes` or for series
+    /// no network is asked.
+    #[tokio::test]
+    async fn pick_respects_runtime_limit_and_fills_with_unknown() {
+        let dir = tempdir("pick");
+        std::fs::create_dir_all(&dir).unwrap();
+        let list = dir.join("list.m3u");
+        let m3u = "#EXTM3U\n\
+            #EXTINF:-1 group-title=\"Comedy\",Short Film\nhttp://example.invalid/movie/u/p/1.mkv\n\
+            #EXTINF:-1 group-title=\"Comedy\",Long Film\nhttp://example.invalid/movie/u/p/2.mkv\n\
+            #EXTINF:-1 group-title=\"Comedy\",Mystery Length\nhttp://example.invalid/movie/u/p/3.mkv\n";
+        std::fs::write(&list, m3u).unwrap();
+        let p = save_profile(&dir, profile(SourceKind::M3uFile, list.to_str().unwrap())).unwrap();
+        let lib = Library::open(&dir, &p.id, vec![]).unwrap();
+        lib.sync().await.unwrap();
+        // Add a series row too (series ignore max_minutes).
+        lib.conn
+            .lock()
+            .execute_batch(
+                "INSERT INTO items (key, kind, name, category, position, seen, genre) VALUES
+                    ('series:1', 3, 'Funny Show', 'g', 10, 1, 'Comedy');",
+            )
+            .unwrap();
+        // Seed fresh TMDB cache answers so `details` needs no network: 80 min (fits), 150 min (too long), {} (unknown).
+        let fresh = now();
+        let cached = |mins: u32| {
+            format!(
+                r#"{{"runtime":{mins},"recommendations":{{"results":[]}},"watch/providers":{{"results":{{}}}}}}"#
+            )
+        };
+        for (key, data) in [
+            ("movie:1", cached(80)),
+            ("movie:2", cached(150)),
+            ("movie:3", "{}".to_string()),
+        ] {
+            lib.conn
+                .lock()
+                .execute(
+                    "INSERT INTO tmdb (key, data, fetched_at) VALUES (?1, ?2, ?3)",
+                    params![key, data, fresh],
+                )
+                .unwrap();
+        }
+        // Unreachable base URL proves cached answers are used and no-limit / series paths never hit the network.
+        let t = tmdb::Tmdb::new("http://127.0.0.1:1", "k");
+        let picked = lib
+            .pick(Kind::Movie, db::Mood::Funny, Some(90), Some(&t), 2)
+            .await
+            .unwrap();
+        assert_eq!(picked.len(), 2);
+        assert_eq!(picked[0].0.key, "movie:1", "known fit comes first");
+        assert_eq!(picked[0].1, Some(80 * 60));
+        assert_eq!(picked[1].0.key, "movie:3", "unknown fills up at the end");
+        assert_eq!(picked[1].1, None);
+        // Without max_minutes: no details fetched, runtimes stay None.
+        let any_time = lib
+            .pick(Kind::Movie, db::Mood::Funny, None, Some(&t), 2)
+            .await
+            .unwrap();
+        assert_eq!(any_time.len(), 2);
+        assert!(any_time.iter().all(|(_, d)| d.is_none()));
+        // Series ignore max_minutes.
+        let shows = lib
+            .pick(Kind::Series, db::Mood::Funny, Some(90), Some(&t), 2)
+            .await
+            .unwrap();
+        assert_eq!(shows.len(), 1);
+        assert_eq!(shows[0].0.key, "series:1");
+        assert_eq!(shows[0].1, None);
+        drop(lib);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

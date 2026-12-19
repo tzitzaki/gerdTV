@@ -2,6 +2,7 @@
 //! track or a short skip doesn't ask the provider again.
 
 use gerdtv_core::filmcache as core;
+use std::sync::Once;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A film served from this device; stops when Dart calls [FilmStream::stop] or drops it.
@@ -16,11 +17,11 @@ pub async fn start_film(
     max_bytes: u64,
 ) -> Result<FilmStream, String> {
     static STARTS: AtomicU64 = AtomicU64::new(0);
+    static SWEPT: Once = Once::new();
     let cache = std::path::PathBuf::from(cache_dir);
     let n = STARTS.fetch_add(1, Ordering::SeqCst);
-    if n == 0 {
-        core::sweep(&cache); // what a crash or kill left behind
-    }
+    // What a crash or kill left behind; a second start waits for it, or its own folder would go too.
+    SWEPT.call_once(|| core::sweep(&cache));
     core::FilmCache::start(url, &user_agent, core::film_dir(&cache, n), max_bytes)
         .await
         .map(FilmStream)

@@ -169,28 +169,31 @@ class StepRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    // At the range's end it looks disabled but keeps the focus: a disabled button drops it, and a remote's next
+    // arrow then starts from nowhere.
+    Widget button(String k, String name, IconData icon, VoidCallback? onTap) =>
+        Semantics(
+          enabled: onTap != null,
+          child: IconButton(
+            key: Key('$id.$k'),
+            tooltip: '$label: $name',
+            icon: Icon(icon),
+            color: onTap == null ? Theme.of(context).disabledColor : null,
+            onPressed: onTap ?? () {},
+          ),
+        );
     return ListTile(
       title: Text(label),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          IconButton(
-            key: Key('$id.less'),
-            tooltip: '$label: ${less ?? l10n.stepLess}',
-            icon: const Icon(Icons.remove),
-            onPressed: onLess,
-          ),
+          button('less', less ?? l10n.stepLess, Icons.remove, onLess),
           // As wide as the longest value, so the buttons stay put under a finger.
           ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 56),
             child: Text(value, textAlign: TextAlign.center),
           ),
-          IconButton(
-            key: Key('$id.more'),
-            tooltip: '$label: ${more ?? l10n.stepMore}',
-            icon: const Icon(Icons.add),
-            onPressed: onMore,
-          ),
+          button('more', more ?? l10n.stepMore, Icons.add, onMore),
         ],
       ),
     );

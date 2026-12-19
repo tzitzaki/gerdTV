@@ -5,6 +5,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../player/live_edge.dart' show EverySecond;
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
@@ -27,8 +28,8 @@ class PlayerBelow extends StatelessWidget {
   final ItemInfo item;
   final NowNext? nowNext;
 
-  /// "2024 · 1 h 52 min · ends 22:14" (a movie or episode).
-  final String facts;
+  /// "2024 · 1 h 52 min · ends 22:14" (a movie or episode), asked every second: the end moves while paused.
+  final String Function() facts;
   final List<PanelAction> actions;
 
   /// The channel list (live, with something to zap to).
@@ -40,13 +41,14 @@ class PlayerBelow extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final now = nowNext?.now;
     final live = item.kind == ItemKind.live;
-    final lines = [
-      if (live && now != null)
-        programmeWhen(l10n, l10n.localeName, now)
-      else if (!live)
-        facts,
-      if (nowNext?.next case final next?) l10n.playerNext(next.title),
-    ];
+    Widget line(String l) => Text(
+      l,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: text.bodyMedium?.copyWith(
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    );
     return Material(
       key: const Key('player.below'),
       color: Theme.of(context).colorScheme.surface,
@@ -69,16 +71,12 @@ class PlayerBelow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: text.titleLarge,
                 ),
-                for (final l in lines)
-                  if (l.isNotEmpty)
-                    Text(
-                      l,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.bodyMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
+                if (!live)
+                  EverySecond(builder: (_) => line(facts()))
+                else if (now != null)
+                  line(programmeWhen(l10n, l10n.localeName, now)),
+                if (nowNext?.next case final next?)
+                  line(l10n.playerNext(next.title)),
               ],
             ),
           ),

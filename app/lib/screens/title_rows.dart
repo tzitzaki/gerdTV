@@ -189,7 +189,8 @@ class _TitleRowsState extends State<TitleRows> {
         final phone = phoneLayout(context);
         // Under HeroScaffold (SectionSearch.over): the top inset is the floating search row's lower edge.
         final padding = MediaQuery.paddingOf(context);
-        if (snap.hasError) {
+        // Not while a retry runs: FutureBuilder keeps the last error until then.
+        if (snap.hasError && snap.connectionState == ConnectionState.done) {
           final error = EmptyState(
             l10n.syncFailed('${snap.error}'),
             icon: Icons.cloud_off,

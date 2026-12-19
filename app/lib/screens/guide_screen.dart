@@ -349,6 +349,7 @@ class _GuideScreenState extends State<GuideScreen> {
     if (groups == null) return;
     final (:all, favourites: fav) = groups;
     if (all.isEmpty) {
+      _channelLoadId++; // a group's channels still on their way are of no group any more
       setState(() {
         _favourites = null;
         _groups = const [];

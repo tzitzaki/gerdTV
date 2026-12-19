@@ -846,11 +846,15 @@ class _ShellState extends State<Shell> {
               : (section == null ? _settingsFocus : _focus[section]!),
           field: section == null ? null : _queries[section],
           onSearch: searchAll
-              ? (q) => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => SearchAllScreen(session: s, query: q),
-                  ),
-                )
+              ? (q) {
+                  // Two keys within a frame open one page.
+                  if (ModalRoute.of(context)?.isCurrent == false) return;
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SearchAllScreen(session: s, query: q),
+                    ),
+                  );
+                }
               : null,
           child: LayoutBuilder(
             builder: (context, c) {

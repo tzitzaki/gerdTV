@@ -28,6 +28,7 @@ import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'app_logo.dart';
 import 'browse_screen.dart' show openItem, tmdbLanguage;
+import 'pick_sheet.dart' show showPickSheet;
 import 'discover_screen.dart';
 import 'mediathek_screen.dart' show MediathekScreen;
 import 'multiview_screen.dart' show MultiviewScreen;
@@ -174,20 +175,25 @@ class _HomeScreenState extends State<HomeScreen> {
   void _reloadPlayback() {
     final current = _rows;
     setState(() {
-      _rows = current.then(_refreshPlayback);
+      // A failed read keeps the rows shown; after a failed first load everything is asked again.
+      _rows = current.then(
+        (prev) => _refreshPlayback(prev).catchError((Object _) => prev),
+        onError: (Object _) => _load(),
+      );
     });
   }
 
   Future<_Rows> _refreshPlayback(_Rows prev) async {
     if (!mounted || session.library == null) return prev;
     final lib = session.library!;
-    final (resume, recent, cloud) = await (
+    final (resume, recent, cloud, newEpisodes) = await (
       lib.continueWatching(
         kinds: const [ItemKind.movie, ItemKind.episode],
         limit: 20,
       ),
       lib.recentChannels(limit: 20),
       _cloudResume(lib),
+      lib.newEpisodes(limit: 20), // a finished one leaves
     ).wait;
     // Ask now/next only for newly recent channels not already in the map.
     final missing = [
@@ -216,7 +222,7 @@ class _HomeScreenState extends State<HomeScreen> {
       tonight: prev.tonight,
       missed: prev.missed,
       added: prev.added,
-      newEpisodes: prev.newEpisodes,
+      newEpisodes: newEpisodes,
     );
   }
 
@@ -344,17 +350,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _surprise() async {
-    final kinds = [ItemKind.movie, ItemKind.series]..shuffle();
-    for (final kind in kinds) {
-      final pick = await session.library!.surprise(kind: kind);
-      if (!mounted) return;
-      if (pick != null) return openItem(context, session, pick);
-    }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(AppLocalizations.of(context).surpriseNone)),
-    );
-  }
+  Future<void> _surprise() => showPickSheet(context, session);
 
   /// Jump in: big tiles to the sections and Home's pages. Smaller off the TV: a phone shows two tiles and a half, so
   /// the row reads as swipeable; on the TV slimmer than a poster row, so the hero and a row of posters still show.
@@ -391,10 +387,10 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         )),
         for (final j in widget.jumps) _JumpTile(j),
-        // A random movie or series, the other kind when one has nothing left to pick.
+        // Pick a movie or series by mood and time.
         _JumpTile((
           icon: Icons.casino_outlined,
-          label: l10n.surpriseMe,
+          label: l10n.pickTitle,
           key: const Key('home.surprise'),
           section: Section.home,
           onTap: _surprise,

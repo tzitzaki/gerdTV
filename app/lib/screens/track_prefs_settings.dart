@@ -128,7 +128,9 @@ class PlayerControlsSettings extends StatelessWidget {
           library: library,
           setting: settingControlsTime,
           title: l10n.playerControlsTime,
-          options: {for (final s in controlsTimeChoices) '$s': l10n.secondsShort(s)},
+          options: {
+            for (final s in controlsTimeChoices) '$s': l10n.secondsShort(s),
+          },
           fallback: '${controlsTime(null, tv: TvScope.of(context)).inSeconds}',
         ),
       ],

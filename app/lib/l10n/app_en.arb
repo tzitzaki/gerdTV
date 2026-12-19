@@ -539,6 +539,19 @@
       }
     }
   },
+  "pickAgain": "Pick again",
+  "pickGo": "Pick something",
+  "pickMoodAny": "Any",
+  "pickMoodExciting": "Exciting",
+  "pickMoodFamily": "Family",
+  "pickMoodFunny": "Funny",
+  "pickMoodHeart": "Heartfelt",
+  "pickMoodReal": "Documentary",
+  "pickMoodScary": "Scary",
+  "pickTime120": "Up to 2 h",
+  "pickTime90": "Up to 90 min",
+  "pickTimeAny": "Any",
+  "pickTitle": "What should I watch?",
   "pictureBrightness": "Brightness",
   "pictureContrast": "Contrast",
   "pictureFit": "Whole picture",
@@ -1331,8 +1344,56 @@
   },
   "welcomeSkip": "Skip to the app",
   "welcomeTitle": "Welcome to gerdTV",
+  "yearBusiest": "Busiest day",
+  "yearChannels": "Top channels",
+  "yearLocal": "Counted on this device only. Watch time has been kept for a full year since this version.",
+  "yearLongestRun": "Longest run",
+  "yearMovies": "{count, plural, =1{1 film} other{{count} films}}",
+  "@yearMovies": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "yearSeries": "{count, plural, =1{1 series} other{{count} series}}",
+  "@yearSeries": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "yearStreak": "{days, plural, =1{1 day in a row} other{{days} days in a row}}",
+  "@yearStreak": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "yearTotal": "{time} in {year}",
+  "@yearTotal": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      },
+      "year": {
+        "type": "int"
+      }
+    }
+  },
   "yourWeek": "Your week",
   "@yourWeek": {
     "description": "Settings → Playback card: watch time per day of the last 7 days and the top channels."
+  },
+  "yourYear": "Your year",
+  "yourYearTitle": "Your year {year}",
+  "@yourYearTitle": {
+    "placeholders": {
+      "year": {
+        "type": "int"
+      }
+    }
   }
 }

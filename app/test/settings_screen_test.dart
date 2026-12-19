@@ -18,6 +18,7 @@ import 'package:gerdtv/screens/app_logo.dart';
 import 'package:gerdtv/screens/player_settings.dart';
 import 'package:gerdtv/screens/settings_model.dart';
 import 'package:gerdtv/screens/settings_screen.dart';
+import 'package:gerdtv/screens/your_year.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
@@ -29,9 +30,11 @@ import 'support/fake_core.dart';
 
 /// Your week's answer, the day it was asked for, and what was removed from history (gone from the next answer).
 class _WeekLibrary extends Fake implements Library {
-  _WeekLibrary(this.days);
+  _WeekLibrary(this.days, {this.yearData});
   final List<int> days;
+  WatchYear? yearData;
   int? asked;
+  List<int>? askedMonths;
   final forgotten = <String>[];
   final list = <Followed>[];
   final settings = <String, String>{};
@@ -61,6 +64,25 @@ class _WeekLibrary extends Fake implements Library {
 
   @override
   void forgetWatched({required String key}) => forgotten.add(key);
+
+  @override
+  Future<WatchYear> watchYear({
+    required Int64List months,
+    required int top,
+  }) async {
+    askedMonths = [for (final m in months) m.toInt()];
+    return yearData ??
+        WatchYear(
+          totalSecs: 0,
+          months: Int64List.fromList(List.filled(12, 0)),
+          movies: 0,
+          series: 0,
+          busiestSecs: 0,
+          streak: 0,
+          channels: const [],
+          titles: const [],
+        );
+  }
 
   @override
   Future<WatchWeek> watchWeek({required int today}) async {
@@ -238,6 +260,94 @@ void main() {
       expect(find.text('A Film'), findsNothing);
     });
   }
+
+  testWidgets(
+    'Your year opens from Your week and shows monthly bars, facts and empty state',
+    (tester) async {
+      await initializeDateFormatting();
+      final year = DateTime.now().year;
+      final busiest = localDay(DateTime(year, 5, 14));
+      final months = [0, 3600, 0, 7200, 3600, 0, 0, 0, 0, 0, 0, 0];
+      final lib = _WeekLibrary(
+        const [0, 0, 0, 3600, 0, 0, 1200],
+        yearData: WatchYear(
+          totalSecs: 14400,
+          months: Int64List.fromList(months),
+          movies: 3,
+          series: 2,
+          busiestDay: busiest,
+          busiestSecs: 5400,
+          streak: 4,
+          channels: const [
+            WatchedChannel(
+              item: ItemInfo(
+                key: 'live:1',
+                kind: ItemKind.live,
+                name: 'Channel One',
+                category: 'g',
+                logo: '',
+                archiveDays: 0,
+                group: '',
+              ),
+              secs: 9000,
+            ),
+          ],
+          titles: const [
+            WatchedChannel(
+              item: ItemInfo(
+                key: 'movie:1',
+                kind: ItemKind.movie,
+                name: 'A Film',
+                category: 'g',
+                logo: '',
+                archiveDays: 0,
+                group: '',
+              ),
+              secs: 5400,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(body: YourWeek(library: lib)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('week.year')));
+      await tester.pumpAndSettle();
+
+      expect(lib.askedMonths, [for (final d in yearMonthDays(year)) d.toInt()]);
+      expect(lib.askedMonths!.length, 13);
+      expect(find.text('Your year $year'), findsOneWidget);
+      expect(find.text('4 h 0 min in $year'), findsOneWidget);
+      double height(int i) =>
+          tester.getSize(find.byKey(Key('year.bar$i'))).height;
+      expect(height(3), WatchBars.defaultBarHeight, reason: 'tallest month');
+      expect(height(1), WatchBars.defaultBarHeight / 2);
+      expect(height(0), 2, reason: 'empty month sliver');
+      expect(find.text('3 films'), findsOneWidget);
+      expect(find.text('2 series'), findsOneWidget);
+      expect(find.text('4 days in a row'), findsOneWidget);
+      expect(find.textContaining('1 h 30 min'), findsAtLeastNWidgets(1));
+      expect(find.text('Channel One'), findsOneWidget);
+      expect(find.text('A Film'), findsOneWidget);
+      expect(find.textContaining('since this version'), findsOneWidget);
+
+      // Empty state shows the same empty text as Your week.
+      final emptyLib = _WeekLibrary(const [0, 0, 0, 0, 0, 0, 0]);
+      await tester.pumpWidget(
+        MaterialApp(
+          key: const ValueKey('emptyYear'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: YourYear(library: emptyLib, year: year),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing watched in the last 7 days'), findsOneWidget);
+    },
+  );
 
   testWidgets('Sport following lists entries, adds a word and removes it', (
     tester,

@@ -208,6 +208,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// The open menu (PlayerPanel's tab); null: closed.
   PlayerTab? _menu;
 
+  /// Closes the open menu, if any (a double tap's second one finds none).
+  void _closeMenu() {
+    if (_menu case final tab?) _toggleMenu(tab);
+  }
+
   void _toggleMenu(PlayerTab tab) {
     final open = _menu != tab;
     setState(() {
@@ -226,7 +231,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _toggleFull() => _setFull(!_full);
 
   Future<void> _setFull(bool on) async {
-    if (_full == on || (widget.session.pictureMode.value && isDesktop)) return;
+    if (_full == on || (on && widget.session.pictureMode.value && isDesktop)) {
+      return;
+    }
     setState(() => _full = on);
     await _nativeFull(on);
   }
@@ -239,7 +246,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       await defaultEnterNativeFullscreen();
     } else {
       await defaultExitNativeFullscreen();
-      await window.lock('fullscreen');
+      if (!_full) {
+        await window.lock('fullscreen'); // not when it is on again by now
+      }
     }
   }
 
@@ -258,6 +267,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _takePreview(int secs) async {
     final p = widget.session.player;
     final w = p.state.width ?? 0, h = p.state.height ?? 0;
+    // With the length: a new title's first moments still report the last one's.
+    final title = '${_current.key} ${p.state.duration.inSeconds}';
     if (_current.kind == ItemKind.live ||
         TvScope.of(context) ||
         _previewBusy ||
@@ -266,16 +277,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
         widget.session.onAvPlayer.value) {
       return;
     }
-    if (_previewsFor != _current.key) {
+    if (_previewsFor != title) {
       if (p.state.duration == Duration.zero) return;
-      _previewsFor = _current.key;
+      _previewsFor = title;
       _previews.reset(p.state.duration.inSeconds);
     }
     if (!_previews.wants(secs)) return;
     _previewBusy = true;
     try {
       final raw = await p.screenshot(format: null);
-      if (raw != null && mounted) await _previews.add(secs, raw, w, h);
+      if (raw != null && mounted && _previewsFor == title) {
+        await _previews.add(secs, raw, w, h);
+      }
     } catch (e) {
       debugPrint('seek preview: $e'); // the bar shows the time alone
     } finally {
@@ -296,6 +309,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// Waiting for the buffer (a channel's start, or mpv/AVPlayer pausing on a slow line): the bar and its label show.
   late bool _buffering = widget.session.player.state.buffering;
   StreamSubscription<bool>? _bufferingSub;
+  StreamSubscription<Tracks>? _tracksSub;
 
   /// Desktop: the picture's size, which the window's ratio follows (VideoWindow).
   StreamSubscription<int?>? _widthSub;
@@ -331,6 +345,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _bufferSub = session.player.stream.buffer.listen(
       (b) => _liveEdge.cache(b.inMilliseconds / 1000, DateTime.now()),
     );
+    // An upright phone's chips: the one for audio and subtitles comes once there is a choice.
+    _tracksSub = session.player.stream.tracks.listen((_) {
+      if (mounted) setState(() {});
+    });
     _bufferingSub = session.player.stream.buffering.listen((b) {
       if (mounted) setState(() => _buffering = b);
     });
@@ -364,6 +382,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     session.userPaused.addListener(_onPaused);
     session.nextUp.addListener(_onNextUp);
     session.nowPlaying.addListener(_onStopped);
+    session.together.ended.addListener(_onTogetherEnded);
     PlatformBridge.brightness().then((b) {
       if (b != null && mounted) setState(() => _brightness = b);
     });
@@ -812,7 +831,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   void _back() {
     if (_locked) return _showUnlock();
-    if (_menu case final tab?) return _toggleMenu(tab);
+    if (_menu != null) return _closeMenu();
     if (_panel) {
       setState(() => _panel = false);
       // The focused row goes with the list: without this, OK and the arrows reach nothing afterwards.
@@ -821,11 +840,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
     if (_remote) return _hideRemote();
     if (_guide) return _closeGuide();
+    if (_full) return unawaited(_setFull(false));
     if (widget.session.pictureMode.value && isDesktop) {
       _toggleMini();
       return;
     }
-    if (_full) return unawaited(_setFull(false));
     if (_backSwitches) {
       if (_backTwice.press()) {
         ScaffoldMessenger.maybeOf(context)
@@ -865,6 +884,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _positionSub?.cancel();
     _bufferSub?.cancel();
     _bufferingSub?.cancel();
+    _tracksSub?.cancel();
     _widthSub?.cancel();
     _heightSub?.cancel();
     widget.session.pictureFormat.removeListener(_followPicture);
@@ -896,7 +916,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     item: _current,
     tab: _menu!,
     onTab: (t) => setState(() => _menu = t),
-    onClose: () => _toggleMenu(_menu!),
+    onClose: _closeMenu,
     onLook: () => setState(() => _subtitlesFor = null),
     onFind: _canFindSubtitles
         ? () => showFoundSubtitles(
@@ -915,7 +935,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
   List<PanelAction> _moreActions(AppLocalizations l10n) {
     final live = _current.kind == ItemKind.live;
     final tv = TvScope.of(context);
-    void close() => _toggleMenu(_menu!);
     return [
       if (live && widget.session.lastChannel != null)
         (
@@ -923,7 +942,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           icon: Icons.swap_horiz,
           label: l10n.lastChannel,
           onTap: () {
-            close();
+            _closeMenu();
             _lastChannel();
           },
         ),
@@ -934,7 +953,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           label: l10n.recordNow,
           onTap: () {
             unawaited(widget.session.recordings.recordNow(_current));
-            close();
+            _closeMenu();
           },
         ),
       if (!isDesktop && !tv)
@@ -943,7 +962,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           icon: Icons.lock_outline,
           label: l10n.playerLock,
           onTap: () {
-            close();
+            _closeMenu();
             setState(() => _locked = true);
             _showUnlock();
           },
@@ -954,7 +973,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           icon: Icons.group_off_outlined,
           label: l10n.togetherStop,
           onTap: () {
-            close();
+            _closeMenu();
             widget.session.together.stop();
           },
         )
@@ -965,7 +984,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           icon: Icons.group_outlined,
           label: l10n.together,
           onTap: () {
-            close();
+            _closeMenu();
             unawaited(_watchTogether());
           },
         ),
@@ -1247,7 +1266,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (st.duration > Duration.zero) hoursMinutes(st.duration.inSeconds),
       // By the width: films are cut to 2.39:1, so a 4K one has 1600 lines.
       if ((st.width ?? 0) >= 3800) '4K' else if ((st.width ?? 0) >= 1900) 'HD',
-      if (st.duration > Duration.zero && left > 0)
+      if (st.duration > Duration.zero && left > 0 && left.isFinite)
         l10n.playerEndsAt(
           clockText(DateTime.now().add(Duration(seconds: left.round()))),
         ),
@@ -1492,10 +1511,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
   );
 
   Future<void> _nextEpisode() async {
-    final next = await widget.session.library?.nextEpisode(key: _current.key);
+    final key = _current.key;
+    final next = await widget.session.library?.nextEpisode(key: key);
+    if (!mounted || _current.key != key) {
+      return; // stopped or switched meanwhile
+    }
     if (next != null) {
       await widget.session.play(next);
-    } else if (mounted) {
+    } else {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(content: Text(AppLocalizations.of(context).lastEpisode)),
       );
@@ -1638,7 +1661,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           session: widget.session,
           item: _current,
           nowNext: _nowNext[_current.key],
-          facts: _factsLine(l10n),
+          facts: () => _factsLine(l10n),
           actions: _belowActions(l10n),
           channels: _current.kind == ItemKind.live && _channels.length > 1
               ? _ChannelPanel(
@@ -1655,6 +1678,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    // Turned upright with the channel list open: the page below the picture has it now.
+    if (_panel && _upright) _panel = false;
     // The overlays below keep the screen's padding (a notch, a TV's overscan margin, TvScope.overscan) clear.
     // A remote's Back (Android TV, phones) arrives as the system's pop, not as Escape: route it through _back too,
     // so it closes the channel list or leaves D-pad mode first instead of the whole player.

@@ -60,7 +60,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - Phone as remote: any paired app steers another (buttons, D-pad, Play on…, what plays there) from a top-bar button shown while one answers; LAN first, the relay as fallback, asked every 3 s on both (the host drops a mailbox once read); volume is the target's system volume.
 - Auto-sync: the paired host is the hub, at home and away (it answers its own doorbell on the relay); apps sync with it at the start, on return to the front, after a settled change and every 2 minutes at the front, and show each device's last sync or error in Devices & sync.
 - Updates: checked by gerdTV itself at the start, hourly and on returning to the front, fetched in the background where it can install, macOS installs on quit; a bar tells, never a dialog.
-- Home is a hub on every form factor: Jump in, Surprise me, the personal rows, Recently added.
+- Home is a hub on every form factor: Jump in, What should I watch? (movies or series by mood and time; the sections keep the one-tap dice), the personal rows, Recently added.
 - A widget that fails to build shows its error, what was being built and gerdTV's own stack frames in a box readable from a screenshot, in release builds too; a rotating diagnostics log (2 × 512 KB, redacted) is saved from Settings → About to send to a helper.
 - D-pad Up/Down leave a text field for the control above or below, Left/Right at the caret's edge, in every form (one shortcut map around the navigator); on Android TV the keyboard opens on OK only.
 - Back: pages, dialogs and sheets close first; then from a section's content to the menu; on the menu, on Android only, "Press Back again to exit" and a second Back within 2 s exits.

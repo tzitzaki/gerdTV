@@ -12,6 +12,9 @@ import 'dart:ui' as ui;
 class SeekPreviews {
   final Map<int, ui.Image> _images = {};
 
+  /// Counts [reset]s: a picture still being made belongs to the title before.
+  int _title = 0;
+
   /// Seconds one picture stands for: 10, more in a long film, so at most [most] are kept (about 14 MB).
   int slot = 10;
   static const most = 240, width = 160;
@@ -22,6 +25,7 @@ class SeekPreviews {
       i.dispose();
     }
     _images.clear();
+    _title++;
     slot = duration ~/ most < 10 ? 10 : duration ~/ most + 1;
   }
 
@@ -30,7 +34,8 @@ class SeekPreviews {
 
   /// Keeps mpv's raw frame ([bgr0], [w] × [h]) for the moment, made small.
   Future<void> add(int secs, Uint8List bgr0, int w, int h) async {
-    if (w <= 0 || bgr0.length != w * h * 4) return;
+    final title = _title;
+    if (w <= 0 || h <= 0 || bgr0.length != w * h * 4) return;
     // mpv leaves the fourth byte 0, which would read as fully transparent.
     final pixels = Uint32List.sublistView(bgr0);
     for (var i = 0; i < pixels.length; i++) {
@@ -45,9 +50,10 @@ class SeekPreviews {
       done.complete,
       targetWidth: width,
     );
-    final old = _images[secs ~/ slot];
-    _images[secs ~/ slot] = await done.future;
-    old?.dispose();
+    final image = await done.future;
+    if (title != _title) return image.dispose();
+    _images.remove(secs ~/ slot)?.dispose();
+    _images[secs ~/ slot] = image;
   }
 
   /// The picture at (or just before) the moment; null where nothing played yet.

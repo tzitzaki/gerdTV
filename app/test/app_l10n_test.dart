@@ -3,7 +3,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/main.dart';
 import 'package:gerdtv/screens/setup_screen.dart';
-import 'package:gerdtv/screens/welcome_screen.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -60,36 +59,4 @@ void main() {
       },
     );
   }
-
-  testWidgets('GerdTvApp rebuilds home only when session.state changes', (
-    tester,
-  ) async {
-    final session = setupSession();
-    await tester.pumpWidget(GerdTvApp(session: session));
-    await tester.pumpAndSettle();
-    final before = tester.widget<WelcomeScreen>(find.byType(WelcomeScreen));
-
-    session.syncing = true;
-    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-    session.notifyListeners();
-    session.guideGeneration++;
-    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-    session.notifyListeners();
-    await tester.pump();
-    expect(
-      identical(
-        before,
-        tester.widget<WelcomeScreen>(find.byType(WelcomeScreen)),
-      ),
-      isTrue,
-      reason: 'unrelated session notifications must not rebuild home',
-    );
-
-    session.state = SessionState.loading;
-    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-    session.notifyListeners();
-    await tester.pump();
-    expect(find.byType(WelcomeScreen), findsNothing);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-  });
 }

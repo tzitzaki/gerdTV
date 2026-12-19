@@ -129,10 +129,10 @@ class _Library implements Library {
   }
 
   /// Surprise me's pick (null: nothing left).
-  ItemInfo? pick;
+  ItemInfo? surprisePick;
 
   @override
-  Future<ItemInfo?> surprise({required ItemKind kind}) async => pick;
+  Future<ItemInfo?> surprise({required ItemKind kind}) async => surprisePick;
 
   @override
   Future<ItemDetails> details({required String key, String? tmdbKey}) async =>
@@ -224,7 +224,7 @@ void main() {
     await tester.tap(find.byKey(const Key('surprise.movie')));
     await tester.pumpAndSettle();
     expect(find.text('Nothing left to pick here'), findsOneWidget);
-    lib.pick = const ItemInfo(
+    lib.surprisePick = const ItemInfo(
       key: 'movie:9',
       kind: ItemKind.movie,
       name: 'A surprise',

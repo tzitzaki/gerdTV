@@ -115,6 +115,37 @@ class _Library extends Fake implements Library {
     return spot;
   }
 
+  /// "What should I watch?" picks returned and calls recorded as (kind, mood, maxMinutes, count).
+  List<Pick> pickResults = const [];
+  final pickCalls = <(ItemKind, Mood, int?, int)>[];
+
+  @override
+  Future<List<Pick>> pick({
+    required ItemKind kind,
+    required Mood mood,
+    int? maxMinutes,
+    String? tmdbKey,
+    required int count,
+  }) async {
+    pickCalls.add((kind, mood, maxMinutes, count));
+    return pickResults;
+  }
+
+  @override
+  Future<List<ItemInfo>> similar({required String key}) async => const [];
+
+  @override
+  Future<WatchInfo?> watch({
+    required String key,
+    required String region,
+  }) async => null;
+
+  @override
+  Future<CollectionInfo?> collection({
+    required String key,
+    required String tmdbKey,
+  }) async => null;
+
   @override
   Future<ItemDetails> details({required String key, String? tmdbKey}) async =>
       const ItemDetails(
@@ -1636,13 +1667,12 @@ void main() {
       expect(find.byType(SkeletonRow), findsNothing);
       expect(find.text('Favourite channels'), findsOneWidget);
 
-      (int, int, int, int, int, int, int, int) otherCounts() => (
+      (int, int, int, int, int, int, int) otherCounts() => (
         lib.favouritesCalls,
         lib.watchlistCalls,
         lib.onNowCalls,
         lib.recentlyAddedCalls,
         lib.missedCalls,
-        lib.newEpisodesCalls,
         lib.sportCalls,
         lib.spotCalls,
       );
@@ -1666,7 +1696,7 @@ void main() {
       expect(otherCounts(), baseOther);
       expect(lib.nowNextAsked, isEmpty);
 
-      // What was played refreshes only continueWatching + recentChannels, not the other ~12 queries
+      // What was played refreshes only continueWatching, recentChannels and newEpisodes, not the other ~12 queries
       // (Session's MediaCard asks nowNext for the playing live channel itself, not Home's favourite channels).
       session.nowPlaying.value = _item('live:2', ItemKind.live);
       session.recentsChanged.value++;
@@ -1784,6 +1814,76 @@ void main() {
       expect(find.byType(EmptyState), findsNothing);
       expect(find.byKey(const Key('item.live:1')), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'home.surprise opens the What should I watch? sheet, picks by mood and time, and opens the title',
+    (tester) async {
+      useFakeCore();
+      final lib = _Library()
+        ..pickResults = [
+          Pick(item: _item('movie:42', ItemKind.movie), durationSecs: 5100),
+        ];
+      final session = Session(appDir: 'unused')..library = lib;
+      await tester.binding.setSurfaceSize(const Size(1280, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: gerdTheme(Brightness.dark),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(
+            body: HomeScreen(session: session, jumps: const []),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.dragUntilVisible(
+        find.byKey(const Key('home.surprise')),
+        find.byKey(const Key('home.jumps')),
+        const Offset(-150, 0),
+      );
+      expect(find.text('What should I watch?'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('home.surprise')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pick.sheet')), findsOneWidget);
+
+      // Series hides the time chips; switching back to Movies restores them.
+      await tester.tap(find.byKey(const Key('pick.kind.series')));
+      await tester.pump();
+      expect(find.byKey(const Key('pick.time.90')), findsNothing);
+      await tester.tap(find.byKey(const Key('pick.kind.movie')));
+      await tester.pump();
+      expect(find.byKey(const Key('pick.time.90')), findsOneWidget);
+
+      // Pick Funny, up to 90 min -> shows poster + runtime and switches button to "Pick again".
+      await tester.tap(find.byKey(const Key('pick.mood.funny')));
+      await tester.tap(find.byKey(const Key('pick.time.90')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('pick.go')));
+      await tester.pumpAndSettle();
+      expect(lib.pickCalls, [(ItemKind.movie, Mood.funny, 90, 3)]);
+      expect(find.text('Item movie:42'), findsOneWidget);
+      expect(find.text('1 h 25 min'), findsOneWidget);
+      expect(find.text('Pick again'), findsOneWidget);
+
+      // Nothing found shows the existing surpriseNone message.
+      lib.pickResults = const [];
+      await tester.tap(find.byKey(const Key('pick.go')));
+      await tester.pumpAndSettle();
+      expect(lib.pickCalls.length, 2);
+      expect(find.text('Nothing left to pick here'), findsOneWidget);
+
+      // Pick again with a result and tap the poster -> closes sheet and opens the title's page.
+      lib.pickResults = [
+        Pick(item: _item('movie:42', ItemKind.movie), durationSecs: 5100),
+      ];
+      await tester.tap(find.byKey(const Key('pick.go')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('item.movie:42')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pick.sheet')), findsNothing);
+      expect(find.text('Item movie:42'), findsOneWidget);
     },
   );
 }

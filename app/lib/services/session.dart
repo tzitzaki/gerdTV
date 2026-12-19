@@ -1685,10 +1685,14 @@ class Session extends ChangeNotifier {
         tracks.subtitle.length < 4) {
       return; // "auto", "no" and fewer than two real ones
     }
+    final key = nowPlaying.value?.key;
+    final first = (await playingTracks()).subtitle;
+    // Switched meanwhile, or subtitles are off: then the second stays off too.
+    if (key != nowPlaying.value?.key || first == 'no') return;
     final second = secondSubtitle(
       tracks.subtitle,
       language: language,
-      first: (await playingTracks()).subtitle,
+      first: first,
     );
     if (second != null) await _showSecondSubtitle(second.id);
   }
@@ -2106,6 +2110,8 @@ class Session extends ChangeNotifier {
     await _stopAv();
     _switch?.switchTo(_mpv.platform!);
     onAvPlayer.value = false;
+    // [nowPlaying] changed while Apple's player still ran, so that one got the new item's speed.
+    if (player.state.rate != _startSpeed) await player.setRate(_startSpeed);
   }
 
   Future<void> _stopAv() async {
@@ -2176,14 +2182,17 @@ class Session extends ChangeNotifier {
     final duration = player.state.duration.inSeconds;
     final pos = ended ? duration : player.state.position.inSeconds;
     if (pos <= 0) return;
-    _saved = _written(
-      lib.saveProgress(key: it.key, position: pos, duration: duration),
-      (finished) {
-        _resumesOf = null; // the tiles' "Stopped at" reads again
-        // The core marks it from 95 %; the check marks follow.
-        if (finished && !watched.contains(it.key)) reloadWatched();
-        if (!ticks) progressChanged.value++;
-      },
+    // One after the other: two at once, waiting for a sync's write, could land in the wrong order.
+    _saved = _saved.then(
+      (_) => _written(
+        lib.saveProgress(key: it.key, position: pos, duration: duration),
+        (finished) {
+          _resumesOf = null; // the tiles' "Stopped at" reads again
+          // The core marks it from 95 %; the check marks follow.
+          if (finished && !watched.contains(it.key)) reloadWatched();
+          if (!ticks) progressChanged.value++;
+        },
+      ),
     );
   }
 

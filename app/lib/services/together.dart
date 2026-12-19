@@ -100,18 +100,18 @@ class Together {
     }
     _busy = true;
     final st = _session.player.state;
-    final item = _item, before = _sent;
+    final id = _id, item = _item, before = _sent;
     // While this one buffers the other one waits, instead of running ahead and seeking back.
     final playing = !_session.userPaused.value && !st.buffering;
     try {
       final a = await _session.devices.remote(to, {
         'c': 'sync',
-        'id': _id,
+        'id': id,
         'item': item,
         'pos': st.position.inMilliseconds / 1000,
         'playing': playing,
       });
-      if (peer.value != to || item != _item) return;
+      if (peer.value != to || id != _id || item != _item) return;
       _sent = playing;
       _silent = 0;
       if (a.item == item) {
@@ -126,7 +126,7 @@ class Together {
       }
     } catch (_) {
       // One lost answer is nothing; three in a row: it's gone.
-      if (peer.value == to && ++_silent >= 3) _end(to);
+      if (peer.value == to && id == _id && ++_silent >= 3) _end(to);
     } finally {
       _busy = false;
       if (_again) {
@@ -150,11 +150,11 @@ class Together {
     final item = m['item'], pos = m['pos'], playing = m['playing'] == true;
     if (item is! String || pos is! num) return;
     final s = _session;
+    final start = '${m['id']} $item', known = _opened == start;
+    _opened = start; // also what already played here: stopping it must not bring it back
     if (s.nowPlaying.value?.key != item) {
-      final start = '${m['id']} $item';
-      if (_opened == start) return;
-      _opened = start;
-      return open(item, pos);
+      if (!known) await open(item, pos);
+      return;
     }
     final p = s.player;
     if (s.userPaused.value == playing) await s.userPause(!playing);

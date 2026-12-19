@@ -69,6 +69,7 @@ pub struct MpvOption {
 /// cache folder for a buffer on disk (empty = in RAM); `live` false: a film; `timeshift_seconds` 0 = timeshift off;
 /// `waited`: the stream stuttered (CommandKind::FullBuffer), so pauses fill the whole target;
 /// `free_disk_bytes`: the back buffer takes at most a quarter of it.
+#[allow(clippy::too_many_arguments)] // Dart names them all at the call
 #[flutter_rust_bridge::frb(sync)]
 pub fn buffer_options(
     preset: BufferPreset,
