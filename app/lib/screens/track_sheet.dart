@@ -1,14 +1,13 @@
 // The player's audio and subtitle choice (owner request: Xtream movies often carry several languages). mpv lists
 // the stream's tracks (media_kit's player.stream.tracks; "auto" and "no" are mpv's own entries, not real tracks);
-// the sheet shows the real ones with language, title and codec, subtitles also Off. The button shows only when there
-// is a choice: more than one audio track, or any subtitle.
+// the lists show the real ones with language, title and codec, subtitles also Off. The player's panel
+// (player_panel.dart) puts them in its tabs, with the rows below for delays and the subtitles' look.
 // Debugging: a stream whose languages are missing here has no language tags; mpv's track-list shows the same.
 
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 
 import '../l10n/gen/app_localizations.dart';
-import '../player/track_prefs.dart';
 import '../src/rust/api/subtitles.dart';
 import '../theme.dart';
 
@@ -41,163 +40,189 @@ String trackLabel(
   return [head, if (codec != null && codec.isNotEmpty) codec].join(' · ');
 }
 
-/// The sheet: audio tracks, then subtitles with Off; a tap applies it at once and closes the sheet.
-Future<void> showTrackSheet(
-  BuildContext context, {
-  required Tracks tracks,
-  required Track current,
-  required ValueChanged<AudioTrack> onAudio,
-  required ValueChanged<SubtitleTrack> onSubtitle,
-  Future<void> Function({int? audioMs, int? subtitleMs})? onDelay,
-  TrackDelays? delays,
-  VoidCallback? onFind,
-}) {
-  final l10n = AppLocalizations.of(context);
-  final audio = realTracks(tracks.audio, (a) => a.id);
-  final subs = realTracks(tracks.subtitle, (s) => s.id);
-  return showSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    builder: (context) {
-      void pick(VoidCallback apply) {
-        apply();
-        Navigator.pop(context);
-      }
+/// One choice of a list in the player's panel: a check at the one that is on; a tap applies it and the list stays.
+class CheckRow extends StatelessWidget {
+  const CheckRow({
+    super.key,
+    required this.label,
+    required this.on,
+    required this.onTap,
+  });
+  final String label;
+  final bool on;
+  final VoidCallback onTap;
 
-      Widget heading(String text) => ListTile(
-        title: Text(text, style: Theme.of(context).textTheme.titleMedium),
-      );
-      Widget row(Key key, String label, bool on, VoidCallback apply) =>
-          ListTile(
-            key: key,
-            leading: Icon(on ? Icons.check : null),
-            title: Text(label),
-            selected: on,
-            onTap: () => pick(apply),
-          );
-      return SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (audio.length > 1) ...[
-                heading(l10n.playerAudio),
-                for (final (i, a) in audio.indexed)
-                  row(
-                    Key('track.audio.${a.id}'),
-                    trackLabel(
-                      l10n,
-                      index: i,
-                      title: a.title,
-                      language: a.language,
-                      codec: a.codec,
-                    ),
-                    current.audio.id == a.id,
-                    () => onAudio(a),
-                  ),
-              ],
-              if (subs.isNotEmpty) ...[
-                heading(l10n.playerSubtitles),
-                row(
-                  const Key('track.subtitle.no'),
-                  l10n.playerSubtitlesOff,
-                  current.subtitle.id == 'no',
-                  () => onSubtitle(SubtitleTrack.no()),
-                ),
-                for (final (i, s) in subs.indexed)
-                  row(
-                    Key('track.subtitle.${s.id}'),
-                    trackLabel(
-                      l10n,
-                      index: i,
-                      title: s.title,
-                      language: s.language,
-                      codec: s.codec,
-                    ),
-                    current.subtitle.id == s.id,
-                    () => onSubtitle(s),
-                  ),
-              ],
-              // OpenSubtitles (with the user's key, for movies and episodes in mpv).
-              if (onFind != null)
-                ListTile(
-                  key: const Key('track.find'),
-                  leading: const Icon(Icons.search),
-                  title: Text(l10n.subtitlesFind),
-                  onTap: () => pick(onFind),
-                ),
-              if (onDelay != null && delays != null) ...[
-                _DelayRow(
-                  id: 'audio',
-                  label: l10n.audioDelay,
-                  value: delays.audio,
-                  onChanged: (ms) => onDelay(audioMs: delays.audio = ms),
-                ),
-                if (subs.isNotEmpty)
-                  _DelayRow(
-                    id: 'subtitle',
-                    label: l10n.subtitleDelay,
-                    value: delays.subtitle,
-                    onChanged: (ms) =>
-                        onDelay(subtitleMs: delays.subtitle = ms),
-                  ),
-              ],
-            ],
-          ),
-        ),
-      );
-    },
+  @override
+  Widget build(BuildContext context) => ListTile(
+    leading: Icon(on ? Icons.check : null),
+    title: Text(label),
+    selected: on,
+    onTap: onTap,
   );
 }
 
-/// "Audio delay  −  100 ms  +": buttons rather than a slider, so a D-pad reaches them; the sheet stays open.
-class _DelayRow extends StatefulWidget {
-  const _DelayRow({
+/// The stream's audio tracks; nothing with fewer than two. [current]: the playing one's id.
+class AudioTrackList extends StatelessWidget {
+  const AudioTrackList({
+    super.key,
+    required this.tracks,
+    required this.current,
+    required this.onPick,
+  });
+  final List<AudioTrack> tracks;
+  final String current;
+  final ValueChanged<AudioTrack> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final audio = realTracks(tracks, (a) => a.id);
+    return Column(
+      children: [
+        if (audio.length > 1)
+          for (final (i, a) in audio.indexed)
+            CheckRow(
+              key: Key('track.audio.${a.id}'),
+              label: trackLabel(
+                l10n,
+                index: i,
+                title: a.title,
+                language: a.language,
+                codec: a.codec,
+              ),
+              on: current == a.id,
+              onTap: () => onPick(a),
+            ),
+      ],
+    );
+  }
+}
+
+/// Off and the stream's subtitles; nothing when it has none. [without] (an id) is left out and [prefix] names the keys:
+/// the second subtitle's list is the same one without the first.
+class SubtitleTrackList extends StatelessWidget {
+  const SubtitleTrackList({
+    super.key,
+    required this.tracks,
+    required this.current,
+    required this.onPick,
+    this.without,
+    this.prefix = 'track.subtitle',
+  });
+  final List<SubtitleTrack> tracks;
+  final String current;
+  final ValueChanged<SubtitleTrack> onPick;
+  final String? without;
+  final String prefix;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final subs = realTracks(tracks, (s) => s.id);
+    return Column(
+      children: [
+        if (subs.isNotEmpty)
+          CheckRow(
+            key: Key('$prefix.no'),
+            label: l10n.playerSubtitlesOff,
+            on: current == 'no',
+            onTap: () => onPick(SubtitleTrack.no()),
+          ),
+        for (final (i, s) in subs.indexed)
+          if (s.id != without)
+            CheckRow(
+              key: Key('$prefix.${s.id}'),
+              label: trackLabel(
+                l10n,
+                index: i,
+                title: s.title,
+                language: s.language,
+                codec: s.codec,
+              ),
+              on: current == s.id,
+              onTap: () => onPick(s),
+            ),
+      ],
+    );
+  }
+}
+
+/// "Audio delay  −  100 ms  +": buttons rather than a slider, so a D-pad reaches them. [onLess] or [onMore] null:
+/// the end of the range. Keys: `<id>.less`, `<id>.more`.
+class StepRow extends StatelessWidget {
+  const StepRow({
+    super.key,
     required this.id,
     required this.label,
     required this.value,
-    required this.onChanged,
+    required this.onLess,
+    required this.onMore,
+    this.less,
+    this.more,
   });
-  final String id;
-  final String label;
-  final int value;
-  final ValueChanged<int> onChanged;
+  final String id, label, value;
+  final VoidCallback? onLess, onMore;
 
-  @override
-  State<_DelayRow> createState() => _DelayRowState();
-}
-
-class _DelayRowState extends State<_DelayRow> {
-  late int _ms = widget.value;
-
-  void _step(int by) {
-    setState(() => _ms += by);
-    widget.onChanged(_ms);
-  }
+  /// What the buttons are called ("Earlier", "Later"); else less and more.
+  final String? less, more;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return ListTile(
-      title: Text(widget.label),
+      title: Text(label),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            key: Key('delay.${widget.id}.less'),
-            tooltip: l10n.delayEarlier,
+            key: Key('$id.less'),
+            tooltip: '$label: ${less ?? l10n.stepLess}',
             icon: const Icon(Icons.remove),
-            onPressed: () => _step(-50),
+            onPressed: onLess,
           ),
-          Text('$_ms ms'),
+          // As wide as the longest value, so the buttons stay put under a finger.
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 56),
+            child: Text(value, textAlign: TextAlign.center),
+          ),
           IconButton(
-            key: Key('delay.${widget.id}.more'),
-            tooltip: l10n.delayLater,
+            key: Key('$id.more'),
+            tooltip: '$label: ${more ?? l10n.stepMore}',
             icon: const Icon(Icons.add),
-            onPressed: () => _step(50),
+            onPressed: onMore,
           ),
         ],
       ),
+    );
+  }
+}
+
+/// A [StepRow] through a list of [choices] (the next smaller or larger one per press).
+class ChoiceStepRow extends StatelessWidget {
+  const ChoiceStepRow({
+    super.key,
+    required this.id,
+    required this.label,
+    required this.choices,
+    required this.value,
+    required this.show,
+    required this.onChanged,
+  });
+  final String id, label;
+  final List<int> choices;
+  final int value;
+  final String Function(int) show;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final i = choices.indexOf(value);
+    return StepRow(
+      id: id,
+      label: label,
+      value: show(value),
+      onLess: i > 0 ? () => onChanged(choices[i - 1]) : null,
+      onMore: i < choices.length - 1 ? () => onChanged(choices[i + 1]) : null,
     );
   }
 }

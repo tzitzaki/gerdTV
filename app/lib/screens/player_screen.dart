@@ -13,6 +13,10 @@
 // Pause and rewind live (timeshift window > 0): the controls' seek bar spans the back buffer up to live; "−5:12" and
 // Go live show at the top while behind live (live_edge.dart says where live is); Left/Right skip 10 s on phone and
 // TV (the D-pad), 2 s on desktop as before.
+// Fullscreen is this same page: only the window (or the phone's orientation) changes, so the menus and panels lie over
+// the picture there too. media_kit's own fullscreen pushed a second page with a second Video over this one; the
+// vendored AppFullscreen hands its buttons and double click to [_PlayerScreenState._toggleFull].
+// Menus are one panel beside the picture (player_panel.dart), on an upright phone below it (player_below.dart).
 // Touch (phones): media_kit's gestures, switchable in Settings → Playback (withGestures below).
 
 import 'dart:async';
@@ -35,18 +39,24 @@ import '../player/intro.dart';
 import '../player/live_edge.dart';
 import '../player/next_up.dart';
 import '../player/picture.dart';
+import '../player/player_prefs.dart';
 import '../player/scrub.dart';
-import '../player/sleep_timer.dart';
+import '../player/seek_bar.dart';
+import '../player/seek_previews.dart';
 import '../player/stream_facts.dart';
 import '../player/track_prefs.dart';
-import 'buffer_picker.dart';
 import 'cast_ui.dart';
+import 'details_screen.dart' show hoursMinutes;
 import 'remote_sheet.dart';
 import 'guide_screen.dart';
 import 'list_modes.dart';
 import 'logo.dart';
+import 'player_below.dart';
+import 'player_panel.dart';
 import 'programme_text.dart' show ProgrammePicture, hasProgrammePicture;
+import 'recent_row.dart';
 import 'track_sheet.dart';
+import 'tv_hero.dart' show clockText;
 import 'names.dart';
 
 /// The profile setting for the player gestures: on unless "off" (Settings → Playback).
@@ -91,13 +101,11 @@ MaterialVideoControlsThemeData withGestures(
 /// app goes to the background unless told otherwise; gerdTV keeps playing (owner decision: playback ends only by
 /// Stop), so the phone's lock screen, another app or iOS's hand-over to AVPlayer Picture-in-Picture don't pause it.
 /// Debugging: sound stopping on lock with this in place points at the audio session (ios/Runner/AppDelegate.swift).
-/// [window] (desktop player): fullscreen lifts the window's ratio lock and restores it afterwards.
 Video playerVideo(
   VideoController controller, {
   required VideoControlsBuilder? controls,
   SubtitleViewConfiguration subtitles = const SubtitleViewConfiguration(),
   PictureFormat format = PictureFormat.fit,
-  VideoWindow? window,
 }) => Video(
   // A new state per controller: the picture moves between engines (mpv, AVPlayer) with the same widget tree.
   key: ObjectKey(controller),
@@ -108,23 +116,14 @@ Video playerVideo(
   aspectRatio: format.aspect,
   pauseUponEnteringBackgroundMode: false,
   resumeUponEnteringForegroundMode: false,
-  onEnterFullscreen: () async {
-    window?.unlock('fullscreen');
-    await defaultEnterNativeFullscreen();
-  },
-  onExitFullscreen: () async {
-    await defaultExitNativeFullscreen();
-    await window?.lock('fullscreen');
-  },
 );
 
-/// Closes [route] and what lies above it (media_kit's fullscreen, a sheet), each by maybePop so media_kit leaves its
-/// native fullscreen too; never a route below it. A route already on its way out (popped, still animating) isn't
+/// Closes [route] and what lies above it (a sheet, a dialog), each by maybePop; never a route below it. A route already on its way out (popped, still animating) isn't
 /// active: then nothing is left to close. Without that check the loop went on popping the routes below, and at the
 /// shell each pop is the remote's Back (shell.dart), so on Android a stream ending while the player was leaving
 /// could close the app.
 Future<void> closeFromOutside(NavigatorState nav, Route<dynamic> route) async {
-  // At most a few: fullscreen and a sheet (a pop that is held back must not loop).
+  // At most a few: a sheet and a dialog (a pop that is held back must not loop).
   for (var i = 0; i < 3 && route.isActive && !route.isCurrent; i++) {
     if (!await nav.maybePop()) return;
   }
@@ -205,7 +204,85 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Timer? _bannerTimer;
   bool _panel = false;
 
-  /// The stream facts line over the picture (I on desktop, or the tune sheet): until the player closes.
+  /// The open menu (PlayerPanel's tab); null: closed.
+  PlayerTab? _menu;
+
+  void _toggleMenu(PlayerTab tab) {
+    final open = _menu != tab;
+    setState(() {
+      _menu = open ? tab : null;
+      _panel = false;
+      _remote = false;
+    });
+    // The focused row goes with the panel: the picture takes the keys again.
+    if (!open) _rootFocus.requestFocus();
+  }
+
+  /// Fullscreen on this page: the window fills the screen, a phone turns to landscape.
+  bool _full = false;
+  late final VoidCallback _endFullScreenWatch;
+
+  Future<void> _toggleFull() => _setFull(!_full);
+
+  Future<void> _setFull(bool on) async {
+    if (_full == on || (widget.session.pictureMode.value && isDesktop)) return;
+    setState(() => _full = on);
+    await _nativeFull(on);
+  }
+
+  /// The window's ratio lock is off while it fills the screen (VideoWindow.unlock).
+  Future<void> _nativeFull(bool on) async {
+    final window = widget.session.videoWindow;
+    if (on) {
+      window.unlock('fullscreen');
+      await defaultEnterNativeFullscreen();
+    } else {
+      await defaultExitNativeFullscreen();
+      await window.lock('fullscreen');
+    }
+  }
+
+  /// Phones and tablets: touches do nothing until Unlock (a child, a pocket, a pillow). Tapping shows Unlock for a
+  /// moment.
+  bool _locked = false;
+
+  /// The channels watched before this one, for the TV's controls.
+  List<ItemInfo> _recent = const [];
+
+  /// The seek bar's small pictures (seek_previews.dart), for the running title.
+  final _previews = SeekPreviews();
+  String? _previewsFor;
+  bool _previewBusy = false;
+
+  Future<void> _takePreview(int secs) async {
+    final p = widget.session.player;
+    final w = p.state.width ?? 0, h = p.state.height ?? 0;
+    if (_current.kind == ItemKind.live ||
+        TvScope.of(context) ||
+        _previewBusy ||
+        _buffering ||
+        w > 1920 ||
+        widget.session.onAvPlayer.value) {
+      return;
+    }
+    if (_previewsFor != _current.key) {
+      if (p.state.duration == Duration.zero) return;
+      _previewsFor = _current.key;
+      _previews.reset(p.state.duration.inSeconds);
+    }
+    if (!_previews.wants(secs)) return;
+    _previewBusy = true;
+    try {
+      final raw = await p.screenshot(format: null);
+      if (raw != null && mounted) await _previews.add(secs, raw, w, h);
+    } catch (e) {
+      debugPrint('seek preview: $e'); // the bar shows the time alone
+    } finally {
+      _previewBusy = false;
+    }
+  }
+
+  /// The stream facts line over the picture (I on desktop, or the panel's More): until the player closes.
   bool _facts = false;
   final Map<String, NowNext> _nowNext = {};
 
@@ -260,6 +337,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       final secs = p.inMilliseconds / 1000;
       _liveEdge.position(secs);
       _learnIntro(secs);
+      if (mounted) unawaited(_takePreview(p.inSeconds));
     });
     if (VideoWindow.supported) {
       _widthSub = session.player.stream.width.listen((_) => _followPicture());
@@ -267,6 +345,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
       session.pictureFormat.addListener(_followPicture);
       _followPicture(); // a stream already playing (opened from the bar)
     }
+    _endFullScreenWatch = session.videoWindow.onFullScreen((on) {
+      if (!mounted || on == _full) return; // our own toggle's echo
+      setState(() => _full = on);
+      on
+          ? session.videoWindow.unlock('fullscreen')
+          : unawaited(session.videoWindow.lock('fullscreen'));
+    });
     session.pipFailure.addListener(_showPipFailure);
     // Opened while it floats (from the bar): the picture is here again, so the window closes. Not during the window's
     // own restore (or back in the app): the native side closes it itself, and a second stop raced that closing.
@@ -316,7 +401,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   bool get _skipIntroShown =>
-      showsSkipIntro(_position, _introEnd) && !_panel && !_guide;
+      showsSkipIntro(_position, _introEnd) &&
+      !_panel &&
+      !_guide &&
+      _menu == null;
 
   void _skipIntro() {
     final end = _introEnd;
@@ -338,19 +426,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// Playback ended from outside (the floating window's X, the macOS menu bar, a recording or a cast taking the
   /// connection): the player closes too, so nothing is left to close by hand. Once only: [_stop] calls it as well.
-  /// Routes above this one (media_kit's fullscreen, a sheet) go first, each by maybePop so media_kit leaves its
-  /// native fullscreen too.
+  /// Routes above this one (a sheet) go first.
   bool _closing = false;
   Future<void> _onStopped() async {
     _scrub.cancel(); // a pending jump belongs to what played before
     if (widget.session.nowPlaying.value != null || _closing || !mounted) return;
     // The remote's controls or the channel list hold Back (PopScope below): without this, Stop from the controls
     // only hid them and left the player open without a stream. The pop waits for the rebuild that lets it through.
+    final wasFull = _full;
     setState(() {
       _closing = true;
       _remote = false;
       _panel = false;
+      _menu = null;
+      _full = false;
+      _locked = false;
     });
+    if (wasFull) unawaited(_nativeFull(false));
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
     final route = ModalRoute.of(context);
@@ -465,7 +557,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _bannerTimer = Timer(const Duration(seconds: 5), () {
       if (mounted) setState(() => _banner = false);
     });
-    await _loadNowNext([it]);
+    await (_tvLive
+        ? _loadRecent()
+        : _loadNowNext([it, if (_upright) ..._channels]));
   }
 
   Future<void> _loadNowNext(List<ItemInfo> items) async {
@@ -515,9 +609,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       case 'prev':
         unawaited(_zap(-1));
       case 'back10':
-        _seekBy(-10);
+        _seekBy(-_skip);
       case 'fwd10':
-        _seekBy(10);
+        _seekBy(_skip);
       default:
         return false;
     }
@@ -552,11 +646,30 @@ class _PlayerScreenState extends State<PlayerScreen> {
   late final bool _gestures =
       widget.session.library?.setting(key: playerGesturesSetting) != 'off';
   late final bool _tags = widget.session.qualityTags;
-  late final _subtitles = subtitleLook(
-    size: widget.session.library?.setting(key: settingSubtitleSize),
-    background: widget.session.library?.setting(key: settingSubtitleBackground),
-    colour: widget.session.library?.setting(key: settingSubtitleColour),
+  late final int _skip = skipSeconds(
+    widget.session.library?.setting(key: settingSkip),
   );
+  late final Duration _controlsTime = controlsTime(
+    widget.session.library?.setting(key: settingControlsTime),
+    tv: TvScope.of(context),
+  );
+
+  /// The text subtitles' look; read again when the panel changes it, or the picture's box or the panel beside it do.
+  ({double height, double right})? _subtitlesFor;
+  SubtitleViewConfiguration _subtitles = const SubtitleViewConfiguration();
+  SubtitleViewConfiguration _subtitlesIn(double height, double right) {
+    final box = (height: height, right: right);
+    if (box != _subtitlesFor) {
+      _subtitlesFor = box;
+      _subtitles = subtitleLook(
+        (key) => widget.session.library?.setting(key: key),
+        height: height,
+        right: right,
+      );
+    }
+    return _subtitles;
+  }
+
   final _rootFocus = FocusNode();
 
   void _hideRemote() {
@@ -618,7 +731,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _controls() {
     if (_remoteKeys) {
       setState(() => _remote = true);
-      if (_current.kind == ItemKind.live) _loadNowNext([_current]);
+      if (_current.kind == ItemKind.live) unawaited(_loadRecent());
       return;
     }
     if (_channels.length < 2) {
@@ -628,11 +741,31 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _openPanel();
   }
 
+  /// What the TV's bar shows above its buttons: the channels before this one, with what's on now.
+  Future<void> _loadRecent() async {
+    final recent = await widget.session.library?.recentChannels(limit: 8);
+    if (!mounted || recent == null) return;
+    setState(
+      () => _recent = [
+        for (final c in recent)
+          if (c.key != _current.key) c,
+      ],
+    );
+    await _loadNowNext([_current, ..._recent]);
+  }
+
   void _openPanel() {
     // TV shows the groups beside it, so even a single channel's list leads somewhere.
     if (_channels.length < 2 && !_tvLive) return;
+    if (_upright) {
+      setState(
+        () => _menu = null,
+      ); // the list is below the picture, under the menu
+      return;
+    }
     setState(() {
       _panel = true;
+      _menu = null;
       _remote = false;
     });
     _loadNowNext(_channels);
@@ -653,7 +786,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// Desktop: into the floating mini player and back. (Android/iOS Picture-in-Picture set pictureMode themselves.)
   void _toggleMini() {
-    if (!isDesktop) return;
+    // Not from fullscreen: the small window starts from the window.
+    if (!isDesktop || _full) return;
     final mini = !widget.session.pictureMode.value;
     final window = widget.session.videoWindow;
     if (mini) {
@@ -676,6 +810,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   void _back() {
+    if (_locked) return _showUnlock();
+    if (_menu case final tab?) return _toggleMenu(tab);
     if (_panel) {
       setState(() => _panel = false);
       // The focused row goes with the list: without this, OK and the arrows reach nothing afterwards.
@@ -688,6 +824,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _toggleMini();
       return;
     }
+    if (_full) return unawaited(_setFull(false));
     if (_backSwitches) {
       if (_backTwice.press()) {
         ScaffoldMessenger.maybeOf(context)
@@ -714,6 +851,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     widget.session.userPaused.removeListener(_onPaused);
     widget.session.nextUp.removeListener(_onNextUp);
     widget.session.nowPlaying.removeListener(_onStopped);
+    _endFullScreenWatch();
+    if (_full) unawaited(_nativeFull(false));
+    _previews.reset(0);
+    _unlockTimer?.cancel();
     _rootFocus.dispose();
     _scrub.dispose();
     _backTwice.cancel();
@@ -747,227 +888,90 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _hasTracks(Tracks tracks) =>
       !widget.session.onAvPlayer.value || hasTrackChoice(tracks);
 
-  /// Audio and subtitles (track_sheet.dart), from the top bar or the remote's controls.
-  void _tracksSheet() {
-    final l10n = AppLocalizations.of(context);
-    final p = widget.session.player;
-    showTrackSheet(
-      context,
-      tracks: p.state.tracks,
-      current: p.state.track,
-      // A pick in an episode is remembered for its series (Session.rememberTrack).
-      onAudio: (t) {
-        p.setAudioTrack(t);
-        if (t.language case final l? when l.isNotEmpty) {
-          widget.session.rememberTrack(audio: l);
-        }
-      },
-      onSubtitle: (t) {
-        p.setSubtitleTrack(t);
-        final l = t.id == 'no' ? subtitlesOff : t.language;
-        if (l != null && l.isNotEmpty) {
-          widget.session.rememberTrack(subtitle: l);
-        }
-      },
-      // Apple's player has no delays.
-      onDelay: widget.session.onAvPlayer.value ? null : widget.session.setDelay,
-      delays: widget.session.delays,
-      onFind: _canFindSubtitles
-          ? () => showFoundSubtitles(
-              context,
-              found: widget.session.findSubtitles(l10n.localeName),
-              onPick: widget.session.loadSubtitle,
-            )
-          : null,
-    );
+  /// The panel of menus (player_panel.dart), beside the picture or below it.
+  Widget _menuPanel(AppLocalizations l10n) => PlayerPanel(
+    session: widget.session,
+    item: _current,
+    tab: _menu!,
+    onTab: (t) => setState(() => _menu = t),
+    onClose: () => _toggleMenu(_menu!),
+    onLook: () => setState(() => _subtitlesFor = null),
+    onFind: _canFindSubtitles
+        ? () => showFoundSubtitles(
+            context,
+            found: widget.session.findSubtitles(l10n.localeName),
+            onPick: widget.session.loadSubtitle,
+          )
+        : null,
+    actions: _moreActions(l10n),
+    facts: _facts,
+    onFacts: (on) => setState(() => _facts = on),
+  );
+
+  /// The panel's one-tap entries: used now and then, so here instead of the bars (owner decision). On TV also what the
+  /// other platforms have in the top bar, which a remote can't reach.
+  List<PanelAction> _moreActions(AppLocalizations l10n) {
+    final live = _current.kind == ItemKind.live;
+    final tv = TvScope.of(context);
+    void close() => _toggleMenu(_menu!);
+    return [
+      if (live && widget.session.lastChannel != null)
+        (
+          key: const Key('player.last'),
+          icon: Icons.swap_horiz,
+          label: l10n.lastChannel,
+          onTap: () {
+            close();
+            _lastChannel();
+          },
+        ),
+      if (canRecord && live)
+        (
+          key: const Key('player.record'),
+          icon: Icons.fiber_manual_record_outlined,
+          label: l10n.recordNow,
+          onTap: () {
+            unawaited(widget.session.recordings.recordNow(_current));
+            close();
+          },
+        ),
+      if (!isDesktop && !tv)
+        (
+          key: const Key('player.lock'),
+          icon: Icons.lock_outline,
+          label: l10n.playerLock,
+          onTap: () {
+            close();
+            setState(() => _locked = true);
+            _showUnlock();
+          },
+        ),
+      if (tv && canPlayOn(widget.session, _current))
+        (
+          key: const Key('player.playOn'),
+          icon: Icons.devices,
+          label: l10n.playOn,
+          onTap: _playOn,
+        ),
+      if (tv && castable(_current))
+        (
+          key: const Key('player.cast'),
+          icon: Icons.cast,
+          label: l10n.castTo,
+          onTap: () => showCastSheet(context, widget.session, _current),
+        ),
+    ];
   }
 
-  /// "Buffer for this channel": the channel's own preset (or back to the default), applied to the running stream.
-  Future<void> _bufferSheet() async {
-    final lib = widget.session.library;
-    if (lib == null) return;
-    final key = widget.item.key;
-    await showSheet<void>(
-      context: context,
-      builder: (context) {
-        final l10n = AppLocalizations.of(context);
-        return StatefulBuilder(
-          builder: (context, setSheet) {
-            final current = lib.bufferFor(key: key);
-            final player = widget.session.player;
-            final sleep = widget.session.sleepTimer;
-            return SafeArea(
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // A one-tap action first (a small window shows it without scrolling): used now and then, so
-                    // here instead of the top bar (owner decision; Play on, picture-in-picture and Cast are there);
-                    // the remote's last-channel key (or Backspace) still works directly.
-                    if (_current.kind == ItemKind.live &&
-                        widget.session.lastChannel != null)
-                      ListTile(
-                        key: const Key('player.last'),
-                        leading: const Icon(Icons.swap_horiz),
-                        title: Text(l10n.lastChannel),
-                        onTap: () {
-                          Navigator.of(context).pop();
-                          _lastChannel();
-                        },
-                      ),
-                    ListTile(
-                      title: Text(
-                        l10n.bufferThisChannel,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                    ),
-                    BufferPicker(
-                      value: current,
-                      onChanged: (c) {
-                        lib.setChannelBuffer(
-                          key: key,
-                          preset: c.preset,
-                          customSeconds: c.seconds,
-                        );
-                        widget.session.applyBuffer(c.preset, c.seconds);
-                        setSheet(() {});
-                      },
-                    ),
-                    if (lib.hasChannelBuffer(key: key))
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: Tokens.space * 2,
-                        ),
-                        // On the thumb's side (one-hand use).
-                        child: ButtonRow(
-                          children: [
-                            TextButton(
-                              key: const Key('buffer.default'),
-                              onPressed: () {
-                                lib.setChannelBuffer(
-                                  key: key,
-                                  preset: null,
-                                  customSeconds: 0,
-                                );
-                                final d = lib.bufferFor(key: key);
-                                widget.session.applyBuffer(d.preset, d.seconds);
-                                setSheet(() {});
-                              },
-                              child: Text(
-                                '${l10n.bufferUseDefault} (${presetLabel(l10n, lib.bufferFor(key: key))})',
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    // Below the channel's buffer, which the sheet is named after (the Mac's small window shows it first;
-                    // the facts switch above it pushed Smooth out of reach there).
-                    SwitchListTile(
-                      key: const Key('player.factsSwitch'),
-                      secondary: const Icon(Icons.info_outline),
-                      title: Text(l10n.streamFacts),
-                      value: _facts,
-                      onChanged: (on) {
-                        setState(() => _facts = on);
-                        setSheet(() {});
-                      },
-                    ),
-                    if (canRecord && _current.kind == ItemKind.live)
-                      ListTile(
-                        key: const Key('player.record'),
-                        leading: const Icon(Icons.fiber_manual_record_outlined),
-                        title: Text(l10n.recordNow),
-                        onTap: () {
-                          unawaited(
-                            widget.session.recordings.recordNow(_current),
-                          );
-                          Navigator.of(context).pop();
-                        },
-                      ),
-                    ListTile(
-                      title: Text(l10n.pictureFormat),
-                      trailing: DropdownButton<PictureFormat>(
-                        key: const Key('player.format'),
-                        value: widget.session.pictureFormat.value,
-                        onChanged: (f) {
-                          widget.session.setPictureFormat(f!);
-                          setSheet(() {});
-                        },
-                        items: [
-                          for (final (f, label) in [
-                            (PictureFormat.fit, l10n.pictureFit),
-                            (PictureFormat.zoom, l10n.pictureZoom),
-                            (PictureFormat.stretch, l10n.pictureStretch),
-                            (PictureFormat.wide, '16:9'),
-                            (PictureFormat.classic, '4:3'),
-                          ])
-                            DropdownMenuItem(value: f, child: Text(label)),
-                        ],
-                      ),
-                    ),
-                    // Movies and episodes only: a live channel can't run ahead of live (the session puts 1× back
-                    // for the next item, mpv would keep it).
-                    if (_current.kind != ItemKind.live)
-                      ListTile(
-                        title: Text(l10n.playbackSpeed),
-                        trailing: DropdownButton<double>(
-                          key: const Key('player.speed'),
-                          value: _speeds.contains(player.state.rate)
-                              ? player.state.rate
-                              : 1.0,
-                          onChanged: (r) async {
-                            await player.setRate(r!);
-                            setSheet(() {});
-                          },
-                          items: [
-                            for (final r in _speeds)
-                              DropdownMenuItem(
-                                value: r,
-                                child: Text('${_speedLabel(r)}×'),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ListTile(
-                      title: Text(l10n.sleepTimer),
-                      subtitle: sleep.at.value == null
-                          ? null
-                          : Text(
-                              l10n.sleepTimerLeft(
-                                sleep.at.value!
-                                        .difference(DateTime.now())
-                                        .inMinutes +
-                                    1,
-                              ),
-                            ),
-                      trailing: DropdownButton<int>(
-                        key: const Key('player.sleep'),
-                        value: sleep.minutes,
-                        onChanged: (m) {
-                          sleep.set(m!);
-                          setSheet(() {});
-                        },
-                        items: [
-                          for (final m in SleepTimer.choices)
-                            DropdownMenuItem(
-                              value: m,
-                              child: Text(
-                                m == 0
-                                    ? l10n.sleepTimerOff
-                                    : l10n.sleepTimerMinutes(m),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
+  /// Unlock, shown for a moment after a tap or Back while [_locked].
+  bool _unlockShown = false;
+  Timer? _unlockTimer;
+  void _showUnlock() {
+    _unlockTimer?.cancel();
+    _unlockTimer = Timer(_controlsTime, () {
+      if (mounted) setState(() => _unlockShown = false);
+    });
+    setState(() => _unlockShown = true);
   }
 
   /// media_kit's desktop controls without their Up/Down (volume) and Esc, which switch channels and leave here.
@@ -978,33 +982,29 @@ class _PlayerScreenState extends State<PlayerScreen> {
     void seek(int secs) => _shiftable
         ? _shift(secs.toDouble())
         : p.seek(p.state.position + Duration(seconds: secs));
-    final accent = Theme.of(context).colorScheme.primary;
     return MaterialDesktopVideoControlsThemeData(
       bufferingIndicatorBuilder: _noSpinner,
-      // Paused by the user: the controls stay, with where it stands (behind live, Live) and how to go on.
-      holdVisible: _paused,
+      // Paused by the user: the controls stay, with where it stands (behind live, Live) and how to go on. So they do
+      // beside the open panel, which their buttons switch.
+      holdVisible: _paused || _menu != null,
+      controlsHoverDuration: _controlsTime,
       displaySeekBar: false,
       buttonBarHeight: _barHeight + (_seekable ? _seekRowHeight : 0),
-      seekBarPositionColor: accent,
-      seekBarThumbColor: accent,
-      seekBarBufferColor: accent.withValues(alpha: 0.4),
-      seekBarHeight: _seekTrack,
-      seekBarHoverHeight: _seekTrack * 1.5,
-      seekBarMargin: EdgeInsets.zero,
       // The bottom area spans the full width: its scrim reaches both edges and it pads itself (_bottomArea).
       bottomButtonBarMargin: EdgeInsets.zero,
       bottomButtonBar: [
         _bottomArea(
           desktop: true,
           transport: [
-            _pauseButton(desktop: true),
+            _pauseButton(),
             // A narrow window (below 600) has no room for these beside behind-live and Live: J/L and the arrows seek,
             // M mutes and the scroll wheel sets the volume.
             if (MediaQuery.sizeOf(context).width >= 600) ...[
               if (_seekable) ...[
-                _skipButton(desktop: true, secs: -10),
-                _skipButton(desktop: true, secs: 10),
+                _skipButton(desktop: true, secs: -_skip),
+                _skipButton(desktop: true, secs: _skip),
               ],
+              if (_current.kind == ItemKind.episode) _nextButton(desktop: true),
               const MaterialDesktopVolumeButton(),
             ],
           ],
@@ -1018,8 +1018,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () => seek(-2),
         const SingleActivator(LogicalKeyboardKey.arrowRight): () => seek(2),
         // J/L as on most players; I shows the stream facts (_facts).
-        const SingleActivator(LogicalKeyboardKey.keyJ): () => seek(-10),
-        const SingleActivator(LogicalKeyboardKey.keyL): () => seek(10),
+        const SingleActivator(LogicalKeyboardKey.keyJ): () => seek(-_skip),
+        const SingleActivator(LogicalKeyboardKey.keyL): () => seek(_skip),
       },
     );
   }
@@ -1028,35 +1028,31 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// −10 s and +10 s, the bottom area as on desktop ([_bottomArea]), plus the player gestures (Settings → Playback).
   MaterialVideoControlsThemeData get _mobileControls {
     final p = widget.session.player;
-    final accent = Theme.of(context).colorScheme.primary;
     return withGestures(
       MaterialVideoControlsThemeData(
         bufferingIndicatorBuilder: _noSpinner,
-        holdVisible: _paused, // as on desktop
+        holdVisible: _paused || _menu != null, // as on desktop
+        controlsHoverDuration: _controlsTime,
         displaySeekBar: false,
         buttonBarHeight: _barHeight + (_seekable ? _seekRowHeight : 0),
-        seekBarPositionColor: accent,
-        seekBarThumbColor: accent,
-        seekBarBufferColor: accent.withValues(alpha: 0.4),
-        seekBarHeight: _seekTrack,
-        seekBarMargin: EdgeInsets.zero,
         // No dim over the whole picture: the top and bottom bars bring their own scrims (_TopBar, _bottomArea).
         backdropColor: const Color(0x00000000),
         bottomButtonBarMargin: EdgeInsets.zero, // as on desktop
         // The vendored media_kit keeps this bar while buffering (third_party/README.md).
         primaryButtonBar: [
-          if (_seekable) _skipButton(desktop: false, secs: -10),
+          if (_seekable) _skipButton(desktop: false, secs: -_skip),
           const SizedBox(width: Tokens.space * 5),
-          _pauseButton(desktop: false, size: 56),
+          _pauseButton(size: _upright ? 40 : 56),
           const SizedBox(width: Tokens.space * 5),
-          if (_seekable) _skipButton(desktop: false, secs: 10),
+          if (_seekable) _skipButton(desktop: false, secs: _skip),
         ],
         bottomButtonBar: [_bottomArea(desktop: false, transport: const [])],
       ),
       enabled: _gestures,
       vod: _current.kind != ItemKind.live,
       shiftable: _shiftable,
-      onSeek: (delta) => _seekBy(delta.inSeconds),
+      // media_kit counts 10 s per double tap (more in a row add up); ours is the chosen length.
+      onSeek: (delta) => _seekBy(delta.inSeconds * _skip ~/ 10),
       volume: p.state.volume / 100,
       onVolume: (v) => p.setVolume(v * 100),
       brightness: _brightness,
@@ -1066,10 +1062,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   /// The button row's height, and the seek row's above it (media_kit's seek bar is that tall).
-  static const _barHeight = 56.0, _seekRowHeight = 36.0;
-
-  /// The seek bars' track (media_kit's for movies, the Slider for timeshift): one thickness in the accent.
-  static const _seekTrack = 4.0;
+  double get _barHeight => _upright ? 48 : 56;
+  double get _seekRowHeight => _upright ? 24 : 36;
 
   /// A movie, an episode or a channel with timeshift: something to seek in.
   bool get _seekable => _shiftable || _current.kind != ItemKind.live;
@@ -1121,11 +1115,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
               if (_seekable)
                 SizedBox(
                   height: _seekRowHeight,
-                  child: _shiftable
-                      ? EverySecond(builder: (_) => _timeshiftBar())
-                      : desktop
-                      ? const MaterialDesktopSeekBar()
-                      : const MaterialSeekBar(),
+                  child: EverySecond(
+                    builder: (_) => _shiftable ? _timeshiftBar() : _filmBar(),
+                  ),
                 ),
               SizedBox(
                 height: _barHeight,
@@ -1189,10 +1181,36 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
-  /// The playback speeds offered for movies and episodes, and how they read ("1.25", "2").
-  static const _speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
-  static String _speedLabel(double r) =>
-      r == r.roundToDouble() ? r.toInt().toString() : '$r';
+  /// A movie's or episode's seek bar, with the time and a small picture under the pointer.
+  Widget _filmBar() {
+    final st = widget.session.player.state;
+    return SeekBar(
+      key: const Key('player.seekBar'),
+      position: st.position.inSeconds,
+      buffer: st.buffer.inSeconds,
+      duration: st.duration.inSeconds,
+      step: _skip,
+      preview: _previews.at,
+      onSeek: (secs) => widget.session.player.seek(Duration(seconds: secs)),
+    );
+  }
+
+  /// "2024 · 1 h 52 min · 4K · ends 22:14": a movie's or episode's line under its name; '' for a channel.
+  String _factsLine(AppLocalizations l10n) {
+    if (_current.kind == ItemKind.live) return '';
+    final st = widget.session.player.state;
+    final left = (st.duration - st.position).inSeconds / st.rate;
+    return [
+      if (_current.year > 0) '${_current.year}',
+      if (st.duration > Duration.zero) hoursMinutes(st.duration.inSeconds),
+      // By the width: films are cut to 2.39:1, so a 4K one has 1600 lines.
+      if ((st.width ?? 0) >= 3800) '4K' else if ((st.width ?? 0) >= 1900) 'HD',
+      if (st.duration > Duration.zero && left > 0)
+        l10n.playerEndsAt(
+          clockText(DateTime.now().add(Duration(seconds: left.round()))),
+        ),
+    ].join(' · ');
+  }
 
   /// The seek bar over the back buffer: from the window's start (or the stream's) to live.
   Widget _timeshiftBar() {
@@ -1200,10 +1218,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final e = _liveEdge;
     final live = e.live(now) ?? _position;
     final from = e.earliest(widget.session.timeshiftWindow.value, now);
-    // Looks like media_kit's bar for movies: the same track, a small thumb.
+    // Looks like the bar for movies (SeekBar): the same track, a small thumb.
     return SliderTheme(
       data: SliderTheme.of(context).copyWith(
-        trackHeight: _seekTrack,
+        trackHeight: SeekBar.track,
         inactiveTrackColor: Colors.white24,
         thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
         overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
@@ -1259,10 +1277,31 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   overflow: TextOverflow.ellipsis,
                   style: text.bodySmall?.copyWith(color: Colors.white70),
                 ),
+              if (_current.kind != ItemKind.live)
+                EverySecond(
+                  builder: (context) => Text(
+                    _factsLine(AppLocalizations.of(context)),
+                    key: const Key('player.filmFacts'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.bodySmall?.copyWith(color: Colors.white70),
+                  ),
+                ),
             ],
           ),
         ),
       ],
+    );
+  }
+
+  void _playOn() {
+    final it = _current;
+    // A live channel starts live there; a movie where it stands here.
+    playOn(
+      context,
+      widget.session,
+      it,
+      pos: it.kind == ItemKind.live ? 0 : _position,
     );
   }
 
@@ -1278,23 +1317,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
               style: _roundButton,
               tooltip: l10n.playOn,
               icon: const Icon(Icons.devices),
-              onPressed: () {
-                final it = _current;
-                // A live channel starts live there; a movie where it stands here.
-                playOn(
-                  context,
-                  widget.session,
-                  it,
-                  pos: it.kind == ItemKind.live
-                      ? 0
-                      : widget.session.player.state.position.inMilliseconds /
-                            1000,
-                );
-              },
+              onPressed: _playOn,
             )
           : const SizedBox.shrink(),
     ),
-    if (isDesktop)
+    // One picture-in-picture button: Apple's floating window where what plays can use it, else the desktop's small
+    // window (the Mac with Apple's player showed both).
+    if (isDesktop && !widget.session.onAvPlayer.value && !_full)
       IconButton(
         key: const Key('player.mini'),
         style: _roundButton,
@@ -1302,7 +1331,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         icon: const Icon(Icons.picture_in_picture_alt),
         onPressed: _toggleMini,
       ),
-    if (isApple || widget.session.onAvPlayer.value)
+    if (widget.session.onAvPlayer.value || (isApple && !isDesktop))
       IconButton(
         key: const Key('player.applePip'),
         style: _roundButton,
@@ -1334,122 +1363,177 @@ class _PlayerScreenState extends State<PlayerScreen> {
     setState(() => _remote = _remote || (_paused && _remoteKeys && !_panel));
   }
 
-  /// One button of the player's bars, with its name as tooltip and for screen readers. In media_kit's fullscreen (a
-  /// route above this one) that route goes first when [leaveFullscreen]: a sheet would open under it, and the pop in
-  /// [_stop] would only leave fullscreen and keep the player open without a stream.
+  /// One button of the player's bars, with its name as tooltip and for screen readers. [on]: what it opens is open
+  /// (or subtitles show): in the accent.
   Widget _barButton({
     required bool desktop,
     required Key key,
     required IconData icon,
     required String label,
     required VoidCallback onPressed,
-    double? size,
-    bool round = false,
-    bool leaveFullscreen = false,
-  }) => Builder(
-    builder: (context) {
-      final i = Icon(icon, semanticLabel: label);
-      Future<void> press() async {
-        if (leaveFullscreen && isFullscreen(context)) {
-          await exitFullscreen(context);
-        }
-        onPressed();
-      }
+    bool on = false,
+  }) {
+    final i = Icon(icon, semanticLabel: label);
+    final colour = on ? Theme.of(context).colorScheme.primary : null;
+    return Tooltip(
+      message: label,
+      child: desktop
+          ? MaterialDesktopCustomButton(
+              key: key,
+              icon: i,
+              iconColor: colour,
+              onPressed: onPressed,
+            )
+          : MaterialCustomButton(
+              key: key,
+              icon: i,
+              iconColor: colour,
+              onPressed: onPressed,
+            ),
+    );
+  }
 
-      // The centre's round buttons (phone and tablet): the same circle as the top row's ([_roundButton]).
-      if (round) {
-        return IconButton(
-          key: key,
-          style: _roundButton,
-          tooltip: label,
-          iconSize: size,
-          icon: i,
-          onPressed: press,
-        );
-      }
-      return Tooltip(
-        message: label,
-        child: desktop
-            ? MaterialDesktopCustomButton(
-                key: key,
-                icon: i,
-                iconSize: size,
-                onPressed: press,
-              )
-            : MaterialCustomButton(
-                key: key,
-                icon: i,
-                iconSize: size,
-                onPressed: press,
-              ),
-      );
-    },
-  );
-
-  /// Play/pause: ours, not media_kit's (see the keyboard shortcuts above).
-  Widget _pauseButton({required bool desktop, double? size}) {
+  /// Play/pause, filled with the accent: the one button everybody looks for. Ours, not media_kit's (see the keyboard
+  /// shortcuts above).
+  Widget _pauseButton({double size = 28}) {
     final l10n = AppLocalizations.of(context);
-    return _barButton(
-      desktop: desktop,
+    final label = _paused ? l10n.playerPlay : l10n.playerPause;
+    return IconButton.filled(
       key: const Key('player.pause'),
-      icon: _paused ? Icons.play_arrow : Icons.pause,
-      label: _paused ? l10n.playerPlay : l10n.playerPause,
-      size: size,
-      round: !desktop,
+      tooltip: label,
+      iconSize: size,
+      icon: Icon(
+        _paused ? Icons.play_arrow : Icons.pause,
+        semanticLabel: label,
+      ),
       onPressed: _togglePause,
     );
   }
 
-  /// −10 s or +10 s: in a movie, or inside timeshift's back buffer ([_seekBy], as the remote's keys).
+  /// Back or forward by the chosen length (Settings): in a movie, or inside timeshift's back buffer ([_seekBy], as
+  /// the remote's keys). Material draws 5, 10 and 30 into the icon; 15 stands beside it.
   Widget _skipButton({required bool desktop, required int secs}) {
     final l10n = AppLocalizations.of(context);
     final back = secs < 0;
-    return _barButton(
-      desktop: desktop,
+    final n = secs.abs();
+    final icon = Icon(switch ((n, back)) {
+      (5, true) => Icons.replay_5,
+      (5, false) => Icons.forward_5,
+      (10, true) => Icons.replay_10,
+      (10, false) => Icons.forward_10,
+      (30, true) => Icons.replay_30,
+      (30, false) => Icons.forward_30,
+      (_, true) => Icons.fast_rewind,
+      (_, false) => Icons.fast_forward,
+    }, semanticLabel: back ? l10n.playerBack(n) : l10n.playerForward(n));
+    return IconButton(
       key: Key(back ? 'player.back10' : 'player.forward10'),
-      icon: back ? Icons.replay_10 : Icons.forward_10,
-      label: back ? l10n.playerBack10 : l10n.playerForward10,
-      size: desktop ? null : 36,
-      round: !desktop,
+      style: desktop
+          ? IconButton.styleFrom(foregroundColor: Colors.white)
+          : _roundButton,
+      tooltip: back ? l10n.playerBack(n) : l10n.playerForward(n),
+      iconSize: desktop ? 28 : 36,
+      icon: n == 15
+          ? Row(mainAxisSize: MainAxisSize.min, children: [icon, Text('$n')])
+          : icon,
       onPressed: () => _seekBy(secs),
     );
   }
 
-  /// The bottom row's utilities, in this order on every form factor: audio and subtitles (when the stream has any),
-  /// the tune sheet, Stop, fullscreen.
+  /// The next episode, without waiting for the end.
+  Widget _nextButton({required bool desktop}) => _barButton(
+    desktop: desktop,
+    key: const Key('player.next'),
+    icon: Icons.skip_next,
+    label: AppLocalizations.of(context).nextEpisode,
+    onPressed: _nextEpisode,
+  );
+
+  Future<void> _nextEpisode() async {
+    final next = await widget.session.library?.nextEpisode(key: _current.key);
+    if (next != null) {
+      await widget.session.play(next);
+    } else if (mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(AppLocalizations.of(context).lastEpisode)),
+      );
+    }
+  }
+
+  /// The running speed ("1.25×"), with the others one tap away.
+  Widget _speedButton() => StreamBuilder<double>(
+    stream: widget.session.player.stream.rate,
+    builder: (context, _) {
+      final rate = widget.session.player.state.rate;
+      return PopupMenuButton<double>(
+        key: const Key('player.speedButton'),
+        tooltip: AppLocalizations.of(context).playbackSpeed,
+        initialValue: rate,
+        onSelected: widget.session.setSpeed,
+        itemBuilder: (_) => [
+          for (final r in speeds)
+            PopupMenuItem(value: r, child: Text(speedLabel(r))),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.all(Tokens.space),
+          child: Text(
+            speedLabel(rate),
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(color: Colors.white),
+          ),
+        ),
+      );
+    },
+  );
+
+  /// The bottom row's utilities, in this order on every form factor: episodes, audio and subtitles (when the stream
+  /// has any), speed, the panel's More, Stop, fullscreen. An upright phone has the first ones below the picture
+  /// ([_belowActions]).
   List<Widget> _utilityButtons({required bool desktop}) {
     final l10n = AppLocalizations.of(context);
     final p = widget.session.player;
+    final roomy = MediaQuery.sizeOf(context).width >= 600;
     return [
-      StreamBuilder<Tracks>(
-        stream: p.stream.tracks,
-        initialData: p.state.tracks,
-        builder: (context, snap) => _hasTracks(snap.data!)
-            ? _barButton(
-                desktop: desktop,
-                key: const Key('player.tracks'),
-                icon: Icons.subtitles_outlined,
-                label: l10n.playerTracks,
-                onPressed: _tracksSheet,
-                leaveFullscreen: true,
-              )
-            : const SizedBox.shrink(),
-      ),
-      _barButton(
-        desktop: desktop,
-        key: const Key('player.buffer'),
-        icon: Icons.tune,
-        label: l10n.playerMore,
-        onPressed: _bufferSheet,
-        leaveFullscreen: true,
-      ),
+      if (!_upright) ...[
+        if (_current.kind == ItemKind.episode)
+          _barButton(
+            desktop: desktop,
+            key: const Key('player.episodes'),
+            icon: Icons.format_list_numbered,
+            label: l10n.playerEpisodes,
+            on: _menu == PlayerTab.episodes,
+            onPressed: () => _toggleMenu(PlayerTab.episodes),
+          ),
+        StreamBuilder<Tracks>(
+          stream: p.stream.tracks,
+          initialData: p.state.tracks,
+          builder: (context, snap) => _hasTracks(snap.data!)
+              ? _barButton(
+                  desktop: desktop,
+                  key: const Key('player.tracks'),
+                  icon: Icons.subtitles_outlined,
+                  label: l10n.playerTracks,
+                  on: _menu == PlayerTab.subtitles || _menu == PlayerTab.audio,
+                  onPressed: () => _toggleMenu(PlayerTab.subtitles),
+                )
+              : const SizedBox.shrink(),
+        ),
+        if (roomy && _current.kind != ItemKind.live) _speedButton(),
+        _barButton(
+          desktop: desktop,
+          key: const Key('player.buffer'),
+          icon: Icons.tune,
+          label: l10n.playerMore,
+          on: _menu == PlayerTab.more || _menu == PlayerTab.picture,
+          onPressed: () => _toggleMenu(PlayerTab.more),
+        ),
+      ],
       _barButton(
         desktop: desktop,
         key: const Key('player.stop'),
         icon: Icons.stop,
         label: l10n.stop,
         onPressed: _stop,
-        leaveFullscreen: true,
       ),
       desktop
           ? const MaterialDesktopFullscreenButton()
@@ -1457,16 +1541,90 @@ class _PlayerScreenState extends State<PlayerScreen> {
     ];
   }
 
+  /// An upright phone (not in fullscreen, not for an upright video): the picture at the top, the rest below it.
+  bool get _upright {
+    final size = MediaQuery.sizeOf(context);
+    return !TvScope.of(context) &&
+        !_full &&
+        size.width < 600 &&
+        size.height > size.width * 1.25 &&
+        (_pictureRatio ?? 16 / 9) >= 1;
+  }
+
+  /// The chips below the picture on an upright phone.
+  List<PanelAction> _belowActions(AppLocalizations l10n) {
+    final it = _current;
+    return [
+      if (_hasTracks(widget.session.player.state.tracks))
+        (
+          key: const Key('player.tracks'),
+          icon: Icons.subtitles_outlined,
+          label: l10n.playerTracks,
+          onTap: () => _toggleMenu(PlayerTab.subtitles),
+        ),
+      if (it.kind == ItemKind.episode)
+        (
+          key: const Key('player.next'),
+          icon: Icons.skip_next,
+          label: l10n.nextEpisode,
+          onTap: _nextEpisode,
+        )
+      else
+        (
+          key: const Key('player.favourite'),
+          icon: widget.session.favourites.contains(it.key)
+              ? Icons.star
+              : Icons.star_border,
+          label: l10n.favourite,
+          onTap: () => setState(() => widget.session.toggleFavourite(it)),
+        ),
+      (
+        key: const Key('player.buffer'),
+        icon: Icons.tune,
+        label: l10n.playerMore,
+        onTap: () => _toggleMenu(PlayerTab.more),
+      ),
+    ];
+  }
+
+  /// Below the picture: the open menu, else what plays with its actions and the list to go on with.
+  Widget _below(AppLocalizations l10n) => _menu != null
+      ? _menuPanel(l10n)
+      : PlayerBelow(
+          // A film's plot is asked per title.
+          key: ValueKey(_current.key),
+          session: widget.session,
+          item: _current,
+          nowNext: _nowNext[_current.key],
+          facts: _factsLine(l10n),
+          actions: _belowActions(l10n),
+          channels: _current.kind == ItemKind.live && _channels.length > 1
+              ? _ChannelPanel(
+                  session: widget.session,
+                  channels: _channels,
+                  current: _current,
+                  nowNext: _nowNext,
+                  embedded: true,
+                  onPick: (c, _) => _switchTo(c),
+                )
+              : null,
+        );
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final adapter = widget.session.adapter;
-    final tv = TvScope.of(context);
     // The overlays below keep the screen's padding (a notch, a TV's overscan margin, TvScope.overscan) clear.
     // A remote's Back (Android TV, phones) arrives as the system's pop, not as Escape: route it through _back too,
     // so it closes the channel list or leaves D-pad mode first instead of the whole player.
     return PopScope(
-      canPop: !_panel && !_remote && !_guide && !_backSwitches,
+      canPop:
+          !_panel &&
+          !_remote &&
+          !_guide &&
+          !_backSwitches &&
+          !_full &&
+          !_locked &&
+          _menu == null,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
@@ -1474,6 +1632,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         bindings: {
           const SingleActivator(LogicalKeyboardKey.escape): _back,
           const SingleActivator(LogicalKeyboardKey.keyP): _toggleMini,
+          const SingleActivator(LogicalKeyboardKey.keyF): _toggleFull,
           const SingleActivator(LogicalKeyboardKey.space): _togglePause,
           const SingleActivator(LogicalKeyboardKey.keyS): _stop,
           if (isDesktop)
@@ -1485,6 +1644,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           if (!_panel &&
               !_remote &&
               !_guide &&
+              _menu == null &&
               widget.session.nextUp.value == null) ...{
             const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
                 _tvLive ? _openPanel() : _zap(-1),
@@ -1520,9 +1680,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   _scrubFromPicture(1),
             } else if (_remoteKeys && _shiftable) ...{
               const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
-                  _seekBy(-10),
+                  _seekBy(-_skip),
               const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
-                  _seekBy(10),
+                  _seekBy(_skip),
             },
           },
         },
@@ -1534,6 +1694,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               !_panel &&
               !_remote &&
               !_guide &&
+              _menu == null &&
               widget.session.nextUp.value == null,
           onTap: _ok,
           onLong: _controls,
@@ -1554,352 +1715,424 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       // The top bar fades out after 3 s without a touch, mouse movement or key (owner decision: the
                       // picture comes first); paused, with the channel list open or the focus in it, it stays.
                       body: ActivityScope(
-                        builder: (context, active) => Stack(
-                          children: [
-                            // The guide overlay (TV): over the whole screen but the picture's corner.
-                            if (_guide)
-                              Positioned.fill(
-                                // Material, not a ColoredBox: the group list's tiles paint their selection on it.
-                                child: Material(
-                                  color: Theme.of(context).colorScheme.surface,
-                                  child: SafeArea(
-                                    child: GuideScreen(
-                                      key: const Key('player.guide'),
-                                      session: widget.session,
-                                      start: _current,
-                                      played: _closeGuide,
-                                      picture: _guidePicture(context).size,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            AnimatedPositioned.fromRect(
-                              duration: MediaQuery.disableAnimationsOf(context)
-                                  ? Duration.zero
-                                  : Tokens.motion,
-                              curve: Curves.easeOutCubic,
-                              rect: _guide
-                                  ? _guidePicture(context)
-                                  : Offset.zero & MediaQuery.sizeOf(context),
-                              child: MaterialVideoControlsTheme(
-                                normal: _mobileControls,
-                                fullscreen: _mobileControls,
-                                child: MaterialDesktopVideoControlsTheme(
-                                  normal: _desktopControls,
-                                  fullscreen: _desktopControls,
-                                  child: playerVideo(
-                                    widget.session.video,
-                                    // TV: no touch bar; the remote's own controls (RemoteControls) replace it.
-                                    controls: tv
-                                        ? NoVideoControls
-                                        : AdaptiveVideoControls,
-                                    window: widget.session.videoWindow,
-                                    format: widget.session.pictureFormat.value,
-                                    subtitles: _subtitles,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            // TV: its buttons are in the remote's controls.
-                            if (!tv)
-                              _TopBar(
-                                shown: active || _paused || _panel,
-                                // A scrim from the top instead of a dim over the whole picture: the title and buttons
-                                // read on any picture, the picture stays bright.
-                                child: DecoratedBox(
-                                  decoration: const BoxDecoration(
-                                    gradient: LinearGradient(
-                                      begin: Alignment.topCenter,
-                                      end: Alignment.bottomCenter,
-                                      colors: [_scrim, Color(0x00000000)],
-                                    ),
-                                  ),
-                                  child: SafeArea(
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(
-                                        Tokens.space,
-                                      ),
-                                      // Back, the title and what leaves the device (as the streaming apps have it);
-                                      // the playback controls are in the bottom bar (_bottomArea).
-                                      child: Row(
-                                        children: [
-                                          IconButton(
-                                            key: const Key('player.back'),
-                                            style: _roundButton,
-                                            tooltip: l10n.back,
-                                            icon: const Icon(Icons.arrow_back),
-                                            onPressed: _back,
-                                          ),
-                                          const SizedBox(width: Tokens.space),
-                                          Expanded(child: _title()),
-                                          ..._topActions(l10n),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            // A D-pad can't bring media_kit's bar up (it takes a tap): OK brings these up instead.
-                            if (_remote && !_panel)
-                              Positioned(
-                                left: 0,
-                                right: 0,
-                                bottom: 0,
-                                child: EverySecond(
-                                  builder: (_) => _remoteControls(l10n),
-                                ),
-                              ),
-                            // Skip intro: in an episode's first minutes once its series taught where the intro
-                            // ends (OK does it too).
-                            Positioned(
-                              right:
-                                  Tokens.space * 2 +
-                                  MediaQuery.paddingOf(context).right,
-                              bottom:
-                                  _controlsHeight +
-                                  Tokens.space * 2 +
-                                  MediaQuery.paddingOf(context).bottom,
-                              child: EverySecond(
-                                builder: (_) => _skipIntroShown
-                                    ? FilledButton.icon(
-                                        key: const Key('player.skipIntro'),
-                                        icon: const Icon(Icons.skip_next),
-                                        label: Text(l10n.skipIntro),
-                                        onPressed: _skipIntro,
-                                      )
-                                    : const SizedBox.shrink(),
-                              ),
-                            ),
-                            if (widget.session.nextUp.value case final next?)
-                              Positioned(
-                                right:
-                                    Tokens.space * 2 +
-                                    MediaQuery.paddingOf(context).right,
-                                bottom:
-                                    _controlsHeight +
-                                    MediaQuery.paddingOf(context).bottom,
-                                child: NextUpCard(
-                                  next: next,
-                                  onPlay: widget.session.nextUp.playNow,
-                                  onCancel: widget.session.nextUp.cancel,
-                                ),
-                              ),
-                            if (_banner && !_panel && !_remote && !_guide)
-                              Positioned(
-                                // Above the controls and the buffer readout, so all can show at once.
-                                bottom:
-                                    _controlsHeight +
-                                    (_readout || _buffering
-                                        ? Tokens.space * 3
-                                        : 0) +
-                                    MediaQuery.paddingOf(context).bottom,
-                                left:
-                                    Tokens.space * 2 +
-                                    MediaQuery.paddingOf(context).left,
-                                right:
-                                    Tokens.space * 2 +
-                                    MediaQuery.paddingOf(context).right,
-                                child: ValueListenableBuilder<int>(
-                                  valueListenable:
-                                      widget.session.overlayTranslucency,
-                                  builder: (context, percent, _) =>
-                                      NowNextBanner(
-                                        channel: _current,
-                                        nowNext: _nowNext[_current.key],
-                                        showHint: _channels.length > 1,
-                                        tv: _remoteKeys,
-                                        translucency: percent,
-                                        tags: _tags,
-                                      ),
-                                ),
-                              ),
-                            if (_panel)
-                              Positioned(
-                                // Below the top bar; on TV there is none, only the overscan margin.
-                                top: tv
-                                    ? MediaQuery.paddingOf(context).top
-                                    : 72,
-                                // The overscan margin too: its last row sat in it on TV (the screen check).
-                                bottom:
-                                    Tokens.space * 2 +
-                                    MediaQuery.paddingOf(context).bottom,
-                                right:
-                                    Tokens.space * 2 +
-                                    MediaQuery.paddingOf(context).right,
-                                // TV: the groups beside the channels (the channels keep 380).
-                                width: tv ? GroupColumn.width + 380 : 360,
-                                // Positioned clear of the screen's edges already: the rows inside would add the
-                                // screen's padding again (a TV's 48 px overscan per side, through ListTile's SafeArea).
-                                child: MediaQuery.removePadding(
-                                  context: context,
-                                  removeTop: true,
-                                  removeBottom: true,
-                                  removeLeft: true,
-                                  removeRight: true,
-                                  child: _ChannelPanel(
-                                    session: widget.session,
-                                    groups: tv,
-                                    channels: _channels,
-                                    current: _current,
-                                    nowNext: _nowNext,
-                                    onPick: (c, list) {
-                                      widget.session.zapList = list;
-                                      setState(() => _panel = false);
-                                      _rootFocus.requestFocus();
-                                      _switchTo(c);
-                                    },
-                                  ),
-                                ),
-                              ),
-                            // Below the top bar's height, at the left (the number card is at the right).
-                            if (_facts)
-                              Positioned(
-                                left:
-                                    Tokens.space * 2 +
-                                    MediaQuery.paddingOf(context).left,
-                                top:
-                                    Tokens.space * 9 +
-                                    MediaQuery.paddingOf(context).top,
-                                child: StreamFactsLine(
-                                  read: (l10n) =>
-                                      streamFactsLine(widget.session, l10n),
-                                ),
-                              ),
-                            if (_digits.isNotEmpty)
-                              Positioned(
-                                top:
-                                    Tokens.space * 3 +
-                                    MediaQuery.paddingOf(context).top,
-                                right:
-                                    Tokens.space * 3 +
-                                    MediaQuery.paddingOf(context).right,
-                                child: Card(
-                                  key: const Key('player.number'),
-                                  color: Colors.black87,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: Tokens.space * 3,
-                                      vertical: Tokens.space,
-                                    ),
-                                    child: DigitsPreview(
-                                      digits: _digits,
-                                      tags: _tags,
-                                      channel: channelByNumber(
-                                        _channels,
-                                        int.parse(_digits),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            // Buffered seconds vs. the target: while buffering always ("Buffering 3 / 8 s"), else if switched
-                            // on ("Buffer 9 / 8 s"). Above the controls: on them it took Stop's clicks. Hidden under the
-                            // channel list, which reaches that corner on a phone (the screen check found them overlapping).
-                            if ((_readout || _buffering) && !_panel)
-                              Positioned(
-                                left:
-                                    Tokens.space * 2 +
-                                    MediaQuery.paddingOf(context).left,
-                                bottom:
-                                    _controlsHeight +
-                                    MediaQuery.paddingOf(context).bottom,
-                                child: _BufferBuilder(
-                                  session: widget.session,
-                                  builder: (context, buffered, target) => Text(
-                                    _buffering
-                                        ? l10n.bufferingProgress(
-                                            buffered,
-                                            target,
-                                          )
-                                        : l10n.bufferReadout(buffered, target),
-                                    key: Key(
-                                      _buffering
-                                          ? 'player.bufferingLabel'
-                                          : 'player.bufferReadout',
-                                    ),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .labelMedium
-                                        ?.copyWith(color: Colors.white70),
-                                  ),
-                                ),
-                              ),
-                            // The buffering bar along the bottom edge, filling toward the target (in place of media_kit's
-                            // spinner). Clicks go through to the controls underneath.
-                            if (_buffering)
-                              Positioned(
-                                left: 0,
-                                right: 0,
-                                bottom: 0,
-                                child: IgnorePointer(
-                                  child: _BufferBuilder(
-                                    session: widget.session,
-                                    builder: (context, buffered, target) =>
-                                        LinearProgressIndicator(
-                                          key: const Key('player.bufferingBar'),
-                                          value: target > 0
-                                              ? (buffered / target).clamp(
-                                                  0.0,
-                                                  1.0,
-                                                )
-                                              : null,
-                                          minHeight: 4,
-                                        ),
-                                  ),
-                                ),
-                              ),
-                            // Centred: the banner is at the bottom (both show when a channel fails right after zapping).
-                            Align(
-                              child: Padding(
-                                padding: const EdgeInsets.all(Tokens.space * 4),
-                                child: ListenableBuilder(
-                                  listenable: Listenable.merge([
-                                    adapter.failure,
-                                    adapter.reconnecting,
-                                    widget.session.bufferRaisedTo,
-                                  ]),
-                                  builder: (context, _) {
-                                    final failure = adapter.failure.value;
-                                    final attempt = adapter.reconnecting.value;
-                                    final raised =
-                                        widget.session.bufferRaisedTo.value;
-                                    return Builder(
-                                      builder: (context) {
-                                        final text =
-                                            failure ??
-                                            (attempt > 0
-                                                ? l10n.playerReconnecting(
-                                                    attempt,
-                                                  )
-                                                : raised != null
-                                                ? l10n.bufferRaised(raised)
-                                                : null);
-                                        if (text == null) {
-                                          return const SizedBox.shrink();
-                                        }
-                                        return Card(
-                                          key: const Key('player.notice'),
-                                          child: Padding(
-                                            padding: const EdgeInsets.all(
-                                              Tokens.space * 2,
-                                            ),
-                                            child: Text(text),
-                                          ),
-                                        );
-                                      },
-                                    );
-                                  },
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                        hideAfter: _controlsTime,
+                        builder: (context, active) => _page(context, active),
                       ),
                     ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  /// The picture with everything over it ([_stage]), on an upright phone with the rest of the page below it. One
+  /// tree for both, so turning the phone or going fullscreen keeps the same Video.
+  Widget _page(BuildContext context, bool active) {
+    final l10n = AppLocalizations.of(context);
+    final screen = MediaQuery.of(context);
+    final upright = _upright;
+    final top = upright ? screen.padding.top : 0.0;
+    final height = upright ? screen.size.width * 9 / 16 : screen.size.height;
+    return Stack(
+      children: [
+        Positioned(
+          top: top,
+          left: 0,
+          right: 0,
+          height: height,
+          // What lies over the picture measures itself by the picture's box.
+          child: MediaQuery(
+            data: upright
+                ? screen.copyWith(
+                    size: Size(screen.size.width, height),
+                    padding: EdgeInsets.zero,
+                  )
+                : screen,
+            child: AppFullscreen(
+              on: _full,
+              onToggle: _toggleFull,
+              child: Builder(
+                builder: (context) => _stage(context, l10n, active, upright),
+              ),
+            ),
+          ),
+        ),
+        if (upright)
+          Positioned(
+            top: top + height,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              child: _below(l10n),
+            ),
+          ),
+        if (_locked)
+          Positioned.fill(
+            child: GestureDetector(
+              key: const Key('player.locked'),
+              behavior: HitTestBehavior.opaque,
+              onTap: _showUnlock,
+              child: Center(
+                child: !_unlockShown
+                    ? null
+                    : FilledButton.icon(
+                        key: const Key('player.unlock'),
+                        icon: const Icon(Icons.lock_open),
+                        label: Text(l10n.playerUnlock),
+                        onPressed: () => setState(() => _locked = false),
+                      ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// The picture and what lies over it.
+  Widget _stage(
+    BuildContext context,
+    AppLocalizations l10n,
+    bool active,
+    bool upright,
+  ) {
+    final adapter = widget.session.adapter;
+    final tv = TvScope.of(context);
+    final size = MediaQuery.sizeOf(context);
+    final pad = MediaQuery.paddingOf(context);
+    // The panel beside the picture: above the bar, or over the whole height where there is little (a phone on its
+    // side, TV); a small window gives it everything.
+    final beside = _menu != null && !upright;
+    final low = tv || size.height < 500;
+    final panelWidth = tv ? TvScope.panelWidth : 380.0;
+    final narrow = size.width < 600;
+    final picture = _guide ? _guidePicture(context) : Offset.zero & size;
+    return Stack(
+      children: [
+        // The guide overlay (TV): over the whole screen but the picture's corner.
+        if (_guide)
+          Positioned.fill(
+            // Material, not a ColoredBox: the group list's tiles paint their selection on it.
+            child: Material(
+              color: Theme.of(context).colorScheme.surface,
+              child: SafeArea(
+                child: GuideScreen(
+                  key: const Key('player.guide'),
+                  session: widget.session,
+                  start: _current,
+                  played: _closeGuide,
+                  picture: _guidePicture(context).size,
+                ),
+              ),
+            ),
+          ),
+        AnimatedPositioned.fromRect(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : Tokens.motion,
+          curve: Curves.easeOutCubic,
+          rect: picture,
+          child: MaterialVideoControlsTheme(
+            normal: _mobileControls,
+            fullscreen: _mobileControls,
+            child: MaterialDesktopVideoControlsTheme(
+              normal: _desktopControls,
+              fullscreen: _desktopControls,
+              child: playerVideo(
+                widget.session.video,
+                // TV: no touch bar; the remote's own controls (RemoteControls) replace it.
+                controls: tv || _locked
+                    ? NoVideoControls
+                    : AdaptiveVideoControls,
+                format: widget.session.pictureFormat.value,
+                // Beside the open panel, not under it.
+                subtitles: _subtitlesIn(
+                  picture.height,
+                  beside && !narrow ? panelWidth + Tokens.space * 2 : 0,
+                ),
+              ),
+            ),
+          ),
+        ),
+        // TV: its buttons are in the remote's controls.
+        if (!tv && !_locked)
+          _TopBar(
+            shown: active || _paused || _panel || _menu != null,
+            // A scrim from the top instead of a dim over the whole picture: the title and buttons
+            // read on any picture, the picture stays bright.
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [_scrim, Color(0x00000000)],
+                ),
+              ),
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(Tokens.space),
+                  // Back, the title and what leaves the device (as the streaming apps have it);
+                  // the playback controls are in the bottom bar (_bottomArea).
+                  child: Row(
+                    children: [
+                      IconButton(
+                        key: const Key('player.back'),
+                        style: _roundButton,
+                        tooltip: l10n.back,
+                        icon: const Icon(Icons.arrow_back),
+                        onPressed: _back,
+                      ),
+                      const SizedBox(width: Tokens.space),
+                      // Below the picture on an upright phone, with more beside it.
+                      Expanded(
+                        child: upright ? const SizedBox.shrink() : _title(),
+                      ),
+                      ..._topActions(l10n),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        // A D-pad can't bring media_kit's bar up (it takes a tap): OK brings these up instead.
+        if (_remote && !_panel) ...[
+          // The clock, as on a set-top box.
+          Positioned(
+            top: pad.top + Tokens.space * 2,
+            right: pad.right + Tokens.space * 3,
+            child: EverySecond(
+              builder: (context) => Text(
+                clockText(DateTime.now()),
+                key: const Key('player.clock'),
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  color: Colors.white,
+                  shadows: const [Shadow(blurRadius: 8)],
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: EverySecond(builder: (_) => _remoteControls(l10n)),
+          ),
+        ],
+        // Skip intro: in an episode's first minutes once its series taught where the intro
+        // ends (OK does it too).
+        Positioned(
+          right: Tokens.space * 2 + MediaQuery.paddingOf(context).right,
+          bottom:
+              _controlsHeight +
+              Tokens.space * 2 +
+              MediaQuery.paddingOf(context).bottom,
+          child: EverySecond(
+            builder: (_) => _skipIntroShown
+                ? FilledButton.icon(
+                    key: const Key('player.skipIntro'),
+                    icon: const Icon(Icons.skip_next),
+                    label: Text(l10n.skipIntro),
+                    onPressed: _skipIntro,
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
+        if (widget.session.nextUp.value case final next?)
+          Positioned(
+            right: Tokens.space * 2 + MediaQuery.paddingOf(context).right,
+            bottom: _controlsHeight + MediaQuery.paddingOf(context).bottom,
+            child: NextUpCard(
+              next: next,
+              onPlay: widget.session.nextUp.playNow,
+              onCancel: widget.session.nextUp.cancel,
+            ),
+          ),
+        // An upright phone has all of it below the picture.
+        if (_banner && !_panel && !_remote && !_guide && !beside && !upright)
+          Positioned(
+            // Above the controls and the buffer readout, so all can show at once.
+            bottom:
+                _controlsHeight +
+                (_readout || _buffering ? Tokens.space * 3 : 0) +
+                MediaQuery.paddingOf(context).bottom,
+            left: Tokens.space * 2 + MediaQuery.paddingOf(context).left,
+            right: Tokens.space * 2 + MediaQuery.paddingOf(context).right,
+            child: ValueListenableBuilder<int>(
+              valueListenable: widget.session.overlayTranslucency,
+              builder: (context, percent, _) => NowNextBanner(
+                channel: _current,
+                nowNext: _nowNext[_current.key],
+                // Keys are named where there are keys: not on a phone or tablet.
+                showHint: _channels.length > 1 && (tv || isDesktop),
+                tv: tv,
+                translucency: percent,
+                tags: _tags,
+              ),
+            ),
+          ),
+        if (_panel && !upright)
+          Positioned(
+            // Below the top bar; on TV there is none, only the overscan margin.
+            top: tv ? MediaQuery.paddingOf(context).top : 72,
+            // The overscan margin too: its last row sat in it on TV (the screen check).
+            bottom: Tokens.space * 2 + MediaQuery.paddingOf(context).bottom,
+            right: Tokens.space * 2 + MediaQuery.paddingOf(context).right,
+            // TV: the groups beside the channels (the channels keep 380).
+            width: tv ? GroupColumn.width + 380 : 360,
+            // Positioned clear of the screen's edges already: the rows inside would add the
+            // screen's padding again (a TV's 48 px overscan per side, through ListTile's SafeArea).
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              removeBottom: true,
+              removeLeft: true,
+              removeRight: true,
+              child: _ChannelPanel(
+                session: widget.session,
+                groups: tv,
+                channels: _channels,
+                current: _current,
+                nowNext: _nowNext,
+                onPick: (c, list) {
+                  widget.session.zapList = list;
+                  setState(() => _panel = false);
+                  _rootFocus.requestFocus();
+                  _switchTo(c);
+                },
+              ),
+            ),
+          ),
+        // Below the top bar's height, at the left (the number card is at the right).
+        if (_facts)
+          Positioned(
+            left: Tokens.space * 2 + MediaQuery.paddingOf(context).left,
+            top: Tokens.space * 9 + MediaQuery.paddingOf(context).top,
+            child: StreamFactsLine(
+              read: (l10n) => streamFactsLine(widget.session, l10n),
+            ),
+          ),
+        if (_digits.isNotEmpty)
+          Positioned(
+            top: Tokens.space * 3 + MediaQuery.paddingOf(context).top,
+            right: Tokens.space * 3 + MediaQuery.paddingOf(context).right,
+            child: Card(
+              key: const Key('player.number'),
+              color: Colors.black87,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Tokens.space * 3,
+                  vertical: Tokens.space,
+                ),
+                child: DigitsPreview(
+                  digits: _digits,
+                  tags: _tags,
+                  channel: channelByNumber(_channels, int.parse(_digits)),
+                ),
+              ),
+            ),
+          ),
+        // Buffered seconds vs. the target: while buffering always ("Buffering 3 / 8 s"), else if switched
+        // on ("Buffer 9 / 8 s"). Above the controls: on them it took Stop's clicks. Hidden under the
+        // channel list, which reaches that corner on a phone (the screen check found them overlapping).
+        if ((_readout || _buffering) && !_panel)
+          Positioned(
+            left: Tokens.space * 2 + MediaQuery.paddingOf(context).left,
+            bottom: _controlsHeight + MediaQuery.paddingOf(context).bottom,
+            child: _BufferBuilder(
+              session: widget.session,
+              builder: (context, buffered, target) => Text(
+                _buffering
+                    ? l10n.bufferingProgress(buffered, target)
+                    : l10n.bufferReadout(buffered, target),
+                key: Key(
+                  _buffering ? 'player.bufferingLabel' : 'player.bufferReadout',
+                ),
+                style: Theme.of(context).textTheme.labelMedium
+                    ?.copyWith(color: Colors.white70),
+              ),
+            ),
+          ),
+        // The buffering bar along the bottom edge, filling toward the target (in place of media_kit's
+        // spinner). Clicks go through to the controls underneath.
+        if (_buffering)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: IgnorePointer(
+              child: _BufferBuilder(
+                session: widget.session,
+                builder: (context, buffered, target) => LinearProgressIndicator(
+                  key: const Key('player.bufferingBar'),
+                  value: target > 0
+                      ? (buffered / target).clamp(0.0, 1.0)
+                      : null,
+                  minHeight: 4,
+                ),
+              ),
+            ),
+          ),
+        // Centred: the banner is at the bottom (both show when a channel fails right after zapping).
+        Align(
+          child: Padding(
+            padding: const EdgeInsets.all(Tokens.space * 4),
+            child: ListenableBuilder(
+              listenable: Listenable.merge([
+                adapter.failure,
+                adapter.reconnecting,
+                widget.session.bufferRaisedTo,
+              ]),
+              builder: (context, _) {
+                final failure = adapter.failure.value;
+                final attempt = adapter.reconnecting.value;
+                final raised = widget.session.bufferRaisedTo.value;
+                return Builder(
+                  builder: (context) {
+                    final text =
+                        failure ??
+                        (attempt > 0
+                            ? l10n.playerReconnecting(attempt)
+                            : raised != null
+                            ? l10n.bufferRaised(raised)
+                            : null);
+                    if (text == null) {
+                      return const SizedBox.shrink();
+                    }
+                    return Card(
+                      key: const Key('player.notice'),
+                      child: Padding(
+                        padding: const EdgeInsets.all(Tokens.space * 2),
+                        child: Text(text),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ),
+        if (beside)
+          Positioned(
+            key: const Key('player.menu'),
+            top: pad.top + (low ? Tokens.space : 72),
+            bottom: pad.bottom + (low ? Tokens.space : _controlsHeight),
+            right: pad.right + Tokens.space * 2,
+            left: narrow ? Tokens.space * 2 : null,
+            width: narrow ? null : panelWidth,
+            // Clear of the screen's edges already (as the channel list above).
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              removeBottom: true,
+              removeLeft: true,
+              removeRight: true,
+              child: _menuPanel(l10n),
+            ),
+          ),
+      ],
     );
   }
 
@@ -1941,10 +2174,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
             builder: (context, _) => StreamBuilder<Duration>(
               stream: p.stream.position,
               initialData: p.state.position,
-              builder: (context, snap) => ScrubBar(
-                position: snap.data!.inSeconds,
-                duration: p.state.duration.inSeconds,
-                target: _scrub.target,
+              builder: (context, snap) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _factsLine(l10n),
+                    style: text.bodyMedium?.copyWith(color: Colors.white70),
+                  ),
+                  const SizedBox(height: Tokens.space),
+                  ScrubBar(
+                    position: snap.data!.inSeconds,
+                    duration: p.state.duration.inSeconds,
+                    target: _scrub.target,
+                  ),
+                ],
               ),
             ),
           );
@@ -1956,9 +2200,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
       ),
       info: info,
       paused: _paused,
+      hideAfter: _controlsTime,
       onHide: _hideRemote,
       onDown: _channels.length > 1 || _tvLive ? _openPanel : null,
       onScrub: live ? null : _scrubBy,
+      above: _tvLive && _recent.any((c) => c.key != _current.key)
+          ? (first) => RecentRow(
+              channels: [
+                for (final c in _recent)
+                  if (c.key != _current.key) c,
+              ],
+              nowNext: _nowNext,
+              first: first,
+              onPick: (c) {
+                _hideRemote();
+                _switchTo(c);
+              },
+            )
+          : null,
       actions: [
         (
           key: const Key('player.remote.pause'),
@@ -1986,8 +2245,22 @@ class _PlayerScreenState extends State<PlayerScreen> {
             key: const Key('player.tracks'),
             icon: Icons.subtitles_outlined,
             label: l10n.playerTracks,
-            onPressed: _tracksSheet,
+            onPressed: () => _toggleMenu(PlayerTab.subtitles),
           ),
+        if (_current.kind == ItemKind.episode) ...[
+          (
+            key: const Key('player.episodes'),
+            icon: Icons.format_list_numbered,
+            label: l10n.playerEpisodes,
+            onPressed: () => _toggleMenu(PlayerTab.episodes),
+          ),
+          (
+            key: const Key('player.next'),
+            icon: Icons.skip_next,
+            label: l10n.nextEpisode,
+            onPressed: _nextEpisode,
+          ),
+        ],
         if (_tvLive)
           (
             key: const Key('player.remote.guide'),
@@ -1999,7 +2272,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           key: const Key('player.buffer'),
           icon: Icons.tune,
           label: l10n.playerMore,
-          onPressed: _bufferSheet,
+          onPressed: () => _toggleMenu(PlayerTab.more),
         ),
         (
           key: const Key('player.stop'),
@@ -2431,6 +2704,7 @@ class RemoteControls extends StatefulWidget {
     required this.actions,
     required this.onHide,
     this.info,
+    this.above,
     this.paused = false,
     this.onDown,
     this.onScrub,
@@ -2442,6 +2716,10 @@ class RemoteControls extends StatefulWidget {
 
   /// Under the title: how far a movie got, or nothing (live shows its now/next banner above).
   final Widget? info;
+
+  /// A row above the buttons (live on TV: the channels watched last), given the focus node of its first entry. The
+  /// controls open on it, except while paused (OK resumes then); Down goes to the buttons.
+  final Widget Function(FocusNode first)? above;
   final List<RemoteAction> actions;
   final VoidCallback onHide;
   final VoidCallback? onDown;
@@ -2458,6 +2736,10 @@ class RemoteControls extends StatefulWidget {
 class _RemoteControlsState extends State<RemoteControls> {
   final _first = FocusNode();
   final _seek = FocusNode(debugLabel: 'player.seek');
+
+  /// [RemoteControls.above]: its first entry, and the row as a whole (never focused itself).
+  final _aboveFirst = FocusNode(debugLabel: 'player.above');
+  final _aboveRow = FocusNode(skipTraversal: true, canRequestFocus: false);
   Timer? _timer;
 
   @override
@@ -2466,14 +2748,22 @@ class _RemoteControlsState extends State<RemoteControls> {
     HardwareKeyboard.instance.addHandler(_key);
     _wake();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) (widget.onScrub != null ? _seek : _first).requestFocus();
+      if (!mounted) return;
+      (widget.onScrub != null
+              ? _seek
+              : widget.above != null && !widget.paused
+              ? _aboveFirst
+              : _first)
+          .requestFocus();
     });
   }
 
-  /// Up: from the buttons to the seek bar, from the bar (or without one) away.
+  /// Up: from the buttons to the seek bar or the row above, from there (or without one) away.
   void _up() {
     if (widget.onScrub != null && !_seek.hasFocus) {
       _seek.requestFocus();
+    } else if (widget.above != null && !_aboveRow.hasFocus) {
+      _aboveFirst.requestFocus();
     } else {
       widget.onHide();
     }
@@ -2515,6 +2805,8 @@ class _RemoteControlsState extends State<RemoteControls> {
     _timer?.cancel();
     _first.dispose();
     _seek.dispose();
+    _aboveFirst.dispose();
+    _aboveRow.dispose();
     super.dispose();
   }
 
@@ -2570,6 +2862,21 @@ class _RemoteControlsState extends State<RemoteControls> {
                       ),
                   ],
                   const SizedBox(height: Tokens.space * 2),
+                  if (widget.above case final above?) ...[
+                    Focus(
+                      focusNode: _aboveRow,
+                      onKeyEvent: (_, e) {
+                        if (e is! KeyDownEvent ||
+                            e.logicalKey != LogicalKeyboardKey.arrowDown) {
+                          return KeyEventResult.ignored;
+                        }
+                        _first.requestFocus();
+                        return KeyEventResult.handled;
+                      },
+                      child: above(_aboveFirst),
+                    ),
+                    const SizedBox(height: Tokens.space * 2),
+                  ],
                   Wrap(
                     spacing: Tokens.space * 2,
                     runSpacing: Tokens.space,
@@ -2759,8 +3066,12 @@ class _ChannelPanel extends StatefulWidget {
     required this.nowNext,
     required this.onPick,
     this.groups = false,
+    this.embedded = false,
   });
   final Session session;
+
+  /// Below the picture of an upright phone: part of the page, not a card over it.
+  final bool embedded;
   final List<ItemInfo> channels;
   final ItemInfo current;
   final Map<String, NowNext> nowNext;
@@ -2910,7 +3221,8 @@ class _ChannelPanelState extends State<_ChannelPanel> {
                 colour: Theme.of(context).colorScheme.onSurface,
                 child: ListTile(
                   key: Key('player.panel.${c.key}'),
-                  autofocus: _list == null && c.key == current.key,
+                  autofocus:
+                      !widget.embedded && _list == null && c.key == current.key,
                   selected: c.key == current.key,
                   focusColor: Colors.transparent,
                   hoverColor: Colors.transparent,
@@ -2954,6 +3266,7 @@ class _ChannelPanelState extends State<_ChannelPanel> {
         ),
       ],
     );
+    if (widget.embedded) return list;
     return Card(
       key: const Key('player.panel'),
       clipBehavior: Clip.antiAlias,

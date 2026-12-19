@@ -112,6 +112,8 @@
   },
   "choose": "Choose",
   "clear": "Clear",
+  "clearSpeech": "Clearer speech",
+  "clearSpeechHint": "Voices stand out from music and effects",
   "close": "Close",
   "collectionHere": "You're here",
   "colourWhite": "White",
@@ -254,6 +256,7 @@
     }
   },
   "exitBackAgain": "Press Back again to exit",
+  "favourite": "Favourite",
   "favouriteAdd": "Add to favourites",
   "favouriteRemove": "Remove from favourites",
   "favourites": "Favourites",
@@ -409,6 +412,7 @@
   "homeTrending": "Trending this week",
   "homeYourMatches": "Your matches",
   "lastChannel": "Last channel",
+  "lastEpisode": "That was the last episode.",
   "libraryAll": "All {count} titles",
   "@libraryAll": {
     "placeholders": {
@@ -505,6 +509,7 @@
   "navSearch": "Search",
   "navSeries": "Series",
   "navSettings": "Settings",
+  "nextEpisode": "Next episode",
   "nextEpisodeIn": "Next episode in {seconds} s",
   "@nextEpisodeIn": {
     "placeholders": {
@@ -533,8 +538,15 @@
       }
     }
   },
+  "pictureBrightness": "Brightness",
+  "pictureContrast": "Contrast",
   "pictureFit": "Whole picture",
+  "pictureForChannel": "Remembered for this channel.",
+  "pictureForMovie": "Remembered for this movie.",
+  "pictureForSeries": "Remembered for this series.",
   "pictureFormat": "Picture format",
+  "pictureReset": "Picture as sent",
+  "pictureSaturation": "Saturation",
   "pictureStretch": "Stretch",
   "pictureZoom": "Zoom",
   "playOn": "Play on…",
@@ -547,19 +559,44 @@
     }
   },
   "playbackSpeed": "Playback speed",
+  "playbackSpeedSeries": "Playback speed, remembered for this series",
   "playerAudio": "Audio",
-  "playerBack10": "Back 10 s",
+  "playerBack": "Back {seconds} s",
+  "@playerBack": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "playerBackAgain": "Back again: the channel before",
   "playerChannels": "Channels",
+  "playerEndsAt": "ends {time}",
+  "@playerEndsAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "playerEngine": "gerdTV player version",
   "playerEngineGerdtv": "Newer",
   "playerEngineGerdtvHint": "gerdTV's own build with newer mpv and FFmpeg.",
   "playerEngineStandard": "Standard",
   "playerEngineStandardHint": "The proven version.",
-  "playerForward10": "Forward 10 s",
+  "playerEpisodes": "Episodes",
+  "playerForward": "Forward {seconds} s",
+  "@playerForward": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "playerGestures": "Player gestures",
   "playerGesturesHint": "Swipe sideways or double-tap to seek in movies and episodes (double-tap in paused live TV too); swipe up or down on the right to change the volume.",
   "playerLiveBadge": "LIVE",
+  "playerLock": "Lock the touchscreen",
   "playerMore": "More",
   "playerNext": "Next: {title}",
   "@playerNext": {
@@ -569,7 +606,9 @@
       }
     }
   },
+  "playerNoSubtitles": "This stream has no subtitles.",
   "playerPause": "Pause",
+  "playerPicture": "Picture",
   "playerPipFailed": "Picture-in-Picture didn’t start ({reason}).",
   "@playerPipFailed": {
     "placeholders": {
@@ -588,6 +627,8 @@
       }
     }
   },
+  "playerSecondSubtitle": "Second subtitles, shown with the first",
+  "playerSubtitleLook": "Look, for every title",
   "playerSubtitles": "Subtitles",
   "playerSubtitlesOff": "Off",
   "playerTrack": "Track {n}",
@@ -599,8 +640,9 @@
     }
   },
   "playerTracks": "Audio and subtitles",
+  "playerUnlock": "Unlock",
   "playerZapHint": "↑ ↓ channels · OK channel list",
-  "playerZapHintTv": "↑ ↓ channels · OK controls · 0–9 channel number",
+  "playerZapHintTv": "OK channels · ↓ controls · 0–9 channel number",
   "premiumize": "Premiumize",
   "premiumizeClientId": "Client ID for the code login (optional)",
   "premiumizeClientIdHint": "Register your own at premiumize.me/registerclient; then Sign in with a code appears.",
@@ -955,6 +997,8 @@
   "spotlightMore": "More info",
   "startLastChannel": "Start with the last channel",
   "startLastChannelHint": "Opening gerdTV plays the channel that played last.",
+  "stepLess": "Less",
+  "stepMore": "More",
   "stop": "Stop",
   "stoppedAt": "Stopped at {time}",
   "@stoppedAt": {
@@ -977,7 +1021,17 @@
   "subtitleBackground": "Dark background behind subtitles",
   "subtitleColour": "Subtitle colour",
   "subtitleDelay": "Subtitle delay",
+  "subtitleFont": "Subtitle font",
+  "subtitleFontBold": "Bold",
+  "subtitleFontMono": "Typewriter",
+  "subtitleFontSerif": "Serif",
+  "subtitleFontStandard": "Standard",
   "subtitleLanguage": "Subtitle language",
+  "subtitleOutline": "Subtitle outline",
+  "subtitleOutlineNone": "None",
+  "subtitleOutlineThick": "Thick",
+  "subtitleOutlineThin": "Thin",
+  "subtitlePosition": "Subtitle position",
   "subtitleSize": "Subtitle size",
   "subtitlesFind": "Find subtitles online",
   "subtitlesHearingImpaired": "for the hearing impaired",
@@ -1183,6 +1237,7 @@
       }
     }
   },
+  "volumeBoost": "Volume boost",
   "watchBuy": "Buy",
   "watchJustWatch": "Streaming data by JustWatch",
   "watchRent": "Rent",

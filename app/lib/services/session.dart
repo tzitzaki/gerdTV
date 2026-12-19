@@ -23,6 +23,7 @@ import '../player/floating.dart';
 import '../player/frame_rate.dart';
 import '../player/next_up.dart';
 import '../player/picture.dart';
+import '../player/player_prefs.dart';
 import '../player/sleep_timer.dart';
 import '../player/stream_facts.dart';
 import '../player/switch_player.dart';
@@ -80,9 +81,11 @@ class Session extends ChangeNotifier {
     ); // a new stream plays
     // The playback speed (the tune sheet, movies and episodes) is the item's: mpv keeps its speed across files, so a
     // movie left at 1.5× would play the next channel fast. Only once a player exists (unit tests have none).
+    // An episode starts at its series' own speed, once one was picked there.
     nowPlaying.addListener(() {
-      if (_front != null && player.state.rate != 1) {
-        unawaited(player.setRate(1));
+      final rate = _startSpeed;
+      if (rate != 1 || (_front != null && player.state.rate != 1)) {
+        unawaited(player.setRate(rate));
       }
     });
     // Paused while the player isn't open (left paused, or paused from the lock screen, a headset or the floating
@@ -380,6 +383,7 @@ class Session extends ChangeNotifier {
 
   Player _newPlayer() {
     final p = Player(configuration: WatchdogAdapter.playerConfiguration);
+    p.stream.tracks.listen((t) => unawaited(_pickSecondSubtitle(t)));
     // iPhone/iPad: mpv's built-in "fast" profile (bilinear scaling, no dithering or HDR peak detection): less GPU
     // and battery for a slightly softer picture when scaled (owner decision). An mpv without the profile only logs.
     if (!kIsWeb && Platform.isIOS) {
@@ -1231,7 +1235,7 @@ class Session extends ChangeNotifier {
     lib.touchRecent(key: item.key);
     nowPlaying.value = item;
     _playingKey = item.key;
-    _loadPictureFormat();
+    _loadPicture();
     await _start(item, lib);
     _track('start', item: item);
     unawaited(_matchFrameRate(item));
@@ -1562,7 +1566,7 @@ class Session extends ChangeNotifier {
     _mpvPip(true);
     nowPlaying.value = item;
     _playingKey = item.key;
-    _loadPictureFormat();
+    _loadPicture();
     bufferRaisedTo.value = null;
     timeshiftWindow.value = 0;
     final choice = lib.bufferFor(key: item.key);
@@ -1573,7 +1577,7 @@ class Session extends ChangeNotifier {
       customSeconds: choice.seconds,
       adaptive: false,
       preferHls: false,
-      extraOptions: [..._trackOptions(lib), ...await _deinterlaceOptions(lib)],
+      extraOptions: await _startOptions(lib),
       start: switch (item.key.startsWith('premiumize:')
           ? lib.resumePosition(key: item.key)
           : null) {
@@ -1583,10 +1587,19 @@ class Session extends ChangeNotifier {
     );
   }
 
+  /// Everything mpv gets before each start besides the buffer: tracks, sound, the item's picture, deinterlacing.
+  Future<List<MpvOption>> _startOptions(Library lib) async => [
+    ..._trackOptions(lib),
+    boostOption(lib.setting(key: settingVolumeBoost)),
+    ...pictureAdjust.value.options,
+    ...await _deinterlaceOptions(lib),
+  ];
+
   /// The profile's audio and subtitle languages (an episode's series' own, when one was picked by hand) and night
   /// mode, set (or put back) before each start.
   List<MpvOption> _trackOptions(Library? lib) {
     delays = TrackDelays();
+    secondSubtitleId = 'no';
     final item = nowPlaying.value;
     final series = item?.kind == ItemKind.episode
         ? lib?.setting(key: seriesTracksSetting(item!.category))?.split('|')
@@ -1599,7 +1612,95 @@ class Session extends ChangeNotifier {
       audio: pick(0, settingAudioLanguage),
       subtitle: pick(1, settingSubtitleLanguage),
       night: lib?.setting(key: settingNightMode) == '1',
+      speech: lib?.setting(key: settingClearSpeech) == '1',
     );
+  }
+
+  /// A sound setting changed in the player's panel: stored, and heard at once (the filters restart only mpv's audio
+  /// chain, the stream goes on).
+  Future<void> setSound(String key, String value) async {
+    final lib = library;
+    if (lib == null) return;
+    lib.setSetting(key: key, value: value);
+    final o = key == settingVolumeBoost
+        ? boostOption(value)
+        : MpvOption(
+            name: 'af',
+            value: audioFilters(
+              night: lib.setting(key: settingNightMode) == '1',
+              speech: lib.setting(key: settingClearSpeech) == '1',
+            ),
+          );
+    await adapter.setProperty(o.name, o.value);
+  }
+
+  /// The tracks playing now, by id. mpv is asked: media_kit's state says "auto" until one is picked by hand.
+  Future<({String audio, String subtitle})> playingTracks() async {
+    if (onAvPlayer.value) {
+      final t = player.state.track;
+      return (audio: t.audio.id, subtitle: t.subtitle.id);
+    }
+    final mpv = _mpv.platform as NativePlayer;
+    return (
+      audio: await mpv.getProperty('aid'),
+      subtitle: await mpv.getProperty('sid'),
+    );
+  }
+
+  /// The second subtitle's track id, 'no' for none (mpv's secondary-sid).
+  String secondSubtitleId = 'no';
+
+  /// Shows [track] under the first subtitle (null: none) and remembers its language for the next films.
+  Future<void> setSecondSubtitle(SubtitleTrack? track) async {
+    library?.setSetting(
+      key: settingSecondSubtitle,
+      value: track?.language ?? '',
+    );
+    await _showSecondSubtitle(track?.id ?? 'no');
+  }
+
+  Future<void> _showSecondSubtitle(String id) {
+    secondSubtitleId = id;
+    return adapter.setProperty('secondary-sid', id);
+  }
+
+  /// The remembered second subtitle, once per start when the stream's tracks are known.
+  Future<void> _pickSecondSubtitle(Tracks tracks) async {
+    final language = library?.setting(key: settingSecondSubtitle) ?? '';
+    if (language.isEmpty ||
+        secondSubtitleId != 'no' ||
+        onAvPlayer.value ||
+        tracks.subtitle.length < 4) {
+      return; // "auto", "no" and fewer than two real ones
+    }
+    final second = secondSubtitle(
+      tracks.subtitle,
+      language: language,
+      first: (await playingTracks()).subtitle,
+    );
+    if (second != null) await _showSecondSubtitle(second.id);
+  }
+
+  /// The speed the running item starts with: its series' (episodes), else 1.
+  double get _startSpeed {
+    final item = nowPlaying.value;
+    if (item?.kind != ItemKind.episode) return 1;
+    final stored = double.tryParse(
+      library?.setting(key: seriesSpeedSetting(item!.category)) ?? '',
+    );
+    return speeds.contains(stored) ? stored! : 1;
+  }
+
+  /// The player's speed choice; an episode's is kept for its series.
+  Future<void> setSpeed(double rate) async {
+    final item = nowPlaying.value;
+    if (item?.kind == ItemKind.episode) {
+      library?.setSetting(
+        key: seriesSpeedSetting(item!.category),
+        value: rate == 1 ? '' : '$rate',
+      );
+    }
+    await player.setRate(rate);
   }
 
   /// A track picked by hand in an episode: its series keeps the language ([audio] or [subtitle], "off" for none)
@@ -1660,18 +1761,42 @@ class Session extends ChangeNotifier {
   /// The running item's picture format (player/picture.dart), remembered per item.
   final pictureFormat = ValueNotifier(PictureFormat.fit);
 
-  void _loadPictureFormat() => pictureFormat.value = PictureFormat.parse(
-    library?.setting(key: PictureFormat.settingFor(_playingKey ?? '')),
-  );
+  /// Its brightness, contrast and saturation (mpv only), remembered with the format.
+  final pictureAdjust = ValueNotifier(PictureAdjust.none);
+
+  /// Whose picture settings apply: the channel's or movie's own, an episode's are its series'.
+  String? get _pictureKey => nowPlaying.value?.kind == ItemKind.episode
+      ? nowPlaying.value!.category
+      : _playingKey;
+
+  void _loadPicture() {
+    final key = _pictureKey ?? '';
+    pictureFormat.value = PictureFormat.parse(
+      library?.setting(key: PictureFormat.settingFor(key)),
+    );
+    pictureAdjust.value = PictureAdjust.parse(
+      library?.setting(key: PictureAdjust.settingFor(key)),
+    );
+  }
 
   void setPictureFormat(PictureFormat f) {
-    final key = _playingKey;
+    final key = _pictureKey;
     if (key == null) return;
     library?.setSetting(
       key: PictureFormat.settingFor(key),
       value: f == PictureFormat.fit ? '' : f.name,
     );
     pictureFormat.value = f;
+  }
+
+  Future<void> setPictureAdjust(PictureAdjust a) async {
+    final key = _pictureKey;
+    if (key == null) return;
+    library?.setSetting(key: PictureAdjust.settingFor(key), value: a.stored);
+    pictureAdjust.value = a;
+    for (final o in a.options) {
+      await adapter.setProperty(o.name, o.value);
+    }
   }
 
   /// The delays of what plays, as the track sheet shows them.
@@ -1710,7 +1835,7 @@ class Session extends ChangeNotifier {
     _mpvPip(true);
     nowPlaying.value = item;
     _playingKey = channel.key;
-    _loadPictureFormat();
+    _loadPicture();
     final choice = lib.bufferFor(key: channel.key);
     bufferRaisedTo.value = null;
     timeshiftWindow.value =
@@ -1722,7 +1847,7 @@ class Session extends ChangeNotifier {
       customSeconds: choice.seconds,
       adaptive: false,
       preferHls: false,
-      extraOptions: [..._trackOptions(lib), ...await _deinterlaceOptions(lib)],
+      extraOptions: await _startOptions(lib),
       userAgent: profile?.userAgent ?? '',
     );
     return true;
@@ -1872,7 +1997,7 @@ class Session extends ChangeNotifier {
       timeshiftSeconds: timeshiftWindow.value,
       // The back buffer's disk budget: a quarter of this. A free-space query per platform is a follow-up.
       freeDiskBytes: isDesktop ? 16000000000 : 4000000000,
-      extraOptions: [..._trackOptions(lib), ...await _deinterlaceOptions(lib)],
+      extraOptions: await _startOptions(lib),
     );
   }
 
