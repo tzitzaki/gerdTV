@@ -246,7 +246,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       await defaultEnterNativeFullscreen();
     } else {
       await defaultExitNativeFullscreen();
-      if (!_full) {
+      if (!_full || !mounted) {
         await window.lock('fullscreen'); // not when it is on again by now
       }
     }

@@ -1,8 +1,9 @@
 // New, because nothing owned the audio/subtitle choice (and later the subtitles found online): the button shows only when there is one (mpv's "auto" and
 // "no" don't count), tracks are named by language, title and codec (or "Track n"), and a tap applies the track;
-// extended: the player's panel, whose choices apply at once; the second subtitle; night mode's filter and the subtitle colour; a series' remembered language passes as the stream named it.
+// extended: the player's panel, whose choices apply at once; the second subtitle; night mode's filter and the subtitle colour; a series' remembered language passes as the stream named it; the seek bar.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
+import 'package:gerdtv/player/seek_bar.dart';
 import 'package:gerdtv/player/picture.dart';
 import 'package:gerdtv/player/player_prefs.dart';
 import 'package:gerdtv/player/track_prefs.dart';
@@ -325,5 +326,49 @@ void main() {
     session.rememberTrack(audio: 'ger');
     session.rememberTrack(subtitle: subtitlesOff);
     expect(lib.values[seriesTracksSetting('series:7')], 'ger|off');
+  });
+
+  testWidgets('the seek bar drags, taps and steps for a screen reader', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final asked = <int>[];
+    Widget bar(int duration) => MaterialApp(
+      home: Center(
+        child: SizedBox(
+          width: 400,
+          height: 40,
+          child: SeekBar(
+            position: 60,
+            buffer: 90,
+            duration: duration,
+            step: 10,
+            preview: (_) => null,
+            onSeek: asked.add,
+          ),
+        ),
+      ),
+    );
+    // No length yet: nothing to seek in.
+    await tester.pumpWidget(bar(0));
+    await tester.tap(find.byType(SeekBar));
+    expect(asked, isEmpty);
+
+    await tester.pumpWidget(bar(1000));
+    await tester.tap(find.byType(SeekBar));
+    expect(asked.removeLast(), 500);
+    await tester.drag(find.byType(SeekBar), const Offset(100, 0));
+    expect(asked.removeLast(), 750);
+
+    // What a screen reader's "increase" and "decrease" lead to is named too (Flutter refuses the actions without).
+    final node = tester.getSemantics(
+      find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.slider == true,
+      ),
+    );
+    expect(node.value, '1:00 / 16:40');
+    expect(node.increasedValue, '1:10 / 16:40');
+    expect(node.decreasedValue, '0:50 / 16:40');
+    semantics.dispose();
   });
 }

@@ -53,7 +53,12 @@ class _SeekBarState extends State<SeekBar> {
     final known = widget.duration > 0;
     double share(int secs) =>
         known ? (secs / widget.duration).clamp(0.0, 1.0) : 0;
-    final at = _drag ?? share(widget.position);
+    final thumb = _drag ?? share(widget.position);
+    // A screen reader's steps, and how it reads them.
+    String at(int secs) =>
+        '${clockLabel(secs)} / ${clockLabel(widget.duration)}';
+    int stepped(int by) => (widget.position + by).clamp(0, widget.duration);
+    final later = stepped(widget.step), earlier = stepped(-widget.step);
     return LayoutBuilder(
       builder: (context, c) {
         double x(Offset p) =>
@@ -71,18 +76,11 @@ class _SeekBarState extends State<SeekBar> {
         );
         return Semantics(
           slider: true,
-          value:
-              '${clockLabel(widget.position)} / ${clockLabel(widget.duration)}',
-          onIncrease: known
-              ? () => widget.onSeek(
-                  (widget.position + widget.step).clamp(0, widget.duration),
-                )
-              : null,
-          onDecrease: known
-              ? () => widget.onSeek(
-                  (widget.position - widget.step).clamp(0, widget.duration),
-                )
-              : null,
+          value: at(widget.position),
+          increasedValue: known ? at(later) : null,
+          decreasedValue: known ? at(earlier) : null,
+          onIncrease: known ? () => widget.onSeek(later) : null,
+          onDecrease: known ? () => widget.onSeek(earlier) : null,
           child: MouseRegion(
             cursor: SystemMouseCursors.click,
             onHover: (e) => setState(() => _hover = x(e.localPosition)),
@@ -111,9 +109,9 @@ class _SeekBarState extends State<SeekBar> {
                 children: [
                   line(1, Colors.white24),
                   line(share(widget.buffer), Colors.white38),
-                  line(at, accent),
+                  line(thumb, accent),
                   Positioned(
-                    left: at * c.maxWidth - 7,
+                    left: thumb * c.maxWidth - 7,
                     child: Container(
                       width: 14,
                       height: 14,

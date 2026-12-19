@@ -67,6 +67,15 @@ class _PickSheetState extends State<_PickSheet> {
     });
   }
 
+  /// Another choice: a search still running was for the last one.
+  void _choose(VoidCallback change) {
+    _req++;
+    setState(() {
+      change();
+      _loading = false;
+    });
+  }
+
   String _moodLabel(AppLocalizations l10n, Mood m) => switch (m) {
     Mood.any => l10n.pickMoodAny,
     Mood.funny => l10n.pickMoodFunny,
@@ -113,7 +122,7 @@ class _PickSheetState extends State<_PickSheet> {
                       k == ItemKind.movie ? l10n.navMovies : l10n.navSeries,
                     ),
                     selected: _kind == k,
-                    onSelected: (_) => setState(() => _kind = k),
+                    onSelected: (_) => _choose(() => _kind = k),
                   ),
               ],
             ),
@@ -127,7 +136,7 @@ class _PickSheetState extends State<_PickSheet> {
                     key: Key('pick.mood.${m.name}'),
                     label: Text(_moodLabel(l10n, m)),
                     selected: _mood == m,
-                    onSelected: (_) => setState(() => _mood = m),
+                    onSelected: (_) => _choose(() => _mood = m),
                   ),
               ],
             ),
@@ -143,7 +152,7 @@ class _PickSheetState extends State<_PickSheet> {
                       key: Key('pick.time.${mins ?? 0}'),
                       label: Text(label),
                       selected: _maxMinutes == mins,
-                      onSelected: (_) => setState(() => _maxMinutes = mins),
+                      onSelected: (_) => _choose(() => _maxMinutes = mins),
                     ),
                 ],
               ),
@@ -151,8 +160,8 @@ class _PickSheetState extends State<_PickSheet> {
             const SizedBox(height: Tokens.space * 2),
             FilledButton.icon(
               key: const Key('pick.go'),
-              // Not disabled while it looks: that would drop a remote's focus.
-              onPressed: _loading ? () {} : _pick,
+              // Stays on while it looks: disabled it would drop a remote's focus; a new press replaces the search.
+              onPressed: _pick,
               icon: Icon(
                 _picks == null ? Icons.casino_outlined : Icons.refresh,
               ),

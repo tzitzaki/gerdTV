@@ -2183,17 +2183,19 @@ class Session extends ChangeNotifier {
     final pos = ended ? duration : player.state.position.inSeconds;
     if (pos <= 0) return;
     // One after the other: two at once, waiting for a sync's write, could land in the wrong order.
-    _saved = _saved.then(
-      (_) => _written(
-        lib.saveProgress(key: it.key, position: pos, duration: duration),
-        (finished) {
-          _resumesOf = null; // the tiles' "Stopped at" reads again
-          // The core marks it from 95 %; the check marks follow.
-          if (finished && !watched.contains(it.key)) reloadWatched();
-          if (!ticks) progressChanged.value++;
-        },
-      ),
-    );
+    _saved = _saved
+        .then(
+          (_) => _written(
+            lib.saveProgress(key: it.key, position: pos, duration: duration),
+            (finished) {
+              _resumesOf = null; // the tiles' "Stopped at" reads again
+              // The core marks it from 95 %; the check marks follow.
+              if (finished && !watched.contains(it.key)) reloadWatched();
+              if (!ticks) progressChanged.value++;
+            },
+          ),
+        )
+        .catchError((Object _) {}); // the next save goes on
   }
 
   /// The last progress save: the next start waits for it before it asks where to resume.
