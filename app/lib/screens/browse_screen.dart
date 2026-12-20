@@ -316,6 +316,8 @@ class _BrowseScreenState extends State<BrowseScreen> {
                 session.favouritesChanged,
                 session.watchlistChanged,
                 session.nowPlaying,
+                session.progressChanged,
+                session.watchedChanged,
                 session.recordings,
               ]),
               builder: (context, _) {
@@ -1022,9 +1024,16 @@ class _ItemsScreenState extends State<ItemsScreen> {
 
   bool get _own => isOwnGroup(widget.group.id);
 
+  /// [_reload] was asked for while a page loaded: [_more] does it once the page is in.
+  bool _reloadAfter = false;
+
   /// A name, the order or the own groups changed: the same stretch again, so the list stays where it is.
   Future<void> _reload() async {
-    if (widget.pinned != null || _loading) return;
+    if (widget.pinned != null) return;
+    if (_loading) {
+      _reloadAfter = true; // the page on its way may still be the old state
+      return;
+    }
     final sort = _sort;
     final jumps = _jumps;
     final base = _base;
@@ -1094,6 +1103,10 @@ class _ItemsScreenState extends State<ItemsScreen> {
       _done = pinned != null || next.length < page;
       _loading = false;
     });
+    if (_reloadAfter) {
+      _reloadAfter = false;
+      unawaited(_reload());
+    }
     await _nowNextFor(next);
   }
 

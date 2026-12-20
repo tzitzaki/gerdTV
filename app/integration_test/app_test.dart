@@ -606,7 +606,9 @@ void main() {
     }
     if (found == null) fail('no past programme on a channel with an archive');
     final past = found;
-    // Its sheet (the guide grid and search open the same one; each is covered above): Watch plays the archive.
+    // Its sheet (the guide grid and search open the same one; each is covered above): Watch plays the archive. Skip
+    // times left by an episode go (its Skip intro showed over the archive).
+    session.segments = const SegmentsInfo(introStartMs: 0, introEndMs: 60000);
     unawaited(
       showProgrammeSheet(
         session.navigatorKey.currentContext!,
@@ -618,6 +620,7 @@ void main() {
     await tapReady(tester, find.byKey(const Key('programme.catchup')));
     await waitFor(tester, find.byKey(const Key('player.back')));
     expect(session.nowPlaying.value!.key, startsWith('catchup:'));
+    expect(session.segments, isNull);
     final archiveEnd = DateTime.now().add(const Duration(seconds: 30));
     while (session.player.state.position < const Duration(seconds: 1)) {
       if (DateTime.now().isAfter(archiveEnd)) fail('no catch-up playback');

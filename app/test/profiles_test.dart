@@ -27,7 +27,7 @@ class _Library extends Fake implements Library {
   @override
   Future<SyncSummary> sync_() async {
     syncs++;
-    throw 'no server in this test';
+    return _Summary();
   }
 
   @override
@@ -36,6 +36,13 @@ class _Library extends Fake implements Library {
   @override
   Future<bool> guideDue() async => false;
 
+  var recordingsAsked = 0;
+  @override
+  List<RecordingInfo> recordings() {
+    recordingsAsked++;
+    return const [];
+  }
+
   /// The languages the open handed to the core's ranking (core lang.rs).
   List<String>? languages;
 
@@ -43,6 +50,8 @@ class _Library extends Fake implements Library {
   void setPreferredLanguages({required List<String> languages}) =>
       this.languages = languages;
 }
+
+class _Summary extends Fake implements SyncSummary {}
 
 /// A login refused at the first sync (the add form's typo'd password).
 class _FailingSync extends _Library {
@@ -175,6 +184,34 @@ void main() {
       expect(core.discarded, ['n']);
       expect(core.deleted, isEmpty);
       expect((s.secrets as NoSecrets).written, isEmpty);
+    },
+  );
+
+  test(
+    'add: the new profile gets its own services and its recordings run',
+    () async {
+      core.openLibrary = _Library.new;
+      addTearDown(() => core.openLibrary = null);
+      final s = await start([]);
+      // What the profile open before had linked.
+      s.premiumizeToken = 'of the other profile';
+      s.zapList = const [
+        ItemInfo(
+          key: 'live:1',
+          kind: ItemKind.live,
+          name: 'of the other profile',
+          category: 'g',
+          logo: '',
+          archiveDays: 0,
+          group: '',
+        ),
+      ];
+      expect(await s.addProfile(profile('n'), ['bob', 'right']), isNull);
+      expect(s.profile!.id, 'n');
+      expect(s.premiumizeToken, isNull);
+      expect(s.zapList, isEmpty);
+      // The recordings' timer looks at once; without it a planned one never started until the next app start.
+      expect((s.library! as _Library).recordingsAsked, isPositive);
     },
   );
 

@@ -14,6 +14,7 @@
 // Debugging: a load failure shows EmptyState with Retry (TMDB rows swallow their own errors and stay empty);
 // the backdrop not following the focus means a tile without the _Spot wrapper.
 
+import 'dart:async';
 import 'dart:math' show min;
 import 'dart:ui' as ui;
 
@@ -23,6 +24,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../main.dart' show revealFocus;
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
@@ -78,14 +80,12 @@ class HomeScreen extends StatefulWidget {
 /// The rows' contents, loaded together (one rebuild when they arrive).
 typedef _Rows = ({
   List<ResumeItem> resume,
-  List<CloudEntry> cloud,
   List<ItemInfo> watchlist,
   List<ItemInfo> channels,
   List<ItemInfo> recent,
   List<ItemInfo> titles,
   Map<String, NowNext> nowNext,
   List<OnNow> films,
-  List<OnNow> followed,
   List<OnNow> sport,
   List<OnNow> tonight,
   List<OnNow> missed,
@@ -116,7 +116,6 @@ class _HomeScreenState extends State<HomeScreen> {
     session.favouritesChanged,
     session.watchlistChanged,
     session.followedChanged,
-    session.notInterestedChanged,
   ]);
   late final _played = Listenable.merge([
     session.progressChanged,
@@ -153,20 +152,129 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Your matches and the cloud's started files ask the network (up to 5 s each): they join when they arrive, and the
+  /// rows from the database never wait for them. A reload shows the last ones until the new ones are there.
+  List<OnNow> _followed = const [];
+  List<CloudEntry> _cloud = const [];
+  Library? _networkOf;
+
+  /// Not interested: TMDB's rows leave the title out too (their answers are cached, so this asks only the core).
+  void _onNotInterested() {
+    if (session.library == null) return;
+    setState(() {
+      _tmdb = _loadTmdb();
+    });
+  }
+
+  void _loadNetwork() {
+    final lib = session.library!;
+    if (!identical(lib, _networkOf)) {
+      _networkOf = lib;
+      _followed = const [];
+      _cloud = const [];
+    }
+    unawaited(_loadFollowed(lib));
+    unawaited(_loadCloud(lib));
+  }
+
+  Future<void> _loadFollowed(Library lib) async {
+    final rows = await _followedSport(
+      lib,
+      DateTime.now().millisecondsSinceEpoch ~/ 1000,
+    );
+    if (!mounted || !identical(lib, _networkOf)) return;
+    if (rows.isEmpty && _followed.isEmpty) return;
+    _keepFocusInView();
+    setState(() => _followed = rows);
+  }
+
+  Future<void> _loadCloud(Library lib) async {
+    final rows = await _cloudResume(lib);
+    if (!mounted || !identical(lib, _networkOf)) return;
+    if (rows.isEmpty && _cloud.isEmpty) return;
+    _keepFocusInView();
+    setState(() => _cloud = rows);
+  }
+
   /// The catalogue or guide changed (a sync, a guide refresh, another profile): the rows, the on-now ones above all,
   /// load again.
   late int _generation; // set in initState: a lazy initialiser would first run in _onSession, after the change
+  late int _guide;
   void _onSession() {
-    if (session.generation == _generation || session.library == null) return;
-    _generation = session.generation;
-    _reload();
-    _tmdb = _loadTmdb();
+    if (session.library == null) return;
+    if (session.generation != _generation) {
+      _generation = session.generation;
+      _guide = session.guideGeneration;
+      _reload();
+      _tmdb = _loadTmdb();
+    } else if (session.guideGeneration != _guide) {
+      _guide = session.guideGeneration;
+      _reload();
+    }
+  }
+
+  /// Every minute: the progress bars move on, and once a programme shown as running has ended (or the next one began,
+  /// or Tonight's evening did) the rows load again. Only then: a load asks the core a dozen things.
+  Timer? _tick;
+  Future<void> _onMinute() async {
+    final rows = await _rows.then<_Rows?>(
+      (r) => r,
+      onError: (Object _) => null,
+    );
+    if (!mounted || rows == null || session.library == null) return;
+    _outdated(rows, DateTime.now()) ? _reload() : setState(() {});
+  }
+
+  bool _outdated(_Rows r, DateTime now) {
+    final t = now.millisecondsSinceEpoch ~/ 1000;
+    return [
+          ...r.films,
+          ...r.sport,
+          ..._followed,
+        ].any((o) => o.programme.stop <= t) ||
+        r.nowNext.values.any(
+          (n) =>
+              (n.now?.stop ?? t + 1) <= t ||
+              n.now == null && (n.next?.start ?? t + 1) <= t,
+        ) ||
+        r.tonight.isNotEmpty && !now.isBefore(tonight(now));
   }
 
   // A block, not an arrow: setState must not get the Future back (an assertion when favourites or playback changed).
-  void _reload() => setState(() {
-    _rows = _load();
-  });
+  void _reload() {
+    setState(() {
+      _rows = _load();
+    });
+    _loadNetwork();
+    // After this frame, so after the FutureBuilder took the new rows on: it hears of them first, and the frame that
+    // shows them is the next one.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(
+        _rows.then((_) => _keepFocusInView(), onError: (Object _) {}),
+      ),
+    );
+  }
+
+  /// A row that came above the focused tile (a remote's, a keyboard's) pushes it out of view: the list follows it,
+  /// unless it was scrolled away from already (with the mouse or a finger). Called before the frame with the new rows.
+  void _keepFocusInView() {
+    final node = FocusManager.instance.primaryFocus;
+    final tile = node?.context;
+    if (!mounted ||
+        tile == null ||
+        tile.findAncestorStateOfType<_HomeScreenState>() != this) {
+      return;
+    }
+    final list = Scrollable.maybeOf(tile, axis: Axis.vertical)?.context;
+    final box = list?.findRenderObject();
+    if (box is! RenderBox ||
+        !(box.localToGlobal(Offset.zero) & box.size).overlaps(node!.rect)) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && node.hasPrimaryFocus) revealFocus(node);
+    });
+  }
 
   /// Starting or stopping a stream: Jump in's Now playing tile comes or goes.
   void _onNowPlaying() {
@@ -176,6 +284,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// What was played is written: only the rows that show it (Continue watching, the cloud's, Recently watched) are
   /// read again, not all of Home's.
   void _reloadPlayback() {
+    if (session.library case final lib?) unawaited(_loadCloud(lib));
     final current = _rows;
     setState(() {
       // A failed read keeps the rows shown; after a failed first load everything is asked again.
@@ -189,13 +298,12 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<_Rows> _refreshPlayback(_Rows prev) async {
     if (!mounted || session.library == null) return prev;
     final lib = session.library!;
-    final (resume, recent, cloud, newEpisodes) = await (
+    final (resume, recent, newEpisodes) = await (
       lib.continueWatching(
         kinds: const [ItemKind.movie, ItemKind.episode],
         limit: 20,
       ),
       lib.recentChannels(limit: 20),
-      _cloudResume(lib),
       lib.newEpisodes(limit: 20), // a finished one leaves
     ).wait;
     // Ask now/next only for newly recent channels not already in the map.
@@ -208,7 +316,6 @@ class _HomeScreenState extends State<HomeScreen> {
         : await lib.nowNext(keys: missing);
     return (
       resume: resume,
-      cloud: cloud,
       watchlist: prev.watchlist,
       channels: prev.channels,
       recent: recent,
@@ -220,7 +327,6 @@ class _HomeScreenState extends State<HomeScreen> {
               for (var i = 0; i < missing.length; i++) missing[i]: extra[i],
             },
       films: prev.films,
-      followed: prev.followed,
       sport: prev.sport,
       tonight: prev.tonight,
       missed: prev.missed,
@@ -248,7 +354,14 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _generation = session.generation;
+    _guide = session.guideGeneration;
+    _loadNetwork();
+    _tick = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => unawaited(_onMinute()),
+    );
     _changes.addListener(_reload);
+    session.notInterestedChanged.addListener(_onNotInterested);
     session.nowPlaying.addListener(_onNowPlaying);
     _played.addListener(_reloadPlayback);
     session.addListener(_onSession);
@@ -257,9 +370,11 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _changes.removeListener(_reload);
+    session.notInterestedChanged.removeListener(_onNotInterested);
     session.nowPlaying.removeListener(_onNowPlaying);
     _played.removeListener(_reloadPlayback);
     session.removeListener(_onSession);
+    _tick?.cancel();
     _spot.dispose();
     super.dispose();
   }
@@ -297,7 +412,6 @@ class _HomeScreenState extends State<HomeScreen> {
         sort: ListSort.provider.value,
       ),
       lib.missed(limit: 20),
-      _followedSport(lib, secs(now)),
       lib.newEpisodes(limit: 20),
     ]);
     final channels = results[1] as List<ItemInfo>;
@@ -316,16 +430,14 @@ class _HomeScreenState extends State<HomeScreen> {
       titles: results[3] as List<ItemInfo>,
       nowNext: {for (var i = 0; i < keys.length; i++) keys[i]: rows[i]},
       films: results[4] as List<OnNow>,
-      followed: results[11] as List<OnNow>,
       sport: results[5] as List<OnNow>,
       tonight: results[6] as List<OnNow>,
       missed: results[10] as List<OnNow>,
       added: [...results[7] as List<ItemInfo>, ...results[8] as List<ItemInfo>],
       newEpisodes: _notContinued(
-        results[12] as List<ItemInfo>,
+        results[11] as List<ItemInfo>,
         results[0] as List<ResumeItem>,
       ),
-      cloud: await _cloudResume(lib),
     );
   }
 
@@ -335,8 +447,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<List<OnNow>> _followedSport(Library lib, int nowSecs) async {
     if (lib.followed().isEmpty) return const [];
     try {
-      // At most 5 s: the fixture lists come from the network (cached 6 h), and every Home row waits for this one.
-      // A slow answer still fills the cache, so the next reload shows the row.
+      // At most 5 s: the fixture lists come from the network (cached 6 h). A slow answer still fills the cache, so the
+      // next reload shows the row.
       final events = await lib
           .sport(footballData: session.footballDataToken, days: sportDays)
           .timeout(const Duration(seconds: 5));
@@ -602,7 +714,7 @@ class _HomeScreenState extends State<HomeScreen> {
             children.add(const SkeletonRow());
           }
         } else {
-          if (rows.resume.isNotEmpty || rows.cloud.isNotEmpty) {
+          if (rows.resume.isNotEmpty || _cloud.isNotEmpty) {
             children.add(
               spotRow(label: RowLabel(l10n.continueWatching), poster: true, [
                 for (final r in rows.resume)
@@ -615,7 +727,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     page: false,
                     continues: true,
                   ),
-                for (final e in rows.cloud)
+                for (final e in _cloud)
                   CloudCard(
                     session: session,
                     spot: _spot,
@@ -685,7 +797,7 @@ class _HomeScreenState extends State<HomeScreen> {
           // programme, judged at the tap (Home may stay open across a kick-off).
           for (final (label, list, key, later) in [
             (l10n.homeFilmsOnNow, rows.films, 'home.films', false),
-            (l10n.homeYourMatches, rows.followed, 'home.followed', null),
+            (l10n.homeYourMatches, _followed, 'home.followed', null),
             (l10n.homeSportOnNow, rows.sport, 'home.sport', false),
             (l10n.homeTonight, rows.tonight, 'home.tonight', true),
             // Films of the last week the channels' archive still plays: the sheet's Watch plays from there.
@@ -733,6 +845,7 @@ class _HomeScreenState extends State<HomeScreen> {
           // TMDB's rows: what everyone watches this week, more like the last finished title, and air dates ahead.
           children.add(
             FutureBuilder<_TmdbRows>(
+              key: const Key('home.tmdb'), // keeps its place among the rows
               future: _tmdb,
               builder: (context, snap) {
                 final t = snap.data;
@@ -796,12 +909,12 @@ class _HomeScreenState extends State<HomeScreen> {
             );
           }
           if (rows.resume.isEmpty &&
-              rows.cloud.isEmpty &&
+              _cloud.isEmpty &&
               rows.watchlist.isEmpty &&
               rows.channels.isEmpty &&
               rows.recent.isEmpty &&
               rows.films.isEmpty &&
-              rows.followed.isEmpty &&
+              _followed.isEmpty &&
               rows.sport.isEmpty &&
               rows.tonight.isEmpty &&
               rows.missed.isEmpty &&
@@ -861,9 +974,14 @@ const spotRowPadding = EdgeInsets.symmetric(
 /// A row of tiles (posters or channel cards) under its [label], walked with Left/Right, swiped, or dragged with the
 /// mouse ([_DragRow]). On the TV the posters are smaller (TvScope.posterWidth: a row fits under the hero) and the row
 /// scrolls to the top of the list when the focus comes into it (TvRowAnchor).
+/// The row and its tiles have keys (the label's text, the item's), so a reload that adds or removes a row or a tile
+/// moves the others instead of building them anew: the remote's focus stays on its tile.
 Widget spotRow(List<Widget> cards, {required bool poster, Widget? label}) =>
     Builder(
+      key: label is RowLabel ? ValueKey('row.${label.text}') : null,
       builder: (context) {
+        // One channel can stand in a row twice (two of its programmes): only its first tile has the key.
+        final seen = <Key>{};
         final tv = TvScope.of(context);
         final width = poster ? (tv ? TvScope.posterWidth : 140.0) : 168.0;
         final row = SizedBox(
@@ -877,6 +995,11 @@ Widget spotRow(List<Widget> cards, {required bool poster, Widget? label}) =>
               children: [
                 for (final c in cards)
                   Padding(
+                    // Around the tile's key, not the key itself: two widgets would answer to it.
+                    key: switch (c.key) {
+                      final k? when seen.add(k) => ValueKey(k),
+                      _ => null,
+                    },
                     padding: const EdgeInsets.only(right: Tokens.space * 1.5),
                     child: SizedBox(width: width, child: c),
                   ),
@@ -954,6 +1077,7 @@ Widget spotCard(
   );
   // The focus (remote, keys) or the mouse pointer over it fills the spot (the hero on every form factor).
   return Focus(
+    key: ValueKey('spot.${item.key}'),
     canRequestFocus: false,
     skipTraversal: true,
     onFocusChange: (on) {

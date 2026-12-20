@@ -63,7 +63,7 @@ void main() {
       const simkl = TrackService('simkl', 'Simkl');
       final secrets = MemorySecrets();
       final t = Tracking(secrets, services: const [trakt, simkl]);
-      await t.load('p1');
+      t.load('p1', await t.read('p1'));
       // No client id ships with gerdTV (owner decision): every service needs the user's own app first.
       expect(t.client(trakt), isNull);
       expect(t.client(simkl), isNull);
@@ -102,11 +102,14 @@ void main() {
         _AllAtOnce(secrets, 4),
         services: const [trakt, simkl],
       );
-      await reopened.load('p1').timeout(const Duration(seconds: 1));
+      reopened.load(
+        'p1',
+        await reopened.read('p1').timeout(const Duration(seconds: 1)),
+      );
       expect(reopened.client(trakt), ('my-id', 'my-secret'));
       expect(reopened.linked(simkl), isTrue);
       final again = Tracking(secrets, services: const [trakt, simkl]);
-      await again.load('p1');
+      again.load('p1', await again.read('p1'));
 
       // The profile's removal deletes only what exists (deleting a never-written key crashed on Linux).
       secrets.writes.clear();
@@ -123,7 +126,7 @@ void main() {
       expect(secrets.services, isEmpty);
       final empty = MemorySecrets();
       final none = Tracking(empty, services: const [trakt, simkl]);
-      await none.load('p2');
+      none.load('p2', await none.read('p2'));
       await none.forget();
       expect(empty.writes, isEmpty, reason: 'nothing linked: nothing deleted');
     },

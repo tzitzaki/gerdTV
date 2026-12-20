@@ -19,7 +19,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Keep playing: Esc keeps it in the bottom bar; closing keeps it in the menu bar, its menu lists favourite and recent channels with what's on, a click plays.
 - Start: a channel plays after about 2 s with the Balanced preset; after a stutter it waits once for the whole buffer, then runs without more.
 - Window: the player has no black bars and keeps the ratio while resizing, P floats it, back returns to the list size; lists stop shrinking at 960 × 540.
-- Catch-up: a past programme on a catch-up channel starts at its first minute (not an hour early or late), and seeking works.
+- Catch-up: a past programme starts at its first minute and seeks. A live channel's title in the player (also on phones) opens the programme and the next.
 - Guide: Settings → Guide shows matched channels and suggestions; in the grid names align, film and sport stripes show, ⋮ Only films dims the rest.
 - Live (also Apple's player, Settings → Playback): zap, Space then −1:00 and Live, seek bar; Apple's: the top bar's picture-in-picture floats it.
 - Lists: a group shows logos, now with progress and next; the toggle cycles four modes; after a restart logos appear at once, even offline.
@@ -55,7 +55,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Get the app: the TV welcome's Android QR installs the APK; a favourite set on mobile data reaches the Shield by itself (auto-sync via the host).
 - Own engine: Player engine gerdTV, restart; a channel and a movie play smoothly (MediaCodec), and the picture-in-picture still works.
 - PiP, background: Home floats a playing channel, a tap returns; screen off: sound plays 10 min, the notification opens the app; reminders notify.
-- Movies, Series: rows, Genres, ⋮ Rows/Groups; Home: Trending, Because…, New episodes, Coming up, Missed it? (archive), Discover, Search everything.
+- Movies (hold: Mark as watched), Series: rows, Genres; Home: Trending, Because…, New episodes, Coming up, Missed it? (archive), Discover, Search everything.
 - Logo: a new logo (Settings → Appearance) swaps the icon within seconds, gerdTV runs on; a long press offers three items to play; the widget too, with now on.
 - Voice search: the mic in TV's search field opens Google's speech prompt; the spoken words become the search.
 - Cast, remote: Cast lists the Shield; with gerdTV open there the remote steers it (D-pad, TV volume, typing into its search); Play on… moves a movie over.
@@ -87,4 +87,4 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Own groups: holding a channel → Add to a group → New group; the group sits above the provider's, also in the guide; rename and move work.
 - Next episode: an episode played to its end counts down 10 s to the next one; Cancel keeps it; the episode gets its check mark.
 - Picture: the panel's Zoom fills a 4:3 channel's black bars and stays for that channel after a restart; so does its brightness.
-- Home on launch: the hero keeps its place and size while syncs finish (nothing jumps); its picture reaches the screen's edges; rows scroll under it.
+- Home: the hero keeps its place and size while syncs finish; its picture reaches the edges; the focus stays on its tile when a guide update adds rows.

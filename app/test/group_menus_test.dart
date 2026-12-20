@@ -1,6 +1,6 @@
 // New, because nothing owns the user's order in the menus: where a move leads, and when there is none.
 // Extended: "Remove from history" in itemMenu (live channels, started titles, or history rows) calls
-// library.forgetWatched and refreshes rows via Session.forgotWatched.
+// library.forgetWatched and refreshes rows via Session.forgotWatched; a movie's "Mark as watched" and back.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/screens/group_menus.dart';
@@ -19,6 +19,13 @@ class _Library extends Fake implements Library {
 
   @override
   List<String> watchlistKeys() => const [];
+
+  final seen = <String>{};
+  @override
+  List<String> watchedKeys() => seen.toList();
+  @override
+  void setWatched({required String key, required bool watched}) =>
+      watched ? seen.add(key) : seen.remove(key);
 
   @override
   List<String> notInterestedKeys() => const [];
@@ -88,6 +95,22 @@ void main() {
       final live = _item('live:1', ItemKind.live);
       final started = _item('movie:1', ItemKind.movie);
       final unstarted = _item('movie:2', ItemKind.movie);
+
+      MenuEntry? watchedOf(ItemInfo it) => itemMenu(
+        ctx,
+        session,
+        it,
+      ).where((e) => e.key == 'watched').firstOrNull;
+      expect(watchedOf(live), isNull);
+      for (final (label, after) in [
+        ('Mark as watched', {'movie:2'}),
+        ('Mark as not watched', <String>{}),
+      ]) {
+        final entry = watchedOf(unstarted)!;
+        expect(entry.label, label);
+        entry.run();
+        expect(lib.seen, after);
+      }
 
       expect(forgetOf(live)?.label, 'Remove from history');
       expect(forgetOf(started)?.label, 'Remove from history');

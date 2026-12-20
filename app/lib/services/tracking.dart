@@ -68,18 +68,20 @@ class Tracking extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Reads the profile's links (when it opens).
-  Future<void> load(String profileId) async {
+  /// The profile's links as stored, for [load]. All services' token and app at once: each keychain read waits on its
+  /// own (slow on some devices).
+  Future<List<String?>> read(String profileId) => Future.wait([
+    for (final s in services) ...[
+      _secrets.readService(profileId, s.id),
+      _secrets.readService(profileId, '${s.id}-app'),
+    ],
+  ]);
+
+  /// Takes on the links of the profile that opened ([read]).
+  void load(String profileId, List<String?> read) {
     _profile = profileId;
     tokens.clear();
     apps.clear();
-    // All services' token and app at once: each keychain read waits on its own (slow on some devices).
-    final read = await Future.wait([
-      for (final s in services) ...[
-        _secrets.readService(profileId, s.id),
-        _secrets.readService(profileId, '${s.id}-app'),
-      ],
-    ]);
     for (final (i, s) in services.indexed) {
       final t = read[i * 2];
       if (t != null) tokens[s.id] = t;

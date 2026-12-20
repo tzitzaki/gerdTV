@@ -51,11 +51,12 @@ fmt:
 # Rust + Flutter unit and widget tests.
 test: test-rust test-flutter
 
+# Both with their temporary files in memory (scripts/in-ram.sh).
 test-rust:
-    cargo test --workspace --quiet
+    scripts/in-ram.sh cargo test --workspace --quiet
 
 test-flutter: l10n
-    cd app && flutter test
+    cd app && ../scripts/in-ram.sh flutter test
 
 # Render the logo mockups (app/lib/screens/app_logo.dart) into the launcher icon files and app/build/logos/preview.png.
 logos:

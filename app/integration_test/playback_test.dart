@@ -96,6 +96,25 @@ void main() {
           live: true,
         );
         expect(await native.getProperty('user-agent'), mpvDefault);
+        // Zapped faster than a start takes: the last one plays, the overtaken ones neither fail nor get in its way
+        // ("Already observed" ended the last start, and an earlier channel played under its name).
+        await Future.wait([
+          for (final n in [3, 4, 5, 1])
+            adapter.play(
+              ({required hls}) =>
+                  '$faultServer/live/ch$n.${hls ? 'm3u8' : 'ts'}',
+              live: true,
+              userAgent: 'Zap/$n',
+            ),
+        ]);
+        await waitFor(
+          () =>
+              player.state.playlist.medias.lastOrNull?.uri ==
+              '$faultServer/live/ch1.ts',
+          const Duration(seconds: 10),
+          'the last channel to open',
+        );
+        expect(await native.getProperty('user-agent'), 'Zap/1');
         // Balanced: it starts with 2 s; mpv waits for the whole 8 s only after a stutter (FullBuffer).
         final wait = await (player.platform as NativePlayer).getProperty(
           'cache-pause-wait',

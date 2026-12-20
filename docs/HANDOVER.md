@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261220.117: Skip recap and Skip intro from TheIntroDB and IntroDB, the next episode offered at the credits, no mouse pointer over the picture.
+- Version 1.261220.118: an added provider's recordings start at once, Home follows the clock and the guide, programme details from the player's title.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README), its fullscreen now one page (AppFullscreen); CI builds GerdMpv when its script changes.
 
@@ -39,7 +39,7 @@
 - Watch together takes two provider connections and both devices on this release; it ends after three unanswered messages (together.dart).
 - Player gestures use media_kit's own: no seek swipe on live channels (timeshift keeps its bar); the volume swipe sets mpv's volume, not the system's.
 - Guide import and catalogue sync: ~5,000-row steps outside the lock; lists may show a half-updated catalogue for seconds, a failed sync keeps its rows.
-- Mac menu bar: channel subtitles need macOS 14.4 (older: a tooltip).
+- CI: main's libmpv-apple job saves the macOS cache when a dependency changes. Mac menu bar: channel subtitles need macOS 14.4.
 - Remote: Play on… needs the same account open on both; iPads/iPhones as target move gerdTV's volume; a host before 1.261207 fills up in ~6 min of relayed use.
 - Guide names are judged by country code; a provider without codes in its names falls back to the sources' order.
 - Apple's player: a channel starts after three local HLS segments (~6 s, slower zapping); German public channels' segments start on recovery points (open GOP).

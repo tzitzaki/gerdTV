@@ -134,7 +134,14 @@ class StillWatchingDialog extends StatefulWidget {
 }
 
 class _StillWatchingDialogState extends State<StillWatchingDialog> {
-  static final _navKeys = {
+  /// Left to the focused button: the keys that move to Stop, and the ones that press it. (The press comes from the
+  /// app's Shortcuts, above this dialog: taken here, Stop would never hear it.)
+  static final _buttonKeys = {
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.select,
+    LogicalKeyboardKey.space,
+    LogicalKeyboardKey.gameButtonA,
     LogicalKeyboardKey.tab,
     LogicalKeyboardKey.arrowLeft,
     LogicalKeyboardKey.arrowRight,
@@ -148,6 +155,8 @@ class _StillWatchingDialogState extends State<StillWatchingDialog> {
   void initState() {
     super.initState();
     widget.timer.asking.addListener(_onAsking);
+    // Over already, while the app was in the background and drew nothing: close at the first frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onAsking());
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -180,9 +189,8 @@ class _StillWatchingDialogState extends State<StillWatchingDialog> {
 
   KeyEventResult _onKey(FocusNode _, KeyEvent e) {
     if (e is! KeyDownEvent) return KeyEventResult.ignored;
-    // Let Tab/arrows move focus so Stop stays reachable on TV/keyboard; focused buttons handle Enter/Select/Space
-    // before the event bubbles here. Every other key answers as Keep watching.
-    if (_navKeys.contains(e.logicalKey)) return KeyEventResult.ignored;
+    // Every other key answers as Keep watching.
+    if (_buttonKeys.contains(e.logicalKey)) return KeyEventResult.ignored;
     _keep();
     return KeyEventResult.handled;
   }

@@ -1033,8 +1033,6 @@ class Session extends ChangeNotifier {
         p.source == SourceKind.m3UFile || p.source == SourceKind.none;
     if (s == null && !noSecrets) return false;
     if (library != null) await stopPlayback();
-    zapList = const [];
-    lastChannel = _channel = null;
     if (!await _open(p, s ?? const [])) return false;
     final dir = await _dir();
     setAppSetting(dir: dir, key: settingLastProfile, value: p.id);
@@ -1046,6 +1044,7 @@ class Session extends ChangeNotifier {
       );
     }
     generation++;
+    notifyListeners(); // Home compares the generation: with a fresh catalogue no sync tells it
     // Cache first, then refresh in the background.
     unawaited(resync ? sync() : _freshen());
     return true;
@@ -1130,51 +1129,75 @@ class Session extends ChangeNotifier {
       // Everything here runs before the first screen shows; the diagnostics log gets how long each part took
       // (Settings → About → Diagnostics), so a slow start on a device says whether the database or the keychain waits.
       final clock = Stopwatch()..start();
-      // The keychain answers each read separately (slow on some devices): all at once, and while the database opens.
-      final reads = Future.wait([
-        secrets.readService(p.id, 'premiumize'),
-        secrets.readService(p.id, 'premiumize-app'),
-        secrets.readService(_appSecrets, 'tmdb'),
-        secrets.readService(_appSecrets, 'opensubtitles'),
-        secrets.readService(_appSecrets, 'opensubtitles-login'),
-        secrets.readService(_appSecrets, 'football-data'),
-        tracking.load(p.id).then((_) => null),
-      ])..ignore(); // a failed read shows at the await below, also when the database fails first
-      library = await Library.open(
+      final keys = _readKeys(p)..ignore(); // a failed read shows in _adopt, also when the database fails first
+      final lib = await Library.open(
         dir: await _dir(),
         profileId: p.id,
         secrets: s,
       );
-      library!.setPreferredLanguages(languages: preferredLanguages());
+      lib.setPreferredLanguages(languages: preferredLanguages());
       final dbMs = clock.elapsedMilliseconds;
-      profile = p;
-      final keys = await reads;
-      premiumizeToken = keys[0];
-      premiumizeApp = keys[1];
-      tmdbKey = keys[2];
-      subtitlesKey = keys[3];
-      _subtitlesLogin = keys[4];
-      footballDataToken = keys[5];
+      await _adopt(lib, p, keys: keys);
       Diagnostics.log(
         'start: database $dbMs ms, keys ${clock.elapsedMilliseconds - dbMs} ms more',
       );
       state = SessionState.ready;
       notifyListeners();
-      unawaited(
-        devices.refresh(),
-      ); // a sync from another device now answers with this profile
-      if (canRecord) recordings.startTimer();
-      unawaited(applySeriesRules());
-      unawaited(
-        reminders?.watchLinux(library!),
-      ); // Linux shows reminders itself while the app runs
+      _startServices(lib);
       return true;
     } catch (e) {
       syncError = '$e';
-      // The profile that stays open keeps its own linked services (the reads above took the other's).
-      if (profile case final open?) unawaited(tracking.load(open.id));
       return false;
     }
+  }
+
+  /// Makes [p] the open profile (opened or just added): its library, its linked services' keys (the last profile's
+  /// must not stay: they'd scrobble to the wrong account) and no channels to zap back to.
+  Future<void> _adopt(
+    Library lib,
+    ProfileInfo p, {
+    Future<List<List<String?>>>? keys,
+  }) async {
+    library = lib;
+    profile = p;
+    zapList = const [];
+    lastChannel = _channel = null;
+    final [read, services] = await (keys ?? _readKeys(p));
+    premiumizeToken = read[0];
+    premiumizeApp = read[1];
+    tmdbKey = read[2];
+    subtitlesKey = read[3];
+    _subtitlesLogin = read[4];
+    footballDataToken = read[5];
+    tracking.load(p.id, services);
+  }
+
+  /// [p]'s and the app's keys, and its tracking services'; only read, so a profile that then can't open changes
+  /// nothing. The keychain answers each read separately (slow on some devices): all at once, and at a
+  /// start while the database opens.
+  Future<List<List<String?>>> _readKeys(ProfileInfo p) => Future.wait([
+    Future.wait([
+      secrets.readService(p.id, 'premiumize'),
+      secrets.readService(p.id, 'premiumize-app'),
+      secrets.readService(_appSecrets, 'tmdb'),
+      secrets.readService(_appSecrets, 'opensubtitles'),
+      secrets.readService(_appSecrets, 'opensubtitles-login'),
+      secrets.readService(_appSecrets, 'football-data'),
+    ]),
+    tracking.read(p.id),
+  ]);
+
+  /// What runs in the background for the open profile, once it is ready (opened or just added: a first session
+  /// without it never started its recordings).
+  void _startServices(Library lib) {
+    unawaited(
+      devices.refresh(),
+    ); // a sync from another device now answers with this profile
+    if (canRecord) recordings.startTimer();
+    unawaited(applySeriesRules());
+    unawaited(
+      reminders?.watchLinux(lib),
+    ); // Linux shows reminders itself while the app runs
   }
 
   /// Saves a new profile and its secrets, opens it and runs the first sync. Returns an error message or null.
@@ -1201,14 +1224,14 @@ class Session extends ChangeNotifier {
       return '$e';
     }
     if (library != null) await stopPlayback(); // added from Settings: the old profile's stream ends
-    library = lib;
-    profile = saved;
+    await _adopt(lib, saved);
     profiles = [...profiles, saved];
     setAppSetting(dir: dir, key: settingLastProfile, value: saved.id);
     syncError = null;
     generation++;
     state = SessionState.ready;
     notifyListeners();
+    _startServices(lib);
     // Pluto TV and then the first guide load while the user starts browsing.
     unawaited(_syncPluto(lib).then((_) => refreshGuide()));
     return null;
@@ -1339,11 +1362,7 @@ class Session extends ChangeNotifier {
       return; // reopening the player for the running stream: keep it going
     }
     if (!auto) _startStillWatching(lib);
-    nextUp.cancel();
-    _saveProgress(ended: finished); // the one playing until now
-    segments = _segmentsOf = null;
-    _offered = false;
-    _track('stop');
+    _endRunning(finished: finished);
     _startProgressTimer();
     if (item.kind == ItemKind.live && item.key != _channel?.key) {
       lastChannel = _channel;
@@ -1358,6 +1377,17 @@ class Session extends ChangeNotifier {
     await _start(item, lib);
     _track('start', item: item);
     unawaited(_matchFrameRate(item));
+  }
+
+  /// What ends with the title playing until now, at every start of another one and at Stop: its place is saved, the
+  /// tracking services hear of it, and its next episode and skip times go (a catch-up programme started over an
+  /// episode showed that one's Skip intro). [finished]: it counts as played to its end.
+  void _endRunning({bool finished = false}) {
+    nextUp.cancel();
+    _saveProgress(ended: finished);
+    segments = _segmentsOf = null;
+    _offered = false;
+    _track('stop');
   }
 
   /// Trakt and Simkl for the open profile (services/tracking.dart).
@@ -1692,7 +1722,7 @@ class Session extends ChangeNotifier {
     final lib = library;
     if (lib == null || nowPlaying.value?.key == item.key) return;
     _startStillWatching(lib);
-    _saveProgress();
+    _endRunning();
     _startProgressTimer(); // a cloud file keeps its place while it plays
     await _useMpv();
     _mpvPip(true);
@@ -1974,6 +2004,7 @@ class Session extends ChangeNotifier {
     );
     if (nowPlaying.value?.key == item.key) return true;
     _startStillWatching(lib);
+    _endRunning();
     await _useMpv();
     _mpvPip(true);
     nowPlaying.value = item;
@@ -2372,11 +2403,9 @@ class Session extends ChangeNotifier {
 
   /// The only way playback ends besides starting another stream.
   Future<void> stopPlayback() async {
-    nextUp.cancel();
+    _endRunning();
     sleepTimer.cancel();
     stillWatching.cancel();
-    _saveProgress();
-    _track('stop');
     _playingKey = null;
     if (_displayMode != 0) {
       _displayMode = 0;

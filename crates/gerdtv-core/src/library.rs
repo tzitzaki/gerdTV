@@ -1904,16 +1904,18 @@ impl Library {
     }
 
     /// The series the user follows: one with an episode watched or started, the most recent first, at most `limit`.
+    /// Not those of hidden groups: no rows for them on Home, and no episode requests on each sync.
     fn followed_series(&self, limit: usize) -> Result<Vec<String>> {
         let conn = self.conn.read();
-        let mut st = conn.prepare_cached(
+        let mut st = conn.prepare_cached(&format!(
             "SELECT s.key FROM (SELECT i.category series, w.t FROM (SELECT key, updated_at t FROM watched WHERE watched = 1
                                                                    UNION ALL SELECT key, updated_at FROM resume) w
                                 JOIN items i ON i.key = w.key AND i.kind = 2
                                 UNION ALL SELECT series, updated_at FROM show_last) l
-             JOIN items s ON s.key = l.series AND s.kind = 3
+             JOIN items s ON s.key = l.series AND s.kind = 3 {}
              GROUP BY s.key ORDER BY max(l.t) DESC LIMIT ?1",
-        )?;
+            db::visible_and(&conn, "s")?
+        ))?;
         let rows = st.query_map([limit as i64], |r| r.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -4565,6 +4567,15 @@ mod tests {
             up.iter()
                 .any(|(h, date, s, n)| h.key == show && date == "2099-01-15" && (*s, *n) == (3, 1))
         );
+        // Its group hidden: neither row shows the series any more; shown again, it is back.
+        let group = lib.item(&show).unwrap().unwrap().category;
+        seen_at(0);
+        lib.set_group_hidden(Kind::Series, &group, true).unwrap();
+        assert!(lib.new_episodes(10).unwrap().is_empty(), "hidden group");
+        let up = lib.coming_up(&t).await.unwrap();
+        assert!(up.iter().all(|(h, ..)| h.key != show), "hidden group");
+        lib.set_group_hidden(Kind::Series, &group, false).unwrap();
+        assert_eq!(lib.new_episodes(10).unwrap().len(), 1);
 
         // Skip segments for an episode of `series` (matched to TMDB 2001 above): fetched from both community DBs
         // (via TMDB's external_ids for IntroDB), merged, and served from cache on the second ask without new hits.

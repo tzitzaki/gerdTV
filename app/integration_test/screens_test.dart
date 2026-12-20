@@ -566,12 +566,7 @@ void main() {
       }
       // The spotlight: one of the mock panel's unwatched titles, with its buttons (its trailer is a device check).
       await waitFor(tester, find.byKey(const Key('home.spotlight')));
-      await checkScreen(tester, form, 'home', size);
-      await section(tester, form, 'TV');
-      await waitFor(tester, find.byType(ListTile));
-      await checkScreen(tester, form, 'live', size);
-      // A group in each list mode, with the guide's now/next: wait for the background guide import first, else rows
-      // grow under the Tab check as programmes arrive and the focused row slides out of view.
+      // With the guide in: its import loads Home's rows again, in the middle of the Tab check otherwise.
       final end = DateTime.now().add(const Duration(seconds: 30));
       while (session.guideGeneration == guideBefore) {
         if (DateTime.now().isAfter(end)) {
@@ -582,6 +577,11 @@ void main() {
         );
       }
       await tester.pumpAndSettle();
+      await checkScreen(tester, form, 'home', size);
+      await section(tester, form, 'TV');
+      await waitFor(tester, find.byType(ListTile));
+      await checkScreen(tester, form, 'live', size);
+      // A group in each list mode, with the guide's now/next.
       await tapReady(tester, find.byType(ListTile));
       await waitFor(tester, find.byType(ItemRow).hitTestable());
       for (final mode in ['list', 'tiles', 'largeTiles', 'compact']) {
@@ -605,7 +605,13 @@ void main() {
         await control('/_fault/cut');
       });
       // The fullest top bar and tune sheet: a last channel to go back to, and behind live with its Live button.
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      // TV: Down brings up the controls there, so the remote's CH+ zaps (Linux has no such key to simulate).
+      await (form == 'tv'
+          ? tester.sendKeyEvent(
+              LogicalKeyboardKey.channelUp,
+              platform: 'android',
+            )
+          : tester.sendKeyEvent(LogicalKeyboardKey.arrowDown));
       await waitFor(
         tester,
         find.byWidgetPredicate((_) => session.lastChannel != null),
@@ -644,6 +650,34 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('player.sheet')), findsNothing);
       expect(find.byType(PlayerScreen), findsOneWidget);
+      // The title opens what's on (on TV the guide overlay has it), which leads on to the next programme.
+      if (form != 'tv') {
+        // Some mock channels have no guide: zap on to one that has.
+        final zap = session.zapList;
+        final on = await tester.runAsync(
+          () => session.library!.nowNext(keys: [for (final c in zap) c.key]),
+        );
+        var at = zap.indexWhere((c) => c.key == session.nowPlaying.value!.key);
+        while (on![at].now == null || on[at].next == null) {
+          at = (at + 1) % zap.length;
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await waitFor(
+            tester,
+            find.byWidgetPredicate(
+              (_) => session.nowPlaying.value?.key == zap[at].key,
+            ),
+          );
+        }
+        await tapControl(tester, find.byKey(const Key('player.programme')));
+        await waitFor(tester, find.byKey(const Key('programme.next')));
+        await settle(tester);
+        await checkScreen(tester, form, 'player-programme', size);
+        await tapReady(tester, find.byKey(const Key('programme.next')));
+        await waitFor(tester, find.byKey(const Key('programme.remind')));
+        await tester.binding.handlePopRoute();
+        await settle(tester);
+        expect(find.byType(PlayerScreen), findsOneWidget);
+      }
       // An upright phone has the channels below the picture already.
       if (form != 'phone') {
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);

@@ -170,14 +170,31 @@ void main() {
       expect(find.byKey(const Key('stillWatching.dialog')), findsNothing);
       expect(stops, 0);
 
-      // 4) Stop button stops playback and closes the dialog.
+      // 4) A remote reaches Stop with the arrows, and its OK stops.
+      await tester.pump(const Duration(hours: 4));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('stillWatching.dialog')), findsNothing);
+      expect(stops, 1);
+      sw.start();
+
+      // 5) Answered or timed out before it was drawn (the app in the background): it closes itself.
+      await tester.pump(const Duration(hours: 4));
+      sw.active();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('stillWatching.dialog')), findsNothing);
+
+      // 6) Stop button stops playback and closes the dialog.
       await tester.pump(const Duration(hours: 4));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('stillWatching.stop')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('stillWatching.dialog')), findsNothing);
       expect(sw.asking.value, isFalse);
-      expect(stops, 1);
+      expect(stops, 2);
     },
   );
 }
