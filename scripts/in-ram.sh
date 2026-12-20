@@ -7,8 +7,10 @@
 # Usage: scripts/in-ram.sh <command> [args...]
 # Debug: `cat /proc/pressure/io` shows a starved disk; leftovers of a killed run: /dev/shm/gerdtv-tests.*
 set -euo pipefail
-free="$(df -Pk /dev/shm 2>/dev/null | awk 'NR == 2 { print $4 }')"
-if [[ -w /dev/shm && "${free:-0}" -ge 2000000 ]]; then
+# df only where the folder exists: its failure would end the script here (pipefail).
+free=0
+[[ ! -w /dev/shm ]] || free="$(df -Pk /dev/shm | awk 'NR == 2 { print $4 }')"
+if ((free >= 2000000)); then
   TMPDIR="$(mktemp -d /dev/shm/gerdtv-tests.XXXXXX)"
   export TMPDIR
   trap 'rm -rf "$TMPDIR"' EXIT
