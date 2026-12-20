@@ -9,6 +9,7 @@ import '../l10n/gen/app_localizations.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
+import 'browse_screen.dart' show openItem;
 import 'list_modes.dart';
 import 'remote_sheet.dart';
 
@@ -299,16 +300,31 @@ List<MenuEntry> itemMenu(
   ];
 }
 
-/// The menu of a tile in Continue watching: the favourite and the item's entries with Remove from history.
-void showContinueMenu(BuildContext context, Session session, ItemInfo item) =>
-    showChannelMenu(
-      context,
-      item,
-      favourite: session.favourites.contains(item.key),
-      onWatch: null,
-      onFavourite: () => session.toggleFavourite(item),
-      extra: itemMenu(context, session, item, inHistory: true),
-    );
+/// The menu of a tile in Continue watching: the favourite, a started title from the beginning, and the item's entries
+/// with Remove from history.
+void showContinueMenu(BuildContext context, Session session, ResumeItem tile) {
+  final item = tile.item;
+  showChannelMenu(
+    context,
+    item,
+    favourite: session.favourites.contains(item.key),
+    onWatch: null,
+    onFavourite: () => session.toggleFavourite(item),
+    extra: [
+      if (tile.position > 0)
+        (
+          key: 'fromStart',
+          icon: Icons.replay,
+          label: AppLocalizations.of(context).programmeFromStart,
+          run: () async {
+            session.startOver(item);
+            openItem(context, session, item, page: false);
+          },
+        ),
+      ...itemMenu(context, session, item, inHistory: true),
+    ],
+  );
+}
 
 Future<void> _addToGroup(
   BuildContext context,

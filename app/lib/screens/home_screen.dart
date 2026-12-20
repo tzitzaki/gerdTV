@@ -729,7 +729,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     r.item,
                     poster: true,
                     page: false,
-                    continues: true,
+                    continued: r,
                   ),
                 for (final e in _cloud)
                   CloudCard(
@@ -1035,7 +1035,7 @@ class _DragRow extends MaterialScrollBehavior {
 
 /// A tile whose focus fills [spot] (the header and backdrop): OK opens (a movie its page unless [page] is false: Continue watching plays on), a channel plays with
 /// [channels] to zap through, or [onTap] instead; held OK or ≡ the menu or the favourite ([hold] false: neither;
-/// [continues], a tile of Continue watching: the menu, which takes it off the row).
+/// [continued], a tile of Continue watching: the menu, which takes it off the row).
 /// A started movie, episode or cloud file shows how far it got (Session.resumes).
 Widget spotCard(
   BuildContext context,
@@ -1049,14 +1049,14 @@ Widget spotCard(
   VoidCallback? onTap,
   String? caption,
   bool hold = true,
-  bool continues = false,
+  ResumeItem? continued,
 }) {
   final open =
       onTap ??
       () => openItem(context, session, item, channels: channels, page: page);
   final favourite = session.favourites.contains(item.key);
-  void onHold() => continues
-      ? showContinueMenu(context, session, item)
+  void onHold() => continued != null
+      ? showContinueMenu(context, session, continued)
       : item.kind == ItemKind.live
       ? showChannelMenu(
           context,
@@ -1074,6 +1074,7 @@ Widget spotCard(
     favourite: favourite,
     watched: session.watched.contains(item.key),
     resume: session.resumes[item.key],
+    continued: continued,
     // [hold] false: no menu and no favourite (a cloud file has no place on the lists).
     onHold: hold ? onHold : null,
     onMenu: hold ? onHold : null,

@@ -461,7 +461,7 @@ class _CloudShowScreenState extends State<CloudShowScreen> {
   @override
   void initState() {
     super.initState();
-    // An episode reaching 95 % (watched) or the player stopping moves the marks and progress here.
+    // An episode getting finished (watched) or the player stopping moves the marks and progress here.
     widget.session.watchedChanged.addListener(_reread);
     widget.session.progressChanged.addListener(_reread);
   }

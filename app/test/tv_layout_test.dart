@@ -1796,15 +1796,53 @@ void main() {
         size: const Size(1200, 2000),
       );
       final lib = session.library! as _Library
-        ..resume = [ResumeItem(item: episode('a', 2), position: 0, duration: 0)]
+        ..resume = [
+          ResumeItem(item: episode('a', 2), position: 0, duration: 0),
+          ResumeItem(
+            item: episode('c', 4),
+            position: 1500,
+            duration: 2800,
+            show_: 'Long Show',
+            season: 1,
+            episode: 4,
+          ),
+          ResumeItem(
+            item: episode('d', 1),
+            position: 0,
+            duration: 0,
+            show_: 'Other Show',
+            season: 2,
+            episode: 1,
+            newSeason: true,
+          ),
+        ]
         ..fresh = [episode('a', 5), episode('b', 1)];
       session.groupsChanged(); // Home loads again
       await tester.pumpAndSettle();
       expect(find.text('Show a E2'), findsOneWidget);
       expect(find.text('Show a E5'), findsNothing, reason: 'has its tile');
       expect(find.text('Show b E1'), findsOneWidget);
+      // A tile names the series, then the episode and what's left or why it is there (kept whole on a narrow tile).
+      String line(String s) => s.replaceAll(' ', '\u00a0');
+      for (final text in [
+        line('Next episode'), // no numbers known
+        'Long Show',
+        '${line('S1 E4 ·')} ${line('21 min left')}',
+        'Other Show',
+        '${line('S2 E1 ·')} ${line('New season')}',
+      ]) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      // Started: its menu also plays it from the start.
+      final fromStart = find.byKey(const Key('channel.fromStart'));
+      await tester.longPress(find.text('Long Show'));
+      await tester.pumpAndSettle();
+      expect(fromStart, findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       await tester.longPress(find.text('Show a E2'));
       await tester.pumpAndSettle();
+      expect(fromStart, findsNothing);
       await tester.tap(find.byKey(const Key('channel.forgetWatched')));
       await tester.pumpAndSettle();
       expect(lib.forgotten, ['episode:a2']);

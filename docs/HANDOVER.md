@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261220.119: a watched series stays on Home until it's finished or removed, one tile per movie with its versions, lighter syncs.
+- Version 1.261220.120: an episode leaves Continue watching at its credits, tiles name series, episode and time left; Trakt and Simkl follow.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README), its fullscreen now one page (AppFullscreen); CI builds GerdMpv when its script changes.
 

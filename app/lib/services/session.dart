@@ -1387,7 +1387,8 @@ class Session extends ChangeNotifier {
     _saveProgress(ended: finished);
     segments = _segmentsOf = null;
     _offered = false;
-    _track('stop');
+    _track('stop', ended: finished);
+    _toldFinished = false;
   }
 
   /// Trakt and Simkl for the open profile (services/tracking.dart).
@@ -1395,16 +1396,19 @@ class Session extends ChangeNotifier {
 
   /// Tells Trakt and Simkl what the running movie or episode does ([action]: start, pause, stop), with how far it
   /// got; nothing for anything else.
-  void _track(String action, {ItemInfo? item}) {
+  /// [ended]: it counts as played to its end.
+  void _track(String action, {ItemInfo? item, bool ended = false}) {
     final it = item ?? nowPlaying.value;
     final lib = library;
-    if (it == null || lib == null) return;
-    final dur = player.state.duration.inSeconds;
-    final progress = dur > 0
-        ? player.state.position.inSeconds * 100 / dur
-        : 0.0;
-    unawaited(tracking.scrobble(lib, it.key, action, progress.toDouble()));
+    if (it == null || lib == null || _toldFinished) return;
+    final duration = player.state.duration.inSeconds;
+    final position = ended ? duration : player.state.position.inSeconds;
+    unawaited(tracking.scrobble(lib, it.key, action, position, duration));
   }
+
+  /// The services know the running title was finished ([_saveProgress] told them at its credits): nothing more until
+  /// the next start, or a pause in the credits would open it there again.
+  bool _toldFinished = false;
 
   /// A pause or resume by the user (the player's button or Space, the macOS menu bar): the watchdog's own pause,
   /// and the tracking services hear of it.
@@ -1749,8 +1753,24 @@ class Session extends ChangeNotifier {
     );
   }
 
-  /// Where [item] stopped last time, once the save of a stop just before is written.
+  /// The next start of [item] begins at 0:00, not where it was left (Continue watching's menu).
+  void startOver(ItemInfo item) {
+    if (nowPlaying.value?.key == item.key) {
+      // It runs on, e.g. in the bar; a new start for the services, also when they know it as finished.
+      _toldFinished = false;
+      unawaited(player.seek(Duration.zero).then((_) => _track('start')));
+    } else {
+      _startOver = item.key;
+    }
+  }
+
+  String? _startOver;
+
+  /// Where [item] stopped last time, once the save of a stop just before is written; null to [startOver].
   Future<int?> _resumeAt(Library lib, ItemInfo item) async {
+    final over = _startOver == item.key;
+    _startOver = null;
+    if (over) return null;
     await _saved;
     return lib.resumePosition(key: item.key);
   }
@@ -2329,7 +2349,7 @@ class Session extends ChangeNotifier {
       });
 
   /// Continue watching: how far the playing movie, episode or Premiumize cloud file got (the core keeps it from
-  /// 2 min, drops it at 95 %). Catch-up archives, recordings and Mediathek films play as movies but aren't kept.
+  /// 2 min, drops it once finished). Catch-up archives, recordings and Mediathek films play as movies but aren't kept.
   /// [ticks]: the 10 s timer's save, which doesn't make the lists read again.
   void _saveProgress({bool ended = false, bool ticks = false}) {
     final it = nowPlaying.value;
@@ -2352,8 +2372,17 @@ class Session extends ChangeNotifier {
             lib.saveProgress(key: it.key, position: pos, duration: duration),
             (finished) {
               _resumesOf = null; // the tiles' "Stopped at" reads again
-              // The core marks it from 95 %; the check marks follow.
+              // The core marks it once finished; the check marks follow.
               if (finished && !watched.contains(it.key)) reloadWatched();
+              // Told at once: switching the TV off in the credits ends the app without a stop.
+              if (finished &&
+                  ticks &&
+                  !_toldFinished &&
+                  nowPlaying.value?.key == it.key) {
+                // Ended: the position may have been moved back while the save ran.
+                _track('stop', ended: true);
+                _toldFinished = true;
+              }
               if (!ticks) progressChanged.value++;
             },
           ),

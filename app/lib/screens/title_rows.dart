@@ -272,7 +272,7 @@ class _TitleRowsState extends State<TitleRows> {
                   r.item,
                   poster: true,
                   page: false,
-                  continues: true,
+                  continued: r,
                 ),
             ]),
           // Favourites, then My list.

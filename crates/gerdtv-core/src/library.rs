@@ -606,6 +606,7 @@ impl Library {
         let path = db_path(dir, profile_id);
         std::fs::create_dir_all(path.parent().unwrap())?;
         let conn = db::open(&path)?;
+        db::settle_finished(&conn)?;
         let ua = Some(profile.user_agent.as_str());
         let xc = (profile.source == SourceKind::Xtream)
             .then(|| Xtream::new(&profile.server, &secrets[0], &secrets[1], ua));
@@ -1556,7 +1557,7 @@ impl Library {
         Ok(db::resume_position(&self.conn.read(), key)?)
     }
 
-    pub fn continue_watching(&self, kinds: &[Kind], limit: usize) -> Result<Vec<(Hit, u32, u32)>> {
+    pub fn continue_watching(&self, kinds: &[Kind], limit: usize) -> Result<Vec<db::Continued>> {
         Ok(db::continue_watching(&self.conn.read(), kinds, limit)?)
     }
 
@@ -1689,6 +1690,35 @@ impl Library {
             }
         }
         Ok(out)
+    }
+
+    /// What a tracking service is told instead of `action` at `position` (seconds), with the progress in %. A stop
+    /// marks a title as watched there from 80 %, which isn't our rule (db::is_finished): one left before that is told
+    /// as a pause (the service keeps the place), a finished one with at least 80 %.
+    pub fn track_step(
+        &self,
+        key: &str,
+        action: crate::tracking::Action,
+        position: u32,
+        duration: u32,
+    ) -> Result<(crate::tracking::Action, f64)> {
+        use crate::tracking::{Action, WATCHED_FROM};
+        let progress = match duration {
+            0 => 0.0,
+            d => position as f64 * 100.0 / d as f64,
+        };
+        if action != Action::Stop {
+            return Ok((action, progress));
+        }
+        Ok(
+            if db::is_finished(&self.conn.read(), key, position, duration)? {
+                (Action::Stop, progress.max(WATCHED_FROM))
+            } else if progress >= WATCHED_FROM {
+                (Action::Pause, progress)
+            } else {
+                (Action::Stop, progress)
+            },
+        )
     }
 
     /// What watch tracking sends for a movie or episode; None for other kinds and unknown keys. An episode's show is its series' name (`category` is the series key).
@@ -3039,6 +3069,7 @@ impl Library {
         if n.guide_map > 0 || n.guide_map_removed > 0 {
             epg::rebuild_matches(&mut conn, now())?;
         }
+        db::settle_finished(&conn)?;
         drop(conn);
         self.mark_versions()?; // hidden groups may have come along
         Ok(n)
@@ -4649,10 +4680,63 @@ mod tests {
         );
         assert_eq!(mock_seg.requests(), 2, "non-episode skips the network");
 
+        // Finished from 30 s before those credits (2100 s of 2400), without known ones from 90 %; the services hear a
+        // stop, which they count as watched from 80 %, only then.
+        use crate::tracking::Action::{Pause, Start, Stop};
+        let ep = &eps[0].key;
+        let movie: String = lib
+            .conn
+            .lock()
+            .query_row("SELECT key FROM items WHERE kind = 1 LIMIT 1", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        for (key, action, at, want) in [
+            (ep, Stop, 1200, (Stop, 50.0)),
+            (ep, Stop, 2064, (Pause, 86.0)),
+            (ep, Stop, 2076, (Stop, 86.5)),
+            (ep, Pause, 2076, (Pause, 86.5)),
+            (&movie, Stop, 2076, (Pause, 86.5)),
+            (&movie, Stop, 2160, (Stop, 90.0)),
+            (&movie, Start, 0, (Start, 0.0)),
+        ] {
+            assert_eq!(lib.track_step(key, action, at, 2400).unwrap(), want);
+        }
+        assert!(!lib.save_progress(ep, 2064, 2400).unwrap());
+        // Left in the credits under an earlier version's rule: finished at the next open, at the time it was left.
+        let left = now() - 5000;
+        lib.conn
+            .lock()
+            .execute("UPDATE resume SET position = 2076, updated_at = ?1", [left])
+            .unwrap();
+        // One marked by hand since then keeps the mark's own time.
+        let marked = left + 1000;
+        lib.conn
+            .lock()
+            .execute_batch(&format!(
+                "INSERT INTO resume VALUES ('{movie}', 2300, 2400, {left});
+                 INSERT INTO watched VALUES ('{movie}', 1, {marked});"
+            ))
+            .unwrap();
+
         // Cache-first: reopening without network shows the catalogue at once.
         drop(lib);
         let lib = Library::open(&dir, &p.id, vec![USER.into(), PASS.into()]).unwrap();
         assert_eq!(lib.categories(Kind::Live, Sort::Provider).unwrap(), cats);
+        assert_eq!(lib.resume_position(&eps[0].key).unwrap(), None);
+        assert_eq!(lib.resume_position(&movie).unwrap(), None);
+        for (key, at) in [(&eps[0].key, left), (&movie, marked)] {
+            let seen: i64 = lib
+                .conn
+                .lock()
+                .query_row(
+                    "SELECT updated_at FROM watched WHERE key = ?1 AND watched = 1",
+                    [key],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(seen, at);
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -4703,7 +4787,7 @@ mod tests {
                 .continue_watching(&[Kind::Movie, Kind::Episode], 10)
                 .unwrap()
                 .into_iter()
-                .map(|(h, position, _)| (h.key, position))
+                .map(|c| (c.hit.key, c.position))
                 .collect();
             row.sort(); // both within a second: their order isn't the point
             row
@@ -4722,7 +4806,14 @@ mod tests {
         // The tile is the series': its name and, as the mock's episodes have no picture, its cover.
         let series = lib.item(&a[0].category).unwrap().unwrap();
         let tiles = lib.continue_watching(&[Kind::Episode], 10).unwrap();
-        let tile = &tiles.iter().find(|t| t.0.key == a[1].key).unwrap().0;
+        let tile = tiles.iter().find(|t| t.hit.key == a[1].key).unwrap();
+        let seasons = [&a[0], &a[1]].map(|e| lib.track_info(&e.key).unwrap().unwrap().season);
+        assert_eq!(
+            (tile.season, tile.new_season),
+            (seasons[1], seasons[0] < seasons[1])
+        );
+        assert!(series.name.contains(&tile.show) && !tile.show.is_empty());
+        let tile = &tile.hit;
         assert_eq!(tile.logo, series.logo);
         assert!(tile.name.contains(&series.name), "{}", tile.name);
 

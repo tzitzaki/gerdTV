@@ -806,8 +806,7 @@ class ContinueRow extends StatelessWidget {
                         builder: (context) {
                           void open() =>
                               openItem(context, session, r.item, page: false);
-                          void menu() =>
-                              showContinueMenu(context, session, r.item);
+                          void menu() => showContinueMenu(context, session, r);
                           return LongOk(
                             onTap: open,
                             onLong: menu,
@@ -834,18 +833,26 @@ class ContinueRow extends StatelessWidget {
                                         Tokens.space / 2,
                                       ),
                                       child: Text(
-                                        r.item.label,
-                                        maxLines: 2,
+                                        r.label,
+                                        maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         textAlign: TextAlign.center,
                                         style: text.bodySmall,
                                       ),
                                     ),
-                                    LinearProgressIndicator(
-                                      value: r.duration > 0
-                                          ? r.position / r.duration
-                                          : 0, // the next episode, not started
-                                      minHeight: 3,
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        Tokens.space / 2,
+                                        0,
+                                        Tokens.space / 2,
+                                        Tokens.space / 2,
+                                      ),
+                                      child: ResumeLine(
+                                        position: r.position,
+                                        duration: r.duration,
+                                        label: continueLine(l10n, r),
+                                        center: true,
+                                      ),
                                     ),
                                   ],
                                 ),

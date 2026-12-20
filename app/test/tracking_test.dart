@@ -26,6 +26,18 @@ class _Library implements Library {
         )
       : null;
 
+  /// The core's rule stands in (tested there): what it answers is what the services get.
+  @override
+  Future<(String, double)> trackStep({
+    required String key,
+    required String action,
+    required int position,
+    required int duration,
+  }) async {
+    final progress = duration == 0 ? 0.0 : position * 100 / duration;
+    return (action == 'stop' && progress < 90 ? 'pause' : action, progress);
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -74,17 +86,17 @@ void main() {
       expect(t.client(simkl), ('simkl-id', ''));
       final lib = _Library();
 
-      await t.scrobble(lib, 'movie:1', 'start', 0);
+      await t.scrobble(lib, 'movie:1', 'start', 0, 0);
       expect(core.scrobbles, isEmpty, reason: 'nothing linked');
 
       await t.link(simkl, '{"access":"a"}');
       await t.link(trakt, '{"access":"b"}');
-      await t.scrobble(lib, 'movie:1', 'start', 0);
+      await t.scrobble(lib, 'movie:1', 'start', 0, 0);
       expect(core.scrobbles, ['simkl start 0'], reason: 'Trakt has no app yet');
 
       await t.setApp(trakt, (' my-id ', 'my-secret'));
       core.scrobbleRefresh = '{"access":"fresh"}';
-      await t.scrobble(lib, 'movie:1', 'stop', 91.2);
+      await t.scrobble(lib, 'movie:1', 'stop', 912, 1000);
       expect(core.scrobbles.skip(1), ['trakt stop 91', 'simkl stop 91']);
       expect(secrets.services['simkl.p1'], '{"access":"fresh"}');
       expect(secrets.services['trakt-app.p1'], '["my-id","my-secret"]');
@@ -94,8 +106,11 @@ void main() {
       await t.history(lib, 'live:1', true);
       expect(core.history, ['true Inception']);
 
-      await t.scrobble(lib, 'live:1', 'start', 0);
+      await t.scrobble(lib, 'live:1', 'start', 0, 0);
       expect(core.scrobbles, hasLength(3), reason: 'live TV is not tracked');
+      // Left before gerdTV counts it as finished: no stop, which the services would count as watched from 80 %.
+      await t.scrobble(lib, 'movie:1', 'stop', 850, 1000);
+      expect(core.scrobbles.skip(3), ['trakt pause 85', 'simkl pause 85']);
 
       // Reopened: links and the own app come back from the secure storage, all read at once.
       final reopened = Tracking(

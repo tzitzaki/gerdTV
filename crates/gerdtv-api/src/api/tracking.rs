@@ -108,11 +108,7 @@ pub async fn track_scrobble(
     if let Some(n) = &fresh {
         t = n.clone();
     }
-    let action = match action.as_str() {
-        "start" => core::Action::Start,
-        "pause" => core::Action::Pause,
-        _ => core::Action::Stop,
-    };
+    let action = self::action(&action);
     let w = watching(item);
     core::scrobble(&c, &t, action, &w, progress)
         .await
@@ -139,6 +135,22 @@ pub async fn simkl_history(
         .await
         .map_err(|e| e.to_string())?;
     Ok(fresh.map(|n| n.to_json()))
+}
+
+pub(crate) fn action(name: &str) -> core::Action {
+    match name {
+        "start" => core::Action::Start,
+        "pause" => core::Action::Pause,
+        _ => core::Action::Stop,
+    }
+}
+
+pub(crate) fn action_name(action: core::Action) -> &'static str {
+    match action {
+        core::Action::Start => "start",
+        core::Action::Pause => "pause",
+        core::Action::Stop => "stop",
+    }
 }
 
 /// The core's view of an item (titles cleaned of the panel's decorations).
