@@ -452,11 +452,23 @@ pub struct TmdbGenre {
     pub name: String,
 }
 
-/// A started movie or episode with where it was left (seconds).
+/// A tile of Continue watching with where it was left (seconds; 0 and 0: a series' next episode, not started).
+#[flutter_rust_bridge::frb(non_opaque)]
 pub struct ResumeItem {
     pub item: ItemInfo,
     pub position: u32,
     pub duration: u32,
+    /// An episode's series by its clean name ('' for a movie), its season and number (0: not known). Defaults so
+    /// Dart callers (tests' fakes) may leave them out.
+    #[frb(default = "")]
+    pub show: String,
+    #[frb(default = 0)]
+    pub season: u32,
+    #[frb(default = 0)]
+    pub episode: u32,
+    /// The next episode, not started yet, begins a new season.
+    #[frb(default = false)]
+    pub new_season: bool,
 }
 
 /// A mood for "What should I watch?" (core `db::Mood`).
@@ -1023,6 +1035,24 @@ impl Library {
             }))
     }
 
+    /// What the tracking services are told for `action` ("start", "pause", "stop") at `position` of `duration`
+    /// (seconds): the action and the progress in % (core Library::track_step: a stop marks it as watched there only
+    /// when it is finished here).
+    pub fn track_step(
+        &self,
+        key: String,
+        action: String,
+        position: u32,
+        duration: u32,
+    ) -> Result<(String, f64), String> {
+        let action = super::tracking::action(&action);
+        let (action, progress) = self
+            .0
+            .track_step(&key, action, position, duration)
+            .map_err(err)?;
+        Ok((super::tracking::action_name(action).into(), progress))
+    }
+
     /// Skip segments (recap, intro, end credits) of an episode from TheIntroDB and IntroDB; empty for non-episodes
     /// or when unknown. With a TMDB key, IntroDB is asked too (via TMDB's IMDb id).
     pub async fn segments(
@@ -1339,7 +1369,7 @@ impl Library {
             .collect())
     }
 
-    /// How far a movie or episode played (seconds); kept from 2 min, dropped from 95 % (continue watching).
+    /// How far a movie or episode played (seconds); kept from 2 min, dropped once finished (continue watching).
     /// True when that marked it as watched. Not sync, like everything written while something plays: the UI thread
     /// would wait for a sync's write in progress.
     pub fn save_progress(&self, key: String, position: u32, duration: u32) -> Result<bool, String> {
@@ -1434,10 +1464,14 @@ impl Library {
             .continue_watching(&kinds, limit as usize)
             .map_err(err)?
             .into_iter()
-            .map(|(h, position, duration)| ResumeItem {
-                item: h.into(),
-                position,
-                duration,
+            .map(|c| ResumeItem {
+                item: c.hit.into(),
+                position: c.position,
+                duration: c.duration,
+                show: c.show,
+                season: c.season,
+                episode: c.episode,
+                new_season: c.new_season,
             })
             .collect())
     }

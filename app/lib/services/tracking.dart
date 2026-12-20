@@ -159,22 +159,32 @@ class Tracking extends ChangeNotifier {
     }
   }
 
-  /// Tells every linked service [action] ("start", "pause", "stop") for [key] at [progress] (0–100); items that
-  /// aren't movies or episodes are skipped. Never throws.
+  /// Tells every linked service [action] ("start", "pause", "stop") for [key] at [position] of [duration] (seconds), so
+  /// that it counts as watched there when it does here (Library.trackStep); items that aren't movies or episodes are
+  /// skipped. Never throws.
   Future<void> scrobble(
     Library lib,
     String key,
     String action,
-    double progress,
+    int position,
+    int duration,
   ) async {
     if (tokens.isEmpty) return;
     final TrackItem? item;
+    final String told;
+    final double progress;
     try {
       item = await lib.trackItem(key: key);
+      if (item == null) return;
+      (told, progress) = await lib.trackStep(
+        key: key,
+        action: action,
+        position: position,
+        duration: duration,
+      );
     } catch (_) {
       return;
     }
-    if (item == null) return;
     for (final s in services) {
       final token = tokens[s.id];
       final c = client(s);
@@ -185,13 +195,13 @@ class Tracking extends ChangeNotifier {
           clientId: c.$1,
           clientSecret: c.$2,
           token: token,
-          action: action,
+          action: told,
           item: item,
           progress: progress,
         );
         if (fresh != null) await link(s, fresh);
       } catch (e) {
-        debugPrint('tracking: ${s.id} $action: $e');
+        debugPrint('tracking: ${s.id} $told: $e');
       }
     }
   }

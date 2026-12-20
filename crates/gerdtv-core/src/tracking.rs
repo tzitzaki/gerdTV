@@ -1,7 +1,8 @@
 //! Watch tracking (owner request: "a service that tracks my viewing progress"): Trakt and Simkl, both linked by a
 //! device code (the user types it on trakt.tv/activate or simkl.com/pin) and both told what plays by scrobbling:
-//! start when a movie or episode starts, pause on a pause, stop with the progress when it ends or another starts
-//! (both mark it watched from 80 %).
+//! start when a movie or episode starts, pause on a pause, stop with the progress when it is finished, left or another
+//! starts. Both mark it watched at a stop from 80 %, so Library::track_step sends a stop there only for what gerdTV
+//! counts as finished too.
 //!
 //! What is sent: the title and year of a movie, or the show's title with season and episode number; provider names
 //! are cleaned first ("DE - Inception (2010) 4K" → "Inception", 2010), since IPTV panels rarely carry ids. Nothing is
@@ -131,6 +132,13 @@ pub enum Action {
     Pause,
     Stop,
 }
+
+/// A stop from this progress (%) marks the title as watched at Trakt and Simkl.
+pub const WATCHED_FROM: f64 = 80.0;
+
+/// The furthest pause Trakt takes: from 80 % it answers 422 ("Use stop to scrobble") and forgets the place. One told
+/// as this much comes back with the import, which then keeps the local place (watch_import.rs).
+pub const TRAKT_PAUSE_MAX: f64 = 79.9;
 
 /// "DE - Inception (2010) 4K" → ("Inception", Some(2010)): a country or language prefix ("DE - ", "EN: ", "|DE| "),
 /// the year in brackets and quality tags are the panel's, not the title's. Matching (TMDB, tracking) uses this.
@@ -772,6 +780,10 @@ pub async fn scrobble(
         Action::Pause => "/scrobble/pause",
         Action::Stop => "/scrobble/stop",
     };
+    let progress = match (c.service, action) {
+        (Service::Trakt, Action::Pause) => progress.min(TRAKT_PAUSE_MAX),
+        _ => progress,
+    };
     let (status, _) = post(c, path, scrobble_body(w, progress), Some(&t.access)).await?;
     match status {
         200..=299 | 409 => Ok(()),
@@ -945,6 +957,7 @@ mod tests {
                 tmdb: None,
             };
             scrobble(&c, &new, Action::Start, &w, 0.0).await.unwrap();
+            scrobble(&c, &new, Action::Pause, &w, 85.0).await.unwrap();
             scrobble(&c, &new, Action::Stop, &w, 91.0).await.unwrap();
             let bad = Token {
                 access: "wrong".into(),
@@ -954,7 +967,12 @@ mod tests {
             mock.reset();
         }
         let seen = mock.scrobbles();
-        assert_eq!(seen.len(), 4, "start and stop per service: {seen:?}");
-        assert_eq!(seen[1]["progress"], 91.0);
+        let mut told: Vec<f64> = seen
+            .iter()
+            .map(|s| s["progress"].as_f64().unwrap())
+            .collect();
+        told.sort_by(f64::total_cmp);
+        // Start, pause and stop per service; Trakt refuses a pause from 80 %.
+        assert_eq!(told, [0.0, 0.0, TRAKT_PAUSE_MAX, 85.0, 91.0, 91.0]);
     }
 }

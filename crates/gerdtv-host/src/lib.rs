@@ -1078,10 +1078,10 @@ async fn api(
                 .map_err(e)?;
             Response::json(Value::Array(
                 rows.iter()
-                    .map(|(h, pos, dur)| {
-                        let mut v = hit(h);
-                        v["position"] = json!(pos);
-                        v["duration"] = json!(dur);
+                    .map(|c| {
+                        let mut v = hit(&c.hit);
+                        v["position"] = json!(c.position);
+                        v["duration"] = json!(c.duration);
                         v
                     })
                     .collect(),

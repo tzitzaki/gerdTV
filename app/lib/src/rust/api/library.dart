@@ -412,7 +412,7 @@ abstract class Library implements RustOpaqueInterface {
   /// The same channel in another quality or group, for one whose stream stays dead.
   Future<List<ItemInfo>> sameChannel({required String key, required int limit});
 
-  /// How far a movie or episode played (seconds); kept from 2 min, dropped from 95 % (continue watching).
+  /// How far a movie or episode played (seconds); kept from 2 min, dropped once finished (continue watching).
   /// True when that marked it as watched. Not sync, like everything written while something plays: the UI thread
   /// would wait for a sync's write in progress.
   Future<bool> saveProgress({
@@ -622,6 +622,16 @@ abstract class Library implements RustOpaqueInterface {
 
   /// What Trakt and Simkl get told for a movie or episode (None: nothing to track).
   Future<TrackItem?> trackItem({required String key});
+
+  /// What the tracking services are told for `action` ("start", "pause", "stop") at `position` of `duration`
+  /// (seconds): the action and the progress in % (core Library::track_step: a stop marks it as watched there only
+  /// when it is finished here).
+  Future<(String, double)> trackStep({
+    required String key,
+    required String action,
+    required int position,
+    required int duration,
+  });
 
   /// Home's "Trending this week": TMDB's trending films and series that the catalogue has.
   Future<List<ItemInfo>> trending({
@@ -1659,20 +1669,40 @@ class ReminderInfo {
           title == other.title;
 }
 
-/// A started movie or episode with where it was left (seconds).
+/// A tile of Continue watching with where it was left (seconds; 0 and 0: a series' next episode, not started).
 class ResumeItem {
   final ItemInfo item;
   final int position;
   final int duration;
 
+  /// An episode's series by its clean name ('' for a movie), its season and number (0: not known). Defaults so
+  /// Dart callers (tests' fakes) may leave them out.
+  final String show_;
+  final int season;
+  final int episode;
+
+  /// The next episode, not started yet, begins a new season.
+  final bool newSeason;
+
   const ResumeItem({
     required this.item,
     required this.position,
     required this.duration,
+    this.show_ = r"",
+    this.season = 0,
+    this.episode = 0,
+    this.newSeason = false,
   });
 
   @override
-  int get hashCode => item.hashCode ^ position.hashCode ^ duration.hashCode;
+  int get hashCode =>
+      item.hashCode ^
+      position.hashCode ^
+      duration.hashCode ^
+      show_.hashCode ^
+      season.hashCode ^
+      episode.hashCode ^
+      newSeason.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1681,7 +1711,11 @@ class ResumeItem {
           runtimeType == other.runtimeType &&
           item == other.item &&
           position == other.position &&
-          duration == other.duration;
+          duration == other.duration &&
+          show_ == other.show_ &&
+          season == other.season &&
+          episode == other.episode &&
+          newSeason == other.newSeason;
 }
 
 /// A rule's programme that still needs its reminder or recording, with the channel (None: gone from the

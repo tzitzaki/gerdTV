@@ -1914,23 +1914,80 @@ pub fn followed(conn: &Connection) -> Result<Vec<(Follow, String)>> {
     Ok(out)
 }
 
-/// Counts as started after this many seconds (owner decision: 2 min), as finished from this share of the duration.
+/// Counts as started after this many seconds (owner decision: 2 min).
 pub const RESUME_FROM_SECS: u32 = 120;
-pub const FINISHED_AT: f64 = 0.95;
 
-/// Remembers how far a movie or episode played. Under 2 min nothing is kept (zapping through isn't "started"), from
-/// 95 % it counts as finished: it leaves continue watching and is marked as watched.
+/// Whether a movie or episode left at `position` is finished (owner decision): from 30 s before its end credits, as
+/// people stop when the story ends and the databases' times are a few seconds off; without a credits time from 90 %.
+/// The one rule for Continue watching, the watched marks and what Simkl and Trakt are told.
+/// Debugging an episode that stays: its credits are in `tmdb` under `segments:<key>` (segments.rs).
+pub fn is_finished(conn: &Connection, key: &str, position: u32, duration: u32) -> Result<bool> {
+    let (at, length) = (position as f64, duration as f64);
+    if duration == 0 {
+        return Ok(false);
+    }
+    let credits: Option<f64> = conn
+        .prepare_cached(
+            "SELECT json_extract(data, '$.credits_ms') / 1000.0 FROM tmdb WHERE key = 'segments:' || ?1",
+        )?
+        .query_row([key], |r| r.get(0))
+        .optional()?
+        .flatten();
+    Ok(at
+        >= match credits {
+            // Strangers enter these times: credits before 80 % would cut the story short, so they don't count.
+            Some(c) if c >= length * 0.8 => (c - 30.0).min(length * 0.95),
+            _ => length * 0.9,
+        })
+}
+
+/// Takes a finished movie or episode out of Continue watching and marks it as watched.
+fn finish(conn: &Connection, key: &str) -> Result<()> {
+    forget_resume(conn, key)?;
+    set_watched(conn, key, true)
+}
+
+pub fn forget_resume(conn: &Connection, key: &str) -> Result<()> {
+    remove_user_row(
+        conn,
+        "DELETE FROM resume WHERE key = ?1",
+        "resume",
+        key,
+        None,
+    )
+}
+
+/// Finishes what was left where it counts as finished but is still kept as started: by an earlier version, by a
+/// device that doesn't know the credits, or paused there in another app (Simkl, Trakt). It keeps the time it was left
+/// at, and one marked as not watched since then stays.
+pub fn settle_finished(conn: &Connection) -> Result<()> {
+    let left: Vec<(String, u32, u32, i64)> = conn
+        .prepare(
+            "SELECT key, position, duration, updated_at FROM resume r WHERE position >= duration * 0.7 AND NOT EXISTS
+                (SELECT 1 FROM watched w WHERE w.key = r.key AND w.watched = 0 AND w.updated_at >= r.updated_at)",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<Result<_>>()?;
+    for (key, position, duration, at) in left {
+        if is_finished(conn, &key, position, duration)? {
+            finish(conn, &key)?;
+            for k in same_work(conn, &key)? {
+                conn.execute(
+                    "UPDATE watched SET updated_at = ?2 WHERE key = ?1",
+                    params![k, at],
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Remembers how far a movie or episode played. Under 2 min nothing is kept (zapping through isn't "started"); once
+/// finished ([is_finished]) it leaves continue watching and is marked as watched.
 pub fn save_progress(conn: &Connection, key: &str, position: u32, duration: u32) -> Result<bool> {
-    let finished = duration > 0 && position as f64 >= duration as f64 * FINISHED_AT;
+    let finished = is_finished(conn, key, position, duration)?;
     if finished {
-        remove_user_row(
-            conn,
-            "DELETE FROM resume WHERE key = ?1",
-            "resume",
-            key,
-            None,
-        )?;
-        set_watched(conn, key, true)?;
+        finish(conn, key)?;
     } else if position >= RESUME_FROM_SECS {
         conn.execute(
             "INSERT INTO resume (key, position, duration, updated_at) VALUES (?1, ?2, ?3, ?4)
@@ -1954,7 +2011,7 @@ fn note_show(conn: &Connection, key: &str) -> Result<()> {
     Ok(())
 }
 
-/// Marks a movie or episode as watched or not (by hand, or at 95 %). An Xtream Codes episode also updates its
+/// Marks a movie or episode as watched or not (by hand, or once finished). An Xtream Codes episode also updates its
 /// series' finished mark ([refresh_finished]).
 pub fn set_watched(conn: &Connection, key: &str, watched: bool) -> Result<()> {
     // A movie's other versions too: the lists show one of them for all.
@@ -1997,7 +2054,7 @@ fn write_watched(conn: &Connection, key: &str, watched: bool) -> Result<()> {
 /// A series is finished when its last known episode is watched (owner request: finished series stay in the lists
 /// but show it). Stored as a watched mark on the series' own key, so it outlives the episodes (every sync drops
 /// Xtream Codes episodes until the series opens again) and travels with the other marks (userdata.rs). Called when
-/// an episode's mark changes (by hand, at 95 %, from Simkl or Trakt) and when a series' episodes arrive; a newer
+/// an episode's mark changes (by hand, once finished, from Simkl or Trakt) and when a series' episodes arrive; a newer
 /// episode makes it unfinished again. The last episode may come in several copies (qualities): any one watched
 /// counts. Writes only on a change, and a 0 only over an existing 1, so opening a series leaves no row behind.
 /// Debugging: a series without the mark although watched to the end: is its last episode in `items`?
@@ -2093,6 +2150,20 @@ pub fn resume_with_prefix(conn: &Connection, prefix: &str) -> Result<Vec<(String
     rows.collect()
 }
 
+/// A tile of [continue_watching]: what plays on, where it was left (seconds; 0 and 0: the next episode, not started).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Continued {
+    pub hit: Hit,
+    pub position: u32,
+    pub duration: u32,
+    /// An episode's series by its clean name ('' for a movie), its season and number (0: not known).
+    pub show: String,
+    pub season: u32,
+    pub episode: u32,
+    /// The next episode starts a season after the one finished last.
+    pub new_season: bool,
+}
+
 /// How long after its last watched episode a series still offers the next one in [continue_watching]: a series left
 /// for longer, or a whole history imported from Trakt or Simkl, shouldn't fill the row.
 const NEXT_UP_SECS: i64 = 90 * 86_400;
@@ -2105,7 +2176,7 @@ pub fn continue_watching(
     conn: &Connection,
     kinds: &[Kind],
     limit: usize,
-) -> Result<Vec<(Hit, u32, u32)>> {
+) -> Result<Vec<Continued>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days, i.added, i.rating, coalesce(c.name, ''),
                 p.position, p.duration, p.at
@@ -2121,6 +2192,15 @@ pub fn continue_watching(
     let mut rows = st.query(params![kind_mask(kinds), unix_now() - NEXT_UP_SECS])?;
     let mut shows = std::collections::HashSet::new();
     let mut out = Vec::new();
+    let of = |hit| Continued {
+        hit,
+        position: 0,
+        duration: 0,
+        show: String::new(), // these from [as_series]
+        season: 0,
+        episode: 0,
+        new_season: false,
+    };
     while out.len() < limit
         && let Some(r) = rows.next()?
     {
@@ -2140,7 +2220,11 @@ pub fn continue_watching(
             }
         }
         match r.get::<_, Option<u32>>(HIT_LEN + 1)? {
-            Some(position) => out.push((hit, position, r.get(HIT_LEN + 2)?)),
+            Some(position) => out.push(Continued {
+                position,
+                duration: r.get(HIT_LEN + 2)?,
+                ..of(hit)
+            }),
             None => {
                 if let Some(next) = next_up(conn, &hit.key, r.get(HIT_LEN + 3)?)? {
                     let group = hit.group;
@@ -2150,40 +2234,57 @@ pub fn continue_watching(
                         .query_row([&next.key], |r| Ok((r.get(0)?, r.get(1)?)))
                         .optional()?
                         .unwrap_or_default();
-                    out.push((Hit { group, ..next }, position, duration));
+                    let new_season = conn
+                        .prepare_cached(
+                            "SELECT n.season > d.season FROM items n JOIN items d ON d.key = ?2 WHERE n.key = ?1",
+                        )?
+                        .query_row([&next.key, &hit.key], |r| r.get::<_, Option<bool>>(0))?
+                        .unwrap_or(false);
+                    out.push(Continued {
+                        position,
+                        duration,
+                        new_season,
+                        ..of(Hit { group, ..next })
+                    });
                 }
             }
         }
     }
-    for (hit, _, _) in &mut out {
-        as_series(conn, hit)?;
+    for c in &mut out {
+        as_series(conn, c)?;
     }
     Ok(out)
 }
 
-/// An Xtream Codes episode as its series' tile: the series' name where the episode's lacks it (panels also send just
-/// "Episode 2"), and its cover where the episode has no picture.
-fn as_series(conn: &Connection, hit: &mut Hit) -> Result<()> {
-    let found: Option<(String, String, Option<u32>, Option<u32>)> = conn
+/// An episode as its series' tile: the series' clean name with the season and number, for an Xtream Codes one also the
+/// series' name where the episode's lacks it (panels also send just "Episode 2"), and its cover where the episode has
+/// no picture.
+fn as_series(conn: &Connection, c: &mut Continued) -> Result<()> {
+    let found: Option<(String, String)> = conn
         .prepare_cached(
-            "SELECT s.name, s.logo, e.season, e.episode FROM items e JOIN items s ON s.key = e.category AND s.kind = 3
-             WHERE e.key = ?1 AND e.kind = 2",
+            "SELECT coalesce(s.name, ''), coalesce(s.logo, ''), coalesce(e.season, 0), coalesce(e.episode, 0)
+             FROM items e LEFT JOIN items s ON s.key = e.category AND s.kind = 3 WHERE e.key = ?1 AND e.kind = 2",
         )?
-        .query_row([&hit.key], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        .query_row([&c.hit.key], |r| {
+            (c.season, c.episode) = (r.get(2)?, r.get(3)?);
+            Ok((r.get(0)?, r.get(1)?))
         })
         .optional()?;
-    let Some((show, cover, season, episode)) = found else {
-        return Ok(());
+    let Some((series, cover)) = found else {
+        return Ok(()); // a movie
     };
+    let hit = &mut c.hit;
+    if series.is_empty() {
+        // A playlist has no series of its own: the name before "S01E02".
+        c.show = crate::tracking::clean_title(m3u::before_episode(&hit.name)).0;
+        return Ok(());
+    }
+    c.show = crate::tracking::clean_title(&series).0;
     if hit.logo.is_empty() {
         hit.logo = cover;
     }
-    let title = crate::tracking::clean_title(&show).0;
-    if !fold(&hit.name).contains(&fold(&title))
-        && let (Some(s), Some(e)) = (season, episode)
-    {
-        hit.name = format!("{show} S{s:02}E{e:02}");
+    if !fold(&hit.name).contains(&fold(&c.show)) && c.season > 0 && c.episode > 0 {
+        hit.name = format!("{series} S{:02}E{:02}", c.season, c.episode);
     }
     Ok(())
 }
@@ -3003,14 +3104,15 @@ http://h.example.invalid/live/alice/s3cret/404.ts
     }
 
     #[test]
-    fn progress_counts_from_two_minutes_until_95_percent() {
+    fn progress_counts_from_two_minutes_until_finished() {
         let c = db();
         // (position, duration, kept afterwards)
         for (pos, dur, kept) in [
             (60, 6000, None),         // under 2 min: not started
             (600, 6000, Some(600)),   // started
             (1200, 6000, Some(1200)), // moved on
-            (5800, 6000, None),       // 96 %: finished, leaves the row
+            (5350, 6000, Some(5350)), // 89 %
+            (5400, 6000, None),       // 90 %: finished, leaves the row
             (300, 0, Some(300)),      // unknown duration (a stream without one): kept
         ] {
             save_progress(&c, "movie:201", pos, dur).unwrap();
@@ -3020,7 +3122,7 @@ http://h.example.invalid/live/alice/s3cret/404.ts
                 "{pos}/{dur}"
             );
         }
-        assert_eq!(watched_keys(&c).unwrap(), ["movie:201"], "95 % marks it");
+        assert_eq!(watched_keys(&c).unwrap(), ["movie:201"], "and is marked");
         // Extended: a cloud file (no items row) keeps its place too and lists under its prefix.
         save_progress(&c, "premiumize:f1", 600, 6000).unwrap();
         save_progress(&c, "movie:202", 600, 6000).unwrap();
@@ -3037,7 +3139,7 @@ http://h.example.invalid/live/alice/s3cret/404.ts
         assert_eq!(keys, ["movie:202", "premiumize:f1", "movie:201"]);
         set_watched(&c, "movie:201", false).unwrap();
         assert!(watched_keys(&c).unwrap().is_empty());
-        // Extended: a series is finished once its last known episode is watched (by hand or at 95 %); a newer episode
+        // Extended: a series is finished once its last known episode is watched (by hand or played); a newer episode
         // arriving makes it unfinished again, and opening an unwatched series leaves no mark. Either copy of the last
         // episode (another quality) counts.
         c.execute_batch(
@@ -3078,10 +3180,14 @@ http://h.example.invalid/live/alice/s3cret/404.ts
         save_progress(&c, "episode:301", 900, 2700).unwrap();
         let row = continue_watching(&c, &[Kind::Movie, Kind::Episode], 10).unwrap();
         assert_eq!(
-            names(&row.iter().map(|r| r.0.clone()).collect::<Vec<_>>()),
+            names(&row.iter().map(|r| r.hit.clone()).collect::<Vec<_>>()),
             ["Planet Wissen S01E02", "Die Reise (2019)"]
         );
-        assert_eq!((row[0].1, row[0].2), (900, 2700));
+        assert_eq!((row[0].position, row[0].duration), (900, 2700));
+        // The tile names the series and the episode apart; a movie has neither.
+        let of = |c: &Continued| (c.show.clone(), c.season, c.episode);
+        assert_eq!(of(&row[0]), ("Planet Wissen".into(), 1, 2));
+        assert_eq!(of(&row[1]), (String::new(), 0, 0));
         assert!(continue_watching(&c, &[Kind::Live], 10).unwrap().is_empty());
     }
 
