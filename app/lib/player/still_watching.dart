@@ -143,6 +143,8 @@ class _StillWatchingDialogState extends State<StillWatchingDialog> {
     LogicalKeyboardKey.space,
     LogicalKeyboardKey.gameButtonA,
     LogicalKeyboardKey.tab,
+    LogicalKeyboardKey.shiftLeft, // Shift+Tab
+    LogicalKeyboardKey.shiftRight,
     LogicalKeyboardKey.arrowLeft,
     LogicalKeyboardKey.arrowRight,
     LogicalKeyboardKey.arrowUp,

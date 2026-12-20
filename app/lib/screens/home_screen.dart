@@ -157,6 +157,8 @@ class _HomeScreenState extends State<HomeScreen> {
   List<OnNow> _followed = const [];
   List<CloudEntry> _cloud = const [];
   Library? _networkOf;
+  int _followedAsk = 0; // a slow older answer must not replace a newer one
+  int _cloudAsk = 0;
 
   /// Not interested: TMDB's rows leave the title out too (their answers are cached, so this asks only the core).
   void _onNotInterested() {
@@ -178,19 +180,21 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadFollowed(Library lib) async {
+    final ask = ++_followedAsk;
     final rows = await _followedSport(
       lib,
       DateTime.now().millisecondsSinceEpoch ~/ 1000,
     );
-    if (!mounted || !identical(lib, _networkOf)) return;
+    if (!mounted || ask != _followedAsk) return;
     if (rows.isEmpty && _followed.isEmpty) return;
     _keepFocusInView();
     setState(() => _followed = rows);
   }
 
   Future<void> _loadCloud(Library lib) async {
+    final ask = ++_cloudAsk;
     final rows = await _cloudResume(lib);
-    if (!mounted || !identical(lib, _networkOf)) return;
+    if (!mounted || ask != _cloudAsk) return;
     if (rows.isEmpty && _cloud.isEmpty) return;
     _keepFocusInView();
     setState(() => _cloud = rows);

@@ -935,6 +935,25 @@ pub fn mark_versions(conn: &mut Connection, foreign: &str) -> Result<()> {
         ),
         [],
     )?;
+    // A version that came later takes over the marks of the others: seen (or not wanted) means the movie.
+    // The newer mark wins, as in a sync of two devices.
+    let others = "i JOIN items v ON v.work = i.work AND i.work != ''";
+    tx.execute(
+        &format!(
+            "INSERT INTO watched (key, watched, updated_at) SELECT v.key, 1, max(t.updated_at)
+             FROM watched t JOIN items {others} WHERE i.key = t.key AND t.watched = 1 GROUP BY v.key
+             ON CONFLICT (key) DO UPDATE SET watched = 1, updated_at = excluded.updated_at
+                WHERE watched = 0 AND excluded.updated_at > updated_at"
+        ),
+        [],
+    )?;
+    tx.execute(
+        &format!(
+            "INSERT OR IGNORE INTO not_interested (key, updated_at) SELECT v.key, max(t.updated_at)
+             FROM not_interested t JOIN items {others} WHERE i.key = t.key GROUP BY v.key"
+        ),
+        [],
+    )?;
     tx.commit()
 }
 
@@ -944,6 +963,15 @@ pub const FIRST_OF_GROUPS_SQL: &str = "(twin = 0 OR NOT EXISTS (
     SELECT 1 FROM items d WHERE d.work = items.work AND d.work != ''
         AND (d.twin, d.position) < (items.twin, items.position)
         AND d.category IN (SELECT value FROM json_each(?2))))";
+
+/// Every version of a movie, those in hidden groups too; just `key` for anything else.
+pub fn same_work(conn: &Connection, key: &str) -> Result<Vec<String>> {
+    conn.prepare_cached(
+        "SELECT ?1 UNION SELECT key FROM items WHERE work != '' AND work = (SELECT work FROM items WHERE key = ?1)",
+    )?
+    .query_map([key], |r| r.get(0))?
+    .collect()
+}
 
 /// The versions of a movie, itself included, the one left part-way first, then as the lists choose them; empty when it
 /// has only one. Hidden groups are left out.
@@ -1437,6 +1465,21 @@ fn kind_mask(kinds: &[Kind]) -> i64 {
     kinds.iter().fold(0, |m, k| m | 1 << *k as i64)
 }
 
+/// SQL for a search: one version per movie, the best one ([mark_versions]) of those that match (`set`, [Arm]), since
+/// the one that stands for all may lack the words ("4K"). In one group (`grouped`) only its own versions compare.
+/// `visible`: [visible_and] for "d".
+fn once_sql(set: &str, grouped: bool, visible: &str) -> String {
+    let (first, same) = if grouped {
+        ("i.twin < 2", "AND d.category = i.category")
+    } else {
+        ("i.twin = 0", "")
+    };
+    format!(
+        "({first} OR NOT EXISTS (SELECT 1 FROM items d WHERE d.work = i.work AND d.work != '' {same}
+            AND (d.twin, d.position) < (i.twin, i.position) AND d.rowid IN ({set}) {visible}))"
+    )
+}
+
 /// Renumbers an arm's `?n` parameters to start after `base` (arms are combined into one statement).
 fn shift(sql: &str, base: usize) -> String {
     let mut out = String::new();
@@ -1469,11 +1512,7 @@ pub fn search(
     offset: usize,
 ) -> Result<Vec<Hit>> {
     let visible = visible_and(conn, "i")?;
-    // One version per movie ([mark_versions]).
-    let once = match category {
-        Some(_) => "i.twin < 2",
-        None => "i.twin = 0",
-    };
+    let others_visible = visible_and(conn, "d")?;
     let mut out: Vec<Hit> = Vec::new();
     let mut skip = offset;
     let mut better: Vec<Arm> = Vec::new();
@@ -1506,6 +1545,7 @@ pub fn search(
             a.set,
             m = n + 1,
             g = n + 2,
+            once = once_sql(&a.set, category.is_some(), &others_visible),
         );
         let need = limit - out.len();
         // No group name here: even a lookup for the 50 rows shown cost a sixth of a short search (bench gate); the
@@ -1556,8 +1596,9 @@ pub fn search_counts(conn: &Connection, input: &str) -> Result<Vec<(Kind, usize)
         return Ok(vec![]);
     };
     let sql = format!(
-        "SELECT i.kind, count(*) FROM items i WHERE i.rowid IN ({}) AND i.twin = 0 {} GROUP BY i.kind ORDER BY i.kind",
+        "SELECT i.kind, count(*) FROM items i WHERE i.rowid IN ({}) AND {} {} GROUP BY i.kind ORDER BY i.kind",
         a.set,
+        once_sql(&a.set, false, &visible_and(conn, "d")?),
         visible_and(conn, "i")?
     );
     let mut st = conn.prepare_cached(&sql)?;
@@ -1916,10 +1957,9 @@ fn note_show(conn: &Connection, key: &str) -> Result<()> {
 /// Marks a movie or episode as watched or not (by hand, or at 95 %). An Xtream Codes episode also updates its
 /// series' finished mark ([refresh_finished]).
 pub fn set_watched(conn: &Connection, key: &str, watched: bool) -> Result<()> {
-    write_watched(conn, key, watched)?;
     // A movie's other versions too: the lists show one of them for all.
-    for v in versions(conn, key)? {
-        write_watched(conn, &v.key, watched)?;
+    for k in same_work(conn, key)? {
+        write_watched(conn, &k, watched)?;
     }
     if watched {
         note_show(conn, key)?;
@@ -2104,7 +2144,13 @@ pub fn continue_watching(
             None => {
                 if let Some(next) = next_up(conn, &hit.key, r.get(HIT_LEN + 3)?)? {
                     let group = hit.group;
-                    out.push((Hit { group, ..next }, 0, 0));
+                    // Started before the one ahead of it was finished: its place counts.
+                    let (position, duration) = conn
+                        .prepare_cached("SELECT position, duration FROM resume WHERE key = ?1")?
+                        .query_row([&next.key], |r| Ok((r.get(0)?, r.get(1)?)))
+                        .optional()?
+                        .unwrap_or_default();
+                    out.push((Hit { group, ..next }, position, duration));
                 }
             }
         }
@@ -2277,7 +2323,6 @@ pub fn surprise(conn: &Connection, kind: Kind, now: i64) -> Result<Option<Hit>> 
 /// them. Surprise me and Home's spotlight.
 fn unseen_sql(kind: Kind) -> String {
     let unseen = "i.twin = 0 AND NOT EXISTS (SELECT 1 FROM not_interested n WHERE n.key = i.key)
-                  AND i.work NOT IN (SELECT v.work FROM not_interested n JOIN items v ON v.key = n.key WHERE v.work != '')
                   AND NOT EXISTS (SELECT 1 FROM watched w WHERE w.key = i.key AND w.watched = 1)
                   AND NOT EXISTS (SELECT 1 FROM resume r WHERE r.key = i.key)
                   AND i.work NOT IN (SELECT v.work FROM resume r JOIN items v ON v.key = r.key WHERE v.work != '')";
@@ -2299,8 +2344,7 @@ fn unseen_sql(kind: Kind) -> String {
 pub fn spotlight(conn: &Connection, day: i64, first: &str) -> Result<Option<Hit>> {
     let mut st = conn.prepare(&format!(
         "SELECT {HIT_COLS} FROM (SELECT * FROM items i WHERE i.kind IN (1, 3) AND i.twin = 0
-            AND i.key NOT IN (SELECT key FROM not_interested)
-            AND i.work NOT IN (SELECT v.work FROM not_interested n JOIN items v ON v.key = n.key WHERE v.work != '') {}
+            AND i.key NOT IN (SELECT key FROM not_interested) {}
             ORDER BY {first}i.added IS NULL, i.added DESC, i.position LIMIT 40) i
          WHERE (i.kind = 1 AND {}) OR (i.kind = 3 AND {})
          ORDER BY {first}coalesce(i.rating, 0) DESC, i.position LIMIT 5",
@@ -3098,6 +3142,11 @@ http://h.example.invalid/live/alice/s3cret/404.ts
         mark_versions(&mut c, "i.category != 'DE', ").unwrap();
         assert_eq!(found(&c, None), ["movie:2", "movie:4", "movie:5"]);
         assert_eq!(found(&c, Some("EN")), ["movie:1"], "a group shows its own");
+        // Words only another version has ("4K") find that one.
+        let only_4k = search(&c, "dune 4k", &[Kind::Movie], None, 10, 0).unwrap();
+        assert_eq!(only_4k[0].key, "movie:3");
+        let counted = search_counts(&c, "dune 4k").unwrap();
+        assert_eq!(counted, [(Kind::Movie, 1)]);
         // A genre's list across groups: once, whichever of its versions lie in them.
         let across = |groups: &str| -> Vec<String> {
             c.prepare(&format!(
@@ -3128,6 +3177,20 @@ http://h.example.invalid/live/alice/s3cret/404.ts
         );
         set_watched(&c, "movie:3", true).unwrap();
         assert_eq!(watched_keys(&c).unwrap().len(), 3, "watched in any version");
+        // A version that comes later is as watched and as unwanted as the others; one marked as not watched stays so.
+        c.execute_batch(
+            "DELETE FROM watched WHERE key = 'movie:1'; UPDATE watched SET watched = 0 WHERE key = 'movie:2';
+             INSERT INTO watched VALUES ('movie:9', 0, 1);
+             INSERT INTO items (key, kind, name, category, position, seen, work) VALUES
+                ('movie:9', 1, 'Dune 8K', 'DE', 99, 1, 'dune 2021');
+             INSERT INTO not_interested VALUES ('movie:3', 1);",
+        )
+        .unwrap();
+        mark_versions(&mut c, "").unwrap();
+        let mut watched = watched_keys(&c).unwrap();
+        watched.sort();
+        assert_eq!(watched, ["movie:1", "movie:3", "movie:9"], "the newer mark");
+        assert_eq!(listed_keys(&c, UserList::NotInterested).unwrap().len(), 4);
 
         assert_eq!(keys(same_channel(&c, "live:11", 5).unwrap()), ["live:14"]);
         assert!(same_channel(&c, "live:12", 5).unwrap().is_empty());

@@ -1288,15 +1288,13 @@ impl Library {
     /// The favourites and My list (db::UserList).
     pub fn set_listed(&self, list: UserList, key: &str, on: bool) -> Result<()> {
         let conn = self.conn.lock();
-        db::set_listed(&conn, list, key, on)?;
-        // Not interested means the movie, not one of its versions (hidden ones too, so taking it back clears all).
+        // Not interested means the movie, not one of its versions.
         if list == UserList::NotInterested {
-            let mut st = conn.prepare_cached(
-                "SELECT key FROM items WHERE work != '' AND work = (SELECT work FROM items WHERE key = ?1)",
-            )?;
-            for v in st.query_map([key], |r| r.get::<_, String>(0))? {
-                db::set_listed(&conn, list, &v?, on)?;
+            for k in db::same_work(&conn, key)? {
+                db::set_listed(&conn, list, &k, on)?;
             }
+        } else {
+            db::set_listed(&conn, list, key, on)?;
         }
         Ok(())
     }
@@ -4736,6 +4734,15 @@ mod tests {
         assert!(row(&other).is_empty(), "no episodes here yet");
         other.fetch_shows().await.unwrap();
         assert_eq!(row(&other), both);
+
+        // Started before the one ahead of it was finished: it keeps its place.
+        lib.save_progress(&a[1].key, 700, 2400).unwrap();
+        lib.conn
+            .lock()
+            .execute("UPDATE resume SET updated_at = updated_at - 20", [])
+            .unwrap();
+        lib.set_watched(&a[0].key, true).unwrap();
+        assert_eq!(row(&lib), want(&[(&a[1], 700), (&b[0], 600)]));
 
         // Finished by mistake and unmarked: it is the next one again.
         lib.save_progress(&a[1].key, 2400, 2400).unwrap();

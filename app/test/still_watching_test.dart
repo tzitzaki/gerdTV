@@ -181,6 +181,18 @@ void main() {
       expect(stops, 1);
       sw.start();
 
+      // ... and a keyboard with Shift+Tab: Shift alone is no answer.
+      await tester.pump(const Duration(hours: 4));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(stops, 2);
+      sw.start();
+
       // 5) Answered or timed out before it was drawn (the app in the background): it closes itself.
       await tester.pump(const Duration(hours: 4));
       sw.active();
@@ -194,7 +206,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('stillWatching.dialog')), findsNothing);
       expect(sw.asking.value, isFalse);
-      expect(stops, 2);
+      expect(stops, 3);
     },
   );
 }

@@ -2693,14 +2693,8 @@ class _MiniControlsState extends State<MiniControls> {
                   canRequestFocus: false,
                   skipTraversal: true,
                   onFocusChange: (on) => setState(() => _focused = on),
-                  // The player's own Space and Enter (pause, channel list) would win over the focused button.
                   child: Shortcuts(
-                    shortcuts: const {
-                      SingleActivator(LogicalKeyboardKey.enter):
-                          ActivateIntent(),
-                      SingleActivator(LogicalKeyboardKey.space):
-                          ActivateIntent(),
-                    },
+                    shortcuts: pressKeys,
                     child: Row(
                       children: [
                         IconButton.filledTonal(
@@ -3672,34 +3666,37 @@ class _BackupOfferState extends State<BackupOffer> {
       ),
       const SizedBox(height: Tokens.space),
       // One row where they fit: a remote walks it with Left/Right, as Up/Down zap. A narrow phone wraps them.
-      LayoutBuilder(
-        builder: (context, box) {
-          final buttons = [
-            for (final (i, c) in widget.channels.indexed)
-              FilledButton.tonal(
-                key: Key('player.backup.${c.key}'),
-                focusNode: i == 0 ? _first : null,
-                onPressed: () => widget.onPick(c),
-                child: Text(
-                  c.group.isEmpty ? c.name : '${c.name} · ${c.group}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+      Shortcuts(
+        shortcuts: pressKeys,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final buttons = [
+              for (final (i, c) in widget.channels.indexed)
+                FilledButton.tonal(
+                  key: Key('player.backup.${c.key}'),
+                  focusNode: i == 0 ? _first : null,
+                  onPressed: () => widget.onPick(c),
+                  child: Text(
+                    c.group.isEmpty ? c.name : '${c.name} · ${c.group}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-          ];
-          return box.maxWidth < 600
-              ? Wrap(
-                  spacing: Tokens.space,
-                  runSpacing: Tokens.space,
-                  alignment: WrapAlignment.center,
-                  children: buttons,
-                )
-              : Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: Tokens.space,
-                  children: [for (final b in buttons) Flexible(child: b)],
-                );
-        },
+            ];
+            return box.maxWidth < 600
+                ? Wrap(
+                    spacing: Tokens.space,
+                    runSpacing: Tokens.space,
+                    alignment: WrapAlignment.center,
+                    children: buttons,
+                  )
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: Tokens.space,
+                    children: [for (final b in buttons) Flexible(child: b)],
+                  );
+          },
+        ),
       ),
     ],
   );
