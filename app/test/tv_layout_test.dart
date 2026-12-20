@@ -370,6 +370,7 @@ class _Library extends Fake implements Library {
 
   /// How long the films on now still run when asked.
   var filmRuns = 3600;
+  var noGuide = false;
 
   @override
   Future<List<OnNow>> onNow({
@@ -379,7 +380,7 @@ class _Library extends Fake implements Library {
   }) async {
     onNowCalls++;
     if (genre == null) askedTonight = true;
-    if (genre == ProgrammeGenre.sport) return const [];
+    if (genre == ProgrammeGenre.sport || noGuide) return const [];
     return [
       OnNow(
         programme: ProgrammeInfo(
@@ -1742,6 +1743,35 @@ void main() {
       expect(lib.onNowCalls, greaterThan(onNow), reason: 'the film ended');
     },
   );
+
+  testWidgets('a guide update adds a row: the focus stays on its tile', (
+    tester,
+  ) async {
+    final session = await pump(tester);
+    final lib = session.library! as _Library..noGuide = true;
+    void newGuide() {
+      session.guideGeneration++;
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      session.notifyListeners();
+    }
+
+    newGuide();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('home.films')), findsNothing);
+    final tile = find.byKey(const Key('item.movie:7'));
+    for (var i = 0; i < 10 && !focusIn(tile); i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+    }
+    expect(focusIn(tile), isTrue);
+    final node = FocusManager.instance.primaryFocus;
+    lib.noGuide = false;
+    newGuide();
+    await tester.pumpAndSettle();
+    expect(lib.onNowCalls, isPositive);
+    expect(FocusManager.instance.primaryFocus, same(node));
+    expect(focusIn(tile), isTrue);
+  });
 
   testWidgets('TV Search focuses guide search field when TV shows the guide', (
     tester,

@@ -24,6 +24,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../main.dart' show revealFocus;
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
@@ -196,8 +197,26 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // A block, not an arrow: setState must not get the Future back (an assertion when favourites or playback changed).
-  void _reload() => setState(() {
-    _rows = _load();
+  void _reload() {
+    setState(() {
+      _rows = _load();
+    });
+    // After this frame, so after the FutureBuilder took the new rows on: it hears of them first, and the frame that
+    // shows them is the next one.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(
+        _rows.then((_) => _keepFocusInView(), onError: (Object _) {}),
+      ),
+    );
+  }
+
+  /// A row that came above the remote's tile pushes it out of view: the list follows it.
+  void _keepFocusInView() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    final node = FocusManager.instance.primaryFocus;
+    if (!mounted || node?.context == null || !TvScope.of(context)) return;
+    if (node!.context!.findAncestorStateOfType<_HomeScreenState>() == this) {
+      revealFocus(node);
+    }
   });
 
   /// Starting or stopping a stream: Jump in's Now playing tile comes or goes.
@@ -744,6 +763,7 @@ class _HomeScreenState extends State<HomeScreen> {
           // TMDB's rows: what everyone watches this week, more like the last finished title, and air dates ahead.
           children.add(
             FutureBuilder<_TmdbRows>(
+              key: const Key('home.tmdb'), // keeps its place among the rows
               future: _tmdb,
               builder: (context, snap) {
                 final t = snap.data;
@@ -872,9 +892,14 @@ const spotRowPadding = EdgeInsets.symmetric(
 /// A row of tiles (posters or channel cards) under its [label], walked with Left/Right, swiped, or dragged with the
 /// mouse ([_DragRow]). On the TV the posters are smaller (TvScope.posterWidth: a row fits under the hero) and the row
 /// scrolls to the top of the list when the focus comes into it (TvRowAnchor).
+/// The row and its tiles have keys (the label's text, the item's), so a reload that adds or removes a row or a tile
+/// moves the others instead of building them anew: the remote's focus stays on its tile.
 Widget spotRow(List<Widget> cards, {required bool poster, Widget? label}) =>
     Builder(
+      key: label is RowLabel ? ValueKey('row.${label.text}') : null,
       builder: (context) {
+        // One channel can stand in a row twice (two of its programmes): only its first tile has the key.
+        final seen = <Key>{};
         final tv = TvScope.of(context);
         final width = poster ? (tv ? TvScope.posterWidth : 140.0) : 168.0;
         final row = SizedBox(
@@ -888,6 +913,10 @@ Widget spotRow(List<Widget> cards, {required bool poster, Widget? label}) =>
               children: [
                 for (final c in cards)
                   Padding(
+                    key: switch (c.key) {
+                      final k? when seen.add(k) => k,
+                      _ => null,
+                    },
                     padding: const EdgeInsets.only(right: Tokens.space * 1.5),
                     child: SizedBox(width: width, child: c),
                   ),
@@ -961,6 +990,7 @@ Widget spotCard(
   );
   // The focus (remote, keys) or the mouse pointer over it fills the spot (the hero on every form factor).
   return Focus(
+    key: ValueKey('spot.${item.key}'),
     canRequestFocus: false,
     skipTraversal: true,
     onFocusChange: (on) {
