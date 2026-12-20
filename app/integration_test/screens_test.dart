@@ -739,12 +739,8 @@ void main() {
         // checkScreen moved the focus. The desktop's Enter would open the channel list elsewhere.
         focus().requestFocus();
         await tester.pump();
-        await (form == 'tv'
-            ? tester.sendKeyEvent(
-                LogicalKeyboardKey.select,
-                platform: 'android',
-              )
-            : tester.sendKeyEvent(LogicalKeyboardKey.enter));
+        // Enter for a remote's OK too: Flutter gives a button Select everywhere but on Apple's systems.
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       }
       await waitFor(
         tester,
