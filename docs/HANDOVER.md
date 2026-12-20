@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261219.114: the player's panel, one set of controls, phone page and film cache; same menus and search everywhere; watch together; picker and year.
+- Version 1.261220.115: Skip recap and Skip intro from TheIntroDB and IntroDB, the next episode offered at the credits, no mouse pointer over the picture.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README), its fullscreen now one page (AppFullscreen); CI builds GerdMpv when its script changes.
 
@@ -23,7 +23,7 @@
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
 - [DEVICE] Shield: a movie's seek bar (hold Left/Right), a group's library page, Libraries tiles' focus, A–Z rail, Finished/Stopped marks, Premiumize, tags.
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
-- [DEVICE] Player: fullscreen with menus and track switches on the Mac, the upright page on phones, the panel on the Shield: top of DEVICE_CHECKS.md.
+- [DEVICE] Player: the pointer and skip times, fullscreen with menus on the Mac, the upright page on phones, the panel on the Shield: DEVICE_CHECKS.md.
 - [DEVICE] Sport page (steps in PRs #109 and #110) and the new look of the Shield and phones: DEVICE_CHECKS.md.
 
 ## Things to watch
@@ -34,7 +34,7 @@
 - Recordings and casting each take a provider connection; the account's limit decides what still plays (recordings win after a notice).
 - Deinterlacing switches mpv to copy-back decoding while on: more power use; 1080i smoothness is a device check.
 - TMDB: 18 of 20 movies matched by the panel's id; answers, people and collections cached 30 days; trailers embed with gerdTV's origin (else error 153).
-- Tracking matches by cleaned title and year unless TMDB's id is known; a name clean_title misses is sent as it is (tracking.rs).
+- Tracking matches by cleaned title and year unless TMDB's id is known (tracking.rs); skip times need that id and the provider's episode numbers (segments.rs).
 - Film cache: servers without byte ranges and Apple's player play without it (film.rs); live starts after 2 s, and a stutter raises the wait.
 - Watch together takes two provider connections and both devices on this release; it ends after three unanswered messages (together.dart).
 - Player gestures use media_kit's own: no seek swipe on live channels (timeshift keeps its bar); the volume swipe sets mpv's volume, not the system's.
