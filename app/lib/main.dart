@@ -7,6 +7,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show GestureBinding;
+import 'package:flutter/services.dart' show HardwareKeyboard, KeyEvent;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -14,7 +16,9 @@ import 'l10n/gen/app_localizations.dart';
 import 'platform/engine.dart';
 import 'platform/platform_bridge.dart';
 import 'platform/sandbox_migration.dart';
+import 'player/still_watching.dart';
 import 'screens/cast_ui.dart';
+import 'screens/keyboard_help.dart';
 import 'screens/now_playing_bar.dart';
 import 'screens/player_screen.dart';
 import 'screens/devices_screen.dart';
@@ -31,11 +35,20 @@ import 'src/rust/frb_generated.dart';
 import 'theme.dart';
 
 Future<void> main() async {
+  final clock = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
   ErrorWidget.builder = readableErrorBox;
-  await RustLib.init();
-  // Logos and posters are kept on disk (the OS may clear this folder; they are fetched again then).
-  initLogoCache(dir: '${(await getApplicationCacheDirectory()).path}/logos');
+  // What the rest needs, all asked at once: each of these waits on the system, none on another.
+  final (_, cacheDir, supportDir, isTv) = await (
+    RustLib.init(),
+    getApplicationCacheDirectory(),
+    getApplicationSupportDirectory(),
+    PlatformBridge.isTv(),
+  ).wait;
+  final tv = TvScope.forced || isTv;
+  // Logos and posters are kept on disk (the OS may clear this folder; they are fetched again then), up to this many
+  // MB: a TV box has little storage.
+  initLogoCache(dir: '${cacheDir.path}/logos', limitMb: tv ? 200 : 500);
   if (Platform.isMacOS) {
     // First start without the sandbox: copy the old container's data over (see sandbox_migration.dart).
     final copied = migrateSandboxData(
@@ -43,15 +56,15 @@ Future<void> main() async {
         Platform.environment['HOME'] ?? '',
         'world.zakis.gerdtv',
       ),
-      await getApplicationSupportDirectory(),
+      supportDir,
     );
     if (copied > 0) debugPrint('sandbox-migration: copied $copied files');
   }
   // The player engine (Settings → Playback): on Linux applied before this process loaded anything
   // (linux/runner/main.cc), on Android here (engine.dart).
-  startEngine((await getApplicationSupportDirectory()).path);
+  startEngine(supportDir.path);
   // The diagnostics log (Settings → About) and its UI heartbeat, before anything that could hang.
-  await Diagnostics.start((await getApplicationSupportDirectory()).path);
+  await Diagnostics.start(supportDir.path);
   final session = Session();
   // A tapped reminder, a Mac menu bar channel or a quick action plays its item (it may have left the catalogue
   // since: then nothing happens). With the player already open it switches there, as zapping does: a second player
@@ -79,7 +92,6 @@ Future<void> main() async {
     session.devices.link.value = null;
     unawaited(openPairLink(session, link));
   });
-  final tv = TvScope.forced || await PlatformBridge.isTv();
   // A TV plays only in front (owner decision): Home or another app stops the stream, no background playback and no
   // picture-in-picture (the native side ignores setFloating there). Recordings run on, they aren't playback.
   if (tv) {
@@ -87,6 +99,7 @@ Future<void> main() async {
   }
   // Android TV: the soft keyboard waits for OK on a field (FieldDpadKeys in theme.dart).
   runApp(GerdTvApp(session: session, tv: tv));
+  Diagnostics.log('start: app up after ${clock.elapsedMilliseconds} ms');
 }
 
 /// What wraps the app's navigator (MaterialApp.builder; the widget tests build the same): the TV layout's switch
@@ -193,7 +206,10 @@ extension on AppFrame {
             removeBottom: bottomShown,
             child: FieldDpadKeys(
               tv: tv,
-              child: BackKeys(navigator: navigator, child: child),
+              child: KeyboardHelpKeys(
+                navigator: navigator,
+                child: BackKeys(navigator: navigator, child: child),
+              ),
             ),
           ),
         ),
@@ -227,7 +243,7 @@ Widget readableErrorBox(FlutterErrorDetails details) {
   );
 }
 
-class GerdTvApp extends StatelessWidget {
+class GerdTvApp extends StatefulWidget {
   const GerdTvApp({super.key, required this.session, this.tv = false});
   final Session session;
 
@@ -235,15 +251,74 @@ class GerdTvApp extends StatelessWidget {
   final bool tv;
 
   @override
+  State<GerdTvApp> createState() => _GerdTvAppState();
+}
+
+class _GerdTvAppState extends State<GerdTvApp> {
+  @override
+  void initState() {
+    super.initState();
+    // One global input watch for the app (StillWatching): pointer events and keys restart the 4 h idle timer.
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+    HardwareKeyboard.instance.addHandler(_onKey);
+    widget.session.stillWatching.asking.addListener(_onStillWatching);
+  }
+
+  @override
+  void didUpdateWidget(GerdTvApp old) {
+    super.didUpdateWidget(old);
+    if (old.session != widget.session) {
+      old.session.stillWatching.asking.removeListener(_onStillWatching);
+      widget.session.stillWatching.asking.addListener(_onStillWatching);
+    }
+  }
+
+  @override
+  void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    widget.session.stillWatching.asking.removeListener(_onStillWatching);
+    super.dispose();
+  }
+
+  void _onPointer(PointerEvent _) {
+    // While the "Still watching?" dialog is open it handles taps itself so clicking Stop isn't pre-empted.
+    if (!widget.session.stillWatching.asking.value) {
+      widget.session.stillWatching.active();
+    }
+  }
+
+  bool _onKey(KeyEvent _) {
+    // While asking, the dialog handles keys so Tab/arrows can reach Stop; always return false so keys still work.
+    if (!widget.session.stillWatching.asking.value) {
+      widget.session.stillWatching.active();
+    }
+    return false;
+  }
+
+  void _onStillWatching() {
+    if (!widget.session.stillWatching.asking.value) return;
+    unawaited(
+      showStillWatchingDialog(
+        widget.session.navigatorKey,
+        widget.session.stillWatching,
+        onStop: () => unawaited(widget.session.stopPlayback()),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     // The look the user picked (Settings → Appearance → Theme) applies at once.
     return ValueListenableBuilder<ThemePrefs>(
-      valueListenable: session.theme,
+      valueListenable: widget.session.theme,
       builder: (context, prefs, _) => _app(prefs),
     );
   }
 
   Widget _app(ThemePrefs prefs) {
+    final session = widget.session;
+    final tv = widget.tv;
     return MaterialApp(
       navigatorKey: session.navigatorKey,
       // TV: sheets and dialogs open on their obvious choice (it checks TvScope itself).

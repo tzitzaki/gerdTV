@@ -29,7 +29,7 @@ import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'app_logo.dart';
-import 'browse_screen.dart' show openItem, tmdbLanguage;
+import 'browse_screen.dart' show openItem, surpriseMe, tmdbLanguage;
 import 'pick_sheet.dart' show showPickSheet;
 import 'discover_screen.dart';
 import 'mediathek_screen.dart' show MediathekScreen;
@@ -38,8 +38,9 @@ import 'search_all_screen.dart';
 import 'settings_screen.dart' show YourWeek;
 import 'sport_screen.dart' show SportScreen, sportDays;
 import 'details_screen.dart'
-    show DetailsBackdrop, WatchlistButton, detailsFacts;
+    show DetailsBackdrop, NotInterestedButton, WatchlistButton, detailsFacts;
 import 'programme_sheet.dart' show showProgrammeSheet;
+import 'group_menus.dart';
 import 'list_modes.dart';
 import 'logo.dart';
 import 'now_playing_bar.dart';
@@ -79,14 +80,12 @@ class HomeScreen extends StatefulWidget {
 /// The rows' contents, loaded together (one rebuild when they arrive).
 typedef _Rows = ({
   List<ResumeItem> resume,
-  List<CloudEntry> cloud,
   List<ItemInfo> watchlist,
   List<ItemInfo> channels,
   List<ItemInfo> recent,
   List<ItemInfo> titles,
   Map<String, NowNext> nowNext,
   List<OnNow> films,
-  List<OnNow> followed,
   List<OnNow> sport,
   List<OnNow> tonight,
   List<OnNow> missed,
@@ -121,6 +120,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late final _played = Listenable.merge([
     session.progressChanged,
     session.recentsChanged,
+    session.watchedChanged, // a finished episode gives way to the next
   ]);
   late Future<_Rows> _rows = _load();
 
@@ -152,6 +152,54 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Your matches and the cloud's started files ask the network (up to 5 s each): they join when they arrive, and the
+  /// rows from the database never wait for them. A reload shows the last ones until the new ones are there.
+  List<OnNow> _followed = const [];
+  List<CloudEntry> _cloud = const [];
+  Library? _networkOf;
+  int _followedAsk = 0; // a slow older answer must not replace a newer one
+  int _cloudAsk = 0;
+
+  /// Not interested: TMDB's rows leave the title out too (their answers are cached, so this asks only the core).
+  void _onNotInterested() {
+    if (session.library == null) return;
+    setState(() {
+      _tmdb = _loadTmdb();
+    });
+  }
+
+  void _loadNetwork() {
+    final lib = session.library!;
+    if (!identical(lib, _networkOf)) {
+      _networkOf = lib;
+      _followed = const [];
+      _cloud = const [];
+    }
+    unawaited(_loadFollowed(lib));
+    unawaited(_loadCloud(lib));
+  }
+
+  Future<void> _loadFollowed(Library lib) async {
+    final ask = ++_followedAsk;
+    final rows = await _followedSport(
+      lib,
+      DateTime.now().millisecondsSinceEpoch ~/ 1000,
+    );
+    if (!mounted || ask != _followedAsk) return;
+    if (rows.isEmpty && _followed.isEmpty) return;
+    _keepFocusInView();
+    setState(() => _followed = rows);
+  }
+
+  Future<void> _loadCloud(Library lib) async {
+    final ask = ++_cloudAsk;
+    final rows = await _cloudResume(lib);
+    if (!mounted || ask != _cloudAsk) return;
+    if (rows.isEmpty && _cloud.isEmpty) return;
+    _keepFocusInView();
+    setState(() => _cloud = rows);
+  }
+
   /// The catalogue or guide changed (a sync, a guide refresh, another profile): the rows, the on-now ones above all,
   /// load again.
   late int _generation; // set in initState: a lazy initialiser would first run in _onSession, after the change
@@ -181,12 +229,12 @@ class _HomeScreenState extends State<HomeScreen> {
     _outdated(rows, DateTime.now()) ? _reload() : setState(() {});
   }
 
-  static bool _outdated(_Rows r, DateTime now) {
+  bool _outdated(_Rows r, DateTime now) {
     final t = now.millisecondsSinceEpoch ~/ 1000;
     return [
           ...r.films,
           ...r.sport,
-          ...r.followed,
+          ..._followed,
         ].any((o) => o.programme.stop <= t) ||
         r.nowNext.values.any(
           (n) =>
@@ -201,6 +249,7 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _rows = _load();
     });
+    _loadNetwork();
     // After this frame, so after the FutureBuilder took the new rows on: it hears of them first, and the frame that
     // shows them is the next one.
     WidgetsBinding.instance.addPostFrameCallback(
@@ -239,6 +288,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// What was played is written: only the rows that show it (Continue watching, the cloud's, Recently watched) are
   /// read again, not all of Home's.
   void _reloadPlayback() {
+    if (session.library case final lib?) unawaited(_loadCloud(lib));
     final current = _rows;
     setState(() {
       // A failed read keeps the rows shown; after a failed first load everything is asked again.
@@ -252,13 +302,12 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<_Rows> _refreshPlayback(_Rows prev) async {
     if (!mounted || session.library == null) return prev;
     final lib = session.library!;
-    final (resume, recent, cloud, newEpisodes) = await (
+    final (resume, recent, newEpisodes) = await (
       lib.continueWatching(
         kinds: const [ItemKind.movie, ItemKind.episode],
         limit: 20,
       ),
       lib.recentChannels(limit: 20),
-      _cloudResume(lib),
       lib.newEpisodes(limit: 20), // a finished one leaves
     ).wait;
     // Ask now/next only for newly recent channels not already in the map.
@@ -271,7 +320,6 @@ class _HomeScreenState extends State<HomeScreen> {
         : await lib.nowNext(keys: missing);
     return (
       resume: resume,
-      cloud: cloud,
       watchlist: prev.watchlist,
       channels: prev.channels,
       recent: recent,
@@ -283,13 +331,27 @@ class _HomeScreenState extends State<HomeScreen> {
               for (var i = 0; i < missing.length; i++) missing[i]: extra[i],
             },
       films: prev.films,
-      followed: prev.followed,
       sport: prev.sport,
       tonight: prev.tonight,
       missed: prev.missed,
       added: prev.added,
-      newEpisodes: newEpisodes,
+      newEpisodes: _notContinued(newEpisodes, resume),
     );
+  }
+
+  /// New episodes without the series that stand in Continue watching already: one tile per series.
+  static List<ItemInfo> _notContinued(
+    List<ItemInfo> episodes,
+    List<ResumeItem> resume,
+  ) {
+    final series = {
+      for (final r in resume)
+        if (r.item.kind == ItemKind.episode) r.item.category,
+    };
+    return [
+      for (final e in episodes)
+        if (!series.contains(e.category)) e,
+    ];
   }
 
   @override
@@ -297,11 +359,13 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _generation = session.generation;
     _guide = session.guideGeneration;
+    _loadNetwork();
     _tick = Timer.periodic(
       const Duration(minutes: 1),
       (_) => unawaited(_onMinute()),
     );
     _changes.addListener(_reload);
+    session.notInterestedChanged.addListener(_onNotInterested);
     session.nowPlaying.addListener(_onNowPlaying);
     _played.addListener(_reloadPlayback);
     session.addListener(_onSession);
@@ -310,6 +374,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _changes.removeListener(_reload);
+    session.notInterestedChanged.removeListener(_onNotInterested);
     session.nowPlaying.removeListener(_onNowPlaying);
     _played.removeListener(_reloadPlayback);
     session.removeListener(_onSession);
@@ -351,7 +416,6 @@ class _HomeScreenState extends State<HomeScreen> {
         sort: ListSort.provider.value,
       ),
       lib.missed(limit: 20),
-      _followedSport(lib, secs(now)),
       lib.newEpisodes(limit: 20),
     ]);
     final channels = results[1] as List<ItemInfo>;
@@ -370,13 +434,14 @@ class _HomeScreenState extends State<HomeScreen> {
       titles: results[3] as List<ItemInfo>,
       nowNext: {for (var i = 0; i < keys.length; i++) keys[i]: rows[i]},
       films: results[4] as List<OnNow>,
-      followed: results[11] as List<OnNow>,
       sport: results[5] as List<OnNow>,
       tonight: results[6] as List<OnNow>,
       missed: results[10] as List<OnNow>,
       added: [...results[7] as List<ItemInfo>, ...results[8] as List<ItemInfo>],
-      newEpisodes: results[12] as List<ItemInfo>,
-      cloud: await _cloudResume(lib),
+      newEpisodes: _notContinued(
+        results[11] as List<ItemInfo>,
+        results[0] as List<ResumeItem>,
+      ),
     );
   }
 
@@ -386,8 +451,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<List<OnNow>> _followedSport(Library lib, int nowSecs) async {
     if (lib.followed().isEmpty) return const [];
     try {
-      // At most 5 s: the fixture lists come from the network (cached 6 h), and every Home row waits for this one.
-      // A slow answer still fills the cache, so the next reload shows the row.
+      // At most 5 s: the fixture lists come from the network (cached 6 h). A slow answer still fills the cache, so the
+      // next reload shows the row.
       final events = await lib
           .sport(footballData: session.footballDataToken, days: sportDays)
           .timeout(const Duration(seconds: 5));
@@ -466,6 +531,14 @@ class _HomeScreenState extends State<HomeScreen> {
           key: const Key('home.surprise'),
           section: Section.home,
           onTap: _surprise,
+        )),
+        // A channel with something on right now, a favourite first (core db.rs surprise).
+        _JumpTile((
+          icon: Icons.shuffle,
+          label: l10n.surpriseChannel,
+          key: const Key('home.surpriseChannel'),
+          section: Section.home,
+          onTap: () => surpriseMe(context, session, ItemKind.live),
         )),
         // TMDB's trending and popular titles beyond the catalogue (only with a TMDB key).
         if (session.tmdbKey != null)
@@ -645,7 +718,7 @@ class _HomeScreenState extends State<HomeScreen> {
             children.add(const SkeletonRow());
           }
         } else {
-          if (rows.resume.isNotEmpty || rows.cloud.isNotEmpty) {
+          if (rows.resume.isNotEmpty || _cloud.isNotEmpty) {
             children.add(
               spotRow(label: RowLabel(l10n.continueWatching), poster: true, [
                 for (final r in rows.resume)
@@ -656,8 +729,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     r.item,
                     poster: true,
                     page: false,
+                    continues: true,
                   ),
-                for (final e in rows.cloud)
+                for (final e in _cloud)
                   CloudCard(
                     session: session,
                     spot: _spot,
@@ -727,7 +801,7 @@ class _HomeScreenState extends State<HomeScreen> {
           // programme, judged at the tap (Home may stay open across a kick-off).
           for (final (label, list, key, later) in [
             (l10n.homeFilmsOnNow, rows.films, 'home.films', false),
-            (l10n.homeYourMatches, rows.followed, 'home.followed', null),
+            (l10n.homeYourMatches, _followed, 'home.followed', null),
             (l10n.homeSportOnNow, rows.sport, 'home.sport', false),
             (l10n.homeTonight, rows.tonight, 'home.tonight', true),
             // Films of the last week the channels' archive still plays: the sheet's Watch plays from there.
@@ -839,12 +913,12 @@ class _HomeScreenState extends State<HomeScreen> {
             );
           }
           if (rows.resume.isEmpty &&
-              rows.cloud.isEmpty &&
+              _cloud.isEmpty &&
               rows.watchlist.isEmpty &&
               rows.channels.isEmpty &&
               rows.recent.isEmpty &&
               rows.films.isEmpty &&
-              rows.followed.isEmpty &&
+              _followed.isEmpty &&
               rows.sport.isEmpty &&
               rows.tonight.isEmpty &&
               rows.missed.isEmpty &&
@@ -960,7 +1034,8 @@ class _DragRow extends MaterialScrollBehavior {
 }
 
 /// A tile whose focus fills [spot] (the header and backdrop): OK opens (a movie its page unless [page] is false: Continue watching plays on), a channel plays with
-/// [channels] to zap through, or [onTap] instead; held OK or ≡ the menu or the favourite ([hold] false: neither).
+/// [channels] to zap through, or [onTap] instead; held OK or ≡ the menu or the favourite ([hold] false: neither;
+/// [continues], a tile of Continue watching: the menu, which takes it off the row).
 /// A started movie, episode or cloud file shows how far it got (Session.resumes).
 Widget spotCard(
   BuildContext context,
@@ -974,12 +1049,15 @@ Widget spotCard(
   VoidCallback? onTap,
   String? caption,
   bool hold = true,
+  bool continues = false,
 }) {
   final open =
       onTap ??
       () => openItem(context, session, item, channels: channels, page: page);
   final favourite = session.favourites.contains(item.key);
-  void onHold() => item.kind == ItemKind.live
+  void onHold() => continues
+      ? showContinueMenu(context, session, item)
+      : item.kind == ItemKind.live
       ? showChannelMenu(
           context,
           item,
@@ -1198,6 +1276,7 @@ class SpotBackdrop extends StatelessWidget {
 Widget spotlightButtons(BuildContext context, Session session, ItemInfo item) {
   final l10n = AppLocalizations.of(context);
   final buttons = [
+    NotInterestedButton(session: session, item: item),
     WatchlistButton(session: session, item: item),
     OutlinedButton.icon(
       key: const Key('spotlight.more'),
@@ -1260,6 +1339,12 @@ class _SpotlightState extends State<Spotlight> {
   void _onSession() {
     if (session.generation == _generation || session.library == null) return;
     _generation = session.generation;
+    _again();
+  }
+
+  /// Also right after Not interested: the next candidate takes its place.
+  void _again() {
+    if (session.library == null) return;
     // A block, not an arrow: setState must not get the Future back.
     setState(() {
       _spot = _pick();
@@ -1275,11 +1360,13 @@ class _SpotlightState extends State<Spotlight> {
     _generation = session.generation;
     _spot.whenComplete(() => _picked = true);
     session.addListener(_onSession);
+    session.notInterestedChanged.addListener(_again);
   }
 
   @override
   void dispose() {
     session.removeListener(_onSession);
+    session.notInterestedChanged.removeListener(_again);
     super.dispose();
   }
 

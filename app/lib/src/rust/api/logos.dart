@@ -7,9 +7,10 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-/// Sets the cache folder (the app's cache directory + "logos"); later calls keep the first folder.
-void initLogoCache({required String dir}) =>
-    RustLib.instance.api.crateApiLogosInitLogoCache(dir: dir);
+/// Sets the cache folder (the app's cache directory + "logos") and its limit; later calls keep the first. What is over
+/// the limit goes in the background.
+void initLogoCache({required String dir, required int limitMb}) =>
+    RustLib.instance.api.crateApiLogosInitLogoCache(dir: dir, limitMb: limitMb);
 
 /// The logo's local file (downloaded on first use), or None when the URL fails or the cache isn't set up.
 Future<String?> logoFile({required String url}) =>

@@ -18,10 +18,23 @@ import 'support/fake_core.dart';
 class _Library extends Fake implements Library {
   /// An open starts a sync in the background (Session.openProfile); its guide part asks this first.
   @override
-  Future<bool> guideDue() async => false;
+  bool syncDue() => due;
+  bool due = true;
+
+  /// Catalogue syncs asked for.
+  int syncs = 0;
 
   @override
-  Future<SyncSummary> sync_() async => _Summary();
+  Future<SyncSummary> sync_() async {
+    syncs++;
+    return _Summary();
+  }
+
+  @override
+  Future<void> fetchShows() async {}
+
+  @override
+  Future<bool> guideDue() async => false;
 
   var recordingsAsked = 0;
   @override
@@ -122,6 +135,24 @@ void main() {
     final s = await start([profile('a'), profile('b'), profile('c')]);
     expect(s.state, SessionState.choosing);
     expect(s.profiles.map((p) => p.id), ['b', 'a', 'c']);
+  });
+
+  test('opening syncs only an old catalogue, a new login always', () async {
+    final s = await start([profile('a')]);
+    (s.secrets as NoSecrets).written['a'] = ['u', 'p'];
+    for (final (due, resync, want) in [
+      (true, false, 1),
+      (false, false, 0),
+      (false, true, 1),
+    ]) {
+      final lib = _Library()..due = due;
+      core.openLibrary = () => lib;
+      s.library = null; // nothing plays, so no mpv is started to stop it
+      expect(await s.openProfile(profile('a'), resync: resync), isTrue);
+      await pumpEventQueue();
+      expect(lib.syncs, want, reason: 'due $due, resync $resync');
+    }
+    core.openLibrary = null;
   });
 
   test('"always" pointing at one that cannot open: the picker again', () async {

@@ -34,6 +34,13 @@ typedef PanelAction = ({
   VoidCallback onTap,
 });
 
+/// Around buttons over the picture: the player's own Space and Enter (pause, channel list) would win over the focused
+/// button.
+const pressKeys = <ShortcutActivator, Intent>{
+  SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+  SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+};
+
 class PlayerPanel extends StatefulWidget {
   const PlayerPanel({
     super.key,
@@ -143,12 +150,8 @@ class _PlayerPanelState extends State<PlayerPanel> {
       key: const Key('player.sheet'),
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
-      // The player's own Space and Enter (pause, channel list) would win over the focused button.
       child: Shortcuts(
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
+        shortcuts: pressKeys,
         child: FocusTraversalGroup(
           child: Column(
             children: [

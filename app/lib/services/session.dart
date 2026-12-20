@@ -25,6 +25,7 @@ import '../player/next_up.dart';
 import '../player/picture.dart';
 import '../player/player_prefs.dart';
 import '../player/sleep_timer.dart';
+import '../player/still_watching.dart';
 import '../player/stream_facts.dart';
 import '../player/switch_player.dart';
 import '../player/track_prefs.dart';
@@ -151,6 +152,17 @@ class Session extends ChangeNotifier {
   ValueNotifier<int> get watchlistChanged => _watchlist.changed;
   Set<String> get watchlist => _watchlist.keys(library);
 
+  /// "Not interested" (movies and series): the spotlight, the suggestions and the dice leave them out (core
+  /// library.rs sink); the lists and the search still show them.
+  final _notInterested = UserListKeys(
+    read: (lib) => lib.notInterestedKeys(),
+    write: (lib, key, on) => lib.setNotInterested(key: key, on_: on),
+  );
+  ValueNotifier<int> get notInterestedChanged => _notInterested.changed;
+  Set<String> get notInterested => _notInterested.keys(library);
+  void toggleNotInterested(ItemInfo item) =>
+      _notInterested.toggle(library, item.key);
+
   /// Bumped when a Sport follow is added or removed (the Sport page's menu, Settings): Home's Your matches row
   /// reloads on it.
   final followedChanged = ValueNotifier<int>(0);
@@ -273,11 +285,13 @@ class Session extends ChangeNotifier {
   /// New versions: checked by itself, fetched in the background (services/updater.dart).
   final updater = Updater();
 
-  /// The countdown to the next episode (the player shows it).
+  /// The countdown to the next episode (the player shows it). Autoplay does not count as user activity for
+  /// [stillWatching].
   late final nextUp = NextUp(
-    (item) => unawaited(play(item, finished: _inCredits)),
+    (item) => unawaited(play(item, finished: _inCredits, auto: true)),
   );
   static const settingAutoplayNext = 'autoplay_next';
+  static const settingStillWatching = 'still_watching';
 
   /// Opening gerdTV plays the channel that played last (off by default; Shell starts it).
   static const settingStartLastChannel = 'start_last_channel';
@@ -895,11 +909,11 @@ class Session extends ChangeNotifier {
   Future<void> _foldDuplicates(String dir) async {
     if (profiles.length < 2) return;
     try {
-      final logins = <String, List<String>>{};
-      for (final p in profiles) {
-        final login = await secrets.read(p.id);
-        if (login != null) logins[p.id] = login;
-      }
+      // All at once: each keychain read waits on its own.
+      final read = await Future.wait([
+        for (final p in profiles) secrets.read(p.id),
+      ]);
+      final logins = {for (final (i, p) in profiles.indexed) p.id: ?read[i]};
       final folded = await foldDuplicates(dir: dir, logins: logins);
       for (final f in folded) {
         await moveSecrets(f.from, f.into, newest: f.newest);
@@ -1007,8 +1021,13 @@ class Session extends ChangeNotifier {
 
   /// Opens [p] (at start, from the picker, or switching in Settings): its cached catalogue at once, then a sync in
   /// the background. [always]: open it without asking from now on (true) or ask again (false). False when its
-  /// secrets are missing (e.g. a new device with the profile list restored) or its database can't open.
-  Future<bool> openProfile(ProfileInfo p, {bool? always}) async {
+  /// secrets are missing (e.g. a new device with the profile list restored) or its database can't open. [resync]: the
+  /// login or provider may have changed, so the catalogue loads again however fresh it is.
+  Future<bool> openProfile(
+    ProfileInfo p, {
+    bool? always,
+    bool resync = false,
+  }) async {
     final s = await secrets.read(p.id);
     final noSecrets =
         p.source == SourceKind.m3UFile || p.source == SourceKind.none;
@@ -1025,7 +1044,9 @@ class Session extends ChangeNotifier {
       );
     }
     generation++;
-    unawaited(sync()); // cache first, then refresh in the background
+    notifyListeners(); // Home compares the generation: with a fresh catalogue no sync tells it
+    // Cache first, then refresh in the background.
+    unawaited(resync ? sync() : _freshen());
     return true;
   }
 
@@ -1064,7 +1085,7 @@ class Session extends ChangeNotifier {
     final saved = await saveProfile(dir: await _dir(), profile: info);
     await secrets.write(saved.id, newSecrets);
     profiles = [for (final q in profiles) q.id == saved.id ? saved : q];
-    await openProfile(saved);
+    await openProfile(saved, resync: true);
     return null;
   }
 
@@ -1108,6 +1129,7 @@ class Session extends ChangeNotifier {
       // Everything here runs before the first screen shows; the diagnostics log gets how long each part took
       // (Settings → About → Diagnostics), so a slow start on a device says whether the database or the keychain waits.
       final clock = Stopwatch()..start();
+      final keys = _readKeys(p)..ignore(); // a failed read shows in _adopt, also when the database fails first
       final lib = await Library.open(
         dir: await _dir(),
         profileId: p.id,
@@ -1115,9 +1137,9 @@ class Session extends ChangeNotifier {
       );
       lib.setPreferredLanguages(languages: preferredLanguages());
       final dbMs = clock.elapsedMilliseconds;
-      await _adopt(lib, p);
+      await _adopt(lib, p, keys: keys);
       Diagnostics.log(
-        'start: database $dbMs ms, keys ${clock.elapsedMilliseconds - dbMs} ms',
+        'start: database $dbMs ms, keys ${clock.elapsedMilliseconds - dbMs} ms more',
       );
       state = SessionState.ready;
       notifyListeners();
@@ -1131,28 +1153,39 @@ class Session extends ChangeNotifier {
 
   /// Makes [p] the open profile (opened or just added): its library, its linked services' keys (the last profile's
   /// must not stay: they'd scrobble to the wrong account) and no channels to zap back to.
-  Future<void> _adopt(Library lib, ProfileInfo p) async {
+  Future<void> _adopt(
+    Library lib,
+    ProfileInfo p, {
+    Future<List<List<String?>>>? keys,
+  }) async {
     library = lib;
     profile = p;
     zapList = const [];
     lastChannel = _channel = null;
-    // The keychain answers each read separately (slow on some devices): all at once, not one after another.
-    final keys = await Future.wait([
+    final [read, services] = await (keys ?? _readKeys(p));
+    premiumizeToken = read[0];
+    premiumizeApp = read[1];
+    tmdbKey = read[2];
+    subtitlesKey = read[3];
+    _subtitlesLogin = read[4];
+    footballDataToken = read[5];
+    tracking.load(p.id, services);
+  }
+
+  /// [p]'s and the app's keys, and its tracking services'; only read, so a profile that then can't open changes
+  /// nothing. The keychain answers each read separately (slow on some devices): all at once, and at a
+  /// start while the database opens.
+  Future<List<List<String?>>> _readKeys(ProfileInfo p) => Future.wait([
+    Future.wait([
       secrets.readService(p.id, 'premiumize'),
       secrets.readService(p.id, 'premiumize-app'),
       secrets.readService(_appSecrets, 'tmdb'),
       secrets.readService(_appSecrets, 'opensubtitles'),
       secrets.readService(_appSecrets, 'opensubtitles-login'),
       secrets.readService(_appSecrets, 'football-data'),
-      tracking.load(p.id).then((_) => null),
-    ]);
-    premiumizeToken = keys[0];
-    premiumizeApp = keys[1];
-    tmdbKey = keys[2];
-    subtitlesKey = keys[3];
-    _subtitlesLogin = keys[4];
-    footballDataToken = keys[5];
-  }
+    ]),
+    tracking.read(p.id),
+  ]);
 
   /// What runs in the background for the open profile, once it is ready (opened or just added: a first session
   /// without it never started its recordings).
@@ -1204,6 +1237,16 @@ class Session extends ChangeNotifier {
     return null;
   }
 
+  /// The catalogue again only when the last sync is over 6 h old (core library.rs sync_due), so reopening the app
+  /// doesn't load it each time; the guide and the watched marks have their own age checks.
+  Future<void> _freshen() async {
+    final lib = library;
+    if (lib == null) return;
+    if (lib.syncDue()) return sync();
+    await refreshGuide();
+    await importWatched();
+  }
+
   Future<void> sync() async {
     final lib = library;
     if (lib == null || syncing || profile?.source == SourceKind.none) return;
@@ -1243,7 +1286,8 @@ class Session extends ChangeNotifier {
     final lib = library;
     _guideTimer ??= Timer.periodic(
       const Duration(hours: 1),
-      (_) => unawaited(refreshGuide()),
+      // An app left open for days keeps its catalogue fresh too.
+      (_) => unawaited(library?.syncDue() ?? false ? sync() : refreshGuide()),
     );
     // No provider: no channels, so no guide to match.
     if (lib == null || profile?.source == SourceKind.none) return;
@@ -1306,13 +1350,18 @@ class Session extends ChangeNotifier {
 
   /// Plays an item through the watchdog. Live channels use the URL form that worked last time; movies and episodes
   /// continue where they were left. [finished]: the one playing until now was left in its credits for this one, so it
-  /// counts as watched.
-  Future<void> play(ItemInfo item, {bool finished = false}) async {
+  /// counts as watched. [auto]: started by next-episode autoplay, which must not reset [stillWatching].
+  Future<void> play(
+    ItemInfo item, {
+    bool finished = false,
+    bool auto = false,
+  }) async {
     final lib = library;
     if (lib == null) return;
     if (nowPlaying.value?.key == item.key) {
       return; // reopening the player for the running stream: keep it going
     }
+    if (!auto) _startStillWatching(lib);
     _endRunning(finished: finished);
     _startProgressTimer();
     if (item.kind == ItemKind.live && item.key != _channel?.key) {
@@ -1525,6 +1574,17 @@ class Session extends ChangeNotifier {
     reloadWatched();
     generation++;
     notifyListeners();
+    // A series watched on the other device: its episodes may be missing here until they are fetched.
+    final lib = library;
+    unawaited(
+      lib
+          ?.fetchShows()
+          .then((_) => favouritesChanged.value++) // Continue watching again
+          .catchError((Object e) {
+            debugPrint('episodes of synced series: $e');
+            return 0;
+          }),
+    );
   }
 
   /// Opens a profile a sync brought; throws why when it can't. Debugging: "no login here" means neither `login` nor
@@ -1535,7 +1595,8 @@ class Session extends ChangeNotifier {
     // still open.
     final before = syncError;
     syncError = null;
-    if (await openProfile(p)) return; // its own sync owns syncError from now on
+    // Its own sync owns syncError from now on.
+    if (await openProfile(p, resync: true)) return;
     final why = syncError;
     syncError = before;
     throw why ??
@@ -1660,6 +1721,7 @@ class Session extends ChangeNotifier {
   Future<void> playUrl(ItemInfo item, String url) async {
     final lib = library;
     if (lib == null || nowPlaying.value?.key == item.key) return;
+    _startStillWatching(lib);
     _endRunning();
     _startProgressTimer(); // a cloud file keeps its place while it plays
     await _useMpv();
@@ -1941,6 +2003,7 @@ class Session extends ChangeNotifier {
       group: '',
     );
     if (nowPlaying.value?.key == item.key) return true;
+    _startStillWatching(lib);
     _endRunning();
     await _useMpv();
     _mpvPip(true);
@@ -2326,10 +2389,23 @@ class Session extends ChangeNotifier {
   /// Stops playback after a chosen time (the tune sheet); Stop ends it.
   late final sleepTimer = SleepTimer(() => unawaited(stopPlayback()));
 
+  /// Asks "Still watching?" after 4 h without input and stops playback 60 s later so the provider's connection is
+  /// freed; Stop ends it.
+  late final stillWatching = StillWatching(() => unawaited(stopPlayback()));
+
+  void _startStillWatching(Library lib) {
+    if (lib.setting(key: settingStillWatching) == '0') {
+      stillWatching.cancel();
+    } else {
+      stillWatching.start();
+    }
+  }
+
   /// The only way playback ends besides starting another stream.
   Future<void> stopPlayback() async {
     _endRunning();
     sleepTimer.cancel();
+    stillWatching.cancel();
     _playingKey = null;
     if (_displayMode != 0) {
       _displayMode = 0;
@@ -2351,6 +2427,7 @@ class Session extends ChangeNotifier {
     _menuBarTimer?.cancel();
     _pipTimer?.cancel();
     sleepTimer.cancel();
+    stillWatching.cancel();
     updater.dispose();
     for (final s in _floatSubs ?? const <StreamSubscription<Object?>>[]) {
       unawaited(s.cancel());

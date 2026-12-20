@@ -192,6 +192,9 @@ abstract class Library implements RustOpaqueInterface {
     required String sort,
   });
 
+  /// Fetches the episodes that another device's user data names (Continue watching), where they are missing.
+  Future<void> fetchShows();
+
   /// Guide channels whose name or id contains the query.
   Future<List<ChannelRef>> findGuideChannels({
     required String query,
@@ -284,6 +287,8 @@ abstract class Library implements RustOpaqueInterface {
 
   /// The episode after this one in its series; None after the last.
   Future<ItemInfo?> nextEpisode({required String key});
+
+  List<String> notInterestedKeys();
 
   /// Now and next for each item key, in the same order.
   Future<List<NowNext>> nowNext({required List<String> keys});
@@ -404,6 +409,9 @@ abstract class Library implements RustOpaqueInterface {
   /// per profile, Session.resumes).
   List<PmResume> resumes();
 
+  /// The same channel in another quality or group, for one whose stream stays dead.
+  Future<List<ItemInfo>> sameChannel({required String key, required int limit});
+
   /// How far a movie or episode played (seconds); kept from 2 min, dropped from 95 % (continue watching).
   /// True when that marked it as watched. Not sync, like everything written while something plays: the UI thread
   /// would wait for a sync's write in progress.
@@ -516,6 +524,9 @@ abstract class Library implements RustOpaqueInterface {
     required List<String> keys,
   });
 
+  /// "Not interested": the suggestions (spotlight, dice, picks, trending, similar) leave the title out.
+  void setNotInterested({required String key, required bool on_});
+
   Future<void> setPreferHls({required String key, required bool hls});
 
   /// The languages the user speaks (ISO 639-1: the device's plus English): titles in others sink in the rows that
@@ -593,6 +604,9 @@ abstract class Library implements RustOpaqueInterface {
 
   Future<SyncSummary> sync_();
 
+  /// Whether the last sync is too old (or there was none).
+  bool syncDue();
+
   /// Fetches Pluto TV's channels into the catalogue; the app calls it after each sync (keeps the old ones on failure).
   Future<void> syncPluto();
 
@@ -623,6 +637,9 @@ abstract class Library implements RustOpaqueInterface {
     required int offset,
     required String query,
   });
+
+  /// A movie's other versions (4K, HD, languages), itself included; empty when it has only one.
+  Future<List<ItemInfo>> versions({required String key});
 
   /// Where to watch a movie or series in `region` (the device's country, "DE"), asked after its details (they cache
   /// TMDB's answer); None without one. JustWatch's data: the page credits it.

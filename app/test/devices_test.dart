@@ -182,6 +182,12 @@ class _Library extends Fake implements Library {
 
   /// An open starts a sync in the background (Session.openProfile); its guide part asks this first.
   @override
+  bool syncDue() => true;
+
+  @override
+  Future<void> fetchShows() async {}
+
+  @override
   Future<bool> guideDue() async => false;
 }
 

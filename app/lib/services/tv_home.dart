@@ -18,6 +18,9 @@ class TvHome {
     _session.nowPlaying.addListener(_update);
     // The quick actions offer a favourite channel.
     _session.favouritesChanged.addListener(_update);
+    // A place saved after the stop, an episode finished or marked: the series' next one takes its place.
+    _session.progressChanged.addListener(_update);
+    _session.watchedChanged.addListener(_update);
     _session.addListener(_onSession);
     PlatformBridge.onOpenItem = _open;
   }

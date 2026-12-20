@@ -73,6 +73,22 @@ class _Library implements Library {
   @override
   List<String> watchlistKeys() => listed.toList();
 
+  @override
+  List<String> notInterestedKeys() => out.toList();
+
+  final out = <String>{};
+
+  @override
+  void setNotInterested({required String key, required bool on_}) =>
+      on_ ? out.add(key) : out.remove(key);
+
+  /// Started titles (the version left part-way).
+  List<PmResume> started = const [];
+
+  @override
+  Future<List<ItemInfo>> versions({required String key}) async => copies;
+  List<ItemInfo> copies = const [];
+
   final listed = <String>{};
 
   @override
@@ -86,7 +102,7 @@ class _Library implements Library {
   List<String> watchedKeys() => watchedList;
 
   @override
-  List<PmResume> resumes() => const [];
+  List<PmResume> resumes() => started;
   List<String> watchedList = const [];
 
   /// The series' episodes: two seasons, S1 E2 started.
@@ -271,7 +287,7 @@ void main() {
           home: MovieScreen(
             session: session,
             movie: movie,
-            onPlay: () async => played++,
+            onPlay: (_) async => played++,
           ),
         ),
       );
@@ -293,7 +309,9 @@ void main() {
     });
   }
 
-  testWidgets('My list and the people on a page', (tester) async {
+  testWidgets('My list, Not interested and the people on a page', (
+    tester,
+  ) async {
     final lib = _Library(
       details(
         people: const [
@@ -305,7 +323,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
-        home: MovieScreen(session: session, movie: movie, onPlay: () async {}),
+        home: MovieScreen(session: session, movie: movie, onPlay: (_) async {}),
       ),
     );
     await tester.pump();
@@ -313,11 +331,59 @@ void main() {
     expect(lib.listed, {'movie:1'});
     await tester.tap(find.byKey(const Key('details.watchlist')));
     expect(lib.listed, isEmpty);
+    await tester.tap(find.byKey(const Key('details.notInterested')));
+    expect(lib.out, {'movie:1'});
+    await tester.pump();
+    expect(find.byTooltip('Suggest it again'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('details.notInterested')));
+    expect(lib.out, isEmpty);
     await tester.tap(find.byKey(const Key('details.person.7')));
     await tester.pumpAndSettle();
     expect(find.byType(PersonScreen), findsOneWidget);
     expect(find.text('Another film'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a movie\'s versions: the started one is chosen, Play follows', (
+    tester,
+  ) async {
+    ItemInfo version(String key, String tags) => ItemInfo(
+      key: key,
+      kind: ItemKind.movie,
+      name: 'A film $tags',
+      title: 'A film',
+      tags: tags,
+      category: '1',
+      logo: '',
+      archiveDays: 0,
+      group: '',
+    );
+    final lib = _Library(details())
+      ..copies = [version('movie:2', '4K'), version('movie:1', 'HD')]
+      ..started = [const PmResume(key: 'movie:2', position: 9, duration: 99)];
+    final played = <String>[];
+    final session = Session(appDir: 'unused-by-the-fake')..library = lib;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: MovieScreen(
+          session: session,
+          movie: lib.copies.last,
+          onPlay: (v) async => played.add(v.key),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('details.play')));
+    await tester.tap(find.byKey(const Key('details.version.movie:1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('details.play')));
+    expect(played, ['movie:2', 'movie:1']);
+    // My list keeps the movie's tile, whichever version is chosen.
+    await tester.tap(find.byKey(const Key('details.version.movie:2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('details.watchlist')));
+    expect(lib.listed, {'movie:1'});
   });
 
   for (final tmdb in ['k', null]) {
@@ -334,7 +400,7 @@ void main() {
             home: MovieScreen(
               session: session,
               movie: movie,
-              onPlay: () async {},
+              onPlay: (_) async {},
               below: (d) => Column(
                 children: [
                   WatchRow(session: session, item: movie, after: d),
@@ -383,7 +449,7 @@ void main() {
           home: MovieScreen(
             session: session,
             movie: movie,
-            onPlay: () async {},
+            onPlay: (_) async {},
             below: (d) => SimilarRow(session: session, item: movie, after: d),
           ),
         ),

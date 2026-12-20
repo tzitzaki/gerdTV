@@ -668,7 +668,16 @@ void main() {
             ),
           );
         }
-        await tapControl(tester, find.byKey(const Key('player.programme')));
+        // The guide's answer makes the title a button; an upright phone shows it before that.
+        await tapControl(
+          tester,
+          find.byWidgetPredicate(
+            (w) =>
+                w is InkWell &&
+                w.key == const Key('player.programme') &&
+                w.onTap != null,
+          ),
+        );
         await waitFor(tester, find.byKey(const Key('programme.next')));
         await settle(tester);
         await checkScreen(tester, form, 'player-programme', size);
@@ -705,6 +714,53 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.info, platform: 'android');
         await waitFor(tester, find.byKey(const Key('player.remote')));
         await checkScreen(tester, form, 'player-remote', size);
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+      }
+      // A channel that failed offers its copies elsewhere (only an offer): a tap, Enter or a remote's OK takes it.
+      final copy = await tester.runAsync(() async {
+        for (final c in session.zapList) {
+          final same = await session.library!.sameChannel(key: c.key, limit: 3);
+          if (same.isEmpty) continue;
+          await session.play(c);
+          return same.first;
+        }
+        return null;
+      });
+      if (copy == null) fail('$form: no mock channel exists twice');
+      session.adapter.failure.value = 'The server refused the stream';
+      final offer = find.byKey(Key('player.backup.${copy.key}'));
+      await waitFor(tester, offer);
+      await tester.pump(); // the focus moves after the frame that shows it
+      FocusNode focus() => Focus.of(
+        tester.element(
+          find.descendant(of: offer, matching: find.byType(Text)).first,
+        ),
+      );
+      if (form == 'tv') {
+        expect(focus().hasFocus, isTrue, reason: 'OK belongs to the offer');
+      }
+      await checkScreen(tester, form, 'player-backup', size);
+      expect(session.nowPlaying.value?.key, isNot(copy.key));
+      if (form == 'phone') {
+        await tapReady(tester, offer);
+      } else {
+        // checkScreen moved the focus. The desktop's Enter would open the channel list elsewhere.
+        focus().requestFocus();
+        await tester.pump();
+        // Enter for a remote's OK too: Flutter gives a button Select everywhere but on Apple's systems.
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      }
+      await waitFor(
+        tester,
+        find.byWidgetPredicate(
+          (_) => session.nowPlaying.value?.key == copy.key,
+        ),
+      );
+      if (form == 'tv') {
+        // Stop is among the controls.
+        await tester.sendKeyEvent(LogicalKeyboardKey.info, platform: 'android');
+        await waitFor(tester, find.byKey(const Key('player.remote')));
       }
       await tapStop(tester);
       await waitFor(tester, find.byType(ItemRow).hitTestable());

@@ -28,6 +28,9 @@ class _Library extends Fake implements Library {
       watched ? seen.add(key) : seen.remove(key);
 
   @override
+  List<String> notInterestedKeys() => const [];
+
+  @override
   List<PmResume> resumes() => List.of(resumeList);
 
   @override

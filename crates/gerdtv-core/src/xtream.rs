@@ -10,7 +10,6 @@
 //! names the action whose JSON didn't match (log the body length, never the body: it can hold the login).
 
 use crate::db::{self, Kind, NewItem};
-use rusqlite::Connection;
 use serde_json::Value;
 use std::time::Duration;
 
@@ -166,6 +165,15 @@ impl Xtream {
     }
 
     async fn api(&self, action: Option<&'static str>, extra: &[(&str, String)]) -> Result<Value> {
+        serde_json::from_slice(&self.body(action, extra).await?)
+            .map_err(|_| XcError::Parse(action.unwrap_or("account info")))
+    }
+
+    async fn body(
+        &self,
+        action: Option<&'static str>,
+        extra: &[(&str, String)],
+    ) -> Result<impl std::ops::Deref<Target = [u8]> + use<>> {
         let mut query: Vec<(&str, String)> = vec![
             ("username", self.user.clone()),
             ("password", self.pass.clone()),
@@ -184,11 +192,9 @@ impl Xtream {
         if !res.status().is_success() {
             return Err(XcError::Http(res.status().as_u16()));
         }
-        let bytes = res
-            .bytes()
+        res.bytes()
             .await
-            .map_err(|e| XcError::Network(crate::net::error_text(e)))?;
-        serde_json::from_slice(&bytes).map_err(|_| XcError::Parse(action.unwrap_or("account info")))
+            .map_err(|e| XcError::Network(crate::net::error_text(e)))
     }
 
     /// Account info; `Auth` or `Expired` errors are hard errors (no retry loops, the user must act).
@@ -239,67 +245,64 @@ impl Xtream {
             Kind::Movie => "get_vod_streams",
             _ => "get_series",
         };
-        let v = self.api(Some(action), &[]).await?;
-        let list = v.as_array().ok_or(XcError::Parse(action))?;
-        Ok(list
-            .iter()
-            .filter_map(|s| {
-                let (prefix, id) = match kind {
-                    Kind::Live => ("live", num(&s["stream_id"])?),
-                    Kind::Movie => ("movie", num(&s["stream_id"])?),
-                    _ => ("series", num(&s["series_id"])?),
-                };
-                let name = text(&s["name"]);
-                let year = name
-                    .rfind('(')
-                    .and_then(|i| name[i + 1..].get(..4))
-                    .and_then(|y| y.parse().ok())
-                    .filter(|y| (1900..2100).contains(y));
-                Some(NewItem {
-                    key: format!("{prefix}:{id}"),
-                    category: text(&s["category_id"]),
-                    logo: text(if kind == Kind::Series {
-                        &s["cover"]
-                    } else {
-                        &s["stream_icon"]
-                    }),
-                    epg_id: text(&s["epg_channel_id"]),
-                    archive_days: if kind == Kind::Live && num(&s["tv_archive"]) == Some(1) {
-                        num(&s["tv_archive_duration"]).unwrap_or(0) as u32
-                    } else {
-                        0
-                    },
-                    number: if kind == Kind::Live {
-                        num(&s["num"]).map(|n| n as u32)
-                    } else {
-                        None
-                    },
-                    year,
-                    // Movies send `added`, series `last_modified` (unix seconds as strings); live channels don't
-                    // sort by either. Ratings come as "7.5", 7.5, "" or "0"; 0 means "not rated".
-                    added: if kind == Kind::Live {
-                        None
-                    } else {
-                        num(&s["added"])
-                            .or_else(|| num(&s["last_modified"]))
-                            .map(|t| t as i64)
-                    },
-                    rating: if kind == Kind::Live {
-                        None
-                    } else {
-                        rating(&s["rating"])
-                    },
-                    // Only the series list names genres (TMDB's, "Drama, Crime"); movies' come per title.
-                    genre: if kind == Kind::Series {
-                        crate::db::genre_text(&text(&s["genre"]))
-                    } else {
-                        String::new()
-                    },
-                    name,
-                    ..NewItem::default()
-                })
+        let body = self.body(Some(action), &[]).await?;
+        each(&body, |s| {
+            let (prefix, id) = match kind {
+                Kind::Live => ("live", num(&s["stream_id"])?),
+                Kind::Movie => ("movie", num(&s["stream_id"])?),
+                _ => ("series", num(&s["series_id"])?),
+            };
+            let name = text(&s["name"]);
+            let year = name
+                .rfind('(')
+                .and_then(|i| name[i + 1..].get(..4))
+                .and_then(|y| y.parse().ok())
+                .filter(|y| (1900..2100).contains(y));
+            Some(NewItem {
+                key: format!("{prefix}:{id}"),
+                category: text(&s["category_id"]),
+                logo: text(if kind == Kind::Series {
+                    &s["cover"]
+                } else {
+                    &s["stream_icon"]
+                }),
+                epg_id: text(&s["epg_channel_id"]),
+                archive_days: if kind == Kind::Live && num(&s["tv_archive"]) == Some(1) {
+                    num(&s["tv_archive_duration"]).unwrap_or(0) as u32
+                } else {
+                    0
+                },
+                number: if kind == Kind::Live {
+                    num(&s["num"]).map(|n| n as u32)
+                } else {
+                    None
+                },
+                year,
+                // Movies send `added`, series `last_modified` (unix seconds as strings); live channels don't
+                // sort by either. Ratings come as "7.5", 7.5, "" or "0"; 0 means "not rated".
+                added: if kind == Kind::Live {
+                    None
+                } else {
+                    num(&s["added"])
+                        .or_else(|| num(&s["last_modified"]))
+                        .map(|t| t as i64)
+                },
+                rating: if kind == Kind::Live {
+                    None
+                } else {
+                    rating(&s["rating"])
+                },
+                // Only the series list names genres (TMDB's, "Drama, Crime"); movies' come per title.
+                genre: if kind == Kind::Series {
+                    crate::db::genre_text(&text(&s["genre"]))
+                } else {
+                    String::new()
+                },
+                name,
+                ..NewItem::default()
             })
-            .collect())
+        })
+        .map_err(|_| XcError::Parse(action))
     }
 
     /// A series' episodes (get_series_info), as catalogue rows with `category` = the series key, in season and
@@ -395,44 +398,25 @@ impl Xtream {
     }
 }
 
-/// Everything a sync downloads, before anything is written (network first, then one short write).
-pub struct Fetched {
-    pub account: Account,
-    pub categories: Vec<(Kind, String, String)>,
-    pub lists: Vec<(Kind, Vec<NewItem>)>,
-}
-
-/// Downloads account, categories and every stream list. No database access, so it can run without holding the
-/// profile's connection (the UI keeps browsing the cached catalogue meanwhile).
-pub async fn fetch(xc: &Xtream) -> Result<Fetched> {
+/// A full sync in db::Sync's steps (the connection taken per step, never during a download: the UI keeps browsing).
+/// One list at a time is downloaded, written and dropped, so a big catalogue's lists never sit in memory together.
+/// A download that fails midway keeps what was written and removes nothing (db::Sync).
+pub async fn sync(mut conn: impl db::Steps, xc: &Xtream) -> Result<(Account, db::ImportStats)> {
     let account = xc.account().await?;
     let categories = xc.categories().await?;
-    let mut lists = Vec::new();
-    for kind in [Kind::Live, Kind::Movie, Kind::Series] {
-        lists.push((kind, xc.streams(kind).await?));
-    }
-    Ok(Fetched {
-        account,
-        categories,
-        lists,
-    })
-}
-
-/// Writes a fetch's categories and lists into the catalogue in db::Sync's steps (the connection taken per step).
-pub fn write(
-    mut conn: impl db::Steps,
-    categories: &[(Kind, String, String)],
-    lists: Vec<(Kind, Vec<NewItem>)>,
-) -> Result<db::ImportStats> {
     let mut s = conn.with(|c| db::Sync::begin(c))?;
-    for (kind, id, name) in categories {
+    for (kind, id, name) in &categories {
         s.category(*kind, id, name);
     }
     let mut stats = db::ImportStats {
         categories: categories.len(),
         ..Default::default()
     };
-    for (kind, items) in lists {
+    for kind in [Kind::Live, Kind::Movie, Kind::Series] {
+        if !categories.iter().any(|c| c.0 == kind) {
+            conn.with(|c| s.keep_groups(c, kind))?;
+        }
+        let items = xc.streams(kind).await?;
         if items.is_empty() {
             let kept = conn.with(|c| s.keep_kind(c, kind))?;
             if kept > 0 {
@@ -447,14 +431,34 @@ pub fn write(
         }
     }
     stats.removed = conn.with(|c| s.finish(c))?;
-    Ok(stats)
+    Ok((account, stats))
 }
 
-/// A full sync: fetch, then write.
-pub async fn sync(conn: &mut Connection, xc: &Xtream) -> Result<(Account, db::ImportStats)> {
-    let f = fetch(xc).await?;
-    let stats = write(conn, &f.categories, f.lists)?;
-    Ok((f.account, stats))
+/// Reads a JSON array one element at a time through `f`: a list's whole `Value` tree takes many times the text's
+/// memory (a TV box syncs 100k entries).
+fn each<T>(json: &[u8], f: impl FnMut(&Value) -> Option<T>) -> serde_json::Result<Vec<T>> {
+    struct Each<F, T>(F, std::marker::PhantomData<T>);
+    impl<'de, T, F: FnMut(&Value) -> Option<T>> serde::de::Visitor<'de> for Each<F, T> {
+        type Value = Vec<T>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a list")
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            mut self,
+            mut seq: A,
+        ) -> std::result::Result<Vec<T>, A::Error> {
+            let mut out = Vec::new();
+            while let Some(v) = seq.next_element::<Value>()? {
+                out.extend((self.0)(&v));
+            }
+            Ok(out)
+        }
+    }
+    use serde::Deserializer;
+    let mut de = serde_json::Deserializer::from_slice(json);
+    let out = de.deserialize_seq(Each(f, std::marker::PhantomData))?;
+    de.end()?; // anything after the list: a broken answer, not a shorter catalogue
+    Ok(out)
 }
 
 /// The server's offset from UTC: its `time_now` (local, "YYYY-MM-DD HH:MM:SS") against `timestamp_now` (UTC),
@@ -670,6 +674,18 @@ mod tests {
             })
             .unwrap();
         assert_eq!((movies_after, again.removed), (1000, 0));
+        // Nor one for a kind's groups: its titles would be in no list.
+        let groups = |c: &rusqlite::Connection| -> i64 {
+            c.query_row("SELECT count(*) FROM categories WHERE kind = 1", [], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        };
+        let before = groups(&conn);
+        mock.empty_once("get_vod_categories");
+        sync(&mut conn, &xc).await.unwrap();
+        assert!(before > 0);
+        assert_eq!(groups(&conn), before);
 
         // Hard errors: wrong login, expired account. The message never carries the credentials.
         let bad = Xtream::new(&mock.base(), USER, "wrong", None);

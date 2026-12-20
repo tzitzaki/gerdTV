@@ -9,6 +9,7 @@ import '../l10n/gen/app_localizations.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
+import 'list_modes.dart';
 import 'remote_sheet.dart';
 
 bool isOwnGroup(String category) => category.startsWith('custom:');
@@ -210,6 +211,18 @@ List<MenuEntry> itemMenu(
             : l10n.watchlistAdd,
         run: () => session.toggleWatchlist(item),
       ),
+    // Out of the spotlight, the suggestions and the dice (Session.notInterested); the lists keep it.
+    if (item.kind == ItemKind.movie || item.kind == ItemKind.series)
+      (
+        key: 'notInterested',
+        icon: session.notInterested.contains(item.key)
+            ? Icons.thumb_up_off_alt
+            : Icons.not_interested,
+        label: session.notInterested.contains(item.key)
+            ? l10n.notInterestedUndo
+            : l10n.notInterested,
+        run: () => session.toggleNotInterested(item),
+      ),
     // As on the movie's page (details_screen.dart).
     if (item.kind == ItemKind.movie)
       (
@@ -285,6 +298,17 @@ List<MenuEntry> itemMenu(
     ],
   ];
 }
+
+/// The menu of a tile in Continue watching: the favourite and the item's entries with Remove from history.
+void showContinueMenu(BuildContext context, Session session, ItemInfo item) =>
+    showChannelMenu(
+      context,
+      item,
+      favourite: session.favourites.contains(item.key),
+      onWatch: null,
+      onFavourite: () => session.toggleFavourite(item),
+      extra: itemMenu(context, session, item, inHistory: true),
+    );
 
 Future<void> _addToGroup(
   BuildContext context,

@@ -1,7 +1,9 @@
 // New, because nothing owns what follows an episode: only a file that got to its end counts, the countdown plays the
 // next one once, Cancel keeps it away, and Play now doesn't play it a second time when the countdown would have ended.
 // Extended: Skip intro learns from a jump forward in an episode's first minutes and shows until shortly before it; the
-// services' recap and intro come first. At the credits the card only offers, and takes the focus for a remote alone.
+// services' recap and intro come first. At the credits the card only offers, and takes the focus for a remote alone; so does the
+// offer of a dead channel's other copies.
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/player/intro.dart';
@@ -92,6 +94,53 @@ void main() {
     expect(n.value?.seconds, NextUp.countdown);
     n.dispose();
   });
+
+  testWidgets(
+    'a dead channel\'s other copies: OK on a remote takes the first',
+    (tester) async {
+      const copies = [
+        ItemInfo(
+          key: 'live:2',
+          kind: ItemKind.live,
+          name: 'News HD',
+          category: '1',
+          logo: '',
+          archiveDays: 0,
+          group: 'Germany',
+        ),
+        ItemInfo(
+          key: 'live:3',
+          kind: ItemKind.live,
+          name: 'News SD',
+          category: '1',
+          logo: '',
+          archiveDays: 0,
+          group: '',
+        ),
+      ];
+      final picked = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(
+            body: BackupOffer(
+              channels: copies,
+              focused: true,
+              onPick: (c) => picked.add(c.key),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(picked, isEmpty, reason: 'only an offer');
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      expect(picked, ['live:2', 'live:3']);
+      expect(find.text('News HD · Germany'), findsOneWidget);
+    },
+  );
 
   for (final focused in [true, false]) {
     testWidgets('the card beside a focused player, keys its own: $focused', (

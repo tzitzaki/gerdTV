@@ -31,7 +31,12 @@ object TvHome {
                         TvContract.WatchNextPrograms.COLUMN_TYPE,
                         if (episode) TvContract.PreviewPrograms.TYPE_TV_EPISODE else TvContract.PreviewPrograms.TYPE_MOVIE,
                     )
-                    put(TvContract.WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE, TvContract.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
+                    // Not started: the next episode of a series, which the launcher shows without a progress bar.
+                    put(
+                        TvContract.WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE,
+                        if (r["position"] == 0) TvContract.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT
+                        else TvContract.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE,
+                    )
                     // The list is last watched first: the order is kept by counting back from now.
                     put(
                         TvContract.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS,

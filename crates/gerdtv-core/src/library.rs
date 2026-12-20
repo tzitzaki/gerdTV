@@ -580,6 +580,8 @@ pub struct Library {
     xc: Option<Xtream>,
     /// The languages the user speaks (lang.rs; the app sets them on open): titles in others sink in ranked rows.
     preferred: Mutex<Vec<String>>,
+    /// The last episodes (`show_last`) whose series [Library::fetch_shows] asked for already.
+    shows_asked: Mutex<std::collections::HashSet<String>>,
 }
 
 impl Library {
@@ -611,6 +613,7 @@ impl Library {
             profile,
             conn: db::Db::new(conn)?,
             recording: Mutex::default(),
+            shows_asked: Mutex::default(),
             secrets,
             xc,
             preferred: Mutex::default(),
@@ -767,34 +770,84 @@ impl Library {
         }
         // Groups that are new since the last sync, of a country the user switched off, stay out too.
         self.hide_countries()?;
+        // Before the episodes' requests: a version that went may have stood for the others.
+        self.mark_versions()?;
         // The followed series' episodes again (Xtream Codes fetches them per series): "New episodes" sees what came.
         if self.xc.is_some() {
-            for series in self.followed_series(20)? {
-                if let Err(e) = self.episodes(&series).await {
-                    tracing::warn!("new episodes of {series}: {e}");
-                }
-            }
+            self.fetch_episodes(self.followed_series(20)?).await;
         }
         epg::rebuild_matches(&mut self.conn.lock(), now())?;
+        self.set_setting(SETTING_SYNCED_AT, &now().to_string())?;
         Ok(r)
+    }
+
+    /// Whether the catalogue is due for a sync (owner decision: 6 h): the last complete one is older, never happened,
+    /// or lies in the future (the clock was set back).
+    pub fn sync_due(&self) -> Result<bool> {
+        let last: i64 = self
+            .setting(SETTING_SYNCED_AT)?
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        Ok(!(0..SYNC_EVERY_SECS).contains(&(now() - last)))
+    }
+
+    /// db::mark_versions in the user's languages.
+    fn mark_versions(&self) -> rusqlite::Result<()> {
+        let mut conn = self.conn.lock();
+        let foreign = self.foreign(&conn)?.order_sql("i.");
+        db::mark_versions(&mut conn, &foreign)
+    }
+
+    /// Fetches the episodes of series watched on another device (their user data came with a sync, their episodes
+    /// didn't), so they show in Continue watching here. Nothing to fetch costs no request.
+    pub async fn fetch_shows(&self) -> Result<()> {
+        if self.xc.is_none() {
+            return Ok(());
+        }
+        let missing: Vec<(String, String)> = self
+            .conn
+            .read()
+            .prepare_cached(
+                "SELECT l.series, l.key FROM show_last l JOIN items s ON s.key = l.series
+                 WHERE NOT EXISTS (SELECT 1 FROM items e WHERE e.key = l.key) ORDER BY l.updated_at DESC",
+            )?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        // An answered episode once per run: one the provider no longer has would be asked for at every device sync.
+        let missing: Vec<_> = {
+            let asked = self.shows_asked.lock().unwrap();
+            let new = missing.into_iter().filter(|(_, key)| !asked.contains(key));
+            new.take(20).collect()
+        };
+        for (series, key) in missing {
+            match self.episodes(&series).await {
+                Ok(_) => _ = self.shows_asked.lock().unwrap().insert(key),
+                Err(e) => tracing::warn!("episodes of {series}: {e}"),
+            }
+        }
+        Ok(())
+    }
+
+    async fn fetch_episodes(&self, series: Vec<String>) {
+        for s in series {
+            if let Err(e) = self.episodes(&s).await {
+                tracing::warn!("episodes of {s}: {e}");
+            }
+        }
     }
 
     async fn sync_catalogue(&self) -> Result<SyncResult> {
         match self.profile.source {
             SourceKind::Xtream => {
-                let f = xtream::fetch(self.xc.as_ref().unwrap()).await?;
-                let stats = xtream::write(&self.conn, &f.categories, f.lists)?;
+                let (account, stats) = xtream::sync(&self.conn, self.xc.as_ref().unwrap()).await?;
                 // Catch-up URLs name the start in the server's local time.
-                self.set_setting(SETTING_XC_OFFSET, &f.account.time_offset.to_string())?;
-                let expires = f.account.expires.map(|e| e.to_string());
+                self.set_setting(SETTING_XC_OFFSET, &account.time_offset.to_string())?;
+                let expires = account.expires.map(|e| e.to_string());
                 self.set_setting(SETTING_ACCOUNT_EXPIRES, &expires.unwrap_or_default())?;
-                self.set_setting(
-                    SETTING_ACCOUNT_LIMIT,
-                    &f.account.max_connections.to_string(),
-                )?;
+                self.set_setting(SETTING_ACCOUNT_LIMIT, &account.max_connections.to_string())?;
                 Ok(SyncResult {
                     stats,
-                    account: Some(f.account),
+                    account: Some(account),
                 })
             }
             SourceKind::M3uUrl => {
@@ -900,7 +953,7 @@ impl Library {
             "SELECT c.id, c.name, count(i.key),
                     EXISTS (SELECT 1 FROM hidden_groups h WHERE h.kind = c.kind AND h.category = c.id)
              FROM categories c
-             JOIN items i ON i.kind = c.kind AND i.category = c.id
+             JOIN items i ON i.kind = c.kind AND i.category = c.id AND i.twin < 2
              WHERE c.kind = ?1 GROUP BY c.id ORDER BY {}",
             sort.groups_sql()
         ))?;
@@ -918,12 +971,12 @@ impl Library {
     }
 
     pub fn set_group_hidden(&self, kind: Kind, category: &str, hidden: bool) -> Result<()> {
-        Ok(db::set_group_hidden(
-            &self.conn.lock(),
-            kind,
-            category,
-            hidden,
-        )?)
+        db::set_group_hidden(&self.conn.lock(), kind, category, hidden)?;
+        // A movie's shown version may have been in that group.
+        if kind == Kind::Movie {
+            self.mark_versions()?;
+        }
+        Ok(())
     }
 
     /// The countries the provider's groups name ("VOD AT | Drama": AT, tracking::group_parts) across TV, Movies and
@@ -956,10 +1009,11 @@ impl Library {
         self.set_setting(SETTING_HIDDEN_COUNTRIES, &off.join(","))?;
         for (kind, id, c) in self.country_groups()? {
             if c == country {
-                self.set_group_hidden(kind, &id, hidden)?;
+                db::set_group_hidden(&self.conn.lock(), kind, &id, hidden)?;
             }
         }
-        Ok(())
+        // Hidden versions no longer stand for shown ones ([set_group_hidden]).
+        Ok(self.mark_versions()?)
     }
 
     /// The countries switched off, as stored ("AT,UK"; none when never set).
@@ -989,7 +1043,7 @@ impl Library {
                 |r| r.get(0),
             )?;
             if off.contains(&c) && !known {
-                self.set_group_hidden(kind, &id, true)?;
+                db::set_group_hidden(&self.conn.lock(), kind, &id, true)?;
             }
         }
         Ok(())
@@ -1089,7 +1143,8 @@ impl Library {
             let conn = self.conn.read();
             let mut stmt = conn.prepare_cached(&format!(
                 "SELECT key, kind, name, category, logo, number, archive_days, added, rating FROM items
-                 WHERE kind = ?1 AND category IN (SELECT value FROM json_each(?2)) ORDER BY {}{} LIMIT ?3 OFFSET ?4",
+                 WHERE kind = ?1 AND category IN (SELECT value FROM json_each(?2)) AND {} ORDER BY {}{} LIMIT ?3 OFFSET ?4",
+                db::FIRST_OF_GROUPS_SQL,
                 self.sink_sql(&conn, sort)?,
                 sort.items_sql("")
             ))?;
@@ -1107,7 +1162,7 @@ impl Library {
         let (genre, decade) = facet.sql_params();
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT key, kind, name, category, logo, number, archive_days, added, rating FROM items
-             WHERE kind = ?1 AND category = ?2 AND {FACET_SQL} ORDER BY {}{} LIMIT ?3 OFFSET ?4",
+             WHERE kind = ?1 AND category = ?2 AND twin < 2 AND {FACET_SQL} ORDER BY {}{} LIMIT ?3 OFFSET ?4",
             self.sink_sql(&conn, sort)?,
             sort.items_sql("")
         ))?;
@@ -1158,7 +1213,7 @@ impl Library {
     ) -> Result<Vec<(u32, usize)>> {
         let conn = self.conn.read();
         let mut stmt = conn.prepare_cached(
-            "SELECT year / 10 * 10 AS d, count(*) FROM items WHERE kind = ?1 AND category = ?2 AND year IS NOT NULL
+            "SELECT year / 10 * 10 AS d, count(*) FROM items WHERE kind = ?1 AND category = ?2 AND year IS NOT NULL AND twin < 2
              GROUP BY d HAVING count(*) >= ?3 ORDER BY d DESC",
         )?;
         let rows = stmt.query_map(params![kind as i64, category, min as i64], |r| {
@@ -1175,8 +1230,8 @@ impl Library {
         let (facet, category) = Facet::parse(category);
         let (genre, decade) = facet.sql_params();
         let mut stmt = conn.prepare_cached(&format!(
-            "SELECT substr(folded, 1, 1) AS l, count(*) FROM items WHERE kind = ?1 AND category = ?2 AND {FACET_SQL}
-             GROUP BY l ORDER BY l"
+            "SELECT substr(folded, 1, 1) AS l, count(*) FROM items WHERE kind = ?1 AND category = ?2 AND twin < 2
+               AND {FACET_SQL} GROUP BY l ORDER BY l"
         ))?;
         // ?3 and ?4 (items' limit and offset) aren't used here; FACET_SQL numbers its own from ?5.
         let rows = stmt.query_map(
@@ -1232,7 +1287,16 @@ impl Library {
 
     /// The favourites and My list (db::UserList).
     pub fn set_listed(&self, list: UserList, key: &str, on: bool) -> Result<()> {
-        Ok(db::set_listed(&self.conn.lock(), list, key, on)?)
+        let conn = self.conn.lock();
+        // Not interested means the movie, not one of its versions.
+        if list == UserList::NotInterested {
+            for k in db::same_work(&conn, key)? {
+                db::set_listed(&conn, list, &k, on)?;
+            }
+        } else {
+            db::set_listed(&conn, list, key, on)?;
+        }
+        Ok(())
     }
 
     pub fn listed(&self, list: UserList, kinds: &[Kind], sort: Sort) -> Result<Vec<Hit>> {
@@ -1553,7 +1617,7 @@ impl Library {
         ) {
             let items = xc.episodes(id).await?;
             let mut conn = self.conn.lock();
-            db::Sync::add_items(&mut conn, Kind::Episode, &items)?;
+            db::replace_episodes(&mut conn, series_key, &items)?;
             crate::watch_import::apply_waiting(&conn, series_key)?;
             // A newer episode makes a finished series unfinished; marks Simkl or Trakt brought may finish it.
             db::refresh_finished(&conn, series_key)?;
@@ -1803,10 +1867,21 @@ impl Library {
         let refs = tmdb::recommendations(&v, item.kind == Kind::Series);
         let foreign = self.foreign(&conn)?;
         Ok(sink(
+            &conn,
             &foreign,
             in_catalogue(&conn, &foreign, refs, key, usize::MAX)?,
             limit,
-        ))
+        )?)
+    }
+
+    /// A movie's other versions (db::versions), for its page.
+    pub fn versions(&self, key: &str) -> Result<Vec<Hit>> {
+        Ok(db::versions(&self.conn.read(), key)?)
+    }
+
+    /// The same channel elsewhere in the catalogue (db::same_channel), for a stream that stays dead.
+    pub fn same_channel(&self, key: &str, limit: usize) -> Result<Vec<Hit>> {
+        Ok(db::same_channel(&self.conn.read(), key, limit)?)
     }
 
     /// Where to watch a movie or series in `region` (tmdb::watch_providers) from the answer `details` cached: TMDB's
@@ -1858,11 +1933,12 @@ impl Library {
     fn followed_series(&self, limit: usize) -> Result<Vec<String>> {
         let conn = self.conn.read();
         let mut st = conn.prepare_cached(&format!(
-            "SELECT i.category FROM (SELECT key, updated_at t FROM watched WHERE watched = 1
-                                     UNION ALL SELECT key, updated_at FROM resume) w
-             JOIN items i ON i.key = w.key AND i.kind = 2
-             JOIN items s ON s.key = i.category AND s.kind = 3 {}
-             GROUP BY i.category ORDER BY max(w.t) DESC LIMIT ?1",
+            "SELECT s.key FROM (SELECT i.category series, w.t FROM (SELECT key, updated_at t FROM watched WHERE watched = 1
+                                                                   UNION ALL SELECT key, updated_at FROM resume) w
+                                JOIN items i ON i.key = w.key AND i.kind = 2
+                                UNION ALL SELECT series, updated_at FROM show_last) l
+             JOIN items s ON s.key = l.series AND s.kind = 3 {}
+             GROUP BY s.key ORDER BY max(l.t) DESC LIMIT ?1",
             db::visible_and(&conn, "s")?
         ))?;
         let rows = st.query_map([limit as i64], |r| r.get(0))?;
@@ -1990,10 +2066,11 @@ impl Library {
         let conn = self.conn.read();
         let foreign = self.foreign(&conn)?;
         Ok(sink(
+            &conn,
             &foreign,
             in_catalogue(&conn, &foreign, refs, "", usize::MAX)?,
             limit,
-        ))
+        )?)
     }
 
     /// Discover: TMDB's popular films or [series] of a genre (None: this week's trending of that kind), each with the
@@ -2316,6 +2393,10 @@ pub const SETTING_XC_OFFSET: &str = "xc_time_offset";
 /// last sync read them, so Settings can show them before the next one.
 pub const SETTING_ACCOUNT_EXPIRES: &str = "account_expires";
 pub const SETTING_ACCOUNT_LIMIT: &str = "account_limit";
+/// When the last sync finished (unix seconds), and how old it may get ([Library::sync_due]).
+const SETTING_SYNCED_AT: &str = "synced_at";
+const SYNC_EVERY_SECS: i64 = 6 * 3600;
+
 /// One episode on a series' page ([Library::episode_guide]).
 #[derive(Debug, Clone)]
 pub struct Episode {
@@ -2723,7 +2804,7 @@ impl Library {
 
     /// A random unwatched pick of `kind` leaning to the better rated (db::surprise): "Surprise me".
     pub fn surprise(&self, kind: db::Kind) -> Result<Option<db::Hit>> {
-        Ok(db::surprise(&self.conn.read(), kind)?)
+        Ok(db::surprise(&self.conn.read(), kind, now())?)
     }
 
     /// "What should I watch?": up to `count` unseen movies or series matching `mood`. When `max_minutes` is set for
@@ -2958,6 +3039,8 @@ impl Library {
         if n.guide_map > 0 || n.guide_map_removed > 0 {
             epg::rebuild_matches(&mut conn, now())?;
         }
+        drop(conn);
+        self.mark_versions()?; // hidden groups may have come along
         Ok(n)
     }
 
@@ -3108,11 +3191,19 @@ fn in_catalogue(
 }
 
 /// Foreign titles (lang.rs) after the others, the order otherwise kept, then the first `limit`: TMDB-ranked rows (all
-/// matches first, so foreign ones early in TMDB's list can't crowd out spoken ones later in it).
-fn sink(foreign: &crate::lang::Foreign, mut hits: Vec<Hit>, limit: usize) -> Vec<Hit> {
+/// matches first, so foreign ones early in TMDB's list can't crowd out spoken ones later in it). What the user marked
+/// "Not interested" is left out.
+fn sink(
+    conn: &rusqlite::Connection,
+    foreign: &crate::lang::Foreign,
+    mut hits: Vec<Hit>,
+    limit: usize,
+) -> rusqlite::Result<Vec<Hit>> {
+    let out: Vec<String> = db::listed_keys(conn, UserList::NotInterested)?;
+    hits.retain(|h| !out.contains(&h.key));
     hits.sort_by_key(|h| foreign.title(h.kind as i64, &h.category, &h.name));
     hits.truncate(limit);
-    hits
+    Ok(hits)
 }
 
 #[cfg(test)]
@@ -3798,7 +3889,9 @@ mod tests {
             // `series_rules` (15), the items' `genre` (16) or `followed` (17).
             let c = rusqlite::Connection::open(dir.join("profiles/pa.db")).unwrap();
             c.execute_batch(
-                "DROP TABLE removed; DROP TABLE watch_time; DROP TABLE watchlist; DROP TABLE series_rules;
+                "DROP TABLE show_last; DROP TABLE not_interested;
+                 DROP INDEX items_work; ALTER TABLE items DROP COLUMN work; ALTER TABLE items DROP COLUMN twin;
+                 DROP TABLE removed; DROP TABLE watch_time; DROP TABLE watchlist; DROP TABLE series_rules;
                  DROP TABLE followed;
                  ALTER TABLE items DROP COLUMN genre;
                  UPDATE meta SET value = '11' WHERE key = 'schema'",
@@ -4565,6 +4658,121 @@ mod tests {
 
     /// Recordings of a profile: one records through the provider until stopped, a planned one is skipped, and a
     /// recording that reaches its stop time ends by itself; the list keeps each one's state and size.
+    /// The next evening: the app's start has synced, and Home still has the started episode and the one after the
+    /// finished one, one tile per series (a sync used to drop every episode, and the tiles with them). A device that
+    /// only got the user data fetches the episodes it needs.
+    #[tokio::test]
+    async fn series_stay_in_continue_watching_after_a_sync() {
+        let mock = MockXc::start(2000, 9).await;
+        let open = |name: &str| {
+            let dir = tempdir(name);
+            let p = save_profile(&dir, profile(SourceKind::Xtream, &mock.base())).unwrap();
+            Library::open(&dir, &p.id, vec![USER.into(), PASS.into()]).unwrap()
+        };
+        let lib = open("next-evening");
+        assert!(lib.sync_due().unwrap(), "never synced");
+        lib.sync().await.unwrap();
+        assert!(!lib.sync_due().unwrap());
+        for at in [now() - SYNC_EVERY_SECS, now() + 3600] {
+            lib.set_setting(SETTING_SYNCED_AT, &at.to_string()).unwrap();
+            assert!(lib.sync_due().unwrap(), "too old, or a clock set back");
+        }
+        let series: Vec<String> = lib
+            .conn
+            .lock()
+            .prepare("SELECT key FROM items WHERE kind = 3 ORDER BY key")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        for s in series {
+            let eps = lib.episodes(&s).await.unwrap();
+            if eps.len() >= 2 && a.is_empty() {
+                a = eps;
+            } else if !eps.is_empty() {
+                b = eps;
+            }
+            if !a.is_empty() && !b.is_empty() {
+                break;
+            }
+        }
+        let row = |lib: &Library| -> Vec<(String, u32)> {
+            let mut row: Vec<_> = lib
+                .continue_watching(&[Kind::Movie, Kind::Episode], 10)
+                .unwrap()
+                .into_iter()
+                .map(|(h, position, _)| (h.key, position))
+                .collect();
+            row.sort(); // both within a second: their order isn't the point
+            row
+        };
+        let want = |rows: &[(&Hit, u32)]| {
+            let mut w: Vec<_> = rows.iter().map(|(h, p)| (h.key.clone(), *p)).collect();
+            w.sort();
+            w
+        };
+        lib.set_watched(&a[0].key, true).unwrap();
+        lib.save_progress(&b[0].key, 600, 2400).unwrap();
+        let both = want(&[(&a[1], 0), (&b[0], 600)]);
+        assert_eq!(row(&lib), both);
+        lib.sync().await.unwrap();
+        assert_eq!(row(&lib), both, "after the next start's sync");
+        // The tile is the series': its name and, as the mock's episodes have no picture, its cover.
+        let series = lib.item(&a[0].category).unwrap().unwrap();
+        let tiles = lib.continue_watching(&[Kind::Episode], 10).unwrap();
+        let tile = &tiles.iter().find(|t| t.0.key == a[1].key).unwrap().0;
+        assert_eq!(tile.logo, series.logo);
+        assert!(tile.name.contains(&series.name), "{}", tile.name);
+
+        let other = open("other-device");
+        other.sync().await.unwrap();
+        other
+            .import_user_data(&lib.export_user_data().unwrap())
+            .unwrap();
+        assert!(row(&other).is_empty(), "no episodes here yet");
+        other.fetch_shows().await.unwrap();
+        assert_eq!(row(&other), both);
+
+        // Started before the one ahead of it was finished: it keeps its place.
+        lib.save_progress(&a[1].key, 700, 2400).unwrap();
+        lib.conn
+            .lock()
+            .execute("UPDATE resume SET updated_at = updated_at - 20", [])
+            .unwrap();
+        lib.set_watched(&a[0].key, true).unwrap();
+        assert_eq!(row(&lib), want(&[(&a[1], 700), (&b[0], 600)]));
+
+        // Finished by mistake and unmarked: it is the next one again.
+        lib.save_progress(&a[1].key, 2400, 2400).unwrap();
+        lib.set_watched(&a[1].key, false).unwrap();
+        assert_eq!(row(&lib), both);
+        // Removed from the row: it stays away, also after a sync with the other device.
+        lib.forget_watched(&a[1].key).unwrap();
+        assert_eq!(row(&lib), want(&[(&b[0], 600)]));
+        other
+            .import_user_data(&lib.export_user_data().unwrap())
+            .unwrap();
+        assert_eq!(row(&other), want(&[(&b[0], 600)]));
+        // The same from Your week, which names the series.
+        lib.set_watched(&a[1].key, false).unwrap();
+        assert_eq!(row(&lib), both);
+        lib.forget_watched(&a[0].category).unwrap();
+        assert_eq!(row(&lib), want(&[(&b[0], 600)]));
+        // Unmarked after the removal: that one, coming back from another device, is out of date.
+        lib.set_watched(&a[1].key, false).unwrap();
+        lib.conn
+            .lock()
+            .execute_batch(&format!(
+                "UPDATE watched SET updated_at = updated_at - 20 WHERE key = '{}';
+                 INSERT INTO removed (tbl, k1, k2, updated_at) VALUES ('resume', '{}', '', unixepoch() - 10);",
+                a[0].key, a[1].key
+            ))
+            .unwrap();
+        assert_eq!(row(&lib), both);
+    }
+
     #[tokio::test]
     async fn recordings_run_and_end() {
         let mock = MockXc::start(200, 4).await;

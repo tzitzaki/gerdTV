@@ -392,6 +392,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     session.playerRemote = _onRemote;
     session.userPaused.addListener(_onPaused);
     session.nextUp.addListener(_onNextUp);
+    session.adapter.failure.addListener(_onTrouble);
+    session.adapter.reconnecting.addListener(_onTrouble);
+    unawaited(_onTrouble()); // reopened on a channel that failed already
     session.nowPlaying.addListener(_onStopped);
     session.together.ended.addListener(_onTogetherEnded);
     _nowTick = Timer.periodic(
@@ -412,6 +415,37 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _hadNextUp = shown;
     setState(() {});
   }
+
+  /// The same channel in another quality or group, offered while a live channel stays dead: it failed, or didn't come
+  /// back after [_backupAfter] tries. Only an offer (owner decision), since two channels can share a name.
+  List<ItemInfo> _backups = const [];
+  String? _backupsOf;
+  static const _backupAfter = 3;
+
+  Future<void> _onTrouble() async {
+    if (!mounted) return;
+    final adapter = widget.session.adapter;
+    final dead =
+        _current.kind == ItemKind.live &&
+        (adapter.failure.value != null ||
+            adapter.reconnecting.value >= _backupAfter);
+    if (!dead) {
+      _backupsOf = null;
+      if (_backups.isEmpty) return;
+      if (_backupKeys) _rootFocus.requestFocus();
+      return setState(() => _backups = const []);
+    }
+    final key = _current.key;
+    if (_backupsOf == key) return; // asked already, at the attempt before
+    _backupsOf = key;
+    final found =
+        await widget.session.library?.sameChannel(key: key, limit: 3) ??
+        const <ItemInfo>[];
+    if (mounted && _backupsOf == key) setState(() => _backups = found);
+  }
+
+  /// With a remote the offer has OK and Left/Right; Up and Down still zap or open the list.
+  bool get _backupKeys => _remoteKeys && _backups.isNotEmpty;
 
   /// The next episode's card has the keys: during the countdown, and with a remote also while the credits run. With a
   /// keyboard they stay the player's then, so Space still pauses the credits.
@@ -927,6 +961,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     widget.session.floating.removeListener(_onFloating);
     widget.session.userPaused.removeListener(_onPaused);
     widget.session.nextUp.removeListener(_onNextUp);
+    widget.session.adapter.failure.removeListener(_onTrouble);
+    widget.session.adapter.reconnecting.removeListener(_onTrouble);
     widget.session.together.ended.removeListener(_onTogetherEnded);
     widget.session.nowPlaying.removeListener(_onStopped);
     _endFullScreenWatch();
@@ -1815,7 +1851,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   _scrubFromPicture(-1),
               const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
                   _scrubFromPicture(1),
-            } else if (_remoteKeys && _shiftable) ...{
+            } else if (_remoteKeys && _shiftable && !_backupKeys) ...{
               const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
                   _seekBy(-_skip),
               const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
@@ -1832,7 +1868,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
               !_remote &&
               !_guide &&
               _menu == null &&
-              !_nextUpKeys,
+              !_nextUpKeys &&
+              !_backupKeys,
           onTap: _ok,
           onLong: _controls,
           child: Focus(
@@ -2251,7 +2288,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       key: const Key('player.notice'),
                       child: Padding(
                         padding: const EdgeInsets.all(Tokens.space * 2),
-                        child: Text(text),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(text),
+                            if (_backups.isNotEmpty)
+                              BackupOffer(
+                                channels: _backups,
+                                focused:
+                                    _backupKeys &&
+                                    !_panel &&
+                                    !_remote &&
+                                    !_guide &&
+                                    _menu == null,
+                                onPick: _switchTo,
+                              ),
+                          ],
+                        ),
                       ),
                     );
                   },
@@ -2640,14 +2693,8 @@ class _MiniControlsState extends State<MiniControls> {
                   canRequestFocus: false,
                   skipTraversal: true,
                   onFocusChange: (on) => setState(() => _focused = on),
-                  // The player's own Space and Enter (pause, channel list) would win over the focused button.
                   child: Shortcuts(
-                    shortcuts: const {
-                      SingleActivator(LogicalKeyboardKey.enter):
-                          ActivateIntent(),
-                      SingleActivator(LogicalKeyboardKey.space):
-                          ActivateIntent(),
-                    },
+                    shortcuts: pressKeys,
                     child: Row(
                       children: [
                         IconButton.filledTonal(
@@ -3566,6 +3613,93 @@ class _NextUpCardState extends State<NextUpCard> {
       ),
     );
   }
+}
+
+/// The buttons of a dead channel's other copies ([_PlayerScreenState._backups]), named as the provider names them, as
+/// the quality or country in the name is what tells them apart.
+class BackupOffer extends StatefulWidget {
+  const BackupOffer({
+    super.key,
+    required this.channels,
+    required this.focused,
+    required this.onPick,
+  });
+  final List<ItemInfo> channels;
+
+  /// A remote's OK belongs to the first button (asked for as in [NextUpCard]).
+  final bool focused;
+  final void Function(ItemInfo channel) onPick;
+
+  @override
+  State<BackupOffer> createState() => _BackupOfferState();
+}
+
+class _BackupOfferState extends State<BackupOffer> {
+  final _first = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.focused) _first.requestFocus();
+  }
+
+  @override
+  void didUpdateWidget(BackupOffer old) {
+    super.didUpdateWidget(old);
+    if (widget.focused && !old.focused) _first.requestFocus();
+  }
+
+  @override
+  void dispose() {
+    _first.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const SizedBox(height: Tokens.space * 1.5),
+      Text(
+        AppLocalizations.of(context).playerBackup,
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      const SizedBox(height: Tokens.space),
+      // One row where they fit: a remote walks it with Left/Right, as Up/Down zap. A narrow phone wraps them.
+      Shortcuts(
+        shortcuts: pressKeys,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final buttons = [
+              for (final (i, c) in widget.channels.indexed)
+                FilledButton.tonal(
+                  key: Key('player.backup.${c.key}'),
+                  focusNode: i == 0 ? _first : null,
+                  onPressed: () => widget.onPick(c),
+                  child: Text(
+                    c.group.isEmpty ? c.name : '${c.name} · ${c.group}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ];
+            return box.maxWidth < 600
+                ? Wrap(
+                    spacing: Tokens.space,
+                    runSpacing: Tokens.space,
+                    alignment: WrapAlignment.center,
+                    children: buttons,
+                  )
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: Tokens.space,
+                    children: [for (final b in buttons) Flexible(child: b)],
+                  );
+          },
+        ),
+      ),
+    ],
+  );
 }
 
 /// Rebuilds with the seconds buffered ahead ([bufferedSeconds]) and the buffer's target whenever either changes.

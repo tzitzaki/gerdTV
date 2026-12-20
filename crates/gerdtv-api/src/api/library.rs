@@ -1720,6 +1720,52 @@ impl Library {
         self.0.listed_keys(UserList::Watchlist).map_err(err)
     }
 
+    /// "Not interested": the suggestions (spotlight, dice, picks, trending, similar) leave the title out.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn set_not_interested(&self, key: String, on: bool) -> Result<(), String> {
+        self.0
+            .set_listed(UserList::NotInterested, &key, on)
+            .map_err(err)
+    }
+
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn not_interested_keys(&self) -> Result<Vec<String>, String> {
+        self.0.listed_keys(UserList::NotInterested).map_err(err)
+    }
+
+    /// A movie's other versions (4K, HD, languages), itself included; empty when it has only one.
+    pub fn versions(&self, key: String) -> Result<Vec<ItemInfo>, String> {
+        Ok(self
+            .0
+            .versions(&key)
+            .map_err(err)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// The same channel in another quality or group, for one whose stream stays dead.
+    pub fn same_channel(&self, key: String, limit: u32) -> Result<Vec<ItemInfo>, String> {
+        Ok(self
+            .0
+            .same_channel(&key, limit as usize)
+            .map_err(err)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// Whether the last sync is too old (or there was none).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn sync_due(&self) -> Result<bool, String> {
+        self.0.sync_due().map_err(err)
+    }
+
+    /// Fetches the episodes that another device's user data names (Continue watching), where they are missing.
+    pub async fn fetch_shows(&self) -> Result<(), String> {
+        self.0.fetch_shows().await.map_err(err)
+    }
+
     /// The section's newest searches, newest first (the field's suggestions while empty).
     #[flutter_rust_bridge::frb(sync)]
     pub fn recent_searches(&self, section: String, limit: u32) -> Result<Vec<String>, String> {
@@ -2289,6 +2335,8 @@ impl Library {
         let n = self.0.import_user_data(&json).map_err(|e| e.to_string())?;
         Ok(n.favourites
             + n.watchlist
+            + n.not_interested
+            + n.show_last
             + n.recents
             + n.guide_map
             + n.reminders

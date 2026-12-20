@@ -26,6 +26,7 @@ import 'app_logo.dart';
 import 'buffer_picker.dart';
 import 'details_screen.dart' show hoursMinutes;
 import 'guide_settings.dart';
+import 'keyboard_help.dart';
 import 'list_modes.dart';
 import 'logo.dart';
 import 'names.dart' show Pill;
@@ -654,6 +655,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ),
+          if (lib != null)
+            SettingsEntry(
+              id: 'stillWatching',
+              section: l10n.settingsPlayer,
+              title: l10n.stillWatching,
+              keywords: l10n.settingsKeywordsStillWatching,
+              build: (_) => StatefulBuilder(
+                builder: (context, setState) => SwitchListTile(
+                  key: const Key('settings.stillWatching'),
+                  title: Text(l10n.stillWatching),
+                  subtitle: Text(l10n.stillWatchingHint),
+                  value: lib.setting(key: Session.settingStillWatching) != '0',
+                  onChanged: (on) {
+                    lib.setSetting(
+                      key: Session.settingStillWatching,
+                      value: on ? '1' : '0',
+                    );
+                    if (!on) {
+                      session.stillWatching.cancel();
+                    } else if (session.nowPlaying.value != null) {
+                      session.stillWatching.start();
+                    }
+                    setState(() {});
+                  },
+                ),
+              ),
+            ),
           // Android TV only (phones report no display modes).
           if (lib != null &&
               defaultTargetPlatform == TargetPlatform.android &&
@@ -875,6 +903,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
               subtitle: const Text(tmdbNotice),
             ),
           ),
+          if (isDesktop)
+            SettingsEntry(
+              id: 'keyboardHelp',
+              section: l10n.appTitle,
+              title: l10n.keyboardHelp,
+              keywords: l10n.settingsKeywordsKeyboard,
+              build: (context) => ListTile(
+                key: const Key('settings.keyboardHelp'),
+                leading: const Icon(Icons.keyboard_outlined),
+                title: Text(l10n.keyboardHelp),
+                onTap: () => showKeyboardHelp(context),
+              ),
+            ),
           SettingsEntry(
             id: 'diagnostics',
             section: l10n.appTitle,

@@ -11,7 +11,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Seek bar: over a part already played it shows its picture; "Ends at" fits; Next episode and Episodes work for a series, its speed is remembered.
 - Watch together with the iPhone (needs 2 connections): same place within 2 s, pause on either pauses both, stopping one ends it on the other.
 - What should I watch? on Home: mood and time give up to three titles that fit; Your year (Settings → Your week) adds up the months.
-- Own engine: Settings → Playback → Player engine gerdTV, restart; a movie plays with picture and sound, hardware decoded.
+- Versions and keys: a movie in 4K and HD is one tile with version chips on its page; ? lists the keys; Not interested changes the spotlight.
 - Look: Appearance recolours at once, names are clean, Content countries hides one; Settings shows seven categories with one card open.
 - Search: in TV lists and guide "tnt 4"-style queries list the channel first, then Live now and Upcoming; Show earlier; the guide's group chip limits it.
 - Spotlight hero, movie page: trailer, sound, Replay; Where to watch logos; the subtitles button switches; a series: Continue, seasons, stills.
@@ -38,7 +38,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Upright player (also Android): picture on top, title, buttons and the channel or episode list below; turning fills the screen without a restart.
 - Touch lock (also Android): More → Lock the touchscreen: touches do nothing, a tap shows Unlock, which ends it; the volume buttons still work.
 - Web player and welcome: the host's code opens TV, Movies and Series at once in the app and in Safari away from home; channels play.
-- Own engine: Player engine gerdTV, restart; a movie plays with picture and sound, also in PiP.
+- Own engine (also Mac, Android, Shield): Player engine gerdTV, restart; a channel and a movie play smoothly with sound, also in PiP; the D-pad works.
 - Setup: the login connects and the catalogue appears; after closing and reopening the app it is still logged in.
 - Updates and data: the bar's Download the IPA opens the file in Safari; Export saves to Files, Import reads it back.
 - Live TV (also Das Erste HD: MP2 + AC-3 sound) and a movie play with sound; Back keeps the channel running in the bottom bar; Stop ends it.
@@ -53,7 +53,6 @@ Things for the owner to look at on a real device; one line each, deleted once se
 
 ## Android phone
 - Get the app: the TV welcome's Android QR installs the APK; a favourite set on mobile data reaches the Shield by itself (auto-sync via the host).
-- Own engine: Player engine gerdTV, restart; a channel and a movie play smoothly (MediaCodec), and the picture-in-picture still works.
 - PiP, background: Home floats a playing channel, a tap returns; screen off: sound plays 10 min, the notification opens the app; reminders notify.
 - Movies (hold: Mark as watched), Series: rows, Genres; Home: Trending, Because…, New episodes, Coming up, Missed it? (archive), Discover, Search everything.
 - Logo: a new logo (Settings → Appearance) swaps the icon within seconds, gerdTV runs on; a long press offers three items to play; the widget too, with now on.
@@ -66,7 +65,8 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Player panel: the D-pad reaches every row and chip, Back closes it and the picture takes the keys again; a track switch doesn't stop the picture.
 - Welcome (fresh install): QR, code and Skip on one screen, Skip focused; the phone's camera pairs (Wi-Fi, then mobile data via the host).
 - Text fields (Settings → Streaming → ⋮ → Add a provider, Settings' search): the arrows leave them; the keyboard opens only on OK; Next goes on.
-- Own engine: Player engine gerdTV, restart; HD channels play smoothly; the D-pad lifts tiles and reaches the sort button.
+- Series: the one you watch stands first on Home with its next episode, also after a restart (also Mac); held OK → Remove from history.
+- Dead channel: after three tries its copies show as buttons, OK switches; Home's Surprise channel plays what runs now, favourites first.
 - Install and remote: dark start (no white flash), sharp text (no grid or fringes); D-pad reaches every field; a title's page: picture full, details left.
 - Movies and Home: a title focused 1 s plays its trailer muted in the hero, smoothly, one at a time; the spotlight's buttons; Mediathek: a ZDF film plays.
 - Live TV: a channel plays 30 min with picture, sound and a responsive remote, hardware decoded; About → Diagnostics log saves to Downloads.
