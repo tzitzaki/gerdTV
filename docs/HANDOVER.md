@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261220.115: Skip recap and Skip intro from TheIntroDB and IntroDB, the next episode offered at the credits, no mouse pointer over the picture.
+- Version 1.261220.116: Skip recap and Skip intro from TheIntroDB and IntroDB, the next episode offered at the credits, no mouse pointer over the picture.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README), its fullscreen now one page (AppFullscreen); CI builds GerdMpv when its script changes.
 
