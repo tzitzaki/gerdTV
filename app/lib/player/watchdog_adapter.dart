@@ -249,6 +249,9 @@ class WatchdogAdapter {
       // Back from sleep or the background: the core reloads live only if the app was frozen (seconds since the
       // last tick), since a stream that kept playing in the background is fine.
       _lifecycle = AppLifecycleListener(onResume: wake);
+      // Overtaken during the setup: the old channel isn't opened any more (it would take the account's connection);
+      // the stop waiting behind this turn clears what was set up.
+      if (run != _starts) return;
       await player.open(
         Media(urlFor(hls: preferHls), start: start), // start: continue watching
         play: !_paused,
