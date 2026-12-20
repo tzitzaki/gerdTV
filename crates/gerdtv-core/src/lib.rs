@@ -24,6 +24,7 @@ pub mod playback;
 pub mod premiumize;
 pub mod recorder;
 pub mod relay;
+pub mod segments;
 pub mod sport;
 pub mod tmdb;
 pub mod tracking;

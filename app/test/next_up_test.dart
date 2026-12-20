@@ -1,9 +1,13 @@
 // New, because nothing owns what follows an episode: only a file that got to its end counts, the countdown plays the
 // next one once, Cancel keeps it away, and Play now doesn't play it a second time when the countdown would have ended.
-// Extended: Skip intro learns from a jump forward in an episode's first minutes and shows until shortly before it.
+// Extended: Skip intro learns from a jump forward in an episode's first minutes and shows until shortly before it; the
+// services' recap and intro come first. At the credits the card only offers, and takes the focus for a remote alone.
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/player/intro.dart';
+import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/player/next_up.dart';
+import 'package:gerdtv/screens/player_screen.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
 
 const next = ItemInfo(
@@ -56,8 +60,69 @@ void main() {
     ]) {
       expect(learnsIntro(from, to), learns, reason: '$from → $to');
     }
-    expect(showsSkipIntro(10, 95), isTrue);
-    expect(showsSkipIntro(93, 95), isFalse, reason: 'nearly there');
-    expect(showsSkipIntro(10, null), isFalse, reason: 'nothing learned');
+    const recapAndIntro = SegmentsInfo(
+      recapStartMs: 0,
+      recapEndMs: 28500,
+      introStartMs: 60000,
+      introEndMs: 100000,
+    );
+    const recapOnly = SegmentsInfo(recapStartMs: 0, recapEndMs: 28500);
+    for (final (at, times, learned, want) in [
+      (10.0, null, 95, (recap: false, to: 95.0)),
+      (93.0, null, 95, null), // nearly there
+      (10.0, null, null, null), // nothing known
+      (10.0, recapAndIntro, 95, (recap: true, to: 28.5)),
+      (40.0, recapAndIntro, 95, null), // between the two: known, so not learned
+      (60.0, recapAndIntro, null, (recap: false, to: 100.0)),
+      (98.0, recapAndIntro, null, null),
+      (40.0, recapOnly, 95, (recap: false, to: 95.0)), // its intro only learned
+    ]) {
+      expect(skipOffer(at, times, learned), want, reason: '$at s');
+    }
   });
+
+  testWidgets('at the credits it only offers; a seek back takes that away', (
+    tester,
+  ) async {
+    var played = 0;
+    final n = NextUp((_) => played++)..offer(next);
+    await tester.pump(const Duration(minutes: 2));
+    expect((played, n.value), (0, (item: next, seconds: null)));
+    n.start(next); // the episode ended: now it counts down
+    expect(n.value?.seconds, NextUp.countdown);
+    n.dispose();
+  });
+
+  for (final focused in [true, false]) {
+    testWidgets('the card beside a focused player, keys its own: $focused', (
+      tester,
+    ) async {
+      final player = FocusNode();
+      addTearDown(player.dispose);
+      Widget app(bool card) => MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: Focus(
+            focusNode: player,
+            autofocus: true,
+            child: card
+                ? NextUpCard(
+                    next: (item: next, seconds: null),
+                    focused: focused,
+                    onPlay: () {},
+                    onCancel: () {},
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
+      );
+      await tester.pumpWidget(app(false));
+      await tester.pump();
+      expect(player.hasPrimaryFocus, isTrue);
+      await tester.pumpWidget(app(true));
+      await tester.pump();
+      expect(player.hasPrimaryFocus, !focused);
+      expect(find.text('Close'), findsOneWidget);
+    });
+  }
 }

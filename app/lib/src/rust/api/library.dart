@@ -440,6 +440,14 @@ abstract class Library implements RustOpaqueInterface {
     String? category,
   });
 
+  /// Skip segments (recap, intro, end credits) of an episode from TheIntroDB and IntroDB; empty for non-episodes
+  /// or when unknown. With a TMDB key, IntroDB is asked too (via TMDB's IMDb id).
+  Future<SegmentsInfo> segments({
+    required String key,
+    required PlatformInt64 durationMs,
+    String? tmdbKey,
+  });
+
   /// The rules' programmes in the next `horizon` seconds still without their reminder or recording (a recording
   /// is found by its start `lead` seconds early); the app sets them.
   Future<List<RuleDue>> seriesRuleDue({
@@ -1713,6 +1721,43 @@ class SearchPage {
           hits == other.hits &&
           counts == other.counts &&
           groups == other.groups;
+}
+
+/// Skip segments of an episode (gerdtv_core::segments): recap and intro windows and where the end credits start,
+/// all in milliseconds from the start of the stream (None when unknown).
+class SegmentsInfo {
+  final PlatformInt64? recapStartMs;
+  final PlatformInt64? recapEndMs;
+  final PlatformInt64? introStartMs;
+  final PlatformInt64? introEndMs;
+  final PlatformInt64? creditsMs;
+
+  const SegmentsInfo({
+    this.recapStartMs,
+    this.recapEndMs,
+    this.introStartMs,
+    this.introEndMs,
+    this.creditsMs,
+  });
+
+  @override
+  int get hashCode =>
+      recapStartMs.hashCode ^
+      recapEndMs.hashCode ^
+      introStartMs.hashCode ^
+      introEndMs.hashCode ^
+      creditsMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SegmentsInfo &&
+          runtimeType == other.runtimeType &&
+          recapStartMs == other.recapStartMs &&
+          recapEndMs == other.recapEndMs &&
+          introStartMs == other.introStartMs &&
+          introEndMs == other.introEndMs &&
+          creditsMs == other.creditsMs;
 }
 
 /// A series rule: every programme titled `title` on the channel gets a reminder, or with `record` a recording.

@@ -13,6 +13,7 @@
 use crate::db::{self, Hit, ImportStats, Kind, Sort, UserList};
 use crate::epg;
 use crate::groups;
+use crate::segments::{self, Segments, SegmentsClient};
 use crate::tmdb;
 use crate::xtream::{self, Account, XcError, Xtream};
 use rusqlite::{OptionalExtension, params, types::Null};
@@ -1649,6 +1650,80 @@ impl Library {
                 },
             )
             .optional()?)
+    }
+
+    /// Skip segments (recap, intro, end credits) for an episode, cached in the `tmdb` table under
+    /// `segments:<item key>` (30 days when anything was found, 1 day when empty because contributors keep adding).
+    /// Non-episodes, episodes without season/number, zero duration, missing series TMDB id or an upstream outage
+    /// return an empty [Segments] without caching.
+    pub async fn segments(
+        &self,
+        key: &str,
+        duration_ms: u64,
+        client: &SegmentsClient,
+        tmdb: Option<&tmdb::Tmdb>,
+    ) -> Result<Segments> {
+        if duration_ms == 0 {
+            return Ok(Segments::default());
+        }
+        let Some(info) = self.track_info(key)? else {
+            return Ok(Segments::default());
+        };
+        if info.movie || info.season == 0 || info.number == 0 {
+            return Ok(Segments::default());
+        }
+        let cache_key = format!("segments:{key}");
+        // Hits stay fresh for KEEP_SECS; empty answers re-check after LIST_SECS.
+        if let Some(v) = tmdb::cached_for(&self.conn, &cache_key, tmdb::KEEP_SECS)?
+            && let Ok(s) = serde_json::from_value::<Segments>(v)
+            && (!s.is_empty()
+                || tmdb::cached_for(&self.conn, &cache_key, tmdb::LIST_SECS)?.is_some())
+        {
+            return Ok(s);
+        }
+        // Series TMDB id: already cached in `tmdb`, else ask `details` (the panel's own id works without a key).
+        let tmdb_id = match info.tmdb {
+            Some(id) => id,
+            None => {
+                let Some(series_key) = self.item(key)?.map(|h| h.category) else {
+                    return Ok(Segments::default());
+                };
+                match self.details(&series_key, tmdb).await {
+                    Ok(d) => match d.tmdb_id {
+                        Some(id) => id,
+                        None => return Ok(Segments::default()),
+                    },
+                    Err(e) => {
+                        tracing::warn!("segments: {e}");
+                        return Ok(Segments::default());
+                    }
+                }
+            }
+        };
+        let imdb = match tmdb {
+            Some(t) => match t.imdb_id(&self.conn, tmdb_id).await {
+                Ok(id) => id,
+                Err(e) => {
+                    tracing::warn!("segments: {e}");
+                    None
+                }
+            },
+            None => None,
+        };
+        let ep = segments::Episode {
+            tmdb: tmdb_id,
+            imdb: imdb.as_deref(),
+            season: info.season,
+            number: info.number,
+            duration_ms,
+        };
+        let Some(seg) = client.fetch(&ep).await else {
+            return Ok(Segments::default());
+        };
+        if let Ok(v) = serde_json::to_value(&seg) {
+            tmdb::store(&self.conn, &cache_key, &v)?;
+        }
+        Ok(seg)
     }
 
     /// What OpenSubtitles is asked for an item: TMDB's id when known, else the cleaned title and year; an episode
@@ -4424,6 +4499,51 @@ mod tests {
             up.iter()
                 .any(|(h, date, s, n)| h.key == show && date == "2099-01-15" && (*s, *n) == (3, 1))
         );
+
+        // Skip segments for an episode of `series` (matched to TMDB 2001 above): fetched from both community DBs
+        // (via TMDB's external_ids for IntroDB), merged, and served from cache on the second ask without new hits.
+        lib.conn
+            .lock()
+            .execute(
+                "UPDATE items SET season = 1, episode = 1 WHERE key = ?1",
+                [&eps[0].key],
+            )
+            .unwrap();
+        let mock_seg = gerdtv_testkit::mock_segments::MockSegments::start().await;
+        let seg_client = SegmentsClient::new(&mock_seg.base(), &mock_seg.base());
+        let seg = lib
+            .segments(&eps[0].key, 2_400_000, &seg_client, Some(&t))
+            .await
+            .unwrap();
+        assert_eq!(
+            seg,
+            Segments {
+                recap: Some(segments::Segment {
+                    start_ms: 0,
+                    end_ms: 30_000,
+                }),
+                intro: Some(segments::Segment {
+                    start_ms: 0,
+                    end_ms: 45_000,
+                }),
+                credits_ms: Some(2_100_000),
+            }
+        );
+        assert_eq!(mock_seg.requests(), 2);
+        assert_eq!(
+            lib.segments(&eps[0].key, 2_400_000, &seg_client, Some(&t))
+                .await
+                .unwrap(),
+            seg
+        );
+        assert_eq!(mock_seg.requests(), 2, "second lookup hits the cache");
+        assert_eq!(
+            lib.segments(&archive.key, 2_400_000, &seg_client, Some(&t))
+                .await
+                .unwrap(),
+            Segments::default()
+        );
+        assert_eq!(mock_seg.requests(), 2, "non-episode skips the network");
 
         // Cache-first: reopening without network shows the catalogue at once.
         drop(lib);

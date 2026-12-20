@@ -274,7 +274,9 @@ class Session extends ChangeNotifier {
   final updater = Updater();
 
   /// The countdown to the next episode (the player shows it).
-  late final nextUp = NextUp((item) => unawaited(play(item)));
+  late final nextUp = NextUp(
+    (item) => unawaited(play(item, finished: _inCredits)),
+  );
   static const settingAutoplayNext = 'autoplay_next';
 
   /// Opening gerdTV plays the channel that played last (off by default; Shell starts it).
@@ -304,6 +306,74 @@ class Session extends ChangeNotifier {
     try {
       final next = await lib.nextEpisode(key: it.key);
       if (next != null && nowPlaying.value?.key == it.key) nextUp.start(next);
+    } catch (e) {
+      debugPrint('next episode: $e');
+    }
+  }
+
+  /// Whether TheIntroDB and IntroDB are asked for an episode's skip times (on by default; Settings → Services).
+  static const settingSkipTimes = 'skip_times';
+
+  /// The running episode's recap, intro and credits (core: segments.rs); null until the services answered.
+  SegmentsInfo? segments;
+
+  /// The episode they were asked for: once per start, though an estimated length may change while it plays.
+  String? _segmentsOf;
+
+  /// The next episode was offered at these credits (closing the card keeps it away until the countdown).
+  bool _offered = false;
+
+  bool get _inCredits => switch (segments?.creditsMs) {
+    final at? => player.state.position.inMilliseconds >= at,
+    null => false,
+  };
+
+  /// The length is known, so the file is open: the services tell cuts of an episode apart by it.
+  Future<void> _loadSegments(Duration length) async {
+    final it = nowPlaying.value;
+    final lib = library;
+    if (it == null ||
+        lib == null ||
+        it.kind != ItemKind.episode ||
+        length == Duration.zero ||
+        _segmentsOf == it.key ||
+        lib.setting(key: settingSkipTimes) == '0') {
+      return;
+    }
+    _segmentsOf = it.key;
+    try {
+      final s = await lib.segments(
+        key: it.key,
+        durationMs: length.inMilliseconds,
+        tmdbKey: tmdbKey,
+      );
+      if (nowPlaying.value?.key == it.key) segments = s;
+    } catch (e) {
+      debugPrint('skip times: $e');
+    }
+  }
+
+  /// Offers the next episode once the credits start; sought back before them, the offer goes and may come again.
+  Future<void> _followCredits() async {
+    if (!_inCredits) {
+      _offered = false;
+      if (nextUp.value case (item: _, seconds: null)) nextUp.cancel();
+      return;
+    }
+    final it = nowPlaying.value;
+    final lib = library;
+    if (_offered || it == null || lib == null) return;
+    _offered = true;
+    if (lib.setting(key: settingAutoplayNext) == '0') return;
+    try {
+      final next = await lib.nextEpisode(key: it.key);
+      // Meanwhile the episode may have ended (the countdown runs), been sought back or been left.
+      if (next != null &&
+          nextUp.value == null &&
+          _inCredits &&
+          nowPlaying.value?.key == it.key) {
+        nextUp.offer(next);
+      }
     } catch (e) {
       debugPrint('next episode: $e');
     }
@@ -1222,15 +1292,18 @@ class Session extends ChangeNotifier {
   }
 
   /// Plays an item through the watchdog. Live channels use the URL form that worked last time; movies and episodes
-  /// continue where they were left.
-  Future<void> play(ItemInfo item) async {
+  /// continue where they were left. [finished]: the one playing until now was left in its credits for this one, so it
+  /// counts as watched.
+  Future<void> play(ItemInfo item, {bool finished = false}) async {
     final lib = library;
     if (lib == null) return;
     if (nowPlaying.value?.key == item.key) {
       return; // reopening the player for the running stream: keep it going
     }
     nextUp.cancel();
-    _saveProgress(); // the one playing until now
+    _saveProgress(ended: finished); // the one playing until now
+    segments = _segmentsOf = null;
+    _offered = false;
     _track('stop');
     _startProgressTimer();
     if (item.kind == ItemKind.live && item.key != _channel?.key) {
@@ -1973,7 +2046,11 @@ class Session extends ChangeNotifier {
         _updateFloating();
         unawaited(_onCompleted(done));
       }),
-      s.position.listen((_) => _updateFloating()),
+      s.position.listen((_) {
+        _updateFloating();
+        unawaited(_followCredits());
+      }),
+      s.duration.listen((d) => unawaited(_loadSegments(d))),
     ];
     adapter.failure.addListener(_updateFloating);
     onAvPlayer.addListener(_updateFloating);

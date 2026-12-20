@@ -1,4 +1,5 @@
-// After an episode: a countdown to the next one, which the player shows with Play now and Cancel (docs/SPEC.md).
+// After an episode: a countdown to the next one, which the player shows with Play now and Cancel (docs/SPEC.md). When
+// the end credits start (Session.segments knows where), the same card offers it without a countdown.
 // Only the countdown lives here; the session decides when an episode has ended and what comes next.
 // Debugging a next episode that doesn't come: the core finds it by season and episode number (db::next_episode), and
 // the session asks only when the player ran to the end (Session._onCompleted).
@@ -15,7 +16,8 @@ bool ranToTheEnd(Duration position, Duration duration) =>
     duration > Duration.zero &&
     position.inMilliseconds >= duration.inMilliseconds * 0.95;
 
-typedef NextUpState = ({ItemInfo item, int seconds});
+/// [seconds] is null while the credits run: an offer, nothing plays by itself (their start may be wrong).
+typedef NextUpState = ({ItemInfo item, int? seconds});
 
 class NextUp extends ValueNotifier<NextUpState?> {
   NextUp(this._play) : super(null);
@@ -24,15 +26,18 @@ class NextUp extends ValueNotifier<NextUpState?> {
 
   static const countdown = 10;
 
+  /// The credits started: [item] is offered until it is played, closed, or the episode's end starts the countdown.
+  void offer(ItemInfo item) => value = (item: item, seconds: null);
+
   void start(ItemInfo item) {
     _timer?.cancel();
     value = (item: item, seconds: countdown);
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      final s = value!;
-      if (s.seconds <= 1) {
+      final left = value!.seconds!;
+      if (left <= 1) {
         playNow();
       } else {
-        value = (item: s.item, seconds: s.seconds - 1);
+        value = (item: item, seconds: left - 1);
       }
     });
   }

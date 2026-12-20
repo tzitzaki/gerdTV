@@ -758,6 +758,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SearchPage dco_decode_search_page(dynamic raw);
 
   @protected
+  SegmentsInfo dco_decode_segments_info(dynamic raw);
+
+  @protected
   SeriesRuleInfo dco_decode_series_rule_info(dynamic raw);
 
   @protected
@@ -1630,6 +1633,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SearchPage sse_decode_search_page(SseDeserializer deserializer);
+
+  @protected
+  SegmentsInfo sse_decode_segments_info(SseDeserializer deserializer);
 
   @protected
   SeriesRuleInfo sse_decode_series_rule_info(SseDeserializer deserializer);
@@ -2707,6 +2713,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_search_page(SearchPage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_segments_info(SegmentsInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_series_rule_info(
