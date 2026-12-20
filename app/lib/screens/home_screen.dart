@@ -913,8 +913,9 @@ Widget spotRow(List<Widget> cards, {required bool poster, Widget? label}) =>
               children: [
                 for (final c in cards)
                   Padding(
+                    // Around the tile's key, not the key itself: two widgets would answer to it.
                     key: switch (c.key) {
-                      final k? when seen.add(k) => k,
+                      final k? when seen.add(k) => ValueKey(k),
                       _ => null,
                     },
                     padding: const EdgeInsets.only(right: Tokens.space * 1.5),
