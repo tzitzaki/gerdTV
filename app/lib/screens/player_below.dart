@@ -23,6 +23,7 @@ class PlayerBelow extends StatelessWidget {
     required this.facts,
     required this.actions,
     required this.channels,
+    this.onProgramme,
   });
   final Session session;
   final ItemInfo item;
@@ -31,6 +32,9 @@ class PlayerBelow extends StatelessWidget {
   /// "2024 · 1 h 52 min · ends 22:14" (a movie or episode), asked every second: the end moves while paused.
   final String Function() facts;
   final List<PanelAction> actions;
+
+  /// Opens the running programme's sheet (the title's tap); null: the guide has nothing here.
+  final VoidCallback? onProgramme;
 
   /// The channel list (live, with something to zap to).
   final Widget? channels;
@@ -55,29 +59,33 @@ class PlayerBelow extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              Tokens.space * 2,
-              Tokens.space * 1.5,
-              Tokens.space * 2,
-              Tokens.space,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  now?.title ?? item.label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.titleLarge,
-                ),
-                if (!live)
-                  EverySecond(builder: (_) => line(facts()))
-                else if (now != null)
-                  line(programmeWhen(l10n, l10n.localeName, now)),
-                if (nowNext?.next case final next?)
-                  line(l10n.playerNext(next.title)),
-              ],
+          InkWell(
+            key: const Key('player.programme'),
+            onTap: onProgramme,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                Tokens.space * 2,
+                Tokens.space * 1.5,
+                Tokens.space * 2,
+                Tokens.space,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    now?.title ?? item.label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.titleLarge,
+                  ),
+                  if (!live)
+                    EverySecond(builder: (_) => line(facts()))
+                  else if (now != null)
+                    line(programmeWhen(l10n, l10n.localeName, now)),
+                  if (nowNext?.next case final next?)
+                    line(l10n.playerNext(next.title)),
+                ],
+              ),
             ),
           ),
           SizedBox(

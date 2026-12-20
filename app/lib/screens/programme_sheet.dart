@@ -3,7 +3,8 @@
 // channels, From the start. Past: Watch from the archive when the channel has one that reaches back far enough, else
 // the channel live. Future: the channel live, and Remind me (a notification 5 minutes before the start; Reminders).
 // Whether the archive reaches is the core's decision (Library.catchupUrl). From the player's guide overlay ([played])
-// the stream starts in the open player instead of opening another one.
+// the stream starts in the open player instead of opening another one. From the player's title the sheet also leads to
+// the channel's [next] programme (its reminder or recording).
 
 import 'package:material_ui/material_ui.dart';
 
@@ -34,6 +35,7 @@ Future<void> showProgrammeSheet(
   ItemInfo channel, {
   List<ItemInfo>? channels,
   VoidCallback? played,
+  ProgrammeInfo? next,
 }) async {
   final l10n = AppLocalizations.of(context);
   final locale = Localizations.localeOf(context).toLanguageTag();
@@ -251,6 +253,27 @@ Future<void> showProgrammeSheet(
                 if (p.desc.isNotEmpty) ...[
                   const SizedBox(height: Tokens.space),
                   Text(p.desc, style: text.bodyMedium),
+                ],
+                if (next != null) ...[
+                  const SizedBox(height: Tokens.space),
+                  ListTile(
+                    key: const Key('programme.next'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l10n.playerNext(next.title)),
+                    subtitle: Text(programmeWhen(l10n, locale, next)),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.of(sheet).pop();
+                      showProgrammeSheet(
+                        context,
+                        session,
+                        next,
+                        channel,
+                        channels: channels,
+                        played: played,
+                      );
+                    },
+                  ),
                 ],
               ],
             ),

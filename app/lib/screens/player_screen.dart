@@ -54,6 +54,7 @@ import 'list_modes.dart';
 import 'logo.dart';
 import 'player_below.dart';
 import 'player_panel.dart';
+import 'programme_sheet.dart' show showProgrammeSheet;
 import 'programme_text.dart' show ProgrammePicture, hasProgrammePicture;
 import 'recent_row.dart';
 import 'track_sheet.dart';
@@ -393,6 +394,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     session.nextUp.addListener(_onNextUp);
     session.nowPlaying.addListener(_onStopped);
     session.together.ended.addListener(_onTogetherEnded);
+    _nowTick = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => _refreshNowNext(),
+    );
     PlatformBridge.brightness().then((b) {
       if (b != null && mounted) setState(() => _brightness = b);
     });
@@ -599,6 +604,36 @@ class _PlayerScreenState extends State<PlayerScreen> {
     await (_tvLive
         ? _loadRecent()
         : _loadNowNext([it, if (_upright) ..._channels]));
+  }
+
+  /// Every minute: what's on changes while a channel plays on (the title, the lists that show).
+  Timer? _nowTick;
+  void _refreshNowNext() {
+    if (_current.kind != ItemKind.live) return;
+    unawaited(
+      _loadNowNext([
+        _current,
+        if (_tvLive) ..._recent,
+        if (_panel || _upright) ..._channels,
+      ]),
+    );
+  }
+
+  /// The running programme's sheet from the title (not on TV, which has the guide overlay), or null without guide data.
+  VoidCallback? get _programmeSheet {
+    final it = _current;
+    final on = _nowNext[it.key];
+    final now = on?.now;
+    if (it.kind != ItemKind.live || now == null) return null;
+    return () => showProgrammeSheet(
+      context,
+      widget.session,
+      now,
+      it,
+      channels: _channels,
+      played: () {}, // the player is open already
+      next: on?.next,
+    );
   }
 
   Future<void> _loadNowNext(List<ItemInfo> items) async {
@@ -902,6 +937,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _scrub.dispose();
     _backTwice.cancel();
     _bannerTimer?.cancel();
+    _nowTick?.cancel();
     _digitTimer?.cancel();
     _positionSub?.cancel();
     _bufferSub?.cancel();
@@ -1340,7 +1376,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final now = _current.kind == ItemKind.live
         ? _nowNext[_current.key]?.now?.title
         : null;
-    return Row(
+    final title = Row(
       children: [
         Logo.item(_current, size: 32),
         const SizedBox(width: Tokens.space),
@@ -1378,6 +1414,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
         ),
       ],
     );
+    final open = _programmeSheet;
+    return open == null
+        ? title
+        : InkWell(
+            key: const Key('player.programme'),
+            onTap: open,
+            child: title,
+          );
   }
 
   void _playOn() {
@@ -1688,6 +1732,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           nowNext: _nowNext[_current.key],
           facts: () => _factsLine(l10n),
           actions: _belowActions(l10n),
+          onProgramme: _programmeSheet,
           channels: _current.kind == ItemKind.live && _channels.length > 1
               ? _ChannelPanel(
                   session: widget.session,
@@ -3214,11 +3259,16 @@ class _ChannelPanelState extends State<_ChannelPanel> {
   void initState() {
     super.initState();
     if (widget.groups) _loadGroups();
+    _nowTick = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => unawaited(_loadNowNext()),
+    );
   }
 
   @override
   void dispose() {
     _preview?.cancel();
+    _nowTick.cancel();
     _scroll.dispose();
     _channelsFocus.dispose();
     for (final n in _groupFocus.values) {
@@ -3270,16 +3320,24 @@ class _ChannelPanelState extends State<_ChannelPanel> {
       _list = items;
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
+    await _loadNowNext();
+    return true;
+  }
+
+  /// What's on the other group's channels: when it shows, then every minute (the zap list's comes from the player).
+  late final Timer _nowTick;
+  Future<void> _loadNowNext() async {
+    final items = _list;
+    if (items == null) return;
     final rows = await widget.session.library!.nowNext(
       keys: [for (final c in items) c.key],
     );
-    if (!mounted || !identical(g, _asked)) return true;
+    if (!mounted || !identical(items, _list)) return;
     setState(() {
       for (final (i, c) in items.indexed) {
         _nowNext[c.key] = rows[i];
       }
     });
-    return true;
   }
 
   /// Into the channels, onto the playing one when it is there.

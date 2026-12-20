@@ -14,6 +14,7 @@
 // Debugging: a load failure shows EmptyState with Retry (TMDB rows swallow their own errors and stay empty);
 // the backdrop not following the focus means a tile without the _Spot wrapper.
 
+import 'dart:async';
 import 'dart:math' show min;
 import 'dart:ui' as ui;
 
@@ -23,6 +24,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../main.dart' show revealFocus;
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
@@ -153,17 +155,81 @@ class _HomeScreenState extends State<HomeScreen> {
   /// The catalogue or guide changed (a sync, a guide refresh, another profile): the rows, the on-now ones above all,
   /// load again.
   late int _generation; // set in initState: a lazy initialiser would first run in _onSession, after the change
+  late int _guide;
   void _onSession() {
-    if (session.generation == _generation || session.library == null) return;
-    _generation = session.generation;
-    _reload();
-    _tmdb = _loadTmdb();
+    if (session.library == null) return;
+    if (session.generation != _generation) {
+      _generation = session.generation;
+      _guide = session.guideGeneration;
+      _reload();
+      _tmdb = _loadTmdb();
+    } else if (session.guideGeneration != _guide) {
+      _guide = session.guideGeneration;
+      _reload();
+    }
+  }
+
+  /// Every minute: the progress bars move on, and once a programme shown as running has ended (or the next one began,
+  /// or Tonight's evening did) the rows load again. Only then: a load asks the core a dozen things.
+  Timer? _tick;
+  Future<void> _onMinute() async {
+    final rows = await _rows.then<_Rows?>(
+      (r) => r,
+      onError: (Object _) => null,
+    );
+    if (!mounted || rows == null || session.library == null) return;
+    _outdated(rows, DateTime.now()) ? _reload() : setState(() {});
+  }
+
+  static bool _outdated(_Rows r, DateTime now) {
+    final t = now.millisecondsSinceEpoch ~/ 1000;
+    return [
+          ...r.films,
+          ...r.sport,
+          ...r.followed,
+        ].any((o) => o.programme.stop <= t) ||
+        r.nowNext.values.any(
+          (n) =>
+              (n.now?.stop ?? t + 1) <= t ||
+              n.now == null && (n.next?.start ?? t + 1) <= t,
+        ) ||
+        r.tonight.isNotEmpty && !now.isBefore(tonight(now));
   }
 
   // A block, not an arrow: setState must not get the Future back (an assertion when favourites or playback changed).
-  void _reload() => setState(() {
-    _rows = _load();
-  });
+  void _reload() {
+    setState(() {
+      _rows = _load();
+    });
+    // After this frame, so after the FutureBuilder took the new rows on: it hears of them first, and the frame that
+    // shows them is the next one.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(
+        _rows.then((_) => _keepFocusInView(), onError: (Object _) {}),
+      ),
+    );
+  }
+
+  /// A row that came above the focused tile (a remote's, a keyboard's) pushes it out of view: the list follows it,
+  /// unless it was scrolled away from already (with the mouse or a finger). Called before the frame with the new rows.
+  void _keepFocusInView() {
+    final node = FocusManager.instance.primaryFocus;
+    final tile = node?.context;
+    if (!mounted ||
+        tile == null ||
+        tile.findAncestorStateOfType<_HomeScreenState>() != this) {
+      return;
+    }
+    final list = Scrollable.maybeOf(tile, axis: Axis.vertical)?.context;
+    final box = list?.findRenderObject();
+    if (box is! RenderBox ||
+        !(box.localToGlobal(Offset.zero) & box.size).overlaps(node!.rect)) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && node.hasPrimaryFocus) revealFocus(node);
+    });
+  }
 
   /// Starting or stopping a stream: Jump in's Now playing tile comes or goes.
   void _onNowPlaying() {
@@ -230,6 +296,11 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _generation = session.generation;
+    _guide = session.guideGeneration;
+    _tick = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => unawaited(_onMinute()),
+    );
     _changes.addListener(_reload);
     session.nowPlaying.addListener(_onNowPlaying);
     _played.addListener(_reloadPlayback);
@@ -242,6 +313,7 @@ class _HomeScreenState extends State<HomeScreen> {
     session.nowPlaying.removeListener(_onNowPlaying);
     _played.removeListener(_reloadPlayback);
     session.removeListener(_onSession);
+    _tick?.cancel();
     _spot.dispose();
     super.dispose();
   }
@@ -703,6 +775,7 @@ class _HomeScreenState extends State<HomeScreen> {
           // TMDB's rows: what everyone watches this week, more like the last finished title, and air dates ahead.
           children.add(
             FutureBuilder<_TmdbRows>(
+              key: const Key('home.tmdb'), // keeps its place among the rows
               future: _tmdb,
               builder: (context, snap) {
                 final t = snap.data;
@@ -831,9 +904,14 @@ const spotRowPadding = EdgeInsets.symmetric(
 /// A row of tiles (posters or channel cards) under its [label], walked with Left/Right, swiped, or dragged with the
 /// mouse ([_DragRow]). On the TV the posters are smaller (TvScope.posterWidth: a row fits under the hero) and the row
 /// scrolls to the top of the list when the focus comes into it (TvRowAnchor).
+/// The row and its tiles have keys (the label's text, the item's), so a reload that adds or removes a row or a tile
+/// moves the others instead of building them anew: the remote's focus stays on its tile.
 Widget spotRow(List<Widget> cards, {required bool poster, Widget? label}) =>
     Builder(
+      key: label is RowLabel ? ValueKey('row.${label.text}') : null,
       builder: (context) {
+        // One channel can stand in a row twice (two of its programmes): only its first tile has the key.
+        final seen = <Key>{};
         final tv = TvScope.of(context);
         final width = poster ? (tv ? TvScope.posterWidth : 140.0) : 168.0;
         final row = SizedBox(
@@ -847,6 +925,11 @@ Widget spotRow(List<Widget> cards, {required bool poster, Widget? label}) =>
               children: [
                 for (final c in cards)
                   Padding(
+                    // Around the tile's key, not the key itself: two widgets would answer to it.
+                    key: switch (c.key) {
+                      final k? when seen.add(k) => ValueKey(k),
+                      _ => null,
+                    },
                     padding: const EdgeInsets.only(right: Tokens.space * 1.5),
                     child: SizedBox(width: width, child: c),
                   ),
@@ -920,6 +1003,7 @@ Widget spotCard(
   );
   // The focus (remote, keys) or the mouse pointer over it fills the spot (the hero on every form factor).
   return Focus(
+    key: ValueKey('spot.${item.key}'),
     canRequestFocus: false,
     skipTraversal: true,
     onFocusChange: (on) {
