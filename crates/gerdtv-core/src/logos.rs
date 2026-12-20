@@ -8,7 +8,8 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::time::{Duration, SystemTime};
 use tokio::sync::Semaphore;
 
 /// Concurrent downloads: a list shows ~20 logos at once; more would only queue at the provider.
@@ -22,6 +23,9 @@ pub struct LogoCache {
     client: reqwest::Client,
     permits: Semaphore,
     failed: Mutex<HashSet<String>>,
+    /// The folder's limit in bytes, and what was written since it was last checked ([LogoCache::prune]).
+    limit: u64,
+    written: AtomicU64,
 }
 
 /// FNV-1a over the URL bytes: stable across Rust versions (std's hasher is not), so files survive app updates.
@@ -32,7 +36,7 @@ fn fnv1a(s: &str) -> u64 {
 }
 
 impl LogoCache {
-    pub fn new(dir: PathBuf) -> LogoCache {
+    pub fn new(dir: PathBuf, limit: u64) -> LogoCache {
         LogoCache {
             dir,
             client: crate::net::client_builder()
@@ -42,6 +46,8 @@ impl LogoCache {
                 .expect("a client without custom TLS settings always builds"),
             permits: Semaphore::new(PARALLEL),
             failed: Mutex::new(HashSet::new()),
+            limit,
+            written: AtomicU64::new(0),
         }
     }
 
@@ -49,10 +55,49 @@ impl LogoCache {
         self.dir.join(format!("{:016x}", fnv1a(url)))
     }
 
+    /// Deletes the pictures not used for the longest time once the folder is over its limit, down to 80 % of it, so
+    /// the next few downloads don't start it again. A deleted one is simply fetched again when it is shown.
+    pub fn prune(&self) {
+        self.written.store(0, Relaxed);
+        let Ok(dir) = std::fs::read_dir(&self.dir) else {
+            return; // no picture yet
+        };
+        let mut files: Vec<(SystemTime, u64, PathBuf)> = dir
+            .flatten()
+            .filter_map(|f| {
+                let m = f.metadata().ok().filter(|m| m.is_file())?;
+                Some((m.modified().ok()?, m.len(), f.path()))
+            })
+            .collect();
+        let mut size: u64 = files.iter().map(|f| f.1).sum();
+        if size <= self.limit {
+            return;
+        }
+        files.sort();
+        for (_, len, path) in files {
+            if size <= self.limit / 5 * 4 {
+                break;
+            }
+            if std::fs::remove_file(path).is_ok() {
+                size -= len;
+            }
+        }
+    }
+
     /// The logo's file, downloading it first if needed; None when the URL fails (remembered until restart).
     pub async fn get(&self, url: &str) -> Option<PathBuf> {
         let path = self.path_for(url);
-        if path.is_file() {
+        if let Ok(m) = path.metadata() {
+            // Its time says when it was last used ([LogoCache::prune]); a day's precision keeps the writes rare.
+            let day = Duration::from_secs(86_400);
+            if m.modified()
+                .is_ok_and(|t| t.elapsed().is_ok_and(|e| e > day))
+            {
+                let _ = std::fs::File::options()
+                    .write(true)
+                    .open(&path)
+                    .and_then(|f| f.set_modified(SystemTime::now()));
+            }
             return Some(path);
         }
         if !url.starts_with("http") || self.failed.lock().unwrap().contains(url) {
@@ -91,7 +136,12 @@ impl LogoCache {
         std::fs::create_dir_all(&self.dir).ok()?;
         let tmp = path.with_extension("part");
         std::fs::write(&tmp, &bytes).ok()?;
-        std::fs::rename(&tmp, path).ok()
+        std::fs::rename(&tmp, path).ok()?;
+        // gerdTV may run for weeks: checked again after each tenth of the limit.
+        if self.written.fetch_add(bytes.len() as u64, Relaxed) > self.limit / 10 {
+            self.prune();
+        }
+        Some(())
     }
 }
 
@@ -139,7 +189,7 @@ mod tests {
         let hits = Arc::new(AtomicUsize::new(0));
         let base = server(hits.clone()).await;
         let dir = std::env::temp_dir().join(format!("gerdtv-logos-{}", std::process::id()));
-        let cache = LogoCache::new(dir.clone());
+        let cache = LogoCache::new(dir.clone(), u64::MAX);
         // (path, should be cached, server hits after this and a second call)
         let table = [
             ("/ok.png", true, 1),
@@ -162,10 +212,36 @@ mod tests {
             b"\x89PNG fake"
         );
         // A fresh cache (an app restart) still reads the file from disk.
-        let again = LogoCache::new(dir.clone());
+        let again = LogoCache::new(dir.clone(), u64::MAX);
         assert!(again.get(&format!("{base}/ok.png")).await.is_some());
         assert_eq!(hits.load(Ordering::SeqCst), 3);
         assert!(cache.get("not a url").await.is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Over the limit the longest unused go, down to 80 %.
+    #[test]
+    fn the_folder_keeps_its_limit() {
+        let dir = std::env::temp_dir().join(format!("gerdtv-logos-limit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for day in 1..=10 {
+            let f = std::fs::File::create(dir.join(format!("{day}"))).unwrap();
+            f.set_len(100).unwrap();
+            f.set_modified(SystemTime::now() - Duration::from_secs(day * 86_400))
+                .unwrap();
+        }
+        let left = || {
+            let mut days: Vec<u32> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|f| f.unwrap().file_name().to_string_lossy().parse().unwrap())
+                .collect();
+            days.sort();
+            days
+        };
+        LogoCache::new(dir.clone(), 1000).prune();
+        assert_eq!(left().len(), 10, "at the limit");
+        LogoCache::new(dir.clone(), 500).prune();
+        assert_eq!(left(), [1, 2, 3, 4]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

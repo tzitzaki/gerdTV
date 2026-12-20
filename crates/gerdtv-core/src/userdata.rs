@@ -25,6 +25,7 @@ const DERIVED_SETTINGS: &[&str] = &[
     "m3u_tvg_url",
     "account_expires",
     "account_limit",
+    "synced_at",
     "simkl_since",
     "simkl_checked",
     "trakt_since",
@@ -40,6 +41,12 @@ struct File {
     /// My list (db::UserList::Watchlist); missing in files from before it existed.
     #[serde(default)]
     watchlist: Vec<Keyed>,
+    /// "Not interested" (db::UserList::NotInterested); missing in files from before it existed.
+    #[serde(default)]
+    not_interested: Vec<Keyed>,
+    /// The last episode per series (db.rs `show_last`); missing in files from before it existed.
+    #[serde(default)]
+    show_last: Vec<ShowLast>,
     #[serde(default)]
     recents: Vec<Keyed>,
     #[serde(default)]
@@ -131,6 +138,14 @@ struct Watched {
     updated_at: i64,
 }
 
+/// The episode last watched or started of an Xtream Codes series.
+#[derive(Debug, Serialize, Deserialize)]
+struct ShowLast {
+    series: String,
+    key: String,
+    updated_at: i64,
+}
+
 /// Where a movie or episode was left (seconds).
 #[derive(Debug, Serialize, Deserialize)]
 struct Resume {
@@ -214,6 +229,8 @@ struct GuideUrl {
 pub struct ImportCounts {
     pub favourites: usize,
     pub watchlist: usize,
+    pub not_interested: usize,
+    pub show_last: usize,
     pub recents: usize,
     pub guide_map: usize,
     pub reminders: usize,
@@ -271,6 +288,22 @@ pub fn export(conn: &Connection) -> rusqlite::Result<String> {
             conn,
             "SELECT key, updated_at FROM watchlist ORDER BY key",
             keyed,
+        )?,
+        not_interested: rows(
+            conn,
+            "SELECT key, updated_at FROM not_interested ORDER BY key",
+            keyed,
+        )?,
+        show_last: rows(
+            conn,
+            "SELECT series, key, updated_at FROM show_last ORDER BY series",
+            |r| {
+                Ok(ShowLast {
+                    series: r.get(0)?,
+                    key: r.get(1)?,
+                    updated_at: r.get(2)?,
+                })
+            },
         )?,
         recents: rows(
             conn,
@@ -497,7 +530,7 @@ fn take_removal(tx: &Connection, r: &Removed) -> rusqlite::Result<usize> {
     let (k1, at) = (&r.key, r.updated_at);
     let deleted = match r.table.as_str() {
         // The user lists (db::UserList): the match names the table, never the file.
-        t @ ("favourites" | "watchlist") => tx.execute(
+        t @ ("favourites" | "watchlist" | "not_interested") => tx.execute(
             &format!("DELETE FROM {t} WHERE key = ?1 AND updated_at <= ?2"),
             params![k1, at],
         )?,
@@ -547,6 +580,11 @@ pub fn import(conn: &mut Connection, json: &str) -> Result<ImportCounts, UserDat
     for (list, file_rows, count) in [
         (UserList::Favourites, &file.favourites, &mut n.favourites),
         (UserList::Watchlist, &file.watchlist, &mut n.watchlist),
+        (
+            UserList::NotInterested,
+            &file.not_interested,
+            &mut n.not_interested,
+        ),
     ] {
         let tbl = list.table();
         for f in file_rows {
@@ -675,6 +713,13 @@ pub fn import(conn: &mut Connection, json: &str) -> Result<ImportCounts, UserDat
             params![h.section, h.query, h.updated_at],
         )?;
     }
+    for s in &file.show_last {
+        n.show_last += tx.execute(
+            "INSERT INTO show_last (series, key, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (series) DO UPDATE SET key = ?2, updated_at = ?3 WHERE ?3 > updated_at",
+            params![s.series, s.key, s.updated_at],
+        )?;
+    }
     for w in &file.watched {
         n.watched += tx.execute(
             "INSERT INTO watched (key, watched, updated_at) VALUES (?1, ?2, ?3)
@@ -745,6 +790,8 @@ mod tests {
         c.execute_batch(
             "INSERT INTO favourites VALUES ('live:1', 100), ('movie:7', 100);
              INSERT INTO watchlist VALUES ('series:4', 105);
+             INSERT INTO not_interested VALUES ('movie:9', 107);
+             INSERT INTO show_last VALUES ('series:4', 'episode:41', 108);
              INSERT INTO recents VALUES ('live:1', 150);
              INSERT INTO epg_map VALUES ('live:2', 'Das Erste.de', 120);
              INSERT INTO reminders VALUES ('live:1', 5000, 8600, 'News', 130);
@@ -785,6 +832,8 @@ mod tests {
         let want = ImportCounts {
             favourites: 2,
             watchlist: 1,
+            not_interested: 1,
+            show_last: 1,
             recents: 1,
             guide_map: 1,
             reminders: 1,
