@@ -1059,6 +1059,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       // beside the open panel, which their buttons switch.
       holdVisible: _paused || _menu != null,
       controlsHoverDuration: _controlsTime,
+      // The mouse pointer goes with the controls (media_kit's default leaves it on the picture) and is back with
+      // the first movement.
+      hideMouseOnControlsRemoval: true,
       displaySeekBar: false,
       buttonBarHeight: _barHeight + (_seekable ? _seekRowHeight : 0),
       // The bottom area spans the full width: its scrim reaches both edges and it pads itself (_bottomArea).
