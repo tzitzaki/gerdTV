@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/main.dart' show AppFrame;
+import 'package:gerdtv/screens/keyboard_help.dart';
 import 'package:gerdtv/screens/player_screen.dart' show closeFromOutside;
 import 'package:gerdtv/screens/search_all_screen.dart';
 import 'package:gerdtv/screens/settings_screen.dart';
@@ -223,4 +224,54 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    '?: opens keyboard help once, ignored in text fields, Esc closes',
+    (tester) async {
+      await pump(tester, const Size(1280, 800));
+      // Matches by typed character ('?'), not key code, so any keyboard layout works.
+      await tester.sendKeyEvent(LogicalKeyboardKey.slash, character: '?');
+      await tester.pumpAndSettle();
+      expect(find.byType(KeyboardHelpDialog), findsOneWidget);
+      expect(find.text('Everywhere'), findsOneWidget);
+      expect(find.text('Player'), findsOneWidget);
+      expect(find.text('Ctrl+F'), findsOneWidget);
+
+      // A second '?' while open must not stack a second dialog (different key code, same character: German layout).
+      await tester.sendKeyEvent(LogicalKeyboardKey.minus, character: '?');
+      await tester.pumpAndSettle();
+      expect(find.byType(KeyboardHelpDialog), findsOneWidget);
+
+      // Esc closes it.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(KeyboardHelpDialog), findsNothing);
+
+      // macOS shows Cmd instead of Ctrl.
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await tester.sendKeyEvent(LogicalKeyboardKey.minus, character: '?');
+      await tester.pumpAndSettle();
+      expect(find.text('Cmd+F'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(KeyboardHelpDialog), findsNothing);
+      debugDefaultTargetPlatformOverride = null;
+
+      // Inside a text field, '?' is left unhandled so it types into the field instead of opening help.
+      await tester.sendKeyEvent(LogicalKeyboardKey.slash);
+      await tester.pumpAndSettle();
+      expect(find.byType(SearchAllScreen), findsOneWidget);
+      final field = find.byKey(const Key('searchAll.field'));
+      await tester.tap(field);
+      await tester.pump();
+      final handled = await tester.sendKeyEvent(
+        LogicalKeyboardKey.slash,
+        character: '?',
+      );
+      await tester.pumpAndSettle();
+      expect(handled, isFalse, reason: 'text field keeps ?');
+      expect(find.byType(KeyboardHelpDialog), findsNothing);
+    },
+  );
 }

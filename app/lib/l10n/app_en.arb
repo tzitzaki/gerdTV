@@ -412,6 +412,19 @@
   },
   "homeTrending": "Trending this week",
   "homeYourMatches": "Your matches",
+  "keyboardHelp": "Keyboard shortcuts",
+  "keyboardHelpBack": "Close page or dialog",
+  "keyboardHelpChannelList": "Channel list",
+  "keyboardHelpChannelNumber": "Channel by number",
+  "keyboardHelpChannels": "Previous / next channel",
+  "keyboardHelpEverywhere": "Everywhere",
+  "keyboardHelpFullscreen": "Fullscreen",
+  "keyboardHelpLeavePlayer": "Close overlay or leave player",
+  "keyboardHelpPlayer": "Player",
+  "keyboardHelpSearch": "Search (or start typing in a list)",
+  "keyboardHelpSeek": "Seek 2 s",
+  "keyboardHelpSkip": "Skip back / forward",
+  "keyboardHelpStop": "Stop playback",
   "lastChannel": "Last channel",
   "lastEpisode": "That was the last episode.",
   "libraryAll": "All {count} titles",
@@ -523,6 +536,8 @@
   "nightMode": "Night mode",
   "nightModeHint": "Quiet speech louder, loud scenes softer",
   "nightModeNeedsEngine": "Needs the newer gerdTV player version (Settings → Playback)",
+  "notInterested": "Not interested",
+  "notInterestedUndo": "Suggest it again",
   "onNow": "On now",
   "@onNow": {
     "description": "Live TV row on phones: favourite or recently watched channels with what is running now."
@@ -585,6 +600,7 @@
     }
   },
   "playerBackAgain": "Back again: the channel before",
+  "playerBackup": "The same channel elsewhere:",
   "playerChannels": "Channels",
   "playerControlsTime": "Controls stay for",
   "playerEndsAt": "ends {time}",
@@ -869,6 +885,7 @@
   "settingsKeywordsGuideSources": "xmltv epg url",
   "settingsKeywordsHealth": "recovery watchdog errors",
   "settingsKeywordsHidden": "hide groups categories adult",
+  "settingsKeywordsKeyboard": "keyboard shortcuts keys help",
   "settingsKeywordsLicences": "licenses open source",
   "settingsKeywordsLists": "layout tiles compact view",
   "settingsKeywordsLivePlayer": "avplayer apple mpv live picture-in-picture pip floating engine battery",
@@ -881,6 +898,7 @@
   "settingsKeywordsRecordings": "recording dvr folder record",
   "settingsKeywordsRemove": "logout delete sign out",
   "settingsKeywordsSkipTimes": "intro recap credits opening theintrodb introdb",
+  "settingsKeywordsStillWatching": "idle timeout sleep inactive stop",
   "settingsKeywordsSubtitles": "opensubtitles subtitles srt download key",
   "settingsKeywordsTheme": "theme colour color accent dark light black oled",
   "settingsKeywordsTimeshift": "pause rewind live",
@@ -1022,6 +1040,17 @@
   "startLastChannelHint": "Opening gerdTV plays the channel that played last.",
   "stepLess": "Less",
   "stepMore": "More",
+  "stillWatching": "Still watching?",
+  "stillWatchingCountdown": "Playback stops in {seconds} s.",
+  "@stillWatchingCountdown": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "stillWatchingHint": "Ask after 4 hours without input and stop playback if unanswered, freeing your connection.",
+  "stillWatchingKeep": "Keep watching",
   "stop": "Stop",
   "stoppedAt": "Stopped at {time}",
   "@stoppedAt": {
@@ -1065,6 +1094,7 @@
   "subtitlesLoginHint": "Optional: your OpenSubtitles account's daily downloads instead of the key's 5.",
   "subtitlesNone": "Nothing found.",
   "subtitlesTranslated": "machine-translated",
+  "surpriseChannel": "Surprise channel",
   "surpriseMe": "Surprise me",
   "@surpriseMe": {
     "description": "Button beside a section's sort: opens a random pick (unwatched titles, or a channel)."
@@ -1278,6 +1308,7 @@
       }
     }
   },
+  "versions": "Versions",
   "volumeBoost": "Volume boost",
   "watchBuy": "Buy",
   "watchJustWatch": "Streaming data by JustWatch",

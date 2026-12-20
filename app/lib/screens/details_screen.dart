@@ -283,9 +283,17 @@ class DetailsInfo extends StatelessWidget {
     this.watched = false,
     this.onWatched,
     this.playOn,
+    this.versions,
+    this.listed,
   });
   final Session session;
   final ItemInfo item;
+
+  /// The title My list and Not interested keep: the movie's tile, whichever of its [versions] is chosen ([item]).
+  final ItemInfo? listed;
+
+  /// A movie's other versions to choose from ([VersionChips]).
+  final Widget? versions;
   final ItemDetails? details;
   final VoidCallback? onPlay;
 
@@ -351,7 +359,8 @@ class DetailsInfo extends StatelessWidget {
                   label: Text(l10n.trailer),
                   onPressed: () => playTrailer(context, trailer),
                 ),
-              WatchlistButton(session: session, item: item),
+              WatchlistButton(session: session, item: listed ?? item),
+              NotInterestedButton(session: session, item: listed ?? item),
               if (onWatched != null)
                 WatchedButton(
                   item: item,
@@ -360,6 +369,10 @@ class DetailsInfo extends StatelessWidget {
                 ),
             ],
           ),
+          if (versions case final versions?) ...[
+            const SizedBox(height: Tokens.space * 1.5),
+            versions,
+          ],
           if (d != null && d.plot.trim().isNotEmpty) ...[
             const SizedBox(height: Tokens.space * 1.5),
             Text(d.plot.trim(), style: text.bodyLarge),
@@ -434,6 +447,86 @@ class WatchlistButton extends StatelessWidget {
           onPressed: () => session.toggleWatchlist(item),
         );
       },
+    );
+  }
+}
+
+/// "Not interested" (Session.notInterested) on a page and Home's spotlight; pressed again, the title is suggested
+/// again.
+class NotInterestedButton extends StatelessWidget {
+  const NotInterestedButton({
+    super.key,
+    required this.session,
+    required this.item,
+  });
+  final Session session;
+  final ItemInfo item;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return ValueListenableBuilder(
+      valueListenable: session.notInterestedChanged,
+      builder: (context, _, _) {
+        final out = session.notInterested.contains(item.key);
+        return IconButton(
+          key: const Key('details.notInterested'),
+          tooltip: out ? l10n.notInterestedUndo : l10n.notInterested,
+          isSelected: out,
+          icon: const Icon(Icons.not_interested),
+          onPressed: () => session.toggleNotInterested(item),
+        );
+      },
+    );
+  }
+}
+
+/// A movie's versions as chips, named by what tells them apart: the quality tags and country, and the provider's
+/// name where those are the same.
+class VersionChips extends StatelessWidget {
+  const VersionChips({
+    super.key,
+    required this.versions,
+    required this.chosen,
+    required this.onChoose,
+  });
+  final List<ItemInfo> versions;
+  final ItemInfo chosen;
+  final void Function(ItemInfo version) onChoose;
+
+  @override
+  Widget build(BuildContext context) {
+    String badges(ItemInfo v) => v.badges.join(' · ');
+    final seen = <String, int>{};
+    for (final v in versions) {
+      seen.update(badges(v), (n) => n + 1, ifAbsent: () => 1);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          AppLocalizations.of(context).versions,
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        const SizedBox(height: Tokens.space / 2),
+        Wrap(
+          spacing: Tokens.space,
+          runSpacing: Tokens.space / 2,
+          children: [
+            for (final v in versions)
+              ChoiceChip(
+                key: Key('details.version.${v.key}'),
+                label: Text(
+                  badges(v).isEmpty || seen[badges(v)]! > 1
+                      ? v.name
+                      : badges(v),
+                ),
+                selected: v.key == chosen.key,
+                onSelected: (_) => onChoose(v),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -670,7 +763,7 @@ class MovieScreen extends StatefulWidget {
   final Session session;
 
   /// Beside Play (DetailsInfo.playOn).
-  final Widget? playOn;
+  final Widget Function(ItemInfo version)? playOn;
 
   /// What follows the details (the "More like this" row, browse_screen.dart), given the details' load: TMDB's
   /// answer is cached by then.
@@ -678,7 +771,7 @@ class MovieScreen extends StatefulWidget {
   final ItemInfo movie;
 
   /// Opens the player (the caller's route, so the player keeps its usual way in).
-  final Future<void> Function() onPlay;
+  final Future<void> Function(ItemInfo version) onPlay;
 
   @override
   State<MovieScreen> createState() => _MovieScreenState();
@@ -686,11 +779,40 @@ class MovieScreen extends StatefulWidget {
 
 class _MovieScreenState extends State<MovieScreen> {
   Session get session => widget.session;
+
+  /// The version Play plays: the lists show a movie once, its other copies (4K, languages) are the chips here.
+  late ItemInfo _movie = widget.movie;
+  List<ItemInfo> _versions = const [];
+
   // TMDB (with the user's key) fills what the panel leaves empty.
-  late final Future<ItemDetails?> _details = session.library!
-      .details(key: widget.movie.key, tmdbKey: session.tmdbKey)
+  late Future<ItemDetails?> _details = _load();
+  Future<ItemDetails?> _load() => session.library!
+      .details(key: _movie.key, tmdbKey: session.tmdbKey)
       .then<ItemDetails?>((d) => d)
       .catchError((Object _) => null); // no details: title and Play still work
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadVersions());
+  }
+
+  /// The core lists the version left part-way first: that one goes on.
+  Future<void> _loadVersions() async {
+    final found = await session.library!.versions(key: widget.movie.key);
+    if (!mounted || found.isEmpty) return;
+    setState(() => _versions = found);
+    if (session.resumes.containsKey(found.first.key)) _choose(found.first);
+  }
+
+  void _choose(ItemInfo version) {
+    if (version.key == _movie.key) return;
+    setState(() {
+      _movie = version;
+      _details = _load();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     // The preview runs only while this page is on top, not under the player; ModalRoute.of rebuilds on change.
@@ -699,14 +821,14 @@ class _MovieScreenState extends State<MovieScreen> {
       body: FutureBuilder<ItemDetails?>(
         future: _details,
         builder: (context, snap) => PosterTint(
-          url: widget.movie.logo,
+          url: _movie.logo,
           child: TitlePage(
             expandedHeight: 320,
-            item: widget.movie,
+            item: _movie,
             details: snap.data,
             backdrop: DetailsBackdrop(
               session: session,
-              item: widget.movie,
+              item: _movie,
               details: snap.data,
               active: onTop,
               controlsTop: phoneLayout(context)
@@ -716,19 +838,26 @@ class _MovieScreenState extends State<MovieScreen> {
                   : null,
               // The TV's page is all picture: its poster blurred, not a page-sized monogram.
               fallback: TvScope.of(context)
-                  ? BlurredPicture(url: widget.movie.logo)
-                  : Logo.item(widget.movie, size: 320, fill: true),
+                  ? BlurredPicture(url: _movie.logo)
+                  : Logo.item(_movie, size: 320, fill: true),
             ),
             head: [
               DetailsInfo(
                 session: session,
-                item: widget.movie,
+                item: _movie,
                 details: snap.data,
-                onPlay: widget.onPlay,
-                playOn: widget.playOn,
-                watched: session.watched.contains(widget.movie.key),
-                onWatched: () =>
-                    setState(() => session.toggleWatched(widget.movie)),
+                listed: widget.movie,
+                onPlay: () => widget.onPlay(_movie),
+                playOn: widget.playOn?.call(_movie),
+                versions: _versions.isEmpty
+                    ? null
+                    : VersionChips(
+                        versions: _versions,
+                        chosen: _movie,
+                        onChoose: _choose,
+                      ),
+                watched: session.watched.contains(_movie.key),
+                onWatched: () => setState(() => session.toggleWatched(_movie)),
               ),
             ],
             slivers: [

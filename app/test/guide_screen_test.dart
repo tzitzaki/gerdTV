@@ -57,6 +57,12 @@ class _Library implements Library {
   List<String> watchlistKeys() => const [];
 
   @override
+  List<String> notInterestedKeys() => const [];
+
+  @override
+  Future<List<ItemInfo>> versions({required String key}) async => const [];
+
+  @override
   Future<List<ItemInfo>> watchlist({
     required List<ItemKind> kinds,
     required String sort,
@@ -115,6 +121,9 @@ class _Library implements Library {
         ? [for (final _ in keys) GuideRow(programmes: [])]
         : rows;
   }
+
+  @override
+  bool syncDue() => true;
 
   @override
   Future<bool> guideDue() async => true;

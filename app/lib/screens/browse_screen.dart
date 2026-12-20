@@ -42,7 +42,7 @@ void openItem(
   List<ItemInfo>? channels,
   bool page = true,
 }) {
-  Future<void> play() =>
+  Future<void> play(ItemInfo item) =>
       Navigator.of(context).push(PlayerScreen.route(session, item));
   // Opened without a list (a programme, an episode): no zapping through an older list.
   if (item.kind == ItemKind.live) session.zapList = channels ?? const [];
@@ -59,7 +59,7 @@ void openItem(
           session: session,
           movie: item,
           onPlay: play,
-          playOn: PlayOnButton(session: session, item: item),
+          playOn: (version) => PlayOnButton(session: session, item: version),
           // Where else it streams, then the film's collection (the closest relatives), then More like this.
           below: (details) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -73,7 +73,7 @@ void openItem(
       ),
     );
   } else {
-    play();
+    play(item);
   }
 }
 
@@ -202,6 +202,19 @@ class _BrowseScreenState extends State<BrowseScreen> {
   Session get session => widget.session;
   ItemKind get kind => widget.kind;
 
+  /// The groups, asked again only when the catalogue, the groups' order or the profile changed: the session notifies
+  /// for much else (a sync's start and end, a guide refresh, the look).
+  (Library, int, ListSort)? _groupsOf;
+  late Future<List<CategoryInfo>> _groups;
+  Future<List<CategoryInfo>> _loadGroups(ListSort sort) {
+    final of = (session.library!, session.generation, sort);
+    if (of != _groupsOf) {
+      _groupsOf = of;
+      _groups = of.$1.categories(kind: kind, sort: sort.value);
+    }
+    return _groups;
+  }
+
   /// TV, Live TV: three panes (owner decision), groups | the shown group's channels | the focused channel's details
   /// with the running stream above them. Focus on a group shows it after a short pause (scrolling past groups
   /// loads none); OK or Right goes into its channels, onto the playing one when it is there; Left comes back.
@@ -259,7 +272,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
       builder: (context, _) {
         final lib = session.library!;
         final sort = groupSort(session, kind);
-        final groups = lib.categories(kind: kind, sort: sort.value);
+        final groups = _loadGroups(sort);
         return FutureBuilder<List<CategoryInfo>>(
           key: ValueKey((session.generation, sort)),
           future: groups,
@@ -791,19 +804,8 @@ class ContinueRow extends StatelessWidget {
                         builder: (context) {
                           void open() =>
                               openItem(context, session, r.item, page: false);
-                          void menu() => showChannelMenu(
-                            context,
-                            r.item,
-                            favourite: session.favourites.contains(r.item.key),
-                            onWatch: null,
-                            onFavourite: () => session.toggleFavourite(r.item),
-                            extra: itemMenu(
-                              context,
-                              session,
-                              r.item,
-                              inHistory: true,
-                            ),
-                          );
+                          void menu() =>
+                              showContinueMenu(context, session, r.item);
                           return LongOk(
                             onTap: open,
                             onLong: menu,
@@ -840,7 +842,7 @@ class ContinueRow extends StatelessWidget {
                                     LinearProgressIndicator(
                                       value: r.duration > 0
                                           ? r.position / r.duration
-                                          : null,
+                                          : 0, // the next episode, not started
                                       minHeight: 3,
                                     ),
                                   ],

@@ -861,8 +861,8 @@ class TypeToSearch extends StatelessWidget {
 
   static final _typable = RegExp(r'^[\p{L}\p{N}]$', unicode: true);
 
-  /// True while a text field has the focus: its keys are its own.
-  static bool _editing() {
+  /// True while a text field has the focus: its keys are its own (reused by KeyboardHelpKeys).
+  static bool editing() {
     final ctx = FocusManager.instance.primaryFocus?.context;
     return ctx != null &&
         (ctx.widget is EditableText ||
@@ -881,10 +881,11 @@ class TypeToSearch extends StatelessWidget {
       }
       return KeyEventResult.handled;
     }
-    if (_editing() || command || keys.isAltPressed) {
+    if (editing() || command || keys.isAltPressed) {
       return KeyEventResult.ignored;
     }
-    if (e.logicalKey == LogicalKeyboardKey.slash) {
+    // Leave '?' alone (on US layouts Shift+/ can carry LogicalKeyboardKey.slash with character '?').
+    if (e.logicalKey == LogicalKeyboardKey.slash && e.character != '?') {
       if (onSearch != null) {
         onSearch!('');
       } else {

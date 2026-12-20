@@ -21,6 +21,9 @@ class _Library extends Fake implements Library {
   List<String> watchlistKeys() => const [];
 
   @override
+  List<String> notInterestedKeys() => const [];
+
+  @override
   List<PmResume> resumes() => List.of(resumeList);
 
   @override

@@ -25,6 +25,7 @@ import '../player/next_up.dart';
 import '../player/picture.dart';
 import '../player/player_prefs.dart';
 import '../player/sleep_timer.dart';
+import '../player/still_watching.dart';
 import '../player/stream_facts.dart';
 import '../player/switch_player.dart';
 import '../player/track_prefs.dart';
@@ -151,6 +152,17 @@ class Session extends ChangeNotifier {
   ValueNotifier<int> get watchlistChanged => _watchlist.changed;
   Set<String> get watchlist => _watchlist.keys(library);
 
+  /// "Not interested" (movies and series): the spotlight, the suggestions and the dice leave them out (core
+  /// library.rs sink); the lists and the search still show them.
+  final _notInterested = UserListKeys(
+    read: (lib) => lib.notInterestedKeys(),
+    write: (lib, key, on) => lib.setNotInterested(key: key, on_: on),
+  );
+  ValueNotifier<int> get notInterestedChanged => _notInterested.changed;
+  Set<String> get notInterested => _notInterested.keys(library);
+  void toggleNotInterested(ItemInfo item) =>
+      _notInterested.toggle(library, item.key);
+
   /// Bumped when a Sport follow is added or removed (the Sport page's menu, Settings): Home's Your matches row
   /// reloads on it.
   final followedChanged = ValueNotifier<int>(0);
@@ -273,11 +285,13 @@ class Session extends ChangeNotifier {
   /// New versions: checked by itself, fetched in the background (services/updater.dart).
   final updater = Updater();
 
-  /// The countdown to the next episode (the player shows it).
+  /// The countdown to the next episode (the player shows it). Autoplay does not count as user activity for
+  /// [stillWatching].
   late final nextUp = NextUp(
-    (item) => unawaited(play(item, finished: _inCredits)),
+    (item) => unawaited(play(item, finished: _inCredits, auto: true)),
   );
   static const settingAutoplayNext = 'autoplay_next';
+  static const settingStillWatching = 'still_watching';
 
   /// Opening gerdTV plays the channel that played last (off by default; Shell starts it).
   static const settingStartLastChannel = 'start_last_channel';
@@ -1007,8 +1021,13 @@ class Session extends ChangeNotifier {
 
   /// Opens [p] (at start, from the picker, or switching in Settings): its cached catalogue at once, then a sync in
   /// the background. [always]: open it without asking from now on (true) or ask again (false). False when its
-  /// secrets are missing (e.g. a new device with the profile list restored) or its database can't open.
-  Future<bool> openProfile(ProfileInfo p, {bool? always}) async {
+  /// secrets are missing (e.g. a new device with the profile list restored) or its database can't open. [resync]: the
+  /// login or provider may have changed, so the catalogue loads again however fresh it is.
+  Future<bool> openProfile(
+    ProfileInfo p, {
+    bool? always,
+    bool resync = false,
+  }) async {
     final s = await secrets.read(p.id);
     final noSecrets =
         p.source == SourceKind.m3UFile || p.source == SourceKind.none;
@@ -1027,7 +1046,8 @@ class Session extends ChangeNotifier {
       );
     }
     generation++;
-    unawaited(sync()); // cache first, then refresh in the background
+    // Cache first, then refresh in the background.
+    unawaited(resync ? sync() : _freshen());
     return true;
   }
 
@@ -1066,7 +1086,7 @@ class Session extends ChangeNotifier {
     final saved = await saveProfile(dir: await _dir(), profile: info);
     await secrets.write(saved.id, newSecrets);
     profiles = [for (final q in profiles) q.id == saved.id ? saved : q];
-    await openProfile(saved);
+    await openProfile(saved, resync: true);
     return null;
   }
 
@@ -1191,6 +1211,16 @@ class Session extends ChangeNotifier {
     return null;
   }
 
+  /// The catalogue again only when the last sync is over 6 h old (core library.rs sync_due), so reopening the app
+  /// doesn't load it each time; the guide and the watched marks have their own age checks.
+  Future<void> _freshen() async {
+    final lib = library;
+    if (lib == null) return;
+    if (lib.syncDue()) return sync();
+    await refreshGuide();
+    await importWatched();
+  }
+
   Future<void> sync() async {
     final lib = library;
     if (lib == null || syncing || profile?.source == SourceKind.none) return;
@@ -1230,7 +1260,8 @@ class Session extends ChangeNotifier {
     final lib = library;
     _guideTimer ??= Timer.periodic(
       const Duration(hours: 1),
-      (_) => unawaited(refreshGuide()),
+      // An app left open for days keeps its catalogue fresh too.
+      (_) => unawaited(library?.syncDue() ?? false ? sync() : refreshGuide()),
     );
     // No provider: no channels, so no guide to match.
     if (lib == null || profile?.source == SourceKind.none) return;
@@ -1293,13 +1324,18 @@ class Session extends ChangeNotifier {
 
   /// Plays an item through the watchdog. Live channels use the URL form that worked last time; movies and episodes
   /// continue where they were left. [finished]: the one playing until now was left in its credits for this one, so it
-  /// counts as watched.
-  Future<void> play(ItemInfo item, {bool finished = false}) async {
+  /// counts as watched. [auto]: started by next-episode autoplay, which must not reset [stillWatching].
+  Future<void> play(
+    ItemInfo item, {
+    bool finished = false,
+    bool auto = false,
+  }) async {
     final lib = library;
     if (lib == null) return;
     if (nowPlaying.value?.key == item.key) {
       return; // reopening the player for the running stream: keep it going
     }
+    if (!auto) _startStillWatching(lib);
     nextUp.cancel();
     _saveProgress(ended: finished); // the one playing until now
     segments = _segmentsOf = null;
@@ -1505,6 +1541,17 @@ class Session extends ChangeNotifier {
     reloadWatched();
     generation++;
     notifyListeners();
+    // A series watched on the other device: its episodes may be missing here until they are fetched.
+    final lib = library;
+    unawaited(
+      lib
+          ?.fetchShows()
+          .then((_) => favouritesChanged.value++) // Continue watching again
+          .catchError((Object e) {
+            debugPrint('episodes of synced series: $e');
+            return 0;
+          }),
+    );
   }
 
   /// Opens a profile a sync brought; throws why when it can't. Debugging: "no login here" means neither `login` nor
@@ -1515,7 +1562,8 @@ class Session extends ChangeNotifier {
     // still open.
     final before = syncError;
     syncError = null;
-    if (await openProfile(p)) return; // its own sync owns syncError from now on
+    // Its own sync owns syncError from now on.
+    if (await openProfile(p, resync: true)) return;
     final why = syncError;
     syncError = before;
     throw why ??
@@ -1640,6 +1688,7 @@ class Session extends ChangeNotifier {
   Future<void> playUrl(ItemInfo item, String url) async {
     final lib = library;
     if (lib == null || nowPlaying.value?.key == item.key) return;
+    _startStillWatching(lib);
     _saveProgress();
     _startProgressTimer(); // a cloud file keeps its place while it plays
     await _useMpv();
@@ -1921,6 +1970,7 @@ class Session extends ChangeNotifier {
       group: '',
     );
     if (nowPlaying.value?.key == item.key) return true;
+    _startStillWatching(lib);
     await _useMpv();
     _mpvPip(true);
     nowPlaying.value = item;
@@ -2305,10 +2355,23 @@ class Session extends ChangeNotifier {
   /// Stops playback after a chosen time (the tune sheet); Stop ends it.
   late final sleepTimer = SleepTimer(() => unawaited(stopPlayback()));
 
+  /// Asks "Still watching?" after 4 h without input and stops playback 60 s later so the provider's connection is
+  /// freed; Stop ends it.
+  late final stillWatching = StillWatching(() => unawaited(stopPlayback()));
+
+  void _startStillWatching(Library lib) {
+    if (lib.setting(key: settingStillWatching) == '0') {
+      stillWatching.cancel();
+    } else {
+      stillWatching.start();
+    }
+  }
+
   /// The only way playback ends besides starting another stream.
   Future<void> stopPlayback() async {
     nextUp.cancel();
     sleepTimer.cancel();
+    stillWatching.cancel();
     _saveProgress();
     _track('stop');
     _playingKey = null;
@@ -2332,6 +2395,7 @@ class Session extends ChangeNotifier {
     _menuBarTimer?.cancel();
     _pipTimer?.cancel();
     sleepTimer.cancel();
+    stillWatching.cancel();
     updater.dispose();
     for (final s in _floatSubs ?? const <StreamSubscription<Object?>>[]) {
       unawaited(s.cancel());

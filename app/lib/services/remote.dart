@@ -168,7 +168,13 @@ class RemoteTarget {
       return;
     }
     final s = _session;
-    switch (m['c']) {
+    // Any real user command from a phone remote counts as activity (passive status polls, watch-together heartbeats
+    // and stop itself do not).
+    final cmd = m['c'];
+    if (cmd is String && cmd != 'status' && cmd != 'sync' && cmd != 'stop') {
+      s.stillWatching.active();
+    }
+    switch (cmd) {
       case 'toggle':
         if (s.nowPlaying.value != null) await s.userPause(!s.userPaused.value);
       case 'stop':

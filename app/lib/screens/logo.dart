@@ -97,7 +97,11 @@ class Logo extends StatelessWidget {
             fit: fill ? BoxFit.cover : BoxFit.contain,
             // Decoded at display size, not the file's (some providers ship 1000 px logos).
             cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
-            errorBuilder: (_, _, _) => fallback,
+            // The file went (the cache's size limit, the OS clearing it): the next build fetches it again.
+            errorBuilder: (_, _, _) {
+              _files.remove(url);
+              return fallback;
+            },
             frameBuilder: (context, child, frame, sync) => sync || still
                 ? child
                 : AnimatedOpacity(

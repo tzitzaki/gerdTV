@@ -167,6 +167,12 @@ class _Library extends Fake implements Library {
   List<String> watchlistKeys() => listed.toList();
 
   @override
+  List<String> notInterestedKeys() => const [];
+
+  @override
+  Future<List<ItemInfo>> versions({required String key}) async => const [];
+
+  @override
   void setWatchlist({required String key, required bool listed}) =>
       listed ? this.listed.add(key) : this.listed.remove(key);
 
@@ -182,6 +188,18 @@ class _Library extends Fake implements Library {
     ];
   }
 
+  List<ResumeItem> resume = const [];
+  final forgotten = <String>[];
+
+  @override
+  void forgetWatched({required String key}) {
+    forgotten.add(key);
+    resume = [
+      for (final r in resume)
+        if (r.item.key != key) r,
+    ];
+  }
+
   static ItemKind _kind(String key) =>
       key.startsWith('live') ? ItemKind.live : ItemKind.movie;
 
@@ -194,7 +212,7 @@ class _Library extends Fake implements Library {
     if (pendingContinueWatching != null) {
       return pendingContinueWatching!.future;
     }
-    return const [];
+    return resume;
   }
 
   @override
@@ -1718,6 +1736,45 @@ void main() {
       expect(lib.continueWatchingCalls, baseResume + 2);
       expect(lib.recentChannelsCalls, baseRecent + 2);
       expect(otherCounts(), baseOther);
+    },
+  );
+
+  testWidgets(
+    'a series stands in Continue watching once, and its menu takes it off',
+    (tester) async {
+      ItemInfo episode(String series, int n) => ItemInfo(
+        key: 'episode:$series$n',
+        kind: ItemKind.episode,
+        name: 'Show $series E$n',
+        category: 'series:$series',
+        logo: '',
+        archiveDays: 0,
+        group: '',
+      );
+      final session = await pump(
+        tester,
+        tv: false,
+        size: const Size(1200, 2000),
+      );
+      final lib = session.library! as _Library
+        ..resume = [ResumeItem(item: episode('a', 2), position: 0, duration: 0)]
+        ..fresh = [episode('a', 5), episode('b', 1)];
+      session.groupsChanged(); // Home loads again
+      await tester.pumpAndSettle();
+      expect(find.text('Show a E2'), findsOneWidget);
+      expect(find.text('Show a E5'), findsNothing, reason: 'has its tile');
+      expect(find.text('Show b E1'), findsOneWidget);
+      await tester.longPress(find.text('Show a E2'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('channel.forgetWatched')));
+      await tester.pumpAndSettle();
+      expect(lib.forgotten, ['episode:a2']);
+      expect(find.text('Show a E2'), findsNothing);
+      // Marked as watched anywhere: the row asks for the next episode.
+      final asked = lib.continueWatchingCalls;
+      session.watchedChanged.value++;
+      await tester.pumpAndSettle();
+      expect(lib.continueWatchingCalls, asked + 1);
     },
   );
 

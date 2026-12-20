@@ -27,7 +27,7 @@ import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'app_logo.dart';
-import 'browse_screen.dart' show openItem, tmdbLanguage;
+import 'browse_screen.dart' show openItem, surpriseMe, tmdbLanguage;
 import 'pick_sheet.dart' show showPickSheet;
 import 'discover_screen.dart';
 import 'mediathek_screen.dart' show MediathekScreen;
@@ -36,8 +36,9 @@ import 'search_all_screen.dart';
 import 'settings_screen.dart' show YourWeek;
 import 'sport_screen.dart' show SportScreen, sportDays;
 import 'details_screen.dart'
-    show DetailsBackdrop, WatchlistButton, detailsFacts;
+    show DetailsBackdrop, NotInterestedButton, WatchlistButton, detailsFacts;
 import 'programme_sheet.dart' show showProgrammeSheet;
+import 'group_menus.dart';
 import 'list_modes.dart';
 import 'logo.dart';
 import 'now_playing_bar.dart';
@@ -115,10 +116,12 @@ class _HomeScreenState extends State<HomeScreen> {
     session.favouritesChanged,
     session.watchlistChanged,
     session.followedChanged,
+    session.notInterestedChanged,
   ]);
   late final _played = Listenable.merge([
     session.progressChanged,
     session.recentsChanged,
+    session.watchedChanged, // a finished episode gives way to the next
   ]);
   late Future<_Rows> _rows = _load();
 
@@ -222,8 +225,23 @@ class _HomeScreenState extends State<HomeScreen> {
       tonight: prev.tonight,
       missed: prev.missed,
       added: prev.added,
-      newEpisodes: newEpisodes,
+      newEpisodes: _notContinued(newEpisodes, resume),
     );
+  }
+
+  /// New episodes without the series that stand in Continue watching already: one tile per series.
+  static List<ItemInfo> _notContinued(
+    List<ItemInfo> episodes,
+    List<ResumeItem> resume,
+  ) {
+    final series = {
+      for (final r in resume)
+        if (r.item.kind == ItemKind.episode) r.item.category,
+    };
+    return [
+      for (final e in episodes)
+        if (!series.contains(e.category)) e,
+    ];
   }
 
   @override
@@ -303,7 +321,10 @@ class _HomeScreenState extends State<HomeScreen> {
       tonight: results[6] as List<OnNow>,
       missed: results[10] as List<OnNow>,
       added: [...results[7] as List<ItemInfo>, ...results[8] as List<ItemInfo>],
-      newEpisodes: results[12] as List<ItemInfo>,
+      newEpisodes: _notContinued(
+        results[12] as List<ItemInfo>,
+        results[0] as List<ResumeItem>,
+      ),
       cloud: await _cloudResume(lib),
     );
   }
@@ -394,6 +415,14 @@ class _HomeScreenState extends State<HomeScreen> {
           key: const Key('home.surprise'),
           section: Section.home,
           onTap: _surprise,
+        )),
+        // A channel with something on right now, a favourite first (core db.rs surprise).
+        _JumpTile((
+          icon: Icons.shuffle,
+          label: l10n.surpriseChannel,
+          key: const Key('home.surpriseChannel'),
+          section: Section.home,
+          onTap: () => surpriseMe(context, session, ItemKind.live),
         )),
         // TMDB's trending and popular titles beyond the catalogue (only with a TMDB key).
         if (session.tmdbKey != null)
@@ -584,6 +613,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     r.item,
                     poster: true,
                     page: false,
+                    continues: true,
                   ),
                 for (final e in rows.cloud)
                   CloudCard(
@@ -877,7 +907,8 @@ class _DragRow extends MaterialScrollBehavior {
 }
 
 /// A tile whose focus fills [spot] (the header and backdrop): OK opens (a movie its page unless [page] is false: Continue watching plays on), a channel plays with
-/// [channels] to zap through, or [onTap] instead; held OK or ≡ the menu or the favourite ([hold] false: neither).
+/// [channels] to zap through, or [onTap] instead; held OK or ≡ the menu or the favourite ([hold] false: neither;
+/// [continues], a tile of Continue watching: the menu, which takes it off the row).
 /// A started movie, episode or cloud file shows how far it got (Session.resumes).
 Widget spotCard(
   BuildContext context,
@@ -891,12 +922,15 @@ Widget spotCard(
   VoidCallback? onTap,
   String? caption,
   bool hold = true,
+  bool continues = false,
 }) {
   final open =
       onTap ??
       () => openItem(context, session, item, channels: channels, page: page);
   final favourite = session.favourites.contains(item.key);
-  void onHold() => item.kind == ItemKind.live
+  void onHold() => continues
+      ? showContinueMenu(context, session, item)
+      : item.kind == ItemKind.live
       ? showChannelMenu(
           context,
           item,
@@ -1114,6 +1148,7 @@ class SpotBackdrop extends StatelessWidget {
 Widget spotlightButtons(BuildContext context, Session session, ItemInfo item) {
   final l10n = AppLocalizations.of(context);
   final buttons = [
+    NotInterestedButton(session: session, item: item),
     WatchlistButton(session: session, item: item),
     OutlinedButton.icon(
       key: const Key('spotlight.more'),
@@ -1176,6 +1211,12 @@ class _SpotlightState extends State<Spotlight> {
   void _onSession() {
     if (session.generation == _generation || session.library == null) return;
     _generation = session.generation;
+    _again();
+  }
+
+  /// Also right after Not interested: the next candidate takes its place.
+  void _again() {
+    if (session.library == null) return;
     // A block, not an arrow: setState must not get the Future back.
     setState(() {
       _spot = _pick();
@@ -1191,11 +1232,13 @@ class _SpotlightState extends State<Spotlight> {
     _generation = session.generation;
     _spot.whenComplete(() => _picked = true);
     session.addListener(_onSession);
+    session.notInterestedChanged.addListener(_again);
   }
 
   @override
   void dispose() {
     session.removeListener(_onSession);
+    session.notInterestedChanged.removeListener(_again);
     super.dispose();
   }
 
