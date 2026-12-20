@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261220.118: an added provider's recordings start at once, Home follows the clock and the guide, programme details from the player's title.
+- Version 1.261220.119: a watched series stays on Home until it's finished or removed, one tile per movie with its versions, lighter syncs.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README), its fullscreen now one page (AppFullscreen); CI builds GerdMpv when its script changes.
 
@@ -23,10 +23,10 @@
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
 - [DEVICE] Shield: a movie's seek bar (hold Left/Right), a group's library page, Libraries tiles' focus, A–Z rail, Finished/Stopped marks, Premiumize, tags.
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
-- [DEVICE] Player: the pointer and skip times, fullscreen with menus on the Mac, the upright page on phones, the panel on the Shield: DEVICE_CHECKS.md.
-- [DEVICE] Sport page (steps in PRs #109 and #110) and the new look of the Shield and phones: DEVICE_CHECKS.md.
+- [DEVICE] Player (pointer, skip times, menus in fullscreen on the Mac, upright phones, the Shield panel), Sport page, new look: DEVICE_CHECKS.md.
 
 ## Things to watch
+- Movie versions share a tile by cleaned title and year (db.rs work_of): two films of one name and year would share one; their page shows both.
 - On a Flutter bump: once it contains flutter PR 192522 (resize crash), remove FLTEnableImpeller from macos/Runner/Info.plist and its repo rule.
 - Host memory: web sessions and relay mailboxes (256 unread boxes, 96 MiB, 10 min; full = 503) end with a restart; a new link or pairing starts over.
 - The host hands browsers the provider's tokenised redirect; if the provider binds it to the host's IP, the page retries the plain address.
