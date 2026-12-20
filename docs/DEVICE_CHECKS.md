@@ -14,7 +14,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Versions and keys: a movie in 4K and HD is one tile with version chips on its page; ? lists the keys; Not interested changes the spotlight.
 - Look: Appearance recolours at once, names are clean, Content countries hides one; Settings shows seven categories with one card open.
 - Search: in TV lists and guide "tnt 4"-style queries list the channel first, then Live now and Upcoming; Show earlier; the guide's group chip limits it.
-- Spotlight hero, movie page: trailer, sound, Replay; Where to watch logos; the subtitles button switches; a series: Continue, seasons, stills.
+- Spotlight hero, movie page: trailer, sound, Replay; Where to watch logos; a series: seasons, stills; Continue watching: time left, next after the credits.
 - Back: Settings → Streaming → the provider's ⋮ → Edit the provider closes with its back arrow, Esc and the mouse's side button; an open dialog closes first.
 - Keep playing: Esc keeps it in the bottom bar; closing keeps it in the menu bar, its menu lists favourite and recent channels with what's on, a click plays.
 - Start: a channel plays after about 2 s with the Balanced preset; after a stutter it waits once for the whole buffer, then runs without more.
