@@ -35,6 +35,7 @@ import 'src/rust/frb_generated.dart';
 import 'theme.dart';
 
 Future<void> main() async {
+  final clock = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
   ErrorWidget.builder = readableErrorBox;
   // What the rest needs, all asked at once: each of these waits on the system, none on another.
@@ -98,6 +99,7 @@ Future<void> main() async {
   }
   // Android TV: the soft keyboard waits for OK on a field (FieldDpadKeys in theme.dart).
   runApp(GerdTvApp(session: session, tv: tv));
+  Diagnostics.log('start: app up after ${clock.elapsedMilliseconds} ms');
 }
 
 /// What wraps the app's navigator (MaterialApp.builder; the widget tests build the same): the TV layout's switch

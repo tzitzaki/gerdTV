@@ -909,11 +909,11 @@ class Session extends ChangeNotifier {
   Future<void> _foldDuplicates(String dir) async {
     if (profiles.length < 2) return;
     try {
-      final logins = <String, List<String>>{};
-      for (final p in profiles) {
-        final login = await secrets.read(p.id);
-        if (login != null) logins[p.id] = login;
-      }
+      // All at once: each keychain read waits on its own.
+      final read = await Future.wait([
+        for (final p in profiles) secrets.read(p.id),
+      ]);
+      final logins = {for (final (i, p) in profiles.indexed) p.id: ?read[i]};
       final folded = await foldDuplicates(dir: dir, logins: logins);
       for (final f in folded) {
         await moveSecrets(f.from, f.into, newest: f.newest);
@@ -1130,6 +1130,16 @@ class Session extends ChangeNotifier {
       // Everything here runs before the first screen shows; the diagnostics log gets how long each part took
       // (Settings → About → Diagnostics), so a slow start on a device says whether the database or the keychain waits.
       final clock = Stopwatch()..start();
+      // The keychain answers each read separately (slow on some devices): all at once, and while the database opens.
+      final reads = Future.wait([
+        secrets.readService(p.id, 'premiumize'),
+        secrets.readService(p.id, 'premiumize-app'),
+        secrets.readService(_appSecrets, 'tmdb'),
+        secrets.readService(_appSecrets, 'opensubtitles'),
+        secrets.readService(_appSecrets, 'opensubtitles-login'),
+        secrets.readService(_appSecrets, 'football-data'),
+        tracking.load(p.id).then((_) => null),
+      ])..ignore(); // a failed read shows at the await below, also when the database fails first
       library = await Library.open(
         dir: await _dir(),
         profileId: p.id,
@@ -1138,16 +1148,7 @@ class Session extends ChangeNotifier {
       library!.setPreferredLanguages(languages: preferredLanguages());
       final dbMs = clock.elapsedMilliseconds;
       profile = p;
-      // The keychain answers each read separately (slow on some devices): all at once, not one after another.
-      final keys = await Future.wait([
-        secrets.readService(p.id, 'premiumize'),
-        secrets.readService(p.id, 'premiumize-app'),
-        secrets.readService(_appSecrets, 'tmdb'),
-        secrets.readService(_appSecrets, 'opensubtitles'),
-        secrets.readService(_appSecrets, 'opensubtitles-login'),
-        secrets.readService(_appSecrets, 'football-data'),
-        tracking.load(p.id).then((_) => null),
-      ]);
+      final keys = await reads;
       premiumizeToken = keys[0];
       premiumizeApp = keys[1];
       tmdbKey = keys[2];
@@ -1155,7 +1156,7 @@ class Session extends ChangeNotifier {
       _subtitlesLogin = keys[4];
       footballDataToken = keys[5];
       Diagnostics.log(
-        'start: database $dbMs ms, keys ${clock.elapsedMilliseconds - dbMs} ms',
+        'start: database $dbMs ms, keys ${clock.elapsedMilliseconds - dbMs} ms more',
       );
       state = SessionState.ready;
       notifyListeners();
@@ -1170,6 +1171,8 @@ class Session extends ChangeNotifier {
       return true;
     } catch (e) {
       syncError = '$e';
+      // The profile that stays open keeps its own linked services (the reads above took the other's).
+      if (profile case final open?) unawaited(tracking.load(open.id));
       return false;
     }
   }
