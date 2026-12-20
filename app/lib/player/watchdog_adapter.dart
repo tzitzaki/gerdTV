@@ -150,107 +150,120 @@ class WatchdogAdapter {
     String userAgent = '',
     Duration? start,
   }) async {
-    await stop();
-    final run = _starts;
-    _live = live;
-    _waited = false;
+    final stopped = stop();
+    final run = _starts; // this start's number, taken before any wait: a later one's made both think they were last
+    await stopped;
     final url = live
         ? null
         : await _throughCache(urlFor(hls: false), userAgent, run);
-    // Zapped or stopped while the provider was asked.
-    if (run != _starts) return;
     if (url != null) urlFor = ({required hls}) => url;
-    _urlFor = urlFor;
-    _preset = preset;
-    _customSeconds = customSeconds;
-    _timeshiftSeconds = timeshiftSeconds;
-    _freeDiskBytes = freeDiskBytes;
-    _bitrate = (bitrate ?? 0) > 0 ? bitrate : null;
-    final native = player.platform as NativePlayer;
-    await _applyBuffer(native, preset, customSeconds);
-    for (final o in extraOptions) {
-      await native.setProperty(o.name, o.value);
-    }
-    // One mpv plays everything and keeps its properties, so the profile's own User-Agent is set or put back to mpv's
-    // default ("libmpv") at every start.
-    await native.setProperty(
-      'user-agent',
-      userAgent.isEmpty ? 'libmpv' : userAgent,
-    );
-    _watchdog = Watchdog(
-      live: live,
-      // The preset's own seconds, not the shorter wait at the start.
-      targetSeconds: parseBuffer(
-        key: bufferKey(preset: preset, customSeconds: customSeconds),
-      ).seconds,
-      preferHls: preferHls,
-      adaptive: adaptive,
-    );
-    if (_paused) _run(_watchdog?.onUserPause(paused: true));
-    _bitrateReported = false;
-    // mpv's measured video bitrate (bit/s): reported once per stream; the cache is resized for it right away.
-    await native.observeProperty('video-bitrate', (v) async {
-      final bps = double.tryParse(v)?.round() ?? 0;
-      if (bps > 0 && !_bitrateReported) {
-        _bitrateReported = true;
-        onBitrate?.call(bps);
-        _bitrate = bps;
-        await _applyBuffer(
-          native,
-          _preset,
-          _customSeconds,
-        ); // demuxer-max-bytes can change while playing
+    await _inTurn(() async {
+      // Zapped or stopped while the provider was asked, or while an earlier start was set up.
+      if (run != _starts) return;
+      _live = live;
+      _waited = false;
+      _urlFor = urlFor;
+      _preset = preset;
+      _customSeconds = customSeconds;
+      _timeshiftSeconds = timeshiftSeconds;
+      _freeDiskBytes = freeDiskBytes;
+      _bitrate = (bitrate ?? 0) > 0 ? bitrate : null;
+      final native = player.platform as NativePlayer;
+      await _applyBuffer(native, preset, customSeconds);
+      for (final o in extraOptions) {
+        await native.setProperty(o.name, o.value);
       }
-    });
-    for (final p in _diagProperties) {
-      await native.observeProperty(p, (v) async => _diag[p] = v);
-    }
-    _subs.addAll([
-      // Position moving forward is the only reliable sign that playback really advances.
-      player.stream.position.listen((p) {
-        if (p > _lastPosition) {
-          _run(
-            _watchdog?.onPosition(positionMs: BigInt.from(p.inMilliseconds)),
-          );
+      // One mpv plays everything and keeps its properties, so the profile's own User-Agent is set or put back to mpv's
+      // default ("libmpv") at every start.
+      await native.setProperty(
+        'user-agent',
+        userAgent.isEmpty ? 'libmpv' : userAgent,
+      );
+      _watchdog = Watchdog(
+        live: live,
+        // The preset's own seconds, not the shorter wait at the start.
+        targetSeconds: parseBuffer(
+          key: bufferKey(preset: preset, customSeconds: customSeconds),
+        ).seconds,
+        preferHls: preferHls,
+        adaptive: adaptive,
+      );
+      if (_paused) _run(_watchdog?.onUserPause(paused: true));
+      _bitrateReported = false;
+      // mpv's measured video bitrate (bit/s): reported once per stream; the cache is resized for it right away.
+      await native.observeProperty('video-bitrate', (v) async {
+        final bps = double.tryParse(v)?.round() ?? 0;
+        if (bps > 0 && !_bitrateReported) {
+          _bitrateReported = true;
+          onBitrate?.call(bps);
+          _bitrate = bps;
+          await _applyBuffer(
+            native,
+            _preset,
+            _customSeconds,
+          ); // demuxer-max-bytes can change while playing
         }
-        _lastPosition = p;
-      }),
-      player.stream.buffering.listen(
-        (b) => _run(_watchdog?.onBuffering(active: b)),
-      ),
-      player.stream.completed.listen((done) {
-        if (done) _run(_watchdog?.onEndOfFile());
-      }),
-      player.stream.error.listen((e) async {
-        // A sound filter this libmpv lacks ("Audio filter initialized failed!"): mpv gives up the sound, and every
-        // reload failed the same way. Without the filter the reload below plays.
-        if (e.startsWith('Audio filter')) await native.setProperty('af', '');
-        _run(_watchdog?.onError(message: e));
-      }),
-      // FFmpeg reports HTTP status errors ("http: HTTP error 403 Forbidden") as warnings, which media_kit
-      // never puts on `error`; read them from mpv's log (needs [playerConfiguration]).
-      player.stream.log.listen((l) {
-        // Every mpv warning or error goes into the diagnostics log (redacted there; repeats are counted).
-        Diagnostics.log('mpv ${l.level} ${l.prefix}: ${l.text.trim()}');
-        if (l.prefix == 'ffmpeg' && l.text.startsWith('http: HTTP error')) {
-          _run(_watchdog?.onError(message: l.text));
-        }
-      }),
-    ]);
-    _lastTick = DateTime.now();
-    var ticks = 0;
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      });
+      for (final p in _diagProperties) {
+        await native.observeProperty(p, (v) async => _diag[p] = v);
+      }
+      _subs.addAll([
+        // Position moving forward is the only reliable sign that playback really advances.
+        player.stream.position.listen((p) {
+          if (p > _lastPosition) {
+            _run(
+              _watchdog?.onPosition(positionMs: BigInt.from(p.inMilliseconds)),
+            );
+          }
+          _lastPosition = p;
+        }),
+        player.stream.buffering.listen(
+          (b) => _run(_watchdog?.onBuffering(active: b)),
+        ),
+        player.stream.completed.listen((done) {
+          if (done) _run(_watchdog?.onEndOfFile());
+        }),
+        player.stream.error.listen((e) async {
+          // A sound filter this libmpv lacks ("Audio filter initialized failed!"): mpv gives up the sound, and every
+          // reload failed the same way. Without the filter the reload below plays.
+          if (e.startsWith('Audio filter')) await native.setProperty('af', '');
+          _run(_watchdog?.onError(message: e));
+        }),
+        // FFmpeg reports HTTP status errors ("http: HTTP error 403 Forbidden") as warnings, which media_kit
+        // never puts on `error`; read them from mpv's log (needs [playerConfiguration]).
+        player.stream.log.listen((l) {
+          // Every mpv warning or error goes into the diagnostics log (redacted there; repeats are counted).
+          Diagnostics.log('mpv ${l.level} ${l.prefix}: ${l.text.trim()}');
+          if (l.prefix == 'ffmpeg' && l.text.startsWith('http: HTTP error')) {
+            _run(_watchdog?.onError(message: l.text));
+          }
+        }),
+      ]);
       _lastTick = DateTime.now();
-      _run(_watchdog?.onTick());
-      if (++ticks % 60 == 0) unawaited(_diagnosticsLine());
+      var ticks = 0;
+      _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+        _lastTick = DateTime.now();
+        _run(_watchdog?.onTick());
+        if (++ticks % 60 == 0) unawaited(_diagnosticsLine());
+      });
+      // Back from sleep or the background: the core reloads live only if the app was frozen (seconds since the
+      // last tick), since a stream that kept playing in the background is fine.
+      _lifecycle = AppLifecycleListener(onResume: wake);
+      await player.open(
+        Media(urlFor(hls: preferHls), start: start), // start: continue watching
+        play: !_paused,
+      );
     });
-    // Back from sleep or the background: the core reloads live only if the app was frozen (seconds since the
-    // last tick), since a stream that kept playing in the background is fine.
-    _lifecycle = AppLifecycleListener(onResume: wake);
-    await player.open(
-      Media(urlFor(hls: preferHls), start: start), // start: continue watching
-      play: !_paused,
-    );
+  }
+
+  /// One setup or teardown of the player after the other: each takes several steps in mpv, and two at once mixed
+  /// theirs (fast zapping: the last channel's start failed on the one before it).
+  Future<void> _turn = Future.value();
+  Future<void> _inTurn(Future<void> Function() step) {
+    final mine = _turn.then((_) => step());
+    // A failure is its caller's to hear of; the next one goes on.
+    _turn = mine.catchError((Object _) {});
+    return mine;
   }
 
   /// The film's address on this device (core filmcache.rs: a switched track or a short skip is then read from disk),
@@ -315,6 +328,10 @@ class WatchdogAdapter {
     _starts++;
     _film?.stop();
     _film = null;
+    await _inTurn(_tearDown);
+  }
+
+  Future<void> _tearDown() async {
     _ticker?.cancel();
     for (final p in ['video-bitrate', ..._diagProperties]) {
       try {
