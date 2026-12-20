@@ -1313,11 +1313,7 @@ class Session extends ChangeNotifier {
     if (nowPlaying.value?.key == item.key) {
       return; // reopening the player for the running stream: keep it going
     }
-    nextUp.cancel();
-    _saveProgress(ended: finished); // the one playing until now
-    segments = _segmentsOf = null;
-    _offered = false;
-    _track('stop');
+    _endRunning(finished: finished);
     _startProgressTimer();
     if (item.kind == ItemKind.live && item.key != _channel?.key) {
       lastChannel = _channel;
@@ -1332,6 +1328,17 @@ class Session extends ChangeNotifier {
     await _start(item, lib);
     _track('start', item: item);
     unawaited(_matchFrameRate(item));
+  }
+
+  /// What ends with the title playing until now, at every start of another one and at Stop: its place is saved, the
+  /// tracking services hear of it, and its next episode and skip times go (a catch-up programme started over an
+  /// episode showed that one's Skip intro). [finished]: it counts as played to its end.
+  void _endRunning({bool finished = false}) {
+    nextUp.cancel();
+    _saveProgress(ended: finished);
+    segments = _segmentsOf = null;
+    _offered = false;
+    _track('stop');
   }
 
   /// Trakt and Simkl for the open profile (services/tracking.dart).
@@ -1653,7 +1660,7 @@ class Session extends ChangeNotifier {
   Future<void> playUrl(ItemInfo item, String url) async {
     final lib = library;
     if (lib == null || nowPlaying.value?.key == item.key) return;
-    _saveProgress();
+    _endRunning();
     _startProgressTimer(); // a cloud file keeps its place while it plays
     await _useMpv();
     _mpvPip(true);
@@ -1934,6 +1941,7 @@ class Session extends ChangeNotifier {
       group: '',
     );
     if (nowPlaying.value?.key == item.key) return true;
+    _endRunning();
     await _useMpv();
     _mpvPip(true);
     nowPlaying.value = item;
@@ -2320,10 +2328,8 @@ class Session extends ChangeNotifier {
 
   /// The only way playback ends besides starting another stream.
   Future<void> stopPlayback() async {
-    nextUp.cancel();
+    _endRunning();
     sleepTimer.cancel();
-    _saveProgress();
-    _track('stop');
     _playingKey = null;
     if (_displayMode != 0) {
       _displayMode = 0;
