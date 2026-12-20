@@ -644,6 +644,18 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('player.sheet')), findsNothing);
       expect(find.byType(PlayerScreen), findsOneWidget);
+      // The title opens what's on (on TV the guide overlay has it), which leads on to the next programme.
+      if (form != 'tv') {
+        await tapControl(tester, find.byKey(const Key('player.programme')));
+        await waitFor(tester, find.byKey(const Key('programme.next')));
+        await settle(tester);
+        await checkScreen(tester, form, 'player-programme', size);
+        await tapReady(tester, find.byKey(const Key('programme.next')));
+        await waitFor(tester, find.byKey(const Key('programme.remind')));
+        await tester.binding.handlePopRoute();
+        await settle(tester);
+        expect(find.byType(PlayerScreen), findsOneWidget);
+      }
       // An upright phone has the channels below the picture already.
       if (form != 'phone') {
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
