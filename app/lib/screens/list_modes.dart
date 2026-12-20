@@ -17,6 +17,7 @@ import '../src/rust/api/library.dart';
 import '../src/rust/api/pairing.dart' show playLinkText;
 import '../src/rust/api/premiumize.dart' show PmResume;
 import '../theme.dart';
+import 'details_screen.dart' show hoursMinutes;
 import 'group_menus.dart' show MenuEntry;
 import 'logo.dart';
 import 'search_text.dart';
@@ -701,6 +702,7 @@ class ItemCard extends StatefulWidget {
     this.favourite = false,
     this.watched = false,
     this.resume,
+    this.continued,
     this.onHold,
     this.onMenu,
     this.autofocus = false,
@@ -709,6 +711,9 @@ class ItemCard extends StatefulWidget {
   final ItemInfo item;
   final NowNext? nowNext;
   final bool large;
+
+  /// A tile of Continue watching: an episode goes by its series' name, and [continueLine] says what plays on.
+  final ResumeItem? continued;
 
   /// One more line under the name (Home's Coming up: "S3 E1 · Thu, 15 Jan").
   final String? caption;
@@ -762,7 +767,11 @@ class _ItemCardState extends State<ItemCard> with StarPop {
     // On a poster the texts are white on the gradient (any picture, either theme); elsewhere the theme's.
     List<Widget> lines({Color? fg, Color? soft}) => [
       Text.rich(
-        highlightSpan(item.label, widget.highlight ?? '', null),
+        highlightSpan(
+          widget.continued?.label ?? item.label,
+          widget.highlight ?? '',
+          null,
+        ),
         maxLines: widget.large || poster ? 2 : 1,
         overflow: TextOverflow.ellipsis,
         textAlign: TextAlign.center,
@@ -780,7 +789,15 @@ class _ItemCardState extends State<ItemCard> with StarPop {
           textAlign: TextAlign.center,
           style: text.bodySmall?.copyWith(color: soft),
         ),
-      if (widget.resume case final r? when poster)
+      if (widget.continued case final r?)
+        ResumeLine(
+          position: r.position,
+          duration: r.duration,
+          label: continueLine(AppLocalizations.of(context), r),
+          color: soft,
+          center: true,
+        )
+      else if (widget.resume case final r? when poster)
         ResumeLine(
           position: r.position,
           duration: r.duration,
@@ -1119,6 +1136,27 @@ class WatchedMark extends StatelessWidget {
   );
 }
 
+extension ContinuedLabel on ResumeItem {
+  /// The tile's name: an episode's series, so the season and number stay readable below ([continueLine]).
+  String get label => show_.isEmpty ? item.label : show_;
+}
+
+/// What a tile of Continue watching plays on: "S1 E4 · 21 min left", "S1 E5 · Next episode", "S2 E1 · New season", a
+/// movie's "34 min left". Narrow tiles break it after the number.
+String continueLine(AppLocalizations l10n, ResumeItem r) {
+  final state = r.position == 0
+      ? (r.newSeason ? l10n.newSeason : l10n.nextEpisode)
+      : r.duration > r.position
+      ? l10n.timeLeft(hoursMinutes(r.duration - r.position))
+      : l10n.stoppedAt(clockLabel(r.position)); // a stream without a length
+  String whole(String s) => s.replaceAll(' ', '\u00a0');
+  return [
+    if (r.season > 0 && r.episode > 0)
+      whole('${l10n.episodeNumber(r.season, r.episode)} ·'),
+    whole(state),
+  ].join(' ');
+}
+
 /// How far a started movie, episode or cloud file got (owner request: where it was left): a thin bar and
 /// "Stopped at 42:10", on tiles, list rows and episode lists alike. [color]: the text's (white on a poster's gradient);
 /// [center]: under a centred tile name. Without a duration (a stream that has none) only the time shows.
@@ -1127,9 +1165,13 @@ class ResumeLine extends StatelessWidget {
     super.key,
     required this.position,
     required this.duration,
+    this.label,
     this.color,
     this.center = false,
   });
+
+  /// Instead of "Stopped at": [continueLine].
+  final String? label;
 
   /// Seconds.
   final int position, duration;
@@ -1158,8 +1200,8 @@ class ResumeLine extends StatelessWidget {
             ),
           ),
         Text(
-          AppLocalizations.of(context).stoppedAt(clockLabel(position)),
-          maxLines: 1,
+          label ?? AppLocalizations.of(context).stoppedAt(clockLabel(position)),
+          maxLines: label == null ? 1 : 2,
           overflow: TextOverflow.ellipsis,
           textAlign: center ? TextAlign.center : null,
           style: Theme.of(context).textTheme.bodySmall?.copyWith(color: color),

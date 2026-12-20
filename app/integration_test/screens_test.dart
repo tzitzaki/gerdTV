@@ -576,8 +576,63 @@ void main() {
           () => Future<void>.delayed(const Duration(milliseconds: 200)),
         );
       }
+      // Continue watching's tiles: a movie and an episode left part-way, and the next episode of a series.
+      await tester.runAsync(() async {
+        final lib = session.library!;
+        Future<List<ItemInfo>> all(ItemKind kind) async => [
+          for (final g in await lib.categories(kind: kind, sort: 'provider'))
+            ...await lib.items(
+              kind: kind,
+              category: g.id,
+              sort: 'provider',
+              limit: 50,
+              offset: 0,
+            ),
+        ];
+        final movie = (await all(ItemKind.movie)).first;
+        await lib.saveProgress(key: movie.key, position: 1500, duration: 7200);
+        // The mock has few series of several episodes: one gets its first finished, one of a single episode is started.
+        var started = false, finished = false;
+        for (final series in await all(ItemKind.series)) {
+          final episodes = await lib.episodes(seriesKey: series.key);
+          final several = episodes.length > 1;
+          if (episodes.isEmpty || (several ? finished : started)) continue;
+          await lib.saveProgress(
+            key: episodes.first.key,
+            position: several ? 2790 : 1500,
+            duration: 2800,
+          );
+          several ? finished = true : started = true;
+          if (started && finished) break;
+        }
+        expect(started && finished, isTrue, reason: 'no such series');
+      });
+      session.progressChanged.value++;
+      final nextUp = find.textContaining('Next\u00a0episode');
+      await waitFor(tester, nextUp);
+      await tester.ensureVisible(nextUp.first);
+      await settle(tester);
+      await screenshot(tester, '$form-home-continue');
+      // Back to the top, for the check of the whole page.
+      for (final axis in Axis.values) {
+        Scrollable.of(
+          tester.element(nextUp.first),
+          axis: axis,
+        ).position.jumpTo(0);
+      }
       await tester.pumpAndSettle();
       await checkScreen(tester, form, 'home', size);
+      // Off the row again, as its menu does: the pages below are checked without started titles.
+      await tester.runAsync(() async {
+        final lib = session.library!;
+        for (final r in await lib.continueWatching(
+          kinds: [ItemKind.movie, ItemKind.episode],
+          limit: 10,
+        )) {
+          lib.forgetWatched(key: r.item.key);
+        }
+      });
+      session.forgotWatched();
       await section(tester, form, 'TV');
       await waitFor(tester, find.byType(ListTile));
       await checkScreen(tester, form, 'live', size);

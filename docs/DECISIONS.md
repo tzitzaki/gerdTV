@@ -32,7 +32,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - Compact by default: rare actions behind a ⋮ (the provider's, an item's, a paired device's, the guide's order and 20:15), stars and checks only mark, the player's top bar fades after 3 s, compact density on every platform, the guide one line per row.
 - Profiles: added and switched in Settings → Streaming; with several, a start picker that remembers the last one and offers "Always open this one".
 - Hidden groups instead of PIN-locked ones: ticked in Settings → Appearance → Hidden groups, gone everywhere (lists, search, guide, favourites, continue watching); no PIN.
-- Continue watching: a row on top of Movies and Series; started after 2 min, finished at 95 %; opening a movie or episode continues where it was left.
+- Continue watching: a row on top of Movies and Series; started after 2 min, finished 30 s before an episode's known credits, else at 90 % (movies too), and Trakt and Simkl hear of it by the same rule; opening a movie or episode continues where it was left.
 - Debrid: Premiumize only, its own cloud as a source shown as a library (films and series by release names, TMDB posters, resume per file) with its folders and transfers, linked per profile with the API key or a device code with the user's own client id; no torrent search.
 - Language ranking: titles in a language the user doesn't speak (device languages plus English) sink in ranked rows and their groups go last, by the group's name and by letters only other languages use; nothing is hidden.
 - Watch tracking: Trakt and Simkl by scrobbling (start, pause, stop with progress), linked by device code; no client id or secret in the repository or the builds: every service (Trakt, Simkl, Premiumize's code login) with the user's own app, entered in Settings.
@@ -110,7 +110,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - The Mediathek searches MediathekView's film list through MediathekViewWeb (one public query API over all broadcasters), not ARD's and ZDF's own APIs, which are partner-only; for personal use, the risk is in HANDOVER.
 - Series rules match a programme title on one channel (not every channel: repeats elsewhere would double up) and stay on their device; they set reminders and recordings through the same paths as by hand.
 - Multiview plays one cell at a time and shows what runs in the other three: gerdTV keeps one media_kit player per process (a second one misbehaved).
-- Home's Continue watching keeps a watched series: its started or next episode, one tile per series, for 90 days after the last one.
+- Home's Continue watching keeps a watched series: its started or next episode, one tile per series, for 90 days after the last one; the series' name on top, then the episode with the time left, Next episode or New season.
 - A dead channel only gets an offer of the same channel elsewhere; gerdTV never switches a channel by itself.
 - A movie in several versions is one tile; the version is chosen on its page. Not interested affects suggestions only, never the lists or the search.
 - Catalogue sync at start only when the last is over 6 h old; pictures take at most 500 MB, 200 MB on a TV.

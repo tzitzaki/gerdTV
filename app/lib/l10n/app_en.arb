@@ -232,6 +232,17 @@
       }
     }
   },
+  "episodeNumber": "S{season} E{episode}",
+  "@episodeNumber": {
+    "placeholders": {
+      "season": {
+        "type": "int"
+      },
+      "episode": {
+        "type": "int"
+      }
+    }
+  },
   "episodePlay": "Play S{season} E{episode}",
   "@episodePlay": {
     "placeholders": {
@@ -523,6 +534,7 @@
   "navSearch": "Search",
   "navSeries": "Series",
   "navSettings": "Settings",
+  "newSeason": "New season",
   "nextEpisode": "Next episode",
   "nextEpisodeIn": "Next episode in {seconds} s",
   "@nextEpisodeIn": {
@@ -1124,6 +1136,16 @@
   "themeTinted": "Tinted surfaces",
   "themeTintedHint": "Backgrounds take on a hint of the accent colour.",
   "tileNew": "New",
+  "timeLeft": "{time} left",
+  "@timeLeft": {
+    "description": "Continue watching: what is left of a started title.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "1 h 12 min"
+      }
+    }
+  },
   "timeshift": "Pause and rewind live TV",
   "timeshiftMinutes": "{minutes} min",
   "@timeshiftMinutes": {
