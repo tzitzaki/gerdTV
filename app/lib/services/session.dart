@@ -1756,7 +1756,9 @@ class Session extends ChangeNotifier {
   /// The next start of [item] begins at 0:00, not where it was left (Continue watching's menu).
   void startOver(ItemInfo item) {
     if (nowPlaying.value?.key == item.key) {
-      unawaited(player.seek(Duration.zero)); // it runs on, e.g. in the bar
+      // It runs on, e.g. in the bar; a new start for the services, also when they know it as finished.
+      _toldFinished = false;
+      unawaited(player.seek(Duration.zero).then((_) => _track('start')));
     } else {
       _startOver = item.key;
     }
@@ -2377,7 +2379,8 @@ class Session extends ChangeNotifier {
                   ticks &&
                   !_toldFinished &&
                   nowPlaying.value?.key == it.key) {
-                _track('stop');
+                // Ended: the position may have been moved back while the save ran.
+                _track('stop', ended: true);
                 _toldFinished = true;
               }
               if (!ticks) progressChanged.value++;

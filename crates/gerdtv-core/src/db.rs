@@ -1959,19 +1959,28 @@ pub fn forget_resume(conn: &Connection, key: &str) -> Result<()> {
 
 /// Finishes what was left where it counts as finished but is still kept as started: by an earlier version, by a
 /// device that doesn't know the credits, or paused there in another app (Simkl, Trakt). It keeps the time it was left
-/// at, and one marked as not watched since then stays.
+/// at (or a newer mark's), and one marked as not watched since then stays.
 pub fn settle_finished(conn: &Connection) -> Result<()> {
     let left: Vec<(String, u32, u32, i64)> = conn
         .prepare(
-            "SELECT key, position, duration, updated_at FROM resume r WHERE position >= duration * 0.7 AND NOT EXISTS
+            "SELECT key, position, duration, updated_at FROM resume r WHERE position >= duration * 0.8 - 30 AND NOT EXISTS
                 (SELECT 1 FROM watched w WHERE w.key = r.key AND w.watched = 0 AND w.updated_at >= r.updated_at)",
         )?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect::<Result<_>>()?;
     for (key, position, duration, at) in left {
         if is_finished(conn, &key, position, duration)? {
-            finish(conn, &key)?;
+            let mut marks = Vec::new();
             for k in same_work(conn, &key)? {
+                let marked: i64 = conn.query_row(
+                    "SELECT coalesce(max(updated_at), 0) FROM watched WHERE key = ?1 AND watched = 1",
+                    [&k],
+                    |r| r.get(0),
+                )?;
+                marks.push((k, at.max(marked)));
+            }
+            finish(conn, &key)?;
+            for (k, at) in marks {
                 conn.execute(
                     "UPDATE watched SET updated_at = ?2 WHERE key = ?1",
                     params![k, at],

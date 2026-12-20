@@ -4709,22 +4709,34 @@ mod tests {
             .lock()
             .execute("UPDATE resume SET position = 2076, updated_at = ?1", [left])
             .unwrap();
+        // One marked by hand since then keeps the mark's own time.
+        let marked = left + 1000;
+        lib.conn
+            .lock()
+            .execute_batch(&format!(
+                "INSERT INTO resume VALUES ('{movie}', 2300, 2400, {left});
+                 INSERT INTO watched VALUES ('{movie}', 1, {marked});"
+            ))
+            .unwrap();
 
         // Cache-first: reopening without network shows the catalogue at once.
         drop(lib);
         let lib = Library::open(&dir, &p.id, vec![USER.into(), PASS.into()]).unwrap();
         assert_eq!(lib.categories(Kind::Live, Sort::Provider).unwrap(), cats);
         assert_eq!(lib.resume_position(&eps[0].key).unwrap(), None);
-        let seen: i64 = lib
-            .conn
-            .lock()
-            .query_row(
-                "SELECT updated_at FROM watched WHERE key = ?1 AND watched = 1",
-                [&eps[0].key],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(seen, left);
+        assert_eq!(lib.resume_position(&movie).unwrap(), None);
+        for (key, at) in [(&eps[0].key, left), (&movie, marked)] {
+            let seen: i64 = lib
+                .conn
+                .lock()
+                .query_row(
+                    "SELECT updated_at FROM watched WHERE key = ?1 AND watched = 1",
+                    [key],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(seen, at);
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

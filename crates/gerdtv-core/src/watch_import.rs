@@ -65,19 +65,20 @@ impl Index {
 }
 
 fn mark(conn: &Connection, key: &str, at: i64) -> Result<usize> {
+    let marked = conn.execute(
+        "INSERT INTO watched (key, watched, updated_at) VALUES (?1, 1, ?2)
+         ON CONFLICT (key) DO UPDATE SET watched = 1, updated_at = ?2 WHERE ?2 > updated_at",
+        params![key, at],
+    )?;
     let started: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM resume WHERE key = ?1 AND updated_at <= ?2)",
         params![key, at],
         |r| r.get(0),
     )?;
-    if started {
+    if marked > 0 && started {
         crate::db::forget_resume(conn, key)?;
     }
-    conn.execute(
-        "INSERT INTO watched (key, watched, updated_at) VALUES (?1, 1, ?2)
-         ON CONFLICT (key) DO UPDATE SET watched = 1, updated_at = ?2 WHERE ?2 > updated_at",
-        params![key, at],
-    )
+    Ok(marked)
 }
 
 /// An episode's key in a series, if its row exists.
@@ -123,6 +124,18 @@ pub fn apply(conn: &mut Connection, changes: &Changes) -> Result<Imported> {
             },
         })
     };
+    // Before the marks: what was started again after it was watched elsewhere keeps its place.
+    for p in &changes.paused {
+        if let Some(Target::Item(key)) = target(&p.watching)? {
+            // Only where the length is known; a place further than Trakt could be told (TRAKT_PAUSE_MAX) stays.
+            n.positions += tx.execute(
+                "UPDATE resume SET position = CAST(duration * min(?2, 100.0) / 100 AS INTEGER), updated_at = ?3
+                 WHERE key = ?1 AND duration > 0 AND ?3 > updated_at
+                   AND NOT (abs(?2 - ?4) < 0.05 AND position * 100.0 / duration > ?2)",
+                params![key, p.percent, p.at, crate::tracking::TRAKT_PAUSE_MAX],
+            )?;
+        }
+    }
     for seen in &changes.seen {
         match target(&seen.watching)? {
             Some(Target::Item(key)) => {
@@ -137,17 +150,6 @@ pub fn apply(conn: &mut Connection, changes: &Changes) -> Result<Imported> {
                 )?
             }
             None => {}
-        }
-    }
-    for p in &changes.paused {
-        if let Some(Target::Item(key)) = target(&p.watching)? {
-            // Only where the length is known; a place further than Trakt could be told (TRAKT_PAUSE_MAX) stays.
-            n.positions += tx.execute(
-                "UPDATE resume SET position = CAST(duration * min(?2, 100.0) / 100 AS INTEGER), updated_at = ?3
-                 WHERE key = ?1 AND duration > 0 AND ?3 > updated_at
-                   AND NOT (abs(?2 - ?4) < 0.05 AND position * 100.0 / duration > ?2)",
-                params![key, p.percent, p.at, crate::tracking::TRAKT_PAUSE_MAX],
-            )?;
         }
     }
     crate::db::settle_finished(&tx)?; // paused in the credits elsewhere
@@ -313,9 +315,12 @@ mod tests {
             "INSERT INTO items (key, kind, name, category, position, seen) VALUES
                 ('movie:1', 1, 'Alpha (2001)', 'm', 0, 1), ('movie:2', 1, 'Beta', 'm', 1, 1),
                 ('movie:3', 1, 'Gamma', 'm', 2, 1), ('movie:4', 1, 'Delta', 'm', 3, 1), ('movie:5', 1, 'Epsilon', 'm', 4, 1),
-                ('movie:6', 1, 'Zeta', 'm', 5, 1);
+                ('movie:6', 1, 'Zeta', 'm', 5, 1),
+                ('movie:7', 1, 'Eta', 'm', 6, 1), ('movie:8', 1, 'Theta', 'm', 7, 1);
+             INSERT INTO watched VALUES ('movie:8', 0, 20);
              INSERT INTO resume VALUES ('movie:1', 600, 6000, 5), ('movie:3', 600, 6000, 5), ('movie:4', 700, 6000, 5),
-                ('movie:5', 800, 6000, 20), ('movie:6', 5200, 6000, 4);",
+                ('movie:5', 800, 6000, 20), ('movie:6', 5200, 6000, 4),
+                ('movie:7', 600, 6000, 3), ('movie:8', 600, 6000, 2);",
         )
         .unwrap();
         let paused = |title: &str, percent| Paused {
@@ -333,21 +338,30 @@ mod tests {
                 paused("Beta", 50.0),
                 paused("Gamma", 93.0),
                 paused("Zeta", crate::tracking::TRAKT_PAUSE_MAX), // our own, cut for Trakt
+                paused("Eta", 30.0), // watched at 9, started again at 10
             ],
-            seen: ["Delta", "Epsilon"]
-                .map(|t| Seen {
+            seen: [("Delta", 10), ("Epsilon", 10), ("Eta", 9), ("Theta", 10)]
+                .map(|(t, at)| Seen {
                     watching: paused(t, 0.0).watching,
-                    at: 10,
+                    at,
                 })
                 .into(),
             ..Default::default()
         };
-        assert_eq!(super::apply(&mut c, &changes).unwrap().positions, 2);
-        let left = crate::db::resume_with_prefix(&c, "").unwrap();
-        let want = [("movie:5", 800), ("movie:1", 5100), ("movie:6", 5200)]; // Epsilon was started again since
+        assert_eq!(super::apply(&mut c, &changes).unwrap().positions, 3);
+        let mut left = crate::db::resume_with_prefix(&c, "").unwrap();
+        left.sort();
+        // Epsilon was started again since, Theta marked as not watched here.
+        let want = [
+            ("movie:1", 5100),
+            ("movie:5", 800),
+            ("movie:6", 5200),
+            ("movie:7", 1800),
+            ("movie:8", 600),
+        ];
         assert_eq!(left, want.map(|(k, at)| (k.to_string(), at, 6000)));
         let mut watched = crate::db::watched_keys(&c).unwrap();
         watched.sort();
-        assert_eq!(watched, ["movie:3", "movie:4", "movie:5"]);
+        assert_eq!(watched, ["movie:3", "movie:4", "movie:5", "movie:7"]);
     }
 }
