@@ -110,3 +110,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - The Mediathek searches MediathekView's film list through MediathekViewWeb (one public query API over all broadcasters), not ARD's and ZDF's own APIs, which are partner-only; for personal use, the risk is in HANDOVER.
 - Series rules match a programme title on one channel (not every channel: repeats elsewhere would double up) and stay on their device; they set reminders and recordings through the same paths as by hand.
 - Multiview plays one cell at a time and shows what runs in the other three: gerdTV keeps one media_kit player per process (a second one misbehaved).
+- Home's Continue watching keeps a watched series: its started or next episode, one tile per series, for 90 days after the last one.
+- A dead channel only gets an offer of the same channel elsewhere; gerdTV never switches a channel by itself.
+- A movie in several versions is one tile; the version is chosen on its page. Not interested affects suggestions only, never the lists or the search.
+- Catalogue sync at start only when the last is over 6 h old; pictures take at most 500 MB, 200 MB on a TV.
