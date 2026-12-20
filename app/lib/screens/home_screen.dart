@@ -210,14 +210,26 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// A row that came above the remote's tile pushes it out of view: the list follows it.
-  void _keepFocusInView() => WidgetsBinding.instance.addPostFrameCallback((_) {
+  /// A row that came above the focused tile (a remote's, a keyboard's) pushes it out of view: the list follows it,
+  /// unless it was scrolled away from already (with the mouse or a finger). Called before the frame with the new rows.
+  void _keepFocusInView() {
     final node = FocusManager.instance.primaryFocus;
-    if (!mounted || node?.context == null || !TvScope.of(context)) return;
-    if (node!.context!.findAncestorStateOfType<_HomeScreenState>() == this) {
-      revealFocus(node);
+    final tile = node?.context;
+    if (!mounted ||
+        tile == null ||
+        tile.findAncestorStateOfType<_HomeScreenState>() != this) {
+      return;
     }
-  });
+    final list = Scrollable.maybeOf(tile, axis: Axis.vertical)?.context;
+    final box = list?.findRenderObject();
+    if (box is! RenderBox ||
+        !(box.localToGlobal(Offset.zero) & box.size).overlaps(node!.rect)) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && node.hasPrimaryFocus) revealFocus(node);
+    });
+  }
 
   /// Starting or stopping a stream: Jump in's Now playing tile comes or goes.
   void _onNowPlaying() {

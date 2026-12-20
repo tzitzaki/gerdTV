@@ -566,12 +566,7 @@ void main() {
       }
       // The spotlight: one of the mock panel's unwatched titles, with its buttons (its trailer is a device check).
       await waitFor(tester, find.byKey(const Key('home.spotlight')));
-      await checkScreen(tester, form, 'home', size);
-      await section(tester, form, 'TV');
-      await waitFor(tester, find.byType(ListTile));
-      await checkScreen(tester, form, 'live', size);
-      // A group in each list mode, with the guide's now/next: wait for the background guide import first, else rows
-      // grow under the Tab check as programmes arrive and the focused row slides out of view.
+      // With the guide in: its import loads Home's rows again, in the middle of the Tab check otherwise.
       final end = DateTime.now().add(const Duration(seconds: 30));
       while (session.guideGeneration == guideBefore) {
         if (DateTime.now().isAfter(end)) {
@@ -582,6 +577,11 @@ void main() {
         );
       }
       await tester.pumpAndSettle();
+      await checkScreen(tester, form, 'home', size);
+      await section(tester, form, 'TV');
+      await waitFor(tester, find.byType(ListTile));
+      await checkScreen(tester, form, 'live', size);
+      // A group in each list mode, with the guide's now/next.
       await tapReady(tester, find.byType(ListTile));
       await waitFor(tester, find.byType(ItemRow).hitTestable());
       for (final mode in ['list', 'tiles', 'largeTiles', 'compact']) {
