@@ -3446,6 +3446,13 @@ class _NextUpCardState extends State<NextUpCard> {
     if (widget.focused) _play.requestFocus();
   }
 
+  /// The controls or a list that were open when the card came are closed: now the keys are its own.
+  @override
+  void didUpdateWidget(NextUpCard old) {
+    super.didUpdateWidget(old);
+    if (widget.focused && !old.focused) _play.requestFocus();
+  }
+
   @override
   void dispose() {
     _play.dispose();

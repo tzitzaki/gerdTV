@@ -99,7 +99,7 @@ void main() {
     ) async {
       final player = FocusNode();
       addTearDown(player.dispose);
-      Widget app(bool card) => MaterialApp(
+      Widget app(bool card, {bool keys = true}) => MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         home: Scaffold(
           body: Focus(
@@ -108,7 +108,7 @@ void main() {
             child: card
                 ? NextUpCard(
                     next: (item: next, seconds: null),
-                    focused: focused,
+                    focused: focused && keys,
                     onPlay: () {},
                     onCancel: () {},
                   )
@@ -119,9 +119,19 @@ void main() {
       await tester.pumpWidget(app(false));
       await tester.pump();
       expect(player.hasPrimaryFocus, isTrue);
+      // While a list is open the card waits; it takes the focus once that closed.
+      await tester.pumpWidget(app(true, keys: false));
+      await tester.pump();
+      expect(player.hasPrimaryFocus, isTrue);
       await tester.pumpWidget(app(true));
       await tester.pump();
       expect(player.hasPrimaryFocus, !focused);
+      await tester.pumpWidget(app(false));
+      player.requestFocus();
+      await tester.pump();
+      await tester.pumpWidget(app(true));
+      await tester.pump();
+      expect(player.hasPrimaryFocus, !focused, reason: 'from the start');
       expect(find.text('Close'), findsOneWidget);
     });
   }
