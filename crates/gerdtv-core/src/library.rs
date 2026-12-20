@@ -580,6 +580,8 @@ pub struct Library {
     xc: Option<Xtream>,
     /// The languages the user speaks (lang.rs; the app sets them on open): titles in others sink in ranked rows.
     preferred: Mutex<Vec<String>>,
+    /// The last episodes (`show_last`) whose series [Library::fetch_shows] asked for already.
+    shows_asked: Mutex<std::collections::HashSet<String>>,
 }
 
 impl Library {
@@ -611,6 +613,7 @@ impl Library {
             profile,
             conn: db::Db::new(conn)?,
             recording: Mutex::default(),
+            shows_asked: Mutex::default(),
             secrets,
             xc,
             preferred: Mutex::default(),
@@ -767,11 +770,12 @@ impl Library {
         }
         // Groups that are new since the last sync, of a country the user switched off, stay out too.
         self.hide_countries()?;
+        // Before the episodes' requests: a version that went may have stood for the others.
+        self.mark_versions()?;
         // The followed series' episodes again (Xtream Codes fetches them per series): "New episodes" sees what came.
         if self.xc.is_some() {
             self.fetch_episodes(self.followed_series(20)?).await;
         }
-        self.mark_versions()?;
         epg::rebuild_matches(&mut self.conn.lock(), now())?;
         self.set_setting(SETTING_SYNCED_AT, &now().to_string())?;
         Ok(r)
@@ -788,10 +792,10 @@ impl Library {
     }
 
     /// db::mark_versions in the user's languages.
-    fn mark_versions(&self) -> Result<()> {
+    fn mark_versions(&self) -> rusqlite::Result<()> {
         let mut conn = self.conn.lock();
         let foreign = self.foreign(&conn)?.order_sql("i.");
-        Ok(db::mark_versions(&mut conn, &foreign)?)
+        db::mark_versions(&mut conn, &foreign)
     }
 
     /// Fetches the episodes of series watched on another device (their user data came with a sync, their episodes
@@ -800,16 +804,27 @@ impl Library {
         if self.xc.is_none() {
             return Ok(());
         }
-        let missing: Vec<String> = self
+        let missing: Vec<(String, String)> = self
             .conn
             .read()
             .prepare_cached(
-                "SELECT l.series FROM show_last l JOIN items s ON s.key = l.series
-                 WHERE NOT EXISTS (SELECT 1 FROM items e WHERE e.key = l.key) ORDER BY l.updated_at DESC LIMIT 20",
+                "SELECT l.series, l.key FROM show_last l JOIN items s ON s.key = l.series
+                 WHERE NOT EXISTS (SELECT 1 FROM items e WHERE e.key = l.key) ORDER BY l.updated_at DESC",
             )?
-            .query_map([], |r| r.get(0))?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        self.fetch_episodes(missing).await;
+        // An answered episode once per run: one the provider no longer has would be asked for at every device sync.
+        let missing: Vec<_> = {
+            let asked = self.shows_asked.lock().unwrap();
+            let new = missing.into_iter().filter(|(_, key)| !asked.contains(key));
+            new.take(20).collect()
+        };
+        for (series, key) in missing {
+            match self.episodes(&series).await {
+                Ok(_) => _ = self.shows_asked.lock().unwrap().insert(key),
+                Err(e) => tracing::warn!("episodes of {series}: {e}"),
+            }
+        }
         Ok(())
     }
 
@@ -997,7 +1012,8 @@ impl Library {
                 db::set_group_hidden(&self.conn.lock(), kind, &id, hidden)?;
             }
         }
-        Ok(())
+        // Hidden versions no longer stand for shown ones ([set_group_hidden]).
+        Ok(self.mark_versions()?)
     }
 
     /// The countries switched off, as stored ("AT,UK"; none when never set).
@@ -1271,7 +1287,18 @@ impl Library {
 
     /// The favourites and My list (db::UserList).
     pub fn set_listed(&self, list: UserList, key: &str, on: bool) -> Result<()> {
-        Ok(db::set_listed(&self.conn.lock(), list, key, on)?)
+        let conn = self.conn.lock();
+        db::set_listed(&conn, list, key, on)?;
+        // Not interested means the movie, not one of its versions (hidden ones too, so taking it back clears all).
+        if list == UserList::NotInterested {
+            let mut st = conn.prepare_cached(
+                "SELECT key FROM items WHERE work != '' AND work = (SELECT work FROM items WHERE key = ?1)",
+            )?;
+            for v in st.query_map([key], |r| r.get::<_, String>(0))? {
+                db::set_listed(&conn, list, &v?, on)?;
+            }
+        }
+        Ok(())
     }
 
     pub fn listed(&self, list: UserList, kinds: &[Kind], sort: Sort) -> Result<Vec<Hit>> {
@@ -3014,6 +3041,8 @@ impl Library {
         if n.guide_map > 0 || n.guide_map_removed > 0 {
             epg::rebuild_matches(&mut conn, now())?;
         }
+        drop(conn);
+        self.mark_versions()?; // hidden groups may have come along
         Ok(n)
     }
 
@@ -4708,6 +4737,10 @@ mod tests {
         other.fetch_shows().await.unwrap();
         assert_eq!(row(&other), both);
 
+        // Finished by mistake and unmarked: it is the next one again.
+        lib.save_progress(&a[1].key, 2400, 2400).unwrap();
+        lib.set_watched(&a[1].key, false).unwrap();
+        assert_eq!(row(&lib), both);
         // Removed from the row: it stays away, also after a sync with the other device.
         lib.forget_watched(&a[1].key).unwrap();
         assert_eq!(row(&lib), want(&[(&b[0], 600)]));
@@ -4715,6 +4748,22 @@ mod tests {
             .import_user_data(&lib.export_user_data().unwrap())
             .unwrap();
         assert_eq!(row(&other), want(&[(&b[0], 600)]));
+        // The same from Your week, which names the series.
+        lib.set_watched(&a[1].key, false).unwrap();
+        assert_eq!(row(&lib), both);
+        lib.forget_watched(&a[0].category).unwrap();
+        assert_eq!(row(&lib), want(&[(&b[0], 600)]));
+        // Unmarked after the removal: that one, coming back from another device, is out of date.
+        lib.set_watched(&a[1].key, false).unwrap();
+        lib.conn
+            .lock()
+            .execute_batch(&format!(
+                "UPDATE watched SET updated_at = updated_at - 20 WHERE key = '{}';
+                 INSERT INTO removed (tbl, k1, k2, updated_at) VALUES ('resume', '{}', '', unixepoch() - 10);",
+                a[0].key, a[1].key
+            ))
+            .unwrap();
+        assert_eq!(row(&lib), both);
     }
 
     #[tokio::test]

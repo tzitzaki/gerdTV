@@ -8,6 +8,6 @@ Task start 10:16. Branch feat/faster-and-series. Owner answered: 1-3, A-E, G-I; 
 - A: start sync only when the last is older than 6 h; Sync now always. B: 500 MB, 200 MB on TV.
 
 ## Steps
-1. [ ] Series on Home (test first) 2. [ ] XC sync memory 3. [ ] A sync age 4. [ ] B picture cache 5. [ ] start, measured
-6. [ ] group lookups 7. [ ] C backup channel 8. [ ] D versions 9. [ ] E still watching, I keyboard help (agy) 10. [ ] G 11. [ ] H
+1. [x] Series on Home (test first) 2. [x] XC sync memory 3. [x] A sync age 4. [x] B picture cache 5. [x] start, measured
+6. [x] group lookups 7. [x] C backup channel 8. [x] D versions 9. [x] E still watching, I keyboard help (agy) 10. [x] G 11. [x] H
 12. [ ] docs, just ready, PR, release

@@ -705,7 +705,34 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.info, platform: 'android');
         await waitFor(tester, find.byKey(const Key('player.remote')));
         await checkScreen(tester, form, 'player-remote', size);
+        await tester.binding.handlePopRoute();
+        await tester.pump();
       }
+      // A channel that failed offers its copies elsewhere (only an offer); a remote's OK takes the first.
+      final copy = await tester.runAsync(() async {
+        for (final c in session.zapList) {
+          final same = await session.library!.sameChannel(key: c.key, limit: 3);
+          if (same.isEmpty) continue;
+          await session.play(c);
+          return same.first;
+        }
+        return null;
+      });
+      if (copy == null) fail('$form: no mock channel exists twice');
+      session.adapter.failure.value = 'The server refused the stream';
+      final offer = find.byKey(Key('player.backup.${copy.key}'));
+      await waitFor(tester, offer);
+      await checkScreen(tester, form, 'player-backup', size);
+      expect(session.nowPlaying.value?.key, isNot(copy.key));
+      await (form == 'tv'
+          ? tester.sendKeyEvent(LogicalKeyboardKey.select, platform: 'android')
+          : tapReady(tester, offer));
+      await waitFor(
+        tester,
+        find.byWidgetPredicate(
+          (_) => session.nowPlaying.value?.key == copy.key,
+        ),
+      );
       await tapStop(tester);
       await waitFor(tester, find.byType(ItemRow).hitTestable());
       await settle(

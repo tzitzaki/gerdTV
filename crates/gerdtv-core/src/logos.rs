@@ -26,6 +26,8 @@ pub struct LogoCache {
     /// The folder's limit in bytes, and what was written since it was last checked ([LogoCache::prune]).
     limit: u64,
     written: AtomicU64,
+    /// Held while [LogoCache::prune] runs.
+    pruning: Mutex<()>,
 }
 
 /// FNV-1a over the URL bytes: stable across Rust versions (std's hasher is not), so files survive app updates.
@@ -48,6 +50,7 @@ impl LogoCache {
             failed: Mutex::new(HashSet::new()),
             limit,
             written: AtomicU64::new(0),
+            pruning: Mutex::new(()),
         }
     }
 
@@ -58,12 +61,18 @@ impl LogoCache {
     /// Deletes the pictures not used for the longest time once the folder is over its limit, down to 80 % of it, so
     /// the next few downloads don't start it again. A deleted one is simply fetched again when it is shown.
     pub fn prune(&self) {
+        // One at a time: several downloads may cross the mark at once, and each would delete its own fifth.
+        let Ok(_one) = self.pruning.try_lock() else {
+            return;
+        };
         self.written.store(0, Relaxed);
         let Ok(dir) = std::fs::read_dir(&self.dir) else {
             return; // no picture yet
         };
         let mut files: Vec<(SystemTime, u64, PathBuf)> = dir
             .flatten()
+            // Not a download still being written.
+            .filter(|f| f.path().extension().is_none())
             .filter_map(|f| {
                 let m = f.metadata().ok().filter(|m| m.is_file())?;
                 Some((m.modified().ok()?, m.len(), f.path()))

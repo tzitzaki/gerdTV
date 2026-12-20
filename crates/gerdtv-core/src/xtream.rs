@@ -413,6 +413,9 @@ pub async fn sync(mut conn: impl db::Steps, xc: &Xtream) -> Result<(Account, db:
         ..Default::default()
     };
     for kind in [Kind::Live, Kind::Movie, Kind::Series] {
+        if !categories.iter().any(|c| c.0 == kind) {
+            conn.with(|c| s.keep_groups(c, kind))?;
+        }
         let items = xc.streams(kind).await?;
         if items.is_empty() {
             let kept = conn.with(|c| s.keep_kind(c, kind))?;
@@ -452,7 +455,10 @@ fn each<T>(json: &[u8], f: impl FnMut(&Value) -> Option<T>) -> serde_json::Resul
         }
     }
     use serde::Deserializer;
-    serde_json::Deserializer::from_slice(json).deserialize_seq(Each(f, std::marker::PhantomData))
+    let mut de = serde_json::Deserializer::from_slice(json);
+    let out = de.deserialize_seq(Each(f, std::marker::PhantomData))?;
+    de.end()?; // anything after the list: a broken answer, not a shorter catalogue
+    Ok(out)
 }
 
 /// The server's offset from UTC: its `time_now` (local, "YYYY-MM-DD HH:MM:SS") against `timestamp_now` (UTC),
@@ -668,6 +674,18 @@ mod tests {
             })
             .unwrap();
         assert_eq!((movies_after, again.removed), (1000, 0));
+        // Nor one for a kind's groups: its titles would be in no list.
+        let groups = |c: &rusqlite::Connection| -> i64 {
+            c.query_row("SELECT count(*) FROM categories WHERE kind = 1", [], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        };
+        let before = groups(&conn);
+        mock.empty_once("get_vod_categories");
+        sync(&mut conn, &xc).await.unwrap();
+        assert!(before > 0);
+        assert_eq!(groups(&conn), before);
 
         // Hard errors: wrong login, expired account. The message never carries the credentials.
         let bad = Xtream::new(&mock.base(), USER, "wrong", None);
