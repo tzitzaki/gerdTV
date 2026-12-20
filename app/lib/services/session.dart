@@ -1014,8 +1014,6 @@ class Session extends ChangeNotifier {
         p.source == SourceKind.m3UFile || p.source == SourceKind.none;
     if (s == null && !noSecrets) return false;
     if (library != null) await stopPlayback();
-    zapList = const [];
-    lastChannel = _channel = null;
     if (!await _open(p, s ?? const [])) return false;
     final dir = await _dir();
     setAppSetting(dir: dir, key: settingLastProfile, value: p.id);
@@ -1110,48 +1108,63 @@ class Session extends ChangeNotifier {
       // Everything here runs before the first screen shows; the diagnostics log gets how long each part took
       // (Settings → About → Diagnostics), so a slow start on a device says whether the database or the keychain waits.
       final clock = Stopwatch()..start();
-      library = await Library.open(
+      final lib = await Library.open(
         dir: await _dir(),
         profileId: p.id,
         secrets: s,
       );
-      library!.setPreferredLanguages(languages: preferredLanguages());
+      lib.setPreferredLanguages(languages: preferredLanguages());
       final dbMs = clock.elapsedMilliseconds;
-      profile = p;
-      // The keychain answers each read separately (slow on some devices): all at once, not one after another.
-      final keys = await Future.wait([
-        secrets.readService(p.id, 'premiumize'),
-        secrets.readService(p.id, 'premiumize-app'),
-        secrets.readService(_appSecrets, 'tmdb'),
-        secrets.readService(_appSecrets, 'opensubtitles'),
-        secrets.readService(_appSecrets, 'opensubtitles-login'),
-        secrets.readService(_appSecrets, 'football-data'),
-        tracking.load(p.id).then((_) => null),
-      ]);
-      premiumizeToken = keys[0];
-      premiumizeApp = keys[1];
-      tmdbKey = keys[2];
-      subtitlesKey = keys[3];
-      _subtitlesLogin = keys[4];
-      footballDataToken = keys[5];
+      await _adopt(lib, p);
       Diagnostics.log(
         'start: database $dbMs ms, keys ${clock.elapsedMilliseconds - dbMs} ms',
       );
       state = SessionState.ready;
       notifyListeners();
-      unawaited(
-        devices.refresh(),
-      ); // a sync from another device now answers with this profile
-      if (canRecord) recordings.startTimer();
-      unawaited(applySeriesRules());
-      unawaited(
-        reminders?.watchLinux(library!),
-      ); // Linux shows reminders itself while the app runs
+      _startServices(lib);
       return true;
     } catch (e) {
       syncError = '$e';
       return false;
     }
+  }
+
+  /// Makes [p] the open profile (opened or just added): its library, its linked services' keys (the last profile's
+  /// must not stay: they'd scrobble to the wrong account) and no channels to zap back to.
+  Future<void> _adopt(Library lib, ProfileInfo p) async {
+    library = lib;
+    profile = p;
+    zapList = const [];
+    lastChannel = _channel = null;
+    // The keychain answers each read separately (slow on some devices): all at once, not one after another.
+    final keys = await Future.wait([
+      secrets.readService(p.id, 'premiumize'),
+      secrets.readService(p.id, 'premiumize-app'),
+      secrets.readService(_appSecrets, 'tmdb'),
+      secrets.readService(_appSecrets, 'opensubtitles'),
+      secrets.readService(_appSecrets, 'opensubtitles-login'),
+      secrets.readService(_appSecrets, 'football-data'),
+      tracking.load(p.id).then((_) => null),
+    ]);
+    premiumizeToken = keys[0];
+    premiumizeApp = keys[1];
+    tmdbKey = keys[2];
+    subtitlesKey = keys[3];
+    _subtitlesLogin = keys[4];
+    footballDataToken = keys[5];
+  }
+
+  /// What runs in the background for the open profile, once it is ready (opened or just added: a first session
+  /// without it never started its recordings).
+  void _startServices(Library lib) {
+    unawaited(
+      devices.refresh(),
+    ); // a sync from another device now answers with this profile
+    if (canRecord) recordings.startTimer();
+    unawaited(applySeriesRules());
+    unawaited(
+      reminders?.watchLinux(lib),
+    ); // Linux shows reminders itself while the app runs
   }
 
   /// Saves a new profile and its secrets, opens it and runs the first sync. Returns an error message or null.
@@ -1178,14 +1191,14 @@ class Session extends ChangeNotifier {
       return '$e';
     }
     if (library != null) await stopPlayback(); // added from Settings: the old profile's stream ends
-    library = lib;
-    profile = saved;
+    await _adopt(lib, saved);
     profiles = [...profiles, saved];
     setAppSetting(dir: dir, key: settingLastProfile, value: saved.id);
     syncError = null;
     generation++;
     state = SessionState.ready;
     notifyListeners();
+    _startServices(lib);
     // Pluto TV and then the first guide load while the user starts browsing.
     unawaited(_syncPluto(lib).then((_) => refreshGuide()));
     return null;
