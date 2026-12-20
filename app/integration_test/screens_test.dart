@@ -646,6 +646,22 @@ void main() {
       expect(find.byType(PlayerScreen), findsOneWidget);
       // The title opens what's on (on TV the guide overlay has it), which leads on to the next programme.
       if (form != 'tv') {
+        // Some mock channels have no guide: zap on to one that has.
+        final zap = session.zapList;
+        final on = await tester.runAsync(
+          () => session.library!.nowNext(keys: [for (final c in zap) c.key]),
+        );
+        var at = zap.indexWhere((c) => c.key == session.nowPlaying.value!.key);
+        while (on![at].now == null || on[at].next == null) {
+          at = (at + 1) % zap.length;
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await waitFor(
+            tester,
+            find.byWidgetPredicate(
+              (_) => session.nowPlaying.value?.key == zap[at].key,
+            ),
+          );
+        }
         await tapControl(tester, find.byKey(const Key('player.programme')));
         await waitFor(tester, find.byKey(const Key('programme.next')));
         await settle(tester);
