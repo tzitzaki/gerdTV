@@ -605,7 +605,13 @@ void main() {
         await control('/_fault/cut');
       });
       // The fullest top bar and tune sheet: a last channel to go back to, and behind live with its Live button.
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      // TV: Down brings up the controls there, so the remote's CH+ zaps (Linux has no such key to simulate).
+      await (form == 'tv'
+          ? tester.sendKeyEvent(
+              LogicalKeyboardKey.channelUp,
+              platform: 'android',
+            )
+          : tester.sendKeyEvent(LogicalKeyboardKey.arrowDown));
       await waitFor(
         tester,
         find.byWidgetPredicate((_) => session.lastChannel != null),
