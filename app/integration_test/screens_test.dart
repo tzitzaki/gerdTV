@@ -668,7 +668,16 @@ void main() {
             ),
           );
         }
-        await tapControl(tester, find.byKey(const Key('player.programme')));
+        // The guide's answer makes the title a button; an upright phone shows it before that.
+        await tapControl(
+          tester,
+          find.byWidgetPredicate(
+            (w) =>
+                w is InkWell &&
+                w.key == const Key('player.programme') &&
+                w.onTap != null,
+          ),
+        );
         await waitFor(tester, find.byKey(const Key('programme.next')));
         await settle(tester);
         await checkScreen(tester, form, 'player-programme', size);
