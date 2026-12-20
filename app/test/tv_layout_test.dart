@@ -307,6 +307,7 @@ class _Library extends Fake implements Library {
   final itemsAsked = <(String, String, int)>[];
   bool itemsFail = false;
   bool itemsEmpty = false;
+  Completer<void>? pendingItems;
 
   @override
   Future<List<ItemInfo>> items({
@@ -317,6 +318,7 @@ class _Library extends Fake implements Library {
     required int offset,
   }) async {
     itemsAsked.add((category, sort, offset));
+    if (pendingItems != null) await pendingItems!.future;
     if (itemsFail) throw 'catalogue offline';
     if (itemsEmpty) return const [];
     return offset > 0
@@ -366,6 +368,9 @@ class _Library extends Fake implements Library {
   var askedTonight = false;
   var onNowCalls = 0;
 
+  /// How long the films on now still run when asked.
+  var filmRuns = 3600;
+
   @override
   Future<List<OnNow>> onNow({
     required int at,
@@ -381,7 +386,7 @@ class _Library extends Fake implements Library {
           id: 1,
           channel: 'ch',
           start: at,
-          stop: at + 3600,
+          stop: at + filmRuns,
           title: genre == null ? 'Evening film' : 'A film now',
           subTitle: '',
           desc: '',
@@ -1718,6 +1723,23 @@ void main() {
       expect(lib.continueWatchingCalls, baseResume + 2);
       expect(lib.recentChannelsCalls, baseRecent + 2);
       expect(otherCounts(), baseOther);
+
+      // A minute later the film still runs: nothing is asked. A new guide loads the rows again; once a film shown as
+      // running has ended, the next minute does.
+      await tester.pump(const Duration(minutes: 1));
+      expect(otherCounts(), baseOther);
+      lib.filmRuns = 0;
+      var onNow = lib.onNowCalls;
+      session.guideGeneration++;
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      session.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(lib.onNowCalls, greaterThan(onNow), reason: 'a new guide');
+      onNow = lib.onNowCalls;
+      lib.filmRuns = 3600;
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(lib.onNowCalls, greaterThan(onNow), reason: 'the film ended');
     },
   );
 
@@ -1813,6 +1835,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(EmptyState), findsNothing);
       expect(find.byKey(const Key('item.live:1')), findsOneWidget);
+
+      // A rename or a new order while the first page loads: asked again once it is in.
+      lib.pendingItems = Completer<void>();
+      lib.itemsAsked.clear();
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: ItemsScreen(
+            key: const ValueKey('reorder'),
+            session: session,
+            kind: ItemKind.live,
+            group: group,
+          ),
+        ),
+      );
+      session.orderChanged.value++;
+      await tester.pump();
+      expect(lib.itemsAsked, hasLength(1));
+      lib.pendingItems!.complete();
+      lib.pendingItems = null;
+      await tester.pumpAndSettle();
+      expect(lib.itemsAsked, hasLength(2));
       expect(tester.takeException(), isNull);
     },
   );

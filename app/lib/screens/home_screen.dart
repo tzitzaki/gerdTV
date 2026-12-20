@@ -14,6 +14,7 @@
 // Debugging: a load failure shows EmptyState with Retry (TMDB rows swallow their own errors and stay empty);
 // the backdrop not following the focus means a tile without the _Spot wrapper.
 
+import 'dart:async';
 import 'dart:math' show min;
 import 'dart:ui' as ui;
 
@@ -153,11 +154,45 @@ class _HomeScreenState extends State<HomeScreen> {
   /// The catalogue or guide changed (a sync, a guide refresh, another profile): the rows, the on-now ones above all,
   /// load again.
   late int _generation; // set in initState: a lazy initialiser would first run in _onSession, after the change
+  late int _guide;
   void _onSession() {
-    if (session.generation == _generation || session.library == null) return;
-    _generation = session.generation;
-    _reload();
-    _tmdb = _loadTmdb();
+    if (session.library == null) return;
+    if (session.generation != _generation) {
+      _generation = session.generation;
+      _guide = session.guideGeneration;
+      _reload();
+      _tmdb = _loadTmdb();
+    } else if (session.guideGeneration != _guide) {
+      _guide = session.guideGeneration;
+      _reload();
+    }
+  }
+
+  /// Every minute: the progress bars move on, and once a programme shown as running has ended (or the next one began,
+  /// or Tonight's evening did) the rows load again. Only then: a load asks the core a dozen things.
+  Timer? _tick;
+  Future<void> _onMinute() async {
+    final rows = await _rows.then<_Rows?>(
+      (r) => r,
+      onError: (Object _) => null,
+    );
+    if (!mounted || rows == null || session.library == null) return;
+    _outdated(rows, DateTime.now()) ? _reload() : setState(() {});
+  }
+
+  static bool _outdated(_Rows r, DateTime now) {
+    final t = now.millisecondsSinceEpoch ~/ 1000;
+    return [
+          ...r.films,
+          ...r.sport,
+          ...r.followed,
+        ].any((o) => o.programme.stop <= t) ||
+        r.nowNext.values.any(
+          (n) =>
+              (n.now?.stop ?? t + 1) <= t ||
+              n.now == null && (n.next?.start ?? t + 1) <= t,
+        ) ||
+        r.tonight.isNotEmpty && !now.isBefore(tonight(now));
   }
 
   // A block, not an arrow: setState must not get the Future back (an assertion when favourites or playback changed).
@@ -230,6 +265,11 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _generation = session.generation;
+    _guide = session.guideGeneration;
+    _tick = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => unawaited(_onMinute()),
+    );
     _changes.addListener(_reload);
     session.nowPlaying.addListener(_onNowPlaying);
     _played.addListener(_reloadPlayback);
@@ -242,6 +282,7 @@ class _HomeScreenState extends State<HomeScreen> {
     session.nowPlaying.removeListener(_onNowPlaying);
     _played.removeListener(_reloadPlayback);
     session.removeListener(_onSession);
+    _tick?.cancel();
     _spot.dispose();
     super.dispose();
   }
