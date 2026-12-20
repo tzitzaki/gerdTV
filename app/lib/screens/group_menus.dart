@@ -210,6 +210,18 @@ List<MenuEntry> itemMenu(
             : l10n.watchlistAdd,
         run: () => session.toggleWatchlist(item),
       ),
+    // As on the movie's page (details_screen.dart).
+    if (item.kind == ItemKind.movie)
+      (
+        key: 'watched',
+        icon: session.watched.contains(item.key)
+            ? Icons.visibility_off_outlined
+            : Icons.visibility_outlined,
+        label: session.watched.contains(item.key)
+            ? l10n.watchedUnmark
+            : l10n.watchedMark,
+        run: () => session.toggleWatched(item),
+      ),
     // Remove from history (Continue watching, recent channels, Your week): always on live channels (recents is async
     // and not cached), and on other items when started or opened from a history row.
     if (inHistory ||
