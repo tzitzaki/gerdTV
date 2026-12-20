@@ -450,6 +450,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
             keywords: l10n.settingsKeywordsSubtitles,
             build: (_) => SubtitlesSettings(session: session),
           ),
+          // Skip recap, Skip intro and the next episode at the credits (player/intro.dart). IntroDB's licence (ODbL)
+          // asks for the credit in the hint.
+          if (lib != null)
+            SettingsEntry(
+              id: 'skipTimes',
+              section: 'TheIntroDB, IntroDB',
+              title: l10n.skipTimes,
+              keywords: l10n.settingsKeywordsSkipTimes,
+              build: (_) => StatefulBuilder(
+                builder: (context, setState) => SwitchListTile(
+                  key: const Key('settings.skipTimes'),
+                  title: Text(l10n.skipTimes),
+                  subtitle: Text(l10n.skipTimesHint),
+                  value: lib.setting(key: Session.settingSkipTimes) != '0',
+                  onChanged: (on) {
+                    lib.setSetting(
+                      key: Session.settingSkipTimes,
+                      value: on ? '1' : '0',
+                    );
+                    setState(() {});
+                  },
+                ),
+              ),
+            ),
           if (lib != null)
             for (final t in trackServices)
               SettingsEntry(

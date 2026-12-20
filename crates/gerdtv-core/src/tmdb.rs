@@ -22,7 +22,7 @@ const IMAGES: &str = "https://image.tmdb.org/t/p/w1280";
 /// How long a lookup (hit or miss) is kept.
 pub const KEEP_SECS: i64 = 30 * 24 * 3600;
 /// Trending and discover lists, and where a title streams, change daily.
-const LIST_SECS: i64 = 24 * 3600;
+pub(crate) const LIST_SECS: i64 = 24 * 3600;
 /// Where to watch (JustWatch's data through TMDB), appended to a page's answer under this key.
 const WATCH: &str = "watch/providers";
 /// Streaming services' logos (TMDB's smallest square size that stays sharp at 48 px on a phone).
@@ -216,6 +216,23 @@ impl Tmdb {
         .await
     }
 
+    /// A series' IMDb id (`tv/{id}/external_ids`), cached under `external:tv:<id>`; None when TMDB has none (or
+    /// the series is 404). Used by `Library::segments` to also query IntroDB alongside TheIntroDB.
+    pub async fn imdb_id(&self, conn: &crate::db::Db, id: u64) -> Result<Option<String>> {
+        let v = self
+            .cached_get(
+                conn,
+                &format!("external:tv:{id}"),
+                &format!("tv/{id}/external_ids"),
+            )
+            .await?;
+        Ok(v["imdb_id"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string))
+    }
+
     /// People whose name matches `query` (TMDB's `search/person`, most popular first, at most 8) for the search
     /// everywhere page; `role` is what they're known for ("Acting", "Directing"). Not cached: one per typed query.
     pub async fn people(&self, query: &str) -> Result<Vec<Person>> {
@@ -372,7 +389,7 @@ fn cached(conn: &crate::db::Db, key: &str) -> Result<Option<Value>> {
 }
 
 /// [cached] for answers that go stale sooner (`max_age` seconds).
-fn cached_for(conn: &crate::db::Db, key: &str, max_age: i64) -> Result<Option<Value>> {
+pub(crate) fn cached_for(conn: &crate::db::Db, key: &str, max_age: i64) -> Result<Option<Value>> {
     let data: Option<String> = conn
         .read()
         .query_row(
@@ -384,7 +401,7 @@ fn cached_for(conn: &crate::db::Db, key: &str, max_age: i64) -> Result<Option<Va
     Ok(data.and_then(|d| serde_json::from_str(&d).ok()))
 }
 
-fn store(conn: &crate::db::Db, key: &str, v: &Value) -> Result<()> {
+pub(crate) fn store(conn: &crate::db::Db, key: &str, v: &Value) -> Result<()> {
     conn.lock().execute(
         "INSERT INTO tmdb (key, data, fetched_at) VALUES (?1, ?2, ?3)
          ON CONFLICT (key) DO UPDATE SET data = ?2, fetched_at = ?3",

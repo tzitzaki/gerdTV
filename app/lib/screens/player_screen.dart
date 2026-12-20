@@ -408,6 +408,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
     setState(() {});
   }
 
+  /// The next episode's card has the keys: during the countdown, and with a remote also while the credits run. With a
+  /// keyboard they stay the player's then, so Space still pauses the credits.
+  bool get _nextUpKeys => switch (widget.session.nextUp.value) {
+    final next? => next.seconds != null || _remoteKeys,
+    null => false,
+  };
+
   bool get _shiftable => widget.session.timeshiftWindow.value > 0;
 
   /// Skip intro (player/intro.dart): the playing episode's series' setting key, or null for anything else.
@@ -420,27 +427,29 @@ class _PlayerScreenState extends State<PlayerScreen> {
   };
   double _lastSecs = 0;
 
-  /// A jump forward in an episode's first minutes: where its series' intro ends.
+  /// A jump forward in an episode's first minutes: where its series' intro ends. Not where the services know the
+  /// episode: there it may be the recap that was skipped.
   void _learnIntro(double secs) {
     final from = _lastSecs;
     _lastSecs = secs;
     final key = _introKey;
-    if (key != null && learnsIntro(from, secs)) {
+    final times = widget.session.segments;
+    if (key != null &&
+        times?.introEndMs == null &&
+        times?.recapEndMs == null &&
+        learnsIntro(from, secs)) {
       widget.session.library?.setSetting(key: key, value: '${secs.round()}');
     }
   }
 
-  bool get _skipIntroShown =>
-      showsSkipIntro(_position, _introEnd) &&
-      !_panel &&
-      !_guide &&
-      _menu == null;
+  /// What the skip button offers now, or null.
+  SkipOffer? get _skipOffer => _panel || _guide || _menu != null
+      ? null
+      : skipOffer(_position, widget.session.segments, _introEnd);
 
-  void _skipIntro() {
-    final end = _introEnd;
-    if (end == null) return;
-    widget.session.player.seek(Duration(seconds: end));
-  }
+  void _skipTo(SkipOffer offer) => widget.session.player.seek(
+    Duration(milliseconds: (offer.to * 1000).round()),
+  );
 
   /// The PiP button was pressed: once the window floats, the player closes (the picture would show twice). Not when
   /// leaving the app floats it: the player is still open on return.
@@ -742,12 +751,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// OK on the picture: on TV a live channel's list; otherwise the remote's controls, or on the desktop the channel
   /// list (just the banner without one).
-  /// OK skips the intro while Skip intro shows (TV: the button can't take the focus from the picture).
-  void _ok() => _skipIntroShown
-      ? _skipIntro()
-      : _tvLive
-      ? _openPanel()
-      : _controls();
+  /// OK skips the recap or intro while the button shows (TV: it can't take the focus from the picture).
+  void _ok() => switch (_skipOffer) {
+    final offer? => _skipTo(offer),
+    null => _tvLive ? _openPanel() : _controls(),
+  };
 
   /// The guide overlay (the controls' Guide on TV).
   void _openGuide() => setState(() {
@@ -850,6 +858,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
     if (_remote) return _hideRemote();
     if (_guide) return _closeGuide();
+    // A remote's Back closes the offer at the credits, not the episode.
+    if (_nextUpKeys && widget.session.nextUp.value?.seconds == null) {
+      return widget.session.nextUp.cancel();
+    }
     if (_full) return unawaited(_setFull(false));
     if (widget.session.pictureMode.value && isDesktop) {
       _toggleMini();
@@ -1059,6 +1071,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       // beside the open panel, which their buttons switch.
       holdVisible: _paused || _menu != null,
       controlsHoverDuration: _controlsTime,
+      // The mouse pointer goes with the controls (media_kit's default leaves it on the picture) and is back with
+      // the first movement.
+      hideMouseOnControlsRemoval: true,
       displaySeekBar: false,
       buttonBarHeight: _barHeight + (_seekable ? _seekRowHeight : 0),
       // The bottom area spans the full width: its scrim reaches both edges and it pads itself (_bottomArea).
@@ -1722,7 +1737,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               !_remote &&
               !_guide &&
               _menu == null &&
-              widget.session.nextUp.value == null) ...{
+              !_nextUpKeys) ...{
             const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
                 _tvLive ? _openPanel() : _zap(-1),
             // A movie or episode has nothing to zap: with a remote, Down brings up its controls; so does a live
@@ -1772,7 +1787,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               !_remote &&
               !_guide &&
               _menu == null &&
-              widget.session.nextUp.value == null,
+              !_nextUpKeys,
           onTap: _ok,
           onLong: _controls,
           child: Focus(
@@ -1998,8 +2013,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             child: EverySecond(builder: (_) => _remoteControls(l10n)),
           ),
         ],
-        // Skip intro: in an episode's first minutes once its series taught where the intro
-        // ends (OK does it too).
+        // Skip recap and Skip intro: while one runs whose end is known (OK does it too).
         Positioned(
           right: Tokens.space * 2 + MediaQuery.paddingOf(context).right,
           bottom:
@@ -2007,14 +2021,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
               Tokens.space * 2 +
               MediaQuery.paddingOf(context).bottom,
           child: EverySecond(
-            builder: (_) => _skipIntroShown
-                ? FilledButton.icon(
-                    key: const Key('player.skipIntro'),
-                    icon: const Icon(Icons.skip_next),
-                    label: Text(l10n.skipIntro),
-                    onPressed: _skipIntro,
-                  )
-                : const SizedBox.shrink(),
+            builder: (_) => switch (_skipOffer) {
+              final offer? => FilledButton.icon(
+                key: const Key('player.skipIntro'),
+                icon: const Icon(Icons.skip_next),
+                label: Text(offer.recap ? l10n.skipRecap : l10n.skipIntro),
+                onPressed: () => _skipTo(offer),
+              ),
+              null => const SizedBox.shrink(),
+            },
           ),
         ),
         if (widget.session.nextUp.value case final next?)
@@ -2022,7 +2037,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
             right: Tokens.space * 2 + MediaQuery.paddingOf(context).right,
             bottom: _controlsHeight + MediaQuery.paddingOf(context).bottom,
             child: NextUpCard(
+              // The countdown after an offer is a new card, which takes the focus anew.
+              key: ValueKey(next.seconds == null),
               next: next,
+              // Not away from controls or a list that are open.
+              focused:
+                  _nextUpKeys &&
+                  !_panel &&
+                  !_remote &&
+                  !_guide &&
+                  _menu == null,
               onPlay: widget.session.nextUp.playNow,
               onCancel: widget.session.nextUp.cancel,
             ),
@@ -3393,21 +3417,52 @@ class _ChannelPanelState extends State<_ChannelPanel> {
   }
 }
 
-/// "Next episode in 10 s" with Play now (focused, for the remote) and Cancel.
-class NextUpCard extends StatelessWidget {
+/// "Next episode in 10 s" with Play now and Cancel; while the credits run "Next episode" with Play now and Close.
+/// [focused]: Play now takes the focus (for the remote).
+class NextUpCard extends StatefulWidget {
   const NextUpCard({
     super.key,
     required this.next,
+    required this.focused,
     required this.onPlay,
     required this.onCancel,
   });
   final NextUpState next;
+  final bool focused;
   final VoidCallback onPlay;
   final VoidCallback onCancel;
 
   @override
+  State<NextUpCard> createState() => _NextUpCardState();
+}
+
+class _NextUpCardState extends State<NextUpCard> {
+  final _play = FocusNode();
+
+  /// Asked for, as autofocus gives way to the player, which has the focus already.
+  @override
+  void initState() {
+    super.initState();
+    if (widget.focused) _play.requestFocus();
+  }
+
+  /// The controls or a list that were open when the card came are closed: now the keys are its own.
+  @override
+  void didUpdateWidget(NextUpCard old) {
+    super.didUpdateWidget(old);
+    if (widget.focused && !old.focused) _play.requestFocus();
+  }
+
+  @override
+  void dispose() {
+    _play.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final next = widget.next;
     return Card(
       key: const Key('player.nextUp'),
       child: ConstrainedBox(
@@ -3418,7 +3473,10 @@ class NextUpCard extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(l10n.nextEpisodeIn(next.seconds)),
+              Text(switch (next.seconds) {
+                final s? => l10n.nextEpisodeIn(s),
+                null => l10n.nextEpisode,
+              }),
               Text(
                 next.item.label,
                 maxLines: 2,
@@ -3431,14 +3489,16 @@ class NextUpCard extends StatelessWidget {
                 children: [
                   FilledButton(
                     key: const Key('player.nextUp.play'),
-                    autofocus: true,
-                    onPressed: onPlay,
+                    focusNode: _play,
+                    onPressed: widget.onPlay,
                     child: Text(l10n.nextEpisodePlay),
                   ),
                   TextButton(
                     key: const Key('player.nextUp.cancel'),
-                    onPressed: onCancel,
-                    child: Text(l10n.cancel),
+                    onPressed: widget.onCancel,
+                    child: Text(
+                      next.seconds == null ? l10n.close : l10n.cancel,
+                    ),
                   ),
                 ],
               ),

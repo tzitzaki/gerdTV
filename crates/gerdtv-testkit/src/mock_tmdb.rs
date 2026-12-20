@@ -1,6 +1,7 @@
 //! A mock of the TMDB v3 API, enough for matching and enrichment tests:
 //!   /3/search/movie?query=&year=&language=   /3/search/tv?query=&first_air_date_year=
 //!   /3/movie/<id>?append_to_response=credits,videos,recommendations   /3/tv/<id>   /3/tv/<id>/season/<n>
+//!   /3/tv/<id>/external_ids (returns `{"imdb_id": "tt200<id>"}`)
 //!   /3/person/<id>/combined_credits   /3/collection/<id>   /3/trending/all/week   /3/discover/<movie|tv>
 //!   /3/search/person?query=   /3/genre/<movie|tv>/list   /3/<movie|tv>/<id>/watch/providers (any id)
 //! Recommendations (when asked for) are the catalogue's other entries of the same kind. Every title's credits name
@@ -224,6 +225,9 @@ fn answer(req: &Request) -> (u16, Value) {
                     json!({"status_code": 34, "status_message": "The resource you requested could not be found."}),
                 );
             };
+            if series && rest == ["external_ids"] {
+                return (200, json!({"id": c.0, "imdb_id": format!("tt200{}", c.0)}));
+            }
             if let ["season", n] = rest {
                 let episodes: Vec<Value> = (1..=24)
                     .map(|e| {

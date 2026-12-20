@@ -12,6 +12,7 @@ pub mod mock_mediathek;
 pub mod mock_opensubtitles;
 pub mod mock_premiumize;
 pub mod mock_release;
+pub mod mock_segments;
 pub mod mock_tmdb;
 pub mod mock_tracking;
 pub mod mock_xc;

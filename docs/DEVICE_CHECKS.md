@@ -4,6 +4,8 @@ Things for the owner to look at on a real device; one line each, deleted once se
 
 ## Mac
 - Fullscreen: opening subtitles, audio, More or the channel list and zapping keep it; Esc closes the menu first, the next Esc leaves; F toggles it.
+- Pointer: in fullscreen and in a window it goes with the controls after 3 s, also with Apple's player, and a movement brings it back.
+- Skip times: a known series' episode shows Skip intro (some Skip recap); at the credits a card offers the next episode, Space still pauses.
 - Track switch: a movie's subtitles and audio change within a moment, without the picture stopping; also a few minutes into a 4K one.
 - Player panel: it opens beside the picture; size, font, outline, position, boost, clearer speech, brightness and a second subtitle show at once.
 - Seek bar: over a part already played it shows its picture; "Ends at" fits; Next episode and Episodes work for a series, its speed is remembered.
@@ -57,7 +59,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Logo: a new logo (Settings → Appearance) swaps the icon within seconds, gerdTV runs on; a long press offers three items to play; the widget too, with now on.
 - Voice search: the mic in TV's search field opens Google's speech prompt; the spoken words become the search.
 - Cast, remote: Cast lists the Shield; with gerdTV open there the remote steers it (D-pad, TV volume, typing into its search); Play on… moves a movie over.
-- Languages: Audio language German picks a two-language movie's German track; an episode: skip its intro, the next shows Skip intro.
+- Languages: Audio language German picks a two-language movie's German track; an episode of a known series shows Skip intro, OK jumps.
 - Player (also iPhone, both ways): round centre buttons, Stop right, Cast top right, Left-handed mirrors, the sleep timer stops.
 
 ## Shield

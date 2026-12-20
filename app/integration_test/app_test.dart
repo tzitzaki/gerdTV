@@ -543,6 +543,22 @@ void main() {
         matching: find.byType(RawImage),
       ),
     );
+    // Left alone on the picture, the pointer goes with the controls; a movement brings it back.
+    MouseCursor? pointer() => tester.binding.mouseTracker
+        .debugDeviceActiveCursor(1); // the test mouse's device
+    await mouse.moveTo(tester.getCenter(find.byType(Video)));
+    await tester.pump();
+    expect(pointer(), isNot(SystemMouseCursors.none));
+    for (var i = 0; i < 80 && pointer() != SystemMouseCursors.none; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+    }
+    expect(pointer(), SystemMouseCursors.none);
+    await mouse.moveBy(const Offset(5, 5));
+    await tester.pump();
+    expect(pointer(), isNot(SystemMouseCursors.none));
     await mouse.removePointer();
     // A stop from outside the player (the floating window's X, the menu bar) closes the player as well.
     await tester.runAsync(session.stopPlayback);

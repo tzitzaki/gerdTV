@@ -221,6 +221,16 @@ pub struct ItemDetails {
     pub people: Vec<PersonInfo>,
 }
 
+/// Skip segments of an episode (gerdtv_core::segments): recap and intro windows and where the end credits start,
+/// all in milliseconds from the start of the stream (None when unknown).
+pub struct SegmentsInfo {
+    pub recap_start_ms: Option<i64>,
+    pub recap_end_ms: Option<i64>,
+    pub intro_start_ms: Option<i64>,
+    pub intro_end_ms: Option<i64>,
+    pub credits_ms: Option<i64>,
+}
+
 /// A movie's collection (TMDB): its name and its films that the catalogue has, oldest first, this one included.
 pub struct CollectionInfo {
     pub name: String,
@@ -1011,6 +1021,36 @@ impl Library {
                 number: t.number,
                 tmdb: t.tmdb,
             }))
+    }
+
+    /// Skip segments (recap, intro, end credits) of an episode from TheIntroDB and IntroDB; empty for non-episodes
+    /// or when unknown. With a TMDB key, IntroDB is asked too (via TMDB's IMDb id).
+    pub async fn segments(
+        &self,
+        key: String,
+        duration_ms: i64,
+        tmdb_key: Option<String>,
+    ) -> Result<SegmentsInfo, String> {
+        let duration_ms = u64::try_from(duration_ms).unwrap_or(0);
+        let client = gerdtv_core::segments::SegmentsClient::new(
+            gerdtv_core::segments::THEINTRODB,
+            gerdtv_core::segments::INTRODB,
+        );
+        let tmdb = tmdb_key
+            .filter(|k| !k.trim().is_empty())
+            .map(|k| gerdtv_core::tmdb::Tmdb::new(gerdtv_core::tmdb::BASE, &k));
+        let s = self
+            .0
+            .segments(&key, duration_ms, &client, tmdb.as_ref())
+            .await
+            .map_err(err)?;
+        Ok(SegmentsInfo {
+            recap_start_ms: s.recap.map(|r| r.start_ms as i64),
+            recap_end_ms: s.recap.map(|r| r.end_ms as i64),
+            intro_start_ms: s.intro.map(|i| i.start_ms as i64),
+            intro_end_ms: s.intro.map(|i| i.end_ms as i64),
+            credits_ms: s.credits_ms.map(|c| c as i64),
+        })
     }
 
     /// A movie's or series' details, from the panel when the page opens; with the user's TMDB key also from TMDB,

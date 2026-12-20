@@ -880,6 +880,7 @@
   "settingsKeywordsProfiles": "profile account provider switch add another",
   "settingsKeywordsRecordings": "recording dvr folder record",
   "settingsKeywordsRemove": "logout delete sign out",
+  "settingsKeywordsSkipTimes": "intro recap credits opening theintrodb introdb",
   "settingsKeywordsSubtitles": "opensubtitles subtitles srt download key",
   "settingsKeywordsTheme": "theme colour color accent dark light black oled",
   "settingsKeywordsTimeshift": "pause rewind live",
@@ -950,6 +951,9 @@
   "setupXtream": "Xtream Codes",
   "simklOwnAppHint": "Simkl needs your own Simkl app (no client ID ships with gerdTV): on simkl.com/settings/developer create one of the type TV and devices; enter its client ID here.",
   "skipIntro": "Skip intro",
+  "skipRecap": "Skip recap",
+  "skipTimes": "Skip times",
+  "skipTimesHint": "Offers to skip an episode's recap and intro, and the next episode when the credits start. Asks TheIntroDB and, with a TMDB key, IntroDB; they see the episode and your IP address. Contains data from IntroDB (introdb.app), available under the ODbL.",
   "sleepTimer": "Sleep timer",
   "sleepTimerLeft": "Stops in {minutes} min",
   "@sleepTimerLeft": {
