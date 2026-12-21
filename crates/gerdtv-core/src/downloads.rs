@@ -66,12 +66,44 @@ fn unfinished(path: &Path) -> (PathBuf, PathBuf) {
     (beside(path, ".part"), beside(path, ".map"))
 }
 
-/// Deletes a download's file, finished or not.
+/// What the app keeps with a download: its picture and the subtitles chosen online.
+pub const PICTURE: &str = ".img";
+pub const SUBTITLES: &str = ".srt";
+
+/// Deletes a download's file, finished or not, and what is kept with it.
 pub fn delete(path: &Path) {
     let (part, map) = unfinished(path);
-    for p in [path, &part, &map] {
+    for p in [
+        path,
+        &part,
+        &map,
+        &beside(path, PICTURE),
+        &beside(path, SUBTITLES),
+    ] {
         let _ = std::fs::remove_file(p);
     }
+}
+
+fn noted(path: &Path) -> io::Result<Film> {
+    let (part, map) = unfinished(path);
+    Film::download(String::new(), film::client("gerdTV")?, &part, &map, None)
+}
+
+/// iOS suspends gerdTV in the background, where only the system's downloader goes on: the byte ranges it should
+/// fetch, at most `most` bytes each, so an interruption costs one of them. Empty for a download that never started.
+pub fn gaps(path: &Path, most: u64) -> Vec<(u64, u64)> {
+    noted(path).map_or_else(|_| Vec::new(), |f| f.gaps(most))
+}
+
+/// Takes in a range the system's downloader fetched, and deletes its file either way (one that doesn't fit is
+/// fetched again). Not while the download runs.
+pub fn absorb(path: &Path, segment: &Path, from: u64) -> io::Result<()> {
+    let taken = noted(path).and_then(|f| {
+        f.absorb(segment, from)?;
+        f.note(&unfinished(path).1)
+    });
+    let _ = std::fs::remove_file(segment);
+    taken
 }
 
 impl Download {
@@ -324,6 +356,19 @@ mod tests {
         assert!(s.bytes > 0 && s.bytes < s.size, "{s:?}");
         drop(d);
         assert!(!path.exists() && beside(&path, ".map").exists());
+
+        // What the system's downloader fetched meanwhile (iOS) counts; a range that doesn't fit is thrown away.
+        let gaps = super::gaps(&path, 100_000);
+        assert!(gaps.iter().all(|(a, b)| b - a <= 100_000));
+        assert_eq!(gaps.last().unwrap().1, s.size);
+        let (from, to) = gaps[0];
+        let segment = dir.join("segment");
+        for (at, fits) in [(from + 1, false), (from, true)] {
+            std::fs::write(&segment, &whole[from as usize..to as usize]).unwrap();
+            assert_eq!(absorb(&path, &segment, at).is_ok(), fits);
+            assert!(!segment.exists());
+        }
+        assert_eq!(super::gaps(&path, 100_000)[..], gaps[1..]);
 
         srv.set(Fault::None);
         let d = Download::start(url.clone(), "gerdTV", path.clone())

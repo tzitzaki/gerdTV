@@ -71,3 +71,27 @@ impl SharedFilm {
         self.0.url().to_string()
     }
 }
+
+/// A byte range of a download (`from` to before `to`).
+pub struct FilmRange {
+    pub from: i64,
+    pub to: i64,
+}
+
+/// iOS: what the system's downloader should fetch while gerdTV is suspended (core downloads.rs `gaps`).
+pub fn download_gaps(path: String, most: i64) -> Vec<FilmRange> {
+    gerdtv_core::downloads::gaps(std::path::Path::new(&path), most as u64)
+        .into_iter()
+        .map(|(from, to)| FilmRange {
+            from: from as i64,
+            to: to as i64,
+        })
+        .collect()
+}
+
+/// iOS: takes in a range it fetched; the segment's file is deleted either way.
+pub fn absorb_download(path: String, segment: String, from: i64) -> Result<(), String> {
+    use std::path::Path;
+    gerdtv_core::downloads::absorb(Path::new(&path), Path::new(&segment), from as u64)
+        .map_err(|e| e.to_string())
+}

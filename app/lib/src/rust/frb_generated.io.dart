@@ -373,6 +373,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double dco_decode_f_64(dynamic raw);
 
   @protected
+  FilmRange dco_decode_film_range(dynamic raw);
+
+  @protected
   FoldedProfile dco_decode_folded_profile(dynamic raw);
 
   @protected
@@ -452,6 +455,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<EpisodeInfo> dco_decode_list_episode_info(dynamic raw);
+
+  @protected
+  List<FilmRange> dco_decode_list_film_range(dynamic raw);
 
   @protected
   List<FoldedProfile> dco_decode_list_folded_profile(dynamic raw);
@@ -1217,6 +1223,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
+  FilmRange sse_decode_film_range(SseDeserializer deserializer);
+
+  @protected
   FoldedProfile sse_decode_folded_profile(SseDeserializer deserializer);
 
   @protected
@@ -1306,6 +1315,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<EpisodeInfo> sse_decode_list_episode_info(SseDeserializer deserializer);
+
+  @protected
+  List<FilmRange> sse_decode_list_film_range(SseDeserializer deserializer);
 
   @protected
   List<FoldedProfile> sse_decode_list_folded_profile(
@@ -2234,6 +2246,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
+  void sse_encode_film_range(FilmRange self, SseSerializer serializer);
+
+  @protected
   void sse_encode_folded_profile(FoldedProfile self, SseSerializer serializer);
 
   @protected
@@ -2341,6 +2356,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_episode_info(
     List<EpisodeInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_film_range(
+    List<FilmRange> self,
     SseSerializer serializer,
   );
 

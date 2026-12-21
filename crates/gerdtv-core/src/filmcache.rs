@@ -397,9 +397,7 @@ impl Film {
             let jumped = self.jumped.notified();
             let step = async {
                 let mut line = self.upstream.lock().await;
-                let Some(chunk) = self.missing(&mut line) else {
-                    return None;
-                };
+                let chunk = self.missing(&mut line)?;
                 let got = self.fetch(&mut line.up, chunk).await;
                 if got.is_err() {
                     line.up = None;
@@ -620,6 +618,41 @@ impl Film {
 
     pub(crate) fn note(&self, map: &Path) -> io::Result<()> {
         self.store.lock().unwrap().note(self.size, map)
+    }
+
+    /// The byte ranges a download still lacks (`from` to before `to`), cut to `most` bytes each: for a downloader
+    /// outside the core.
+    pub(crate) fn gaps(&self, most: u64) -> Vec<(u64, u64)> {
+        let store = self.store.lock().unwrap();
+        let most = (most / CHUNK).max(1);
+        let mut out: Vec<(u64, u64)> = Vec::new();
+        for c in (0..self.chunks()).filter(|c| !store.slots.contains_key(c)) {
+            match out.last_mut() {
+                Some((from, to)) if *to == c && c - *from < most => *to += 1,
+                _ => out.push((c, c + 1)),
+            }
+        }
+        out.iter()
+            .map(|(from, to)| (from * CHUNK, (to * CHUNK).min(self.size)))
+            .collect()
+    }
+
+    /// Takes in one of [Film::gaps] another downloader fetched.
+    pub(crate) fn absorb(&self, segment: &Path, from: u64) -> io::Result<()> {
+        use std::io::Read;
+        let mut file = std::fs::File::open(segment)?;
+        let len = file.metadata()?.len();
+        let whole = from + len == self.size || len.is_multiple_of(CHUNK);
+        if !from.is_multiple_of(CHUNK) || from + len > self.size || !whole {
+            return Err(io::Error::other("not a piece of this film"));
+        }
+        let mut store = self.store.lock().unwrap();
+        for chunk in from / CHUNK..(from + len).div_ceil(CHUNK) {
+            let mut data = vec![0; self.len_of(chunk)];
+            file.read_exact(&mut data)?;
+            store.write(chunk, &data, 0);
+        }
+        store.error.take().map_or(Ok(()), Err)
     }
 
     /// Fetches a download's missing pieces until all are there (Ok), the provider refuses it (its status, after three
