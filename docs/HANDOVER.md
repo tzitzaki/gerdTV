@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261220.120: an episode leaves Continue watching at its credits, tiles name series, episode and time left; Trakt and Simkl follow.
+- Version 1.261221.121: downloads for offline watching, films read ahead on disk, a click beside a player menu closes it, an offline bar.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README), its fullscreen now one page (AppFullscreen); CI builds GerdMpv when its script changes.
 
@@ -19,11 +19,10 @@
 - [MAC] AirPlay: on AVPlayer's external playback, restart live with the local HLS on the network address (back to 127.0.0.1 after); needs a video receiver.
 - [DEVICE] Android recordings while gerdTV is closed: try a start by the exact alarm alone (a headless engine) once the notification path is checked.
 - [MAC] iOS home-screen widget like Android's (HomeWidget.kt): a WidgetKit extension and an App Group; check the re-signing service keeps the group.
-- M3U catch-up when needed.
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
 - [DEVICE] Shield: a movie's seek bar (hold Left/Right), a group's library page, Libraries tiles' focus, A–Z rail, Finished/Stopped marks, Premiumize, tags.
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
-- [DEVICE] Player (pointer, skip times, menus in fullscreen on the Mac, upright phones, the Shield panel), Sport page, new look: DEVICE_CHECKS.md.
+- [DEVICE] Downloads (iPhone: with the phone locked), player (pointer, skip times, menus, upright phones, Shield panel), Sport, new look: DEVICE_CHECKS.md.
 
 ## Things to watch
 - Movie versions share a tile by cleaned title and year (db.rs work_of): two films of one name and year would share one; their page shows both.
@@ -35,7 +34,7 @@
 - Deinterlacing switches mpv to copy-back decoding while on: more power use; 1080i smoothness is a device check.
 - TMDB: 18 of 20 movies matched by the panel's id; answers, people and collections cached 30 days; trailers embed with gerdTV's origin (else error 153).
 - Tracking matches by cleaned title and year unless TMDB's id is known (tracking.rs); skip times need that id and the provider's episode numbers (segments.rs).
-- Film cache: servers without byte ranges and Apple's player play without it (film.rs); live starts after 2 s, and a stutter raises the wait.
+- Servers without byte ranges: films play without the cache, downloads can't resume (film.rs, downloads.rs); live starts after 2 s, a stutter raises the wait.
 - Watch together takes two provider connections and both devices on this release; it ends after three unanswered messages (together.dart).
 - Player gestures use media_kit's own: no seek swipe on live channels (timeshift keeps its bar); the volume swipe sets mpv's volume, not the system's.
 - Guide import and catalogue sync: ~5,000-row steps outside the lock; lists may show a half-updated catalogue for seconds, a failed sync keeps its rows.
@@ -51,7 +50,8 @@
 - Sport: fixtures exist for football only (OpenLigaDB, football-data.org); other sports and unnamed matches come from the guide's titles alone.
 
 ## Ideas not chosen
-- Search across accounts, downloads (session 7's comparison), viewers and kids mode (dropped); a 32-bit Android build for older TV boxes.
+- Search across accounts, viewers and kids mode (dropped); a 32-bit Android build for older TV boxes; M3U catch-up.
+- Timeshift's disk budget from the real free space (PlatformBridge.freeBytes); a choice of drive for downloads on Android TV.
 - Samsung TV Plus (only through a third-party redirector); reordering channels inside the provider's groups.
 - Web player: an HTTPS relay for Firefox and .ts-only channels; a real offline PWA (needs HTTPS for the player page).
 - Apple Developer ID (99 USD a year): Keychain tied to the team ID, notarized; possible later step (docs/RELEASING.md).
