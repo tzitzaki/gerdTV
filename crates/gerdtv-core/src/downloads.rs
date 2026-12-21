@@ -1,0 +1,359 @@
+//! Downloads of movies, episodes and catch-up programmes for watching offline: one [Download] fetches one film to a
+//! file. Which ones, in what order and when is the library's list (library.rs) and the app's scheduler
+//! (app/lib/services/downloads.dart).
+//!
+//! How: with a server that knows byte ranges (Xtream Codes panels do) a download is the film cache (filmcache.rs) with
+//! a store that keeps everything: `<file>.part` fills in any order, `<file>.map` notes which pieces are there. So it
+//! resumes after a pause, a crash or a lost network, and [Download::serve] plays it while it runs, both over the one
+//! provider connection. When the last piece is there the part gets its name. A server without ranges (some archives)
+//! is read from start to end in one go; it can't resume or play early, a break starts it over.
+//!
+//! Debugging: a download that stands still: `status()` says whether it waits for the line; the upstream URL carries
+//! the login and is never logged. A `.part` without its `.map` starts over.
+
+use crate::filmcache::{self as film, CHANGED, Film, Refused};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU32;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// How often a server without ranges is read from the start again.
+const WHOLE_ATTEMPTS: u32 = 3;
+/// No bytes for this long: the connection is dead.
+const STALL: Duration = Duration::from_secs(15);
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Ended {
+    #[default]
+    Running,
+    Done,
+    /// The provider's refusal (401, 403, 404).
+    Refused(u16),
+    /// The provider has another film there now: what is on disk is of no use.
+    Changed,
+    Failed(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Status {
+    pub bytes: u64,
+    /// 0: the provider doesn't say.
+    pub size: u64,
+    /// The line is down; it tries again by itself.
+    pub waiting: bool,
+    pub ended: Ended,
+}
+
+/// A running download; stops when dropped, keeping what is there.
+pub struct Download {
+    /// None: a server without ranges.
+    film: Option<Arc<Film>>,
+    status: Arc<Mutex<Status>>,
+    map: PathBuf,
+    task: tokio::task::AbortHandle,
+    served: Mutex<Option<(String, tokio::task::AbortHandle)>>,
+}
+
+fn beside(path: &Path, ending: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(ending);
+    name.into()
+}
+
+/// The unfinished file and its note.
+fn unfinished(path: &Path) -> (PathBuf, PathBuf) {
+    (beside(path, ".part"), beside(path, ".map"))
+}
+
+/// Deletes a download's file, finished or not.
+pub fn delete(path: &Path) {
+    let (part, map) = unfinished(path);
+    for p in [path, &part, &map] {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+impl Download {
+    /// Fetches `url` to `path` (its folder exists), going on where an earlier run stopped. Fails when the provider
+    /// can't be reached or refuses it at the first request.
+    pub async fn start(url: String, user_agent: &str, path: PathBuf) -> io::Result<Download> {
+        let client = film::client(user_agent)?;
+        let (part, map) = unfinished(&path);
+        let status = Arc::new(Mutex::new(Status::default()));
+        let mut film = None;
+        if part.exists() {
+            film = Film::download(url.clone(), client.clone(), &part, &map, None).ok();
+        }
+        let mut answer = None;
+        if film.is_none() {
+            let resp = film::ask(&client, &url, 0, &AtomicU32::new(0))
+                .await
+                .map_err(|e| io::Error::other(refusal(e.0)))?;
+            if film::is_playlist(&resp) {
+                return Err(io::Error::other("a playlist can't be downloaded"));
+            }
+            if resp.status().as_u16() == 206 && film::size_of(&resp).is_some() {
+                film = Some(Film::download(
+                    url.clone(),
+                    client.clone(),
+                    &part,
+                    &map,
+                    Some(resp),
+                )?);
+            } else {
+                answer = Some(resp);
+            }
+        }
+        let film = film.map(Arc::new);
+        if let Some(f) = &film {
+            let mut s = status.lock().unwrap();
+            (s.bytes, s.size) = f.progress();
+        }
+        let (f, st, m) = (film.clone(), status.clone(), map.clone());
+        let task = tokio::spawn(async move {
+            let ended = match f {
+                Some(f) => pieces(&f, &st, &part, &m, &path).await,
+                None => in_one_go(&client, &url, answer, &st, &part, &path).await,
+            };
+            st.lock().unwrap().ended = ended;
+        })
+        .abort_handle();
+        Ok(Download {
+            film,
+            status,
+            map,
+            task,
+            served: Mutex::default(),
+        })
+    }
+
+    pub fn status(&self) -> Status {
+        let mut s = self.status.lock().unwrap().clone();
+        if let Some(f) = &self.film {
+            (s.bytes, s.size) = f.progress();
+        }
+        s
+    }
+
+    /// An address on this device that plays it while it downloads; None for a server without ranges.
+    pub async fn serve(&self) -> io::Result<Option<String>> {
+        let Some(film) = &self.film else {
+            return Ok(None);
+        };
+        if let Some((url, _)) = &*self.served.lock().unwrap() {
+            return Ok(Some(url.clone()));
+        }
+        let (url, task) = film.serve_at(None).await?;
+        *self.served.lock().unwrap() = Some((url.clone(), task));
+        Ok(Some(url))
+    }
+
+    /// How much of the film (0–1) lies on disk right after what the player read.
+    pub fn ahead(&self) -> f64 {
+        self.film.as_ref().map_or(0.0, |f| f.ahead())
+    }
+}
+
+impl Drop for Download {
+    fn drop(&mut self) {
+        self.task.abort();
+        if let Some((_, t)) = self.served.lock().unwrap().take() {
+            t.abort();
+        }
+        if let (Some(f), Ended::Running) = (&self.film, &self.status.lock().unwrap().ended) {
+            let _ = f.note(&self.map); // what isn't noted is fetched again
+        }
+    }
+}
+
+/// What a refusal means to the user; without an answer it is the line.
+fn refusal(code: u16) -> String {
+    match code {
+        502 => "the provider can't be reached".into(),
+        c => crate::hls::refusal_message(c),
+    }
+}
+
+/// The download is complete: it gets its name.
+fn finish(part: &Path, path: &Path) -> Ended {
+    match std::fs::rename(part, path) {
+        Ok(()) => Ended::Done,
+        Err(e) => Ended::Failed(e.to_string()),
+    }
+}
+
+async fn pieces(
+    film: &Film,
+    status: &Mutex<Status>,
+    part: &Path,
+    map: &Path,
+    path: &Path,
+) -> Ended {
+    let waiting = |w| status.lock().unwrap().waiting = w;
+    match film.fetch_all(map, waiting).await {
+        Ok(()) => {
+            let ended = finish(part, path);
+            if ended == Ended::Done {
+                let _ = std::fs::remove_file(map);
+            }
+            ended
+        }
+        Err(Ok(CHANGED)) => Ended::Changed,
+        Err(Ok(code)) => Ended::Refused(code),
+        Err(Err(e)) => Ended::Failed(crate::recorder::write_failure(&e)),
+    }
+}
+
+/// A server without ranges: from start to end; a break starts over.
+async fn in_one_go(
+    client: &reqwest::Client,
+    url: &str,
+    mut first: Option<reqwest::Response>,
+    status: &Mutex<Status>,
+    part: &Path,
+    path: &Path,
+) -> Ended {
+    let mut attempt = 0;
+    loop {
+        let resp = match first.take() {
+            Some(r) => Ok(r),
+            None => film::ask(client, url, 0, &AtomicU32::new(0)).await,
+        };
+        let broke = match resp {
+            Err(Refused(code @ (401 | 403 | 404))) => return Ended::Refused(code),
+            Err(_) => true,
+            Ok(mut r) => {
+                let size = r.content_length().unwrap_or(0);
+                let mut file = match std::fs::File::create(part) {
+                    Ok(f) => f,
+                    Err(e) => return Ended::Failed(e.to_string()),
+                };
+                *status.lock().unwrap() = Status {
+                    size,
+                    ..Status::default()
+                };
+                loop {
+                    match tokio::time::timeout(STALL, r.chunk()).await {
+                        Ok(Ok(Some(bytes))) => {
+                            if let Err(e) = file.write_all(&bytes) {
+                                return Ended::Failed(crate::recorder::write_failure(&e));
+                            }
+                            status.lock().unwrap().bytes += bytes.len() as u64;
+                        }
+                        // The end: reqwest itself reports one that comes before the announced length.
+                        Ok(Ok(None)) => break status.lock().unwrap().bytes == 0,
+                        _ => break true,
+                    }
+                }
+            }
+        };
+        if !broke {
+            return finish(part, path);
+        }
+        attempt += 1;
+        if attempt >= WHOLE_ATTEMPTS {
+            return Ended::Failed("the connection broke off, and this one can't resume".into());
+        }
+        status.lock().unwrap().waiting = true;
+        tokio::time::sleep(Duration::from_secs(5 * attempt as u64)).await;
+    }
+}
+
+/// A finished download offered to another device on the local network (its address goes over the sealed pairing
+/// channel, app/lib/services/downloads.dart); ends when dropped.
+pub struct Share {
+    url: String,
+    task: tokio::task::AbortHandle,
+}
+
+impl Share {
+    pub async fn start(path: &Path) -> io::Result<Share> {
+        let ip = crate::pairing::local_ip().ok_or_else(|| io::Error::other("no local network"))?;
+        let (url, task) = Arc::new(Film::of_file(path)?).serve_at(Some(&ip)).await?;
+        Ok(Share { url, task })
+    }
+
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+}
+
+impl Drop for Share {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gerdtv_testkit::fault::{Fault, FaultServer};
+
+    async fn wait(d: &Download, until: impl Fn(&Status) -> bool) -> Status {
+        for _ in 0..500 {
+            let s = d.status();
+            if until(&s) {
+                return s;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("still {:?}", d.status());
+    }
+
+    /// A download is the provider's file, also when the line breaks and when it is stopped and started again: then it
+    /// goes on with what is missing. While it runs it plays from its own address.
+    #[tokio::test]
+    async fn resumes_and_plays_while_it_runs() {
+        let srv = FaultServer::start().await;
+        let url = srv.url("/vod/film.mkv");
+        let (_, _, whole) = gerdtv_testkit::http::get(&url).await;
+        let dir = std::env::temp_dir().join(format!("gerdtv-dl-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Film.mkv");
+
+        // The line dies a good part in: it waits, keeping what came.
+        srv.once(Fault::Drop {
+            after_bytes: 1_000_000,
+        });
+        let d = Download::start(url.clone(), "gerdTV", path.clone())
+            .await
+            .unwrap();
+        srv.set(Fault::Status { code: 503 });
+        let s = wait(&d, |s| s.waiting).await;
+        assert!(s.bytes > 0 && s.bytes < s.size, "{s:?}");
+        drop(d);
+        assert!(!path.exists() && beside(&path, ".map").exists());
+
+        srv.set(Fault::None);
+        let d = Download::start(url.clone(), "gerdTV", path.clone())
+            .await
+            .unwrap();
+        assert!(d.status().bytes >= s.bytes, "kept what was there");
+        let served = d.serve().await.unwrap().unwrap();
+        assert!(gerdtv_testkit::http::get(&served).await.2 == whole);
+        wait(&d, |s| s.ended == Ended::Done).await;
+        assert!(std::fs::read(&path).unwrap() == whole);
+        assert!(!beside(&path, ".part").exists() && !beside(&path, ".map").exists());
+
+        // Offered to another device: the same bytes (over the machine's own network address).
+        if crate::pairing::local_ip().is_some() {
+            let share = Share::start(&path).await.unwrap();
+            assert!(gerdtv_testkit::http::get(share.url()).await.2 == whole);
+        }
+        delete(&path);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A refusal is told, at the start and on the way.
+    #[tokio::test]
+    async fn tells_a_refusal() {
+        let srv = FaultServer::start().await;
+        let path = std::env::temp_dir().join(format!("gerdtv-dl-no-{}", std::process::id()));
+        let url = srv.url("/vod/film.mkv");
+        srv.set(Fault::Status { code: 403 });
+        assert!(Download::start(url, "gerdTV", path.clone()).await.is_err());
+        delete(&path);
+    }
+}

@@ -35,9 +35,39 @@ impl FilmStream {
         self.0.url().to_string()
     }
 
+    /// Reading ahead of the player on or off (off while a recording needs the line).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn set_ahead(&self, on: bool) {
+        self.0.set_ahead(on);
+    }
+
+    /// How much of the film (0–1) lies on disk right after what the player read (the seek bar's buffered part).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn ahead(&self) -> f64 {
+        self.0.ahead()
+    }
+
     /// Closes the provider connection and the server, and deletes what was kept.
     #[flutter_rust_bridge::frb(sync)]
     pub fn stop(&self) {
         self.0.stop();
+    }
+}
+
+/// A finished download offered to another device on the local network; ends when Dart drops it.
+pub struct SharedFilm(gerdtv_core::downloads::Share);
+
+/// Serves the file at `path` on this device's network address (a random port and token).
+pub async fn share_film(path: String) -> Result<SharedFilm, String> {
+    gerdtv_core::downloads::Share::start(std::path::Path::new(&path))
+        .await
+        .map(SharedFilm)
+        .map_err(|e| e.to_string())
+}
+
+impl SharedFilm {
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn url(&self) -> String {
+        self.0.url().to_string()
     }
 }

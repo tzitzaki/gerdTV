@@ -59,6 +59,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPairListenerPtr;
 
   CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_SharedFilmPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilmPtr;
+
+  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_WatchdogPtr => wire
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchdogPtr;
 
@@ -95,6 +99,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   PairListener
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPairListener(
+    dynamic raw,
+  );
+
+  @protected
+  SharedFilm
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilm(
     dynamic raw,
   );
 
@@ -137,6 +147,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   PairListener
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPairListener(
+    dynamic raw,
+  );
+
+  @protected
+  SharedFilm
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilm(
     dynamic raw,
   );
 
@@ -192,6 +208,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SharedFilm
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilm(
+    dynamic raw,
+  );
+
+  @protected
   Watchdog
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchdog(
     dynamic raw,
@@ -232,6 +254,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DeviceInfo dco_decode_box_autoadd_device_info(dynamic raw);
+
+  @protected
+  DownloadInfo dco_decode_box_autoadd_download_info(dynamic raw);
 
   @protected
   double dco_decode_box_autoadd_f_64(dynamic raw);
@@ -333,6 +358,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DiscoverTitle dco_decode_discover_title(dynamic raw);
 
   @protected
+  DownloadInfo dco_decode_download_info(dynamic raw);
+
+  @protected
+  DownloadRule dco_decode_download_rule(dynamic raw);
+
+  @protected
+  DownloadSource dco_decode_download_source(dynamic raw);
+
+  @protected
   EpisodeInfo dco_decode_episode_info(dynamic raw);
 
   @protected
@@ -409,6 +443,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DiscoverTitle> dco_decode_list_discover_title(dynamic raw);
+
+  @protected
+  List<DownloadInfo> dco_decode_list_download_info(dynamic raw);
+
+  @protected
+  List<DownloadRule> dco_decode_list_download_rule(dynamic raw);
 
   @protected
   List<EpisodeInfo> dco_decode_list_episode_info(dynamic raw);
@@ -879,6 +919,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SharedFilm
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilm(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Watchdog
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchdog(
     SseDeserializer deserializer,
@@ -917,6 +963,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   PairListener
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPairListener(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SharedFilm
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilm(
     SseDeserializer deserializer,
   );
 
@@ -978,6 +1030,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SharedFilm
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilm(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Watchdog
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchdog(
     SseDeserializer deserializer,
@@ -1028,6 +1086,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DeviceInfo sse_decode_box_autoadd_device_info(SseDeserializer deserializer);
+
+  @protected
+  DownloadInfo sse_decode_box_autoadd_download_info(
+    SseDeserializer deserializer,
+  );
 
   @protected
   double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
@@ -1139,6 +1202,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DiscoverTitle sse_decode_discover_title(SseDeserializer deserializer);
 
   @protected
+  DownloadInfo sse_decode_download_info(SseDeserializer deserializer);
+
+  @protected
+  DownloadRule sse_decode_download_rule(SseDeserializer deserializer);
+
+  @protected
+  DownloadSource sse_decode_download_source(SseDeserializer deserializer);
+
+  @protected
   EpisodeInfo sse_decode_episode_info(SseDeserializer deserializer);
 
   @protected
@@ -1219,6 +1291,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DiscoverTitle> sse_decode_list_discover_title(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<DownloadInfo> sse_decode_list_download_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<DownloadRule> sse_decode_list_download_rule(
     SseDeserializer deserializer,
   );
 
@@ -1766,6 +1848,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilm(
+    SharedFilm self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchdog(
     Watchdog self,
     SseSerializer serializer,
@@ -1810,6 +1899,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPairListener(
     PairListener self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilm(
+    SharedFilm self,
     SseSerializer serializer,
   );
 
@@ -1882,6 +1978,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilm(
+    SharedFilm self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchdog(
     Watchdog self,
     SseSerializer serializer,
@@ -1944,6 +2047,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_device_info(
     DeviceInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_download_info(
+    DownloadInfo self,
     SseSerializer serializer,
   );
 
@@ -2107,6 +2216,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_discover_title(DiscoverTitle self, SseSerializer serializer);
 
   @protected
+  void sse_encode_download_info(DownloadInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_download_rule(DownloadRule self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_download_source(
+    DownloadSource self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_episode_info(EpisodeInfo self, SseSerializer serializer);
 
   @protected
@@ -2202,6 +2323,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_discover_title(
     List<DiscoverTitle> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_download_info(
+    List<DownloadInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_download_rule(
+    List<DownloadRule> self,
     SseSerializer serializer,
   );
 
@@ -3040,6 +3173,40 @@ class RustLibWire implements BaseWire {
       );
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPairListener =
       _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPairListenerPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilm(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilm(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilmPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_gerdtv_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilm',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilm =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilmPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilm(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilm(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilmPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_gerdtv_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilm',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilm =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSharedFilmPtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void

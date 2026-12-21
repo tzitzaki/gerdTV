@@ -84,6 +84,9 @@ void setPlutoBootUrl({required String url}) =>
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Library>>
 abstract class Library implements RustOpaqueInterface {
+  /// Puts a title on the list (state, file and sizes are the core's); an unfinished one is tried again.
+  Future<void> addDownload({required DownloadInfo d});
+
   Future<void> addGuideUrl({required String url});
 
   /// Adds watched seconds to the local `day` (days since 1970-01-01 of the local date): the app's tick.
@@ -128,6 +131,9 @@ abstract class Library implements RustOpaqueInterface {
     required String sort,
   });
 
+  /// Notes a download that ended; the key of the one still running. `folder`: the app's own downloads folder.
+  Future<String?> checkDownload({required String folder});
+
   /// Notes recordings that ended by themselves; how many still run.
   Future<int> checkRecordings();
 
@@ -151,6 +157,13 @@ abstract class Library implements RustOpaqueInterface {
   /// A new group of the user's own; its category id.
   Future<String> createGroup({required ItemKind kind, required String name});
 
+  /// Deletes a download with its file.
+  Future<void> deleteDownload({
+    required String key,
+    required String folder,
+    required bool byUser,
+  });
+
   Future<void> deleteGroup({required String category});
 
   /// Forgets a recording (the app deletes its file).
@@ -168,6 +181,17 @@ abstract class Library implements RustOpaqueInterface {
     int? genre,
     required String language,
   });
+
+  /// As FilmStream.ahead, for the download being played.
+  double downloadAhead();
+
+  List<DownloadRule> downloadRules();
+
+  /// For the file's name, and for a downloader outside the core (iOS).
+  Future<DownloadSource> downloadSource({required String key});
+
+  /// Every download, the running one as it is now.
+  List<DownloadInfo> downloads();
 
   /// A series' page: its episodes with season, number, where each was left and, with a TMDB key, TMDB's name,
   /// plot and still per episode (asked once per season; the series must have matched TMDB on its page first).
@@ -194,6 +218,9 @@ abstract class Library implements RustOpaqueInterface {
 
   /// Fetches the episodes that another device's user data names (Continue watching), where they are missing.
   Future<void> fetchShows();
+
+  /// Adds the episodes the rules ask for (asks the provider for the series' episodes).
+  Future<void> fillDownloadRules();
 
   /// Guide channels whose name or id contains the query.
   Future<List<ChannelRef>> findGuideChannels({
@@ -312,6 +339,10 @@ abstract class Library implements RustOpaqueInterface {
     secrets: secrets,
   );
 
+  /// Lets go of the provider connection at once; the download stays queued. Async: ending the task needs the
+  /// bridge's runtime.
+  Future<void> pauseDownload();
+
   /// A person's page: their films and series that the catalogue has, newest first (TMDB's credits, cached 30
   /// days; needs the user's TMDB key).
   Future<List<ItemInfo>> person({
@@ -328,6 +359,9 @@ abstract class Library implements RustOpaqueInterface {
     String? tmdbKey,
     required int count,
   });
+
+  /// The address that plays the running download of `key` (one connection for both), else None.
+  Future<String?> playDownload({required String key});
 
   /// A cloud title's poster, backdrop and plot from TMDB (cached 30 days per title).
   Future<PmArt> pmArt({
@@ -485,6 +519,21 @@ abstract class Library implements RustOpaqueInterface {
   /// Switches a country's groups off everywhere (also the ones later syncs bring) or on again.
   void setCountryHidden({required String country, required bool hidden});
 
+  /// Paused by the user, queued again, or what a downloader outside the core reports (done, failed).
+  Future<void> setDownload({
+    required String key,
+    required String state,
+    required String message,
+    required PlatformInt64 bytes,
+  });
+
+  /// Keeps a series' next unwatched episodes downloaded, or no longer.
+  void setDownloadRule({
+    required String seriesKey,
+    required String series,
+    required bool on_,
+  });
+
   /// Marks or unmarks a favourite (the star, a long press, a long OK).
   void setFavourite({required String key, required bool favourite});
 
@@ -560,6 +609,13 @@ abstract class Library implements RustOpaqueInterface {
   /// Home's spotlight for the local `day` (days since 1970-01-01 of the local date): an unwatched, well-rated new
   /// movie or series, the same all day.
   Future<ItemInfo?> spotlight({required PlatformInt64 day});
+
+  /// Starts or goes on with a download into `path`, noted as `file`; another running one pauses.
+  Future<void> startDownload({
+    required String key,
+    required String path,
+    required String file,
+  });
 
   /// Apple platforms, live channels: reads the channel's TS into a local HLS for AVPlayer (gerdtv_core::hls) with
   /// `window_secs` of timeshift, at most `max_bytes` on disk under `cache_dir`; returns once the playlist has its
@@ -678,6 +734,9 @@ abstract class Library implements RustOpaqueInterface {
 
   /// "Your year" across the calendar year's 13 local-day month boundaries, with the `top` channels and titles.
   Future<WatchYear> watchYear({required Int64List months, required int top});
+
+  /// Finished downloads watched since they were added: they go.
+  Future<List<String>> watchedDownloads();
 
   /// Every watched movie's and episode's key, for the lists' check marks.
   List<String> watchedKeys();
@@ -888,6 +947,141 @@ class DiscoverTitle {
           plot == other.plot &&
           rating == other.rating &&
           item == other.item;
+}
+
+/// One download; `state`: queued, running, paused (by the user), done, refused or failed.
+class DownloadInfo {
+  final String key;
+
+  /// An episode (then its series' key, '' for M3U groups without one, name and numbers), else a movie or a catch-up
+  /// programme.
+  final bool episode;
+  final String seriesKey;
+  final String series;
+  final int season;
+  final int number;
+  final String title;
+  final String logo;
+  final String plot;
+
+  /// '' the provider; `until:<unix seconds>` a catch-up programme's end; else another device's address.
+  final String source;
+  final String state;
+
+  /// A name in the app's own folder, or a path (desktop).
+  final String file;
+  final String message;
+  final PlatformInt64 bytes;
+
+  /// 0 while unknown.
+  final PlatformInt64 size;
+
+  /// Running, but the line is down.
+  final bool waiting;
+
+  /// Added by the series' rule.
+  final bool auto;
+
+  const DownloadInfo({
+    required this.key,
+    required this.episode,
+    this.seriesKey = r"",
+    this.series = r"",
+    this.season = 0,
+    this.number = 0,
+    required this.title,
+    required this.logo,
+    this.plot = r"",
+    this.source = r"",
+    this.state = r"queued",
+    this.file = r"",
+    this.message = r"",
+    this.bytes = 0,
+    this.size = 0,
+    this.waiting = false,
+    this.auto = false,
+  });
+
+  @override
+  int get hashCode =>
+      key.hashCode ^
+      episode.hashCode ^
+      seriesKey.hashCode ^
+      series.hashCode ^
+      season.hashCode ^
+      number.hashCode ^
+      title.hashCode ^
+      logo.hashCode ^
+      plot.hashCode ^
+      source.hashCode ^
+      state.hashCode ^
+      file.hashCode ^
+      message.hashCode ^
+      bytes.hashCode ^
+      size.hashCode ^
+      waiting.hashCode ^
+      auto.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DownloadInfo &&
+          runtimeType == other.runtimeType &&
+          key == other.key &&
+          episode == other.episode &&
+          seriesKey == other.seriesKey &&
+          series == other.series &&
+          season == other.season &&
+          number == other.number &&
+          title == other.title &&
+          logo == other.logo &&
+          plot == other.plot &&
+          source == other.source &&
+          state == other.state &&
+          file == other.file &&
+          message == other.message &&
+          bytes == other.bytes &&
+          size == other.size &&
+          waiting == other.waiting &&
+          auto == other.auto;
+}
+
+/// A series whose next unwatched episodes are kept downloaded.
+class DownloadRule {
+  final String seriesKey;
+  final String series;
+
+  const DownloadRule({required this.seriesKey, required this.series});
+
+  @override
+  int get hashCode => seriesKey.hashCode ^ series.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DownloadRule &&
+          runtimeType == other.runtimeType &&
+          seriesKey == other.seriesKey &&
+          series == other.series;
+}
+
+/// Where a download comes from (it holds the login: never log it) and its file's ending.
+class DownloadSource {
+  final String url;
+  final String ending;
+
+  const DownloadSource({required this.url, required this.ending});
+
+  @override
+  int get hashCode => url.hashCode ^ ending.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DownloadSource &&
+          runtimeType == other.runtimeType &&
+          url == other.url &&
+          ending == other.ending;
 }
 
 /// One episode on a series' page: season and number (0 when the provider names none), where it was left and its

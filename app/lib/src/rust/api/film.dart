@@ -21,11 +21,26 @@ Future<FilmStream> startFilm({
   maxBytes: maxBytes,
 );
 
+/// Serves the file at `path` on this device's network address (a random port and token).
+Future<SharedFilm> shareFilm({required String path}) =>
+    RustLib.instance.api.crateApiFilmShareFilm(path: path);
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<FilmStream>>
 abstract class FilmStream implements RustOpaqueInterface {
+  /// How much of the film (0–1) lies on disk right after what the player read (the seek bar's buffered part).
+  double ahead();
+
+  /// Reading ahead of the player on or off (off while a recording needs the line).
+  void setAhead({required bool on_});
+
   /// Closes the provider connection and the server, and deletes what was kept.
   void stop();
 
   /// The address for mpv (127.0.0.1 with a random port and path token).
+  String url();
+}
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SharedFilm>>
+abstract class SharedFilm implements RustOpaqueInterface {
   String url();
 }
