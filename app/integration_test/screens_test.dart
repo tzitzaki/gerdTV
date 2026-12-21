@@ -337,8 +337,9 @@ Future<void> dpadReach(
         break;
       }
     }
+    // Taken out of the focus while still built: the TV hero's buttons while the title before fades out (spotLayout).
     expect(
-      leaves || gone(node),
+      leaves || gone(node) || !node.canRequestFocus,
       isTrue,
       reason: '$where: no arrow leaves ${id(node)}',
     );
