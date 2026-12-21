@@ -47,11 +47,18 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
           if (list.isEmpty && rules.isEmpty) {
             return EmptyState(l10n.recordingsEmpty);
           }
+          String ruleKey(SeriesRuleInfo r) =>
+              'rule.delete.${r.itemKey}.${r.title}.${r.record}';
+          String recControlKey(RecordingInfo r) =>
+              r.state == 'recording' || r.state == 'scheduled'
+              ? 'recording.stop.${r.id}'
+              : 'recording.delete.${r.id}';
           return ListView(
             children: [
               if (rules.isNotEmpty) ...[
                 RowLabel(l10n.seriesRules),
-                for (final SeriesRuleRow(rule: r, :channel) in rules)
+                for (final (i, SeriesRuleRow(rule: r, :channel))
+                    in rules.indexed)
                   ListTile(
                     key: Key('rule.${r.itemKey}.${r.title}.${r.record}'),
                     leading: Icon(
@@ -66,20 +73,42 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
                     ),
                     // Removing the rule keeps what it already set (each reminder or recording goes by itself).
                     trailing: IconButton(
-                      key: Key(
-                        'rule.delete.${r.itemKey}.${r.title}.${r.record}',
-                      ),
+                      key: Key(ruleKey(r)),
                       icon: const Icon(Icons.delete_outline),
                       tooltip: l10n.remove,
                       onPressed: () {
                         lib!.setSeriesRule(rule: r, on_: false);
                         setState(() {});
+                        focusAfterRemove(
+                          context,
+                          targets: [
+                            if (i + 1 < rules.length) ruleKey(rules[i + 1].rule),
+                            if (i > 0) ruleKey(rules[i - 1].rule),
+                          ],
+                          removed: ruleKey(r),
+                        );
                       },
                     ),
                   ),
                 if (list.isNotEmpty) RowLabel(l10n.recordings),
               ],
-              for (final r in list) _Row(session: session, r: r),
+              for (final (i, r) in list.indexed)
+                _Row(
+                  session: session,
+                  r: r,
+                  onDeleted: (origin) {
+                    if (!mounted) return;
+                    focusAfterRemove(
+                      this.context,
+                      origin: origin,
+                      targets: [
+                        if (i + 1 < list.length) recControlKey(list[i + 1]),
+                        if (i > 0) recControlKey(list[i - 1]),
+                      ],
+                      removed: 'recording.${r.id}',
+                    );
+                  },
+                ),
             ],
           );
         },
@@ -89,9 +118,10 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.session, required this.r});
+  const _Row({required this.session, required this.r, required this.onDeleted});
   final Session session;
   final RecordingInfo r;
+  final void Function(Rect? origin) onDeleted;
 
   String _state(AppLocalizations l10n) => switch (r.state) {
     'scheduled' => l10n.recordingScheduled,
@@ -103,6 +133,7 @@ class _Row extends StatelessWidget {
 
   Future<void> _delete(BuildContext context) async {
     final l10n = AppLocalizations.of(context);
+    final origin = FocusManager.instance.primaryFocus?.rect;
     // The one modal the design allows: confirming a destructive action.
     final ok = await showDialog<bool>(
       context: context,
@@ -121,7 +152,10 @@ class _Row extends StatelessWidget {
         ],
       ),
     );
-    if (ok == true) await session.recordings.delete(r);
+    if (ok == true) {
+      await session.recordings.delete(r);
+      onDeleted(origin);
+    }
   }
 
   void _play(BuildContext context) {

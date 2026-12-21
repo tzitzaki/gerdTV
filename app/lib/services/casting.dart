@@ -38,6 +38,9 @@ class Casting {
   );
   CastHandle? _handle;
 
+  /// Raised on every start and stop so an overtaken start stops its late handle instead of installing it.
+  int _seq = 0;
+
   /// Devices on the network (a few seconds).
   Future<List<CastDeviceInfo>> find() async {
     if (!kIsWeb && Platform.isIOS) {
@@ -66,20 +69,38 @@ class Casting {
   Future<void> start(CastDeviceInfo device, ItemInfo item) async {
     final lib = _session.library;
     if (lib == null) return;
-    await stop();
+    final seq = ++_seq;
+    await _stopCurrent();
+    if (seq != _seq) return;
     // The device takes the connection.
     await _session.stopPlayback();
-    _handle = await lib.castStart(
+    if (seq != _seq) return;
+    final cacheDir = (await getTemporaryDirectory()).path;
+    if (seq != _seq) return;
+    final handle = await lib.castStart(
       device: device,
       key: item.key,
       title: item.label,
-      cacheDir: (await getTemporaryDirectory()).path,
+      cacheDir: cacheDir,
     );
+    if (seq != _seq) {
+      // Overtaken by another start or stop while connecting: free the late handle instead of installing it.
+      await handle.stop();
+      return;
+    }
+    _watch?.cancel();
+    _handle = handle;
     active.value = (device: device.name, item: item, paused: false);
     // Ended over there (its remote, another app, out of reach): the bar goes.
     _watch = Timer.periodic(const Duration(seconds: 5), (_) async {
       final h = _handle;
-      if (h != null && !await h.playing()) await stop();
+      if (h == null) return;
+      try {
+        if (!await h.playing() && identical(_handle, h)) await stop();
+      } catch (e) {
+        debugPrint('cast: $e');
+        if (identical(_handle, h)) await stop();
+      }
     });
   }
 
@@ -90,12 +111,17 @@ class Casting {
     active.value = (device: a.device, item: a.item, paused: !a.paused);
   }
 
-  Future<void> stop() async {
+  Future<void> _stopCurrent() async {
     _watch?.cancel();
     _watch = null;
     final h = _handle;
     _handle = null;
     active.value = null;
     await h?.stop();
+  }
+
+  Future<void> stop() async {
+    _seq++;
+    await _stopCurrent();
   }
 }

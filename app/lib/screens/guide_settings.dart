@@ -318,49 +318,74 @@ class _GuideSourcesState extends State<GuideSources> {
           // A new future on every rebuild (the session notifies after each import): the list reloads, and keeps
           // showing the previous rows while it does.
           future: _lib.guideSources(),
-          builder: (context, snap) => Column(
-            children: [
-              for (final src in snap.data ?? const <GuideSourceInfo>[])
-                ListTile(
-                  key: Key('guide.source.${src.builtin ? 'builtin' : src.id}'),
-                  leading: Icon(
-                    src.status.isNotEmpty
-                        ? Icons.error_outline
-                        : Icons.calendar_view_day_outlined,
+          builder: (context, snap) {
+            final sources = snap.data ?? const <GuideSourceInfo>[];
+            final removable = [
+              for (final s in sources)
+                if (!s.builtin) s,
+            ];
+            return Column(
+              children: [
+                for (final src in sources)
+                  ListTile(
+                    key: Key('guide.source.${src.builtin ? 'builtin' : src.id}'),
+                    leading: Icon(
+                      src.status.isNotEmpty
+                          ? Icons.error_outline
+                          : Icons.calendar_view_day_outlined,
+                    ),
+                    title: Text(
+                      src.builtin
+                          ? l10n.guideProvider
+                          : guideSourceLabel(src.url),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(_status(l10n, src)),
+                    onTap: src.builtin
+                        ? null
+                        : () => showGuideSourceUrl(
+                            context,
+                            src.url,
+                            offsetHours: src.offsetHours,
+                            onOffset: (h) async {
+                              await _lib.setGuideOffset(id: src.id, hours: h);
+                              // Stored times carry the offset: re-import.
+                              await widget.session.refreshGuide(force: true);
+                            },
+                          ),
+                    trailing: src.builtin
+                        ? null
+                        : IconButton(
+                            key: Key('guide.source.remove.${src.id}'),
+                            tooltip: l10n.remove,
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () async {
+                              final origin =
+                                  FocusManager.instance.primaryFocus?.rect;
+                              final i = removable.indexWhere(
+                                (s) => s.id == src.id,
+                              );
+                              await _lib.removeGuideSource(id: src.id);
+                              if (!mounted) return;
+                              setState(() {});
+                              focusAfterRemove(
+                                this.context,
+                                origin: origin,
+                                targets: [
+                                  if (i >= 0 && i + 1 < removable.length)
+                                    'guide.source.remove.${removable[i + 1].id}',
+                                  if (i > 0)
+                                    'guide.source.remove.${removable[i - 1].id}',
+                                ],
+                                removed: 'guide.source.remove.${src.id}',
+                              );
+                            },
+                          ),
                   ),
-                  title: Text(
-                    src.builtin
-                        ? l10n.guideProvider
-                        : guideSourceLabel(src.url),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(_status(l10n, src)),
-                  onTap: src.builtin
-                      ? null
-                      : () => showGuideSourceUrl(
-                          context,
-                          src.url,
-                          offsetHours: src.offsetHours,
-                          onOffset: (h) async {
-                            await _lib.setGuideOffset(id: src.id, hours: h);
-                            // Stored times carry the offset: re-import.
-                            await widget.session.refreshGuide(force: true);
-                          },
-                        ),
-                  trailing: src.builtin
-                      ? null
-                      : IconButton(
-                          tooltip: l10n.remove,
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () async {
-                            await _lib.removeGuideSource(id: src.id);
-                            setState(() {});
-                          },
-                        ),
-                ),
-            ],
-          ),
+              ],
+            );
+          },
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
@@ -545,6 +570,7 @@ class _UnmatchedChannelsScreenState extends State<UnmatchedChannelsScreen> {
   final List<ChannelRef> _channels = [];
   bool _loading = false;
   bool _done = false;
+  Object? _error;
   // The search runs in the core over all of them (not just the loaded pages); each keystroke starts over, and an
   // answer to an older query is dropped (_query no longer matches).
   final _search = TextEditingController();
@@ -568,6 +594,7 @@ class _UnmatchedChannelsScreenState extends State<UnmatchedChannelsScreen> {
       _channels.clear();
       _done = false;
       _loading = false;
+      _error = null;
     });
     _more();
   }
@@ -575,18 +602,30 @@ class _UnmatchedChannelsScreenState extends State<UnmatchedChannelsScreen> {
   Future<void> _more() async {
     if (_loading || _done) return;
     final query = _query;
-    setState(() => _loading = true);
-    final next = await widget.library.unmatchedChannels(
-      limit: _page,
-      offset: _channels.length,
-      query: query,
-    );
-    if (!mounted || query != _query) return;
     setState(() {
-      _channels.addAll(next);
-      _done = next.length < _page;
-      _loading = false;
+      _loading = true;
+      _error = null;
     });
+    try {
+      final next = await widget.library.unmatchedChannels(
+        limit: _page,
+        offset: _channels.length,
+        query: query,
+      );
+      if (!mounted || query != _query) return;
+      setState(() {
+        _channels.addAll(next);
+        _done = next.length < _page;
+        _loading = false;
+      });
+    } catch (e) {
+      // End the spinner and show Retry instead of hanging in loading state.
+      if (!mounted || query != _query) return;
+      setState(() {
+        _error = e;
+        _loading = false;
+      });
+    }
   }
 
   @override
@@ -633,6 +672,13 @@ class _UnmatchedChannelsScreenState extends State<UnmatchedChannelsScreen> {
   }
 
   Widget _list(AppLocalizations l10n) {
+    if (_error != null && _channels.isEmpty) {
+      return EmptyState(
+        l10n.syncFailed('$_error'),
+        icon: Icons.cloud_off,
+        action: (l10n.retry, _more),
+      );
+    }
     return _channels.isEmpty && _done
         ? Center(
             child: Text(
@@ -643,13 +689,20 @@ class _UnmatchedChannelsScreenState extends State<UnmatchedChannelsScreen> {
           )
         : NotificationListener<ScrollNotification>(
             onNotification: (n) {
-              if (n.metrics.extentAfter < 600) _more();
+              if (_error == null && n.metrics.extentAfter < 600) _more();
               return false;
             },
             child: ListView.builder(
-              itemCount: _channels.length + (_loading ? 1 : 0),
+              itemCount: _channels.length + (_loading || _error != null ? 1 : 0),
               itemBuilder: (context, i) {
                 if (i == _channels.length) {
+                  if (_error != null) {
+                    return EmptyState(
+                      l10n.syncFailed('$_error'),
+                      icon: Icons.cloud_off,
+                      action: (l10n.retry, _more),
+                    );
+                  }
                   return const Padding(
                     padding: EdgeInsets.all(Tokens.space * 2),
                     child: Center(child: CircularProgressIndicator()),
@@ -669,6 +722,7 @@ class _UnmatchedChannelsScreenState extends State<UnmatchedChannelsScreen> {
                         ),
                       ),
                     );
+                    if (!mounted) return;
                     // A mapped channel has a guide now: it leaves the list.
                     if (mapped == true) setState(() => _channels.remove(c));
                   },

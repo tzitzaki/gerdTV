@@ -2186,6 +2186,8 @@ class _SportFollowingState extends State<SportFollowing> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final items = widget.library.followed();
+    String removeKey(Followed f) =>
+        'settings.follow.remove.${f.kind.name}.${f.name}';
     String kindLabel(FollowKind k) => switch (k) {
       FollowKind.team => l10n.followTeam,
       FollowKind.competition => l10n.followCompetition,
@@ -2197,12 +2199,12 @@ class _SportFollowingState extends State<SportFollowing> {
         if (items.isEmpty)
           ListTile(title: Text(l10n.followNone))
         else
-          for (final f in items)
+          for (final (i, f) in items.indexed)
             ListTile(
               title: Text(f.name),
               subtitle: Text(kindLabel(f.kind)),
               trailing: IconButton(
-                key: Key('settings.follow.remove.${f.kind.name}.${f.name}'),
+                key: Key(removeKey(f)),
                 tooltip: l10n.followRemove,
                 icon: const Icon(Icons.delete_outline),
                 onPressed: () {
@@ -2213,6 +2215,14 @@ class _SportFollowingState extends State<SportFollowing> {
                   );
                   widget.onChanged?.call();
                   setState(() {});
+                  focusAfterRemove(
+                    context,
+                    targets: [
+                      if (i + 1 < items.length) removeKey(items[i + 1]),
+                      if (i > 0) removeKey(items[i - 1]),
+                    ],
+                    removed: removeKey(f),
+                  );
                 },
               ),
             ),

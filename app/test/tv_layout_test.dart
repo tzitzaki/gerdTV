@@ -21,6 +21,7 @@ import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/main.dart' show AppFrame, revealFocus;
 import 'package:gerdtv/screens/browse_screen.dart';
 import 'package:gerdtv/screens/home_screen.dart';
+import 'package:gerdtv/screens/library_screen.dart';
 import 'package:gerdtv/screens/list_modes.dart' show ListSort, SkeletonRow;
 import 'package:gerdtv/screens/names.dart' show Pill;
 import 'package:gerdtv/screens/phone_hero.dart' show PhoneTitleHero;
@@ -354,13 +355,17 @@ class _Library extends Fake implements Library {
   // The library page of a movie group: one decade (no genres: movies), two letters for the rail, and no service
   // logos (none known: the tiles show the names).
   final decade = 'facet:decade\u{1f}1990\u{1f}g';
+  bool failFacets = false;
 
   @override
   Future<List<CategoryInfo>> groupDecades({
     required ItemKind kind,
     required String category,
     required int min,
-  }) async => [CategoryInfo(id: decade, name: '1990', count: 9)];
+  }) async {
+    if (failFacets) throw 'disk error';
+    return [CategoryInfo(id: decade, name: '1990', count: 9)];
+  }
 
   @override
   Future<List<LetterInfo>> groupLetters({
@@ -2081,4 +2086,43 @@ void main() {
       expect(find.text('Item movie:42'), findsOneWidget);
     },
   );
+
+  testWidgets('LibraryScreen shows EmptyState with Retry on error and recovers', (
+    tester,
+  ) async {
+    useFakeCore();
+    final lib = _Library()..failFacets = true;
+    final session = Session(appDir: '/nonexistent')..library = lib;
+    addTearDown(session.dispose);
+    const group = CategoryInfo(
+      id: 'g',
+      name: 'Group',
+      count: 50,
+      title: 'Group',
+      country: '',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: LibraryScreen(
+          session: session,
+          kind: ItemKind.movie,
+          group: group,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SkeletonRow), findsNothing);
+    expect(find.byType(EmptyState), findsOneWidget);
+    expect(find.textContaining('disk error'), findsOneWidget);
+
+    lib.failFacets = false;
+    await tester.tap(find.byKey(const Key('empty.action')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('library.rows.g')), findsOneWidget);
+  });
 }

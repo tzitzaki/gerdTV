@@ -214,6 +214,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (_menu case final tab?) _toggleMenu(tab);
   }
 
+  /// Closes the channel list, if open, and gives the keys back to the picture.
+  void _closePanel() {
+    if (!_panel) return;
+    setState(() => _panel = false);
+    // The focused row goes with the list: without this, OK and the arrows reach nothing afterwards.
+    _rootFocus.requestFocus();
+  }
+
   void _toggleMenu(PlayerTab tab) {
     final open = _menu != tab;
     setState(() {
@@ -453,6 +461,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final next? => next.seconds != null || _remoteKeys,
     null => false,
   };
+
+  /// The next-episode offer at the credits takes the keys (no countdown yet): Back closes it instead of the player.
+  bool get _nextUpOfferKeys =>
+      _nextUpKeys && widget.session.nextUp.value?.seconds == null;
 
   bool get _shiftable => widget.session.timeshiftWindow.value > 0;
 
@@ -919,16 +931,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _back() {
     if (_locked) return _showUnlock();
     if (_menu != null) return _closeMenu();
-    if (_panel) {
-      setState(() => _panel = false);
-      // The focused row goes with the list: without this, OK and the arrows reach nothing afterwards.
-      _rootFocus.requestFocus();
-      return;
-    }
+    if (_panel) return _closePanel();
     if (_remote) return _hideRemote();
     if (_guide) return _closeGuide();
     // A remote's Back closes the offer at the credits, not the episode.
-    if (_nextUpKeys && widget.session.nextUp.value?.seconds == null) {
+    if (_nextUpOfferKeys) {
       return widget.session.nextUp.cancel();
     }
     if (_full) return unawaited(_setFull(false));
@@ -1797,6 +1804,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           !_backSwitches &&
           !_full &&
           !_locked &&
+          !_nextUpOfferKeys &&
           _menu == null,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
@@ -2031,6 +2039,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
             ),
           ),
         ),
+        // A tap or click outside an open menu or channel list only closes it, without toggling pause or media_kit's
+        // controls underneath. Below _TopBar (its buttons stay clickable) and below both panels; on an upright phone
+        // the menu sits below the picture (_below), so tapping the picture closes it.
+        if (!tv && (_menu != null || _panel))
+          Positioned.fill(
+            child: GestureDetector(
+              key: const Key('player.outside'),
+              behavior: HitTestBehavior.opaque,
+              onTap: _menu != null ? _closeMenu : _closePanel,
+            ),
+          ),
         // TV: its buttons are in the remote's controls.
         if (!tv && !_locked)
           _TopBar(
@@ -2181,8 +2200,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 nowNext: _nowNext,
                 onPick: (c, list) {
                   widget.session.zapList = list;
-                  setState(() => _panel = false);
-                  _rootFocus.requestFocus();
+                  _closePanel();
                   _switchTo(c);
                 },
               ),
@@ -3327,7 +3345,7 @@ class _ChannelPanelState extends State<_ChannelPanel> {
   /// The groups, the playing channel's own one marked (its list is the zap list shown).
   Future<void> _loadGroups() async {
     final groups = await liveGroups(context, widget.session);
-    if (groups == null) return;
+    if (!mounted || groups == null) return;
     final (:all, :favourites) = groups;
     setState(() {
       _groups = all;

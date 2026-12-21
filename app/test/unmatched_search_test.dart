@@ -5,10 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/screens/guide_settings.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
+import 'package:gerdtv/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _Library implements Library {
   final asked = <String>[];
+  bool fail = false;
   static const _all = ['Arte', 'Das Erste', 'Erste Sport'];
 
   @override
@@ -18,6 +20,7 @@ class _Library implements Library {
     required String query,
   }) async {
     asked.add(query);
+    if (fail) throw 'database busy';
     return [
       for (final n in _all)
         if (n.toLowerCase().contains(query.toLowerCase()))
@@ -120,5 +123,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(lib.map, isEmpty);
     expect(find.text('No channel is mapped by hand.'), findsOneWidget);
+  });
+
+  testWidgets('a load error ends the spinner and Retry recovers', (
+    tester,
+  ) async {
+    final lib = _Library()..fail = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: UnmatchedChannelsScreen(library: lib),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(EmptyState), findsOneWidget);
+    expect(find.textContaining('database busy'), findsOneWidget);
+    lib.fail = false;
+    await tester.tap(find.byKey(const Key('empty.action')));
+    await tester.pumpAndSettle();
+    expect(find.text('Arte'), findsOneWidget);
   });
 }

@@ -1348,6 +1348,10 @@ class Session extends ChangeNotifier {
     await _openOrChoose(); // another profile, the picker, or setup when it was the last
   }
 
+  /// Raised on every playback start and at [stopPlayback]: a start that awaited something checks whether a newer
+  /// start or stop overtook it, so an older stream never opens over the newer one.
+  int _playSeq = 0;
+
   /// Plays an item through the watchdog. Live channels use the URL form that worked last time; movies and episodes
   /// continue where they were left. [finished]: the one playing until now was left in its credits for this one, so it
   /// counts as watched. [auto]: started by next-episode autoplay, which must not reset [stillWatching].
@@ -1361,6 +1365,7 @@ class Session extends ChangeNotifier {
     if (nowPlaying.value?.key == item.key) {
       return; // reopening the player for the running stream: keep it going
     }
+    final seq = ++_playSeq;
     if (!auto) _startStillWatching(lib);
     _endRunning(finished: finished);
     _startProgressTimer();
@@ -1374,7 +1379,8 @@ class Session extends ChangeNotifier {
     nowPlaying.value = item;
     _playingKey = item.key;
     _loadPicture();
-    await _start(item, lib);
+    await _start(item, lib, seq);
+    if (seq != _playSeq) return;
     _track('start', item: item);
     unawaited(_matchFrameRate(item));
   }
@@ -1414,6 +1420,8 @@ class Session extends ChangeNotifier {
   /// and the tracking services hear of it.
   Future<void> userPause(bool pause) async {
     userPaused.value = pause;
+    // Save right away on pause so closing or killing the app while paused doesn't lose up to 10 s since the last tick.
+    if (pause) _saveProgress();
     _track(pause ? 'pause' : 'start');
     if (onAvPlayer.value) {
       // AVPlayer has no watchdog here: the core keeps its provider connection alive while paused.
@@ -1725,10 +1733,12 @@ class Session extends ChangeNotifier {
   Future<void> playUrl(ItemInfo item, String url) async {
     final lib = library;
     if (lib == null || nowPlaying.value?.key == item.key) return;
+    final seq = ++_playSeq;
     _startStillWatching(lib);
     _endRunning();
     _startProgressTimer(); // a cloud file keeps its place while it plays
     await _useMpv();
+    if (seq != _playSeq) return;
     _mpvPip(true);
     nowPlaying.value = item;
     _playingKey = item.key;
@@ -1736,6 +1746,12 @@ class Session extends ChangeNotifier {
     bufferRaisedTo.value = null;
     timeshiftWindow.value = 0;
     final choice = lib.bufferFor(key: item.key);
+    final extraOptions = await _startOptions(lib);
+    if (seq != _playSeq) return;
+    final resumeSecs = item.key.startsWith('premiumize:')
+        ? await _resumeAt(lib, item)
+        : null;
+    if (seq != _playSeq) return;
     await adapter.play(
       ({required hls}) => url,
       live: false,
@@ -1743,10 +1759,8 @@ class Session extends ChangeNotifier {
       customSeconds: choice.seconds,
       adaptive: false,
       preferHls: false,
-      extraOptions: await _startOptions(lib),
-      start: switch (item.key.startsWith('premiumize:')
-          ? await _resumeAt(lib, item)
-          : null) {
+      extraOptions: extraOptions,
+      start: switch (resumeSecs) {
         final secs? => Duration(seconds: secs),
         null => null,
       },
@@ -2023,9 +2037,11 @@ class Session extends ChangeNotifier {
       group: '',
     );
     if (nowPlaying.value?.key == item.key) return true;
+    final seq = ++_playSeq;
     _startStillWatching(lib);
     _endRunning();
     await _useMpv();
+    if (seq != _playSeq) return false;
     _mpvPip(true);
     nowPlaying.value = item;
     _playingKey = channel.key;
@@ -2034,6 +2050,8 @@ class Session extends ChangeNotifier {
     bufferRaisedTo.value = null;
     timeshiftWindow.value =
         0; // an archive plays like a recording: its own seek bar
+    final extraOptions = await _startOptions(lib);
+    if (seq != _playSeq) return false;
     await adapter.play(
       ({required hls}) => url,
       live: false,
@@ -2041,10 +2059,10 @@ class Session extends ChangeNotifier {
       customSeconds: choice.seconds,
       adaptive: false,
       preferHls: false,
-      extraOptions: await _startOptions(lib),
+      extraOptions: extraOptions,
       userAgent: profile?.userAgent ?? '',
     );
-    return true;
+    return seq == _playSeq;
   }
 
   /// Why the last Picture-in-Picture didn't start (the player shows it once), null when it did.
@@ -2162,15 +2180,17 @@ class Session extends ChangeNotifier {
 
   /// Opens [item] with its buffer (own override, else the profile's preset), measured bitrate, adaptive mode, and for
   /// live channels the timeshift back buffer (pause/rewind) from settings.
-  Future<void> _start(ItemInfo item, Library lib) async {
+  Future<void> _start(ItemInfo item, Library lib, int seq) async {
     final live = item.kind == ItemKind.live;
     // A Pluto TV channel needs a session before its URL exists (gerdtv_core::free); nothing for anything else.
     await lib.prepareStream(key: item.key);
+    if (seq != _playSeq) return;
     if (live && _avForLive && !_avFailed.contains(item.key)) {
-      await _startAv(item, lib);
+      await _startAv(item, lib, seq);
       return;
     }
     await _useMpv();
+    if (seq != _playSeq) return;
     _mpvPip(true);
     final choice = lib.bufferFor(key: item.key);
     final bitrate = lib.bitrate(key: item.key).toInt();
@@ -2179,6 +2199,10 @@ class Session extends ChangeNotifier {
         defaultTimeshiftSeconds(desktop: isDesktop);
     bufferRaisedTo.value = null;
     timeshiftWindow.value = live && shift > 0 ? shift : 0;
+    final resumeSecs = live ? null : await _resumeAt(lib, item);
+    if (seq != _playSeq) return;
+    final extraOptions = await _startOptions(lib);
+    if (seq != _playSeq) return;
     await adapter.play(
       ({required hls}) => lib.streamUrl(key: item.key, preferHls: hls),
       live: live,
@@ -2188,25 +2212,28 @@ class Session extends ChangeNotifier {
       adaptive: lib.setting(key: settingAdaptive) == '1',
       preferHls: live && lib.preferHls(key: item.key),
       userAgent: profile?.userAgent ?? '',
-      start: switch (live ? null : await _resumeAt(lib, item)) {
+      start: switch (resumeSecs) {
         final secs? => Duration(seconds: secs),
         null => null,
       },
       timeshiftSeconds: timeshiftWindow.value,
       // The back buffer's disk budget: a quarter of this. A free-space query per platform is a follow-up.
       freeDiskBytes: isDesktop ? 16000000000 : 4000000000,
-      extraOptions: await _startOptions(lib),
+      extraOptions: extraOptions,
     );
   }
 
   /// A live channel in AVPlayer: the core reads the provider's stream into a local HLS with the timeshift window
   /// (one provider connection; drops and stalls are reconnected there, so AVPlayer only sees a discontinuity).
   /// A provider that sends HLS itself is played directly (rewinding only inside its own window).
-  Future<void> _startAv(ItemInfo item, Library lib) async {
+  Future<void> _startAv(ItemInfo item, Library lib, int seq) async {
     _mpvPip(false);
     await _adapter?.stop();
+    if (seq != _playSeq) return;
     await _player?.stop();
+    if (seq != _playSeq) return;
     await _stopAv();
+    if (seq != _playSeq) return;
     final av = _avEngine;
     player; // the front player exists before it follows AVPlayer
     final choice = lib.bufferFor(key: item.key);
@@ -2220,15 +2247,17 @@ class Session extends ChangeNotifier {
       url = upstream; // the provider sends HLS itself (M3U profiles)
     } else {
       try {
+        final cacheDir = (await getTemporaryDirectory()).path;
+        if (seq != _playSeq) return;
         // Returns once the playlist has its first segments (about 6 s at live pace).
         final hls = await lib.startLocalHls(
           key: item.key,
-          cacheDir: (await getTemporaryDirectory()).path,
+          cacheDir: cacheDir,
           windowSecs: shift,
           // The same disk budget as mpv's back buffer: a quarter of it.
           maxBytes: BigInt.from((isDesktop ? 16000000000 : 4000000000) ~/ 4),
         );
-        if (nowPlaying.value?.key != item.key) {
+        if (seq != _playSeq) {
           hls.stop(); // zapped or stopped meanwhile
           return;
         }
@@ -2240,7 +2269,7 @@ class Session extends ChangeNotifier {
         debugPrint('local HLS: $e; ${item.name} plays in mpv');
         _avFailed.add(item.key);
         // Stopped or zapped while it was starting: nothing plays in its place.
-        if (nowPlaying.value?.key == item.key) await _start(item, lib);
+        if (seq == _playSeq) await _start(item, lib, seq);
         return;
       }
     }
@@ -2255,14 +2284,16 @@ class Session extends ChangeNotifier {
       bufferSecs: choice.seconds,
       userAgent: profile?.userAgent ?? '',
     );
+    if (seq != _playSeq) return;
     if (userPaused.value) await av.pause(); // pressed while it was opening
+    if (seq != _playSeq) return;
     // The safety net: AVPlayer waits silently (no error) on a stream it can't decode. Not playing 15 s after the
     // start, unpaused, the channel goes to mpv for this run.
     final from = av.state.position;
     _avProgress = Timer(const Duration(seconds: 15), () {
       final st = av.state;
       if (onAvPlayer.value &&
-          nowPlaying.value?.key == item.key &&
+          seq == _playSeq &&
           st.playing &&
           st.position - from < const Duration(seconds: 1)) {
         _onAvError('no picture 15 s after the start');
@@ -2284,7 +2315,7 @@ class Session extends ChangeNotifier {
     if (!onAvPlayer.value || item == null || lib == null) return;
     debugPrint('AVPlayer: $message; ${item.name} plays in mpv');
     _avFailed.add(item.key);
-    unawaited(_start(item, lib));
+    unawaited(_start(item, lib, ++_playSeq));
   }
 
   /// mpv plays next: AVPlayer and its local HLS stop.
@@ -2347,6 +2378,10 @@ class Session extends ChangeNotifier {
         _saveProgress(ticks: true);
         _tickWatch();
       });
+
+  /// Saves how far the running movie, episode or cloud file got right now (called on app hide so an OS kill in the
+  /// background doesn't lose up to 10 s since the last progress tick).
+  void saveProgress() => _saveProgress();
 
   /// Continue watching: how far the playing movie, episode or Premiumize cloud file got (the core keeps it from
   /// 2 min, drops it once finished). Catch-up archives, recordings and Mediathek films play as movies but aren't kept.
@@ -2432,6 +2467,7 @@ class Session extends ChangeNotifier {
 
   /// The only way playback ends besides starting another stream.
   Future<void> stopPlayback() async {
+    _playSeq++;
     _endRunning();
     sleepTimer.cancel();
     stillWatching.cancel();
@@ -2453,10 +2489,12 @@ class Session extends ChangeNotifier {
     _card.dispose();
     _iconAtFront?.dispose();
     _progressTimer?.cancel();
+    _guideTimer?.cancel();
     _menuBarTimer?.cancel();
     _pipTimer?.cancel();
     sleepTimer.cancel();
     stillWatching.cancel();
+    recordings.dispose();
     updater.dispose();
     for (final s in _floatSubs ?? const <StreamSubscription<Object?>>[]) {
       unawaited(s.cancel());

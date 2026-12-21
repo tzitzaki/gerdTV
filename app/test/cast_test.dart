@@ -3,15 +3,60 @@
 // tooltips need an overlay of their own.
 // Extended: where the frame (AppFrame) puts the bar and the screen's insets: under the status bar on a phone, at the
 // bottom elsewhere, and the pages never keep the inset of the side a bar took (the gap above an iPhone's mini player).
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/main.dart';
 import 'package:gerdtv/services/casting.dart';
 import 'package:gerdtv/services/session.dart';
+import 'package:gerdtv/src/rust/api/cast.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/fake_core.dart';
+
+class _FakeCastHandle extends Fake implements CastHandle {
+  _FakeCastHandle({this.playingResult = true, this.playingError});
+  bool playingResult;
+  Object? playingError;
+  int playingCalls = 0;
+  int stopped = 0;
+
+  @override
+  Future<bool> playing() async {
+    playingCalls++;
+    if (playingError != null) throw playingError!;
+    return playingResult;
+  }
+
+  @override
+  Future<void> stop() async {
+    stopped++;
+  }
+}
+
+class _CastSession extends Session {
+  _CastSession(Library lib) : super(appDir: '/nonexistent') {
+    library = lib;
+  }
+
+  @override
+  Future<void> stopPlayback() async {}
+}
+
+class _CastLibrary extends Fake implements Library {
+  final starts = <String, Completer<CastHandle>>{};
+
+  @override
+  Future<CastHandle> castStart({
+    required CastDeviceInfo device,
+    required String key,
+    required String title,
+    required String cacheDir,
+  }) => starts[device.name]!.future;
+}
 
 ItemInfo item(String key) => ItemInfo(
   key: key,
@@ -94,4 +139,74 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'overtaken start stops its late handle instead of installing it, and watch timer handles playing() errors',
+    (tester) async {
+      // Ensure getTemporaryDirectory resolves in tests without hitting a missing plugin channel.
+      const pathChannel = MethodChannel('plugins.flutter.io/path_provider');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        pathChannel,
+        (_) async => '/tmp',
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          pathChannel,
+          null,
+        ),
+      );
+
+      final lib = _CastLibrary();
+      final session = _CastSession(lib);
+      addTearDown(session.dispose);
+
+      const dev1 = CastDeviceInfo(name: 'Living room', host: '1.1.1.1', port: 1);
+      const dev2 = CastDeviceInfo(name: 'Bedroom', host: '1.1.1.2', port: 1);
+      final c1 = lib.starts['Living room'] = Completer<CastHandle>();
+      final c2 = lib.starts['Bedroom'] = Completer<CastHandle>();
+      final h1 = _FakeCastHandle();
+      final h2 = _FakeCastHandle();
+
+      // Start dev1, then immediately start dev2 before dev1 finishes connecting.
+      final f1 = session.casting.start(dev1, item('live:1'));
+      final f2 = session.casting.start(dev2, item('live:2'));
+      c2.complete(h2);
+      await f2;
+      expect(session.casting.active.value?.device, 'Bedroom');
+
+      // dev1's late handle must be stopped instead of replacing dev2.
+      c1.complete(h1);
+      await f1;
+      expect(h1.stopped, 1);
+      expect(h2.stopped, 0);
+      expect(session.casting.active.value?.device, 'Bedroom');
+
+      // Starting again cancels the previous watch timer before installing a new one.
+      final c3 = lib.starts['Living room'] = Completer<CastHandle>();
+      final h3 = _FakeCastHandle(playingError: 'socket closed');
+      final f3 = session.casting.start(dev1, item('live:3'));
+      c3.complete(h3);
+      await f3;
+      expect(h2.stopped, 1);
+      expect(session.casting.active.value?.device, 'Living room');
+
+      // Watch timer tick: h2 is no longer polled, and h3.playing() throwing ends the cast without crashing.
+      await tester.pump(const Duration(seconds: 5));
+      expect(tester.takeException(), isNull);
+      expect(h2.playingCalls, 0);
+      expect(h3.playingCalls, 1);
+      expect(h3.stopped, 1);
+      expect(session.casting.active.value, isNull);
+
+      // Start overtaken by stop() stops the late handle instead of installing it.
+      final c4 = lib.starts['Bedroom'] = Completer<CastHandle>();
+      final h4 = _FakeCastHandle();
+      final f4 = session.casting.start(dev2, item('live:4'));
+      await session.casting.stop();
+      c4.complete(h4);
+      await f4;
+      expect(h4.stopped, 1);
+      expect(session.casting.active.value, isNull);
+    },
+  );
 }

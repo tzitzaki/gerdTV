@@ -626,6 +626,96 @@ String? keyedAncestor(FocusNode n, String prefix) {
   return found;
 }
 
+/// Whether [n] or any ancestor widget carries `Key(key)`.
+bool _hasKey(FocusNode n, String key) {
+  final ctx = n.context;
+  if (ctx == null) return false;
+  final target = ValueKey<String>(key);
+  if (ctx.widget.key == target) return true;
+  var found = false;
+  ctx.visitAncestorElements((e) {
+    if (e.widget.key == target) {
+      found = true;
+      return false;
+    }
+    return true;
+  });
+  return found;
+}
+
+/// TV: after removing a row from a list, moves focus to the first mounted control matching [targets] in order (the
+/// next row's control, else the previous one's), else to the nearest focusable control of the page. [removed] is the
+/// removed row or control's key: while it is still mounted (e.g. a FutureBuilder reload hasn't rebuilt yet), the move
+/// waits a frame instead of landing back on the doomed row. Pass [origin] when a dialog or await ran since the press.
+void focusAfterRemove(
+  BuildContext context, {
+  required List<String> targets,
+  String? removed,
+  Rect? origin,
+  int tries = 10,
+}) {
+  if (!TvScope.of(context)) return;
+  final scope = FocusScope.of(context);
+  final from = origin ?? FocusManager.instance.primaryFocus?.rect;
+  _focusAfterRemove(scope, targets, removed, from, tries);
+}
+
+void _focusAfterRemove(
+  FocusScopeNode scope,
+  List<String> targets,
+  String? removed,
+  Rect? origin,
+  int tries,
+) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (scope.context?.mounted != true) return;
+    final nodes = scope.traversalDescendants
+        .where((n) => n.canRequestFocus && n.context != null)
+        .toList();
+    // Wait for an async reload (FutureBuilder) to drop the removed row before picking a fallback.
+    if (removed != null &&
+        tries > 0 &&
+        nodes.any((n) => _hasKey(n, removed))) {
+      _focusAfterRemove(scope, targets, removed, origin, tries - 1);
+      return;
+    }
+    for (final key in targets) {
+      final match = nodes.where((n) => _hasKey(n, key)).firstOrNull;
+      if (match != null) {
+        revealFocus(match);
+        return;
+      }
+    }
+    final rest = [
+      for (final n in nodes)
+        if (removed == null || !_hasKey(n, removed)) n,
+    ];
+    if (rest.isEmpty) return;
+    final laid = [
+      for (final n in rest)
+        if (!n.rect.isEmpty) n,
+    ];
+    final pool = laid.isEmpty ? rest : laid;
+    if (origin == null || origin.isEmpty) {
+      revealFocus(
+        ReadingOrderTraversalPolicy().sortDescendants(pool, scope).first,
+      );
+      return;
+    }
+    final p = origin.center;
+    double dist2(FocusNode n) {
+      final r = n.rect;
+      final dx = p.dx - p.dx.clamp(r.left, r.right);
+      final dy = p.dy - p.dy.clamp(r.top, r.bottom);
+      return dx * dx + dy * dy;
+    }
+
+    pool.sort((a, b) => dist2(a).compareTo(dist2(b)));
+    revealFocus(pool.first);
+  });
+  WidgetsBinding.instance.ensureVisualUpdate();
+}
+
 /// TV: a pane beside a list ([enterPane] goes in). Left inside it still moves inside (a card's ⋮ back to its
 /// header); a Left that would leave it lands on [back] (the list's shown row: the category or group it belongs to),
 /// not on whichever row happens to be level with the focus. Sliders and text fields take their own Left first.

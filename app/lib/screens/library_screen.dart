@@ -160,6 +160,28 @@ class _LibraryScreenState extends State<LibraryScreen> {
           final facets = snap.data;
           // Under HeroScaffold: the top inset is the bar's height.
           final padding = MediaQuery.paddingOf(context);
+          // Not while a retry runs: FutureBuilder keeps the last error until then.
+          if (snap.hasError && snap.connectionState == ConnectionState.done) {
+            final error = EmptyState(
+              l10n.syncFailed('${snap.error}'),
+              icon: Icons.cloud_off,
+              action: (
+                l10n.retry,
+                () => setState(() {
+                  _facets = _loadFacets();
+                }),
+              ),
+            );
+            return phone
+                ? Padding(
+                    padding: EdgeInsets.only(
+                      top: padding.top,
+                      bottom: padding.bottom,
+                    ),
+                    child: error,
+                  )
+                : error;
+          }
           if (facets == null) {
             return ListView(
               padding: phone

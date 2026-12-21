@@ -391,6 +391,57 @@ void main() {
     expect(find.textContaining('You follow nothing yet'), findsOneWidget);
   });
 
+  testWidgets('TV: removing a followed item moves focus to next, prev, then nearest control', (
+    tester,
+  ) async {
+    final lib = _WeekLibrary(const [0, 0, 0, 0, 0, 0, 0])
+      ..list.addAll(const [
+        Followed(kind: FollowKind.word, name: 'Alpha'),
+        Followed(kind: FollowKind.word, name: 'Beta'),
+        Followed(kind: FollowKind.word, name: 'Gamma'),
+      ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        builder: (context, child) => TvScope(tv: true, child: child!),
+        home: Scaffold(body: SportFollowing(library: lib)),
+      ),
+    );
+    bool focusedIn(Key key) => find
+        .descendant(
+          of: find.byKey(key),
+          matching: find.byWidgetPredicate(
+            (w) => w == FocusManager.instance.primaryFocus?.context?.widget,
+          ),
+        )
+        .evaluate()
+        .isNotEmpty;
+
+    // Focus Beta's remove button and press OK -> moves to Gamma (next).
+    Focus.of(
+      tester.element(
+        find.descendant(
+          of: find.byKey(const Key('settings.follow.remove.word.Beta')),
+          matching: find.byType(Icon),
+        ),
+      ),
+    ).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(focusedIn(const Key('settings.follow.remove.word.Gamma')), isTrue);
+
+    // Press OK on Gamma (now last) -> moves to Alpha (previous).
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(focusedIn(const Key('settings.follow.remove.word.Alpha')), isTrue);
+
+    // Press OK on Alpha (only remaining) -> moves to nearest focusable control (the add-word field).
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(focusedIn(const Key('settings.followWord')), isTrue);
+  });
+
   group('SettingsScreen', () {
     setUpAll(useFakeCore);
 
