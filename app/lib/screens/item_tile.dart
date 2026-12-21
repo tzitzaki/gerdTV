@@ -92,8 +92,12 @@ class EpisodeTile extends StatelessWidget {
     required this.watched,
     required this.onWatched,
     this.selected = false,
+    this.download,
   });
   final EpisodeInfo episode;
+
+  /// Its download button (none in the player's list).
+  final Widget? download;
 
   /// The one playing (the player's episode list).
   final bool selected;
@@ -147,10 +151,12 @@ class EpisodeTile extends StatelessWidget {
         horizontal: Tokens.space * 2,
         vertical: Tokens.space / 2,
       ),
-      trailing: WatchedButton(
-        item: e.item,
-        watched: watched,
-        onPressed: onWatched,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ?download,
+          WatchedButton(item: e.item, watched: watched, onPressed: onWatched),
+        ],
       ),
       onTap: onTap,
     );

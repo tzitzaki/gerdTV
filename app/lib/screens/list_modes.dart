@@ -18,6 +18,7 @@ import '../src/rust/api/pairing.dart' show playLinkText;
 import '../src/rust/api/premiumize.dart' show PmResume;
 import '../theme.dart';
 import 'details_screen.dart' show hoursMinutes;
+import 'downloads_screen.dart';
 import 'group_menus.dart' show MenuEntry;
 import 'logo.dart';
 import 'search_text.dart';
@@ -466,6 +467,7 @@ class _ItemRowState extends State<ItemRow> with StarPop {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          DownloadedMark(itemKey: item.key),
           if (widget.watched) const WatchedMark(),
           if (widget.favourite) FavouriteMark(pop: pop),
           if (onMenu != null && isDesktop)
@@ -899,6 +901,12 @@ class _ItemCardState extends State<ItemCard> with StarPop {
               left: Tokens.space,
               child: NewMark(),
             ),
+          // Under the favourite's star, clear of the texts at the bottom and the marks at the left.
+          Positioned(
+            top: Tokens.space * 5,
+            right: Tokens.space,
+            child: DownloadedMark(itemKey: item.key),
+          ),
         ],
       );
     } else {
@@ -1122,17 +1130,25 @@ class WatchedMark extends StatelessWidget {
   const WatchedMark({super.key});
 
   @override
+  Widget build(BuildContext context) => StateMark(
+    icon: Icons.check_circle,
+    label: AppLocalizations.of(context).watchedLabel,
+  );
+}
+
+/// An item's state on its row or poster (watched, downloaded): on a dark disc, so it reads on any picture.
+class StateMark extends StatelessWidget {
+  const StateMark({super.key, required this.icon, required this.label});
+  final IconData icon;
+  final String label;
+
+  @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: const BoxDecoration(
       color: Color(0x99000000),
       shape: BoxShape.circle,
     ),
-    child: Icon(
-      Icons.check_circle,
-      size: 20,
-      color: Colors.white,
-      semanticLabel: AppLocalizations.of(context).watchedLabel,
-    ),
+    child: Icon(icon, size: 20, color: Colors.white, semanticLabel: label),
   );
 }
 

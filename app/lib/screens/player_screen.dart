@@ -1352,7 +1352,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return SeekBar(
       key: const Key('player.seekBar'),
       position: st.position.inSeconds,
-      buffer: st.buffer.inSeconds,
+      buffer: widget.session.bufferedTo,
       duration: st.duration.inSeconds,
       step: _skip,
       preview: _previews.at,

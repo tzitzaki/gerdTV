@@ -2,6 +2,8 @@
     <!-- Streams, the provider API, logos, TMDB and update checks. All of it goes through libmpv and the Rust core, which
          don't use Android's network stack, so plain-HTTP providers need no cleartext setting here (owner decision). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Whether the network is metered: downloads wait for Wi-Fi unless the user allows mobile data. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Background playback (PlaybackService): the foreground service, its notification, CPU and Wi-Fi locks. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />

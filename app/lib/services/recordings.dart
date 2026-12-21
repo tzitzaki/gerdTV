@@ -10,9 +10,11 @@
 // every 20 s; the list shows each one's state and why it ended.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:path_provider/path_provider.dart';
 
 import '../platform/platform_bridge.dart';
@@ -29,20 +31,30 @@ const settingRecordingsFolder = 'recordings_folder';
 /// Whether this platform records (owner decision: not iOS, which suspends apps in the background).
 bool get canRecord => !kIsWeb && !Platform.isIOS;
 
-/// "Tagesschau 2026-11-26 20.00.ts": a file name without characters some file systems refuse.
+/// [title] without the characters some file systems refuse, and short enough for all of them (255 bytes with the
+/// ending and what lies beside the file).
+String safeFileName(String title) {
+  var safe = title.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), ' ').trim();
+  while (utf8.encode(safe).length > 180) {
+    safe = safe.characters.skipLast(1).toString().trimRight();
+  }
+  return safe.isEmpty ? 'gerdTV' : safe;
+}
+
+/// "Tagesschau 2026-11-26 20.00.ts".
 String recordingFileName(String title, DateTime start) {
-  final safe = title.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), ' ').trim();
   String two(int n) => n.toString().padLeft(2, '0');
   final when =
       '${start.year}-${two(start.month)}-${two(start.day)} ${two(start.hour)}.${two(start.minute)}';
-  return '${safe.isEmpty ? 'gerdTV' : safe} $when.ts';
+  return '${safeFileName(title)} $when.ts';
 }
 
 /// Free TV (public broadcasters, Pluto TV; gerdtv_core::free) streams from its own servers, never the provider's.
 bool isFreeTv(String key) => key.startsWith('free:');
 
 /// Whether starting [key] needs a provider connection that the running [recording]s and what is [playing] (item keys)
-/// already hold, against the account's [limit] (null: unknown, so no check). Free TV counts on neither side.
+/// already hold, against the account's [limit] (null: unknown, so no check). Free TV counts on neither side, and what
+/// plays from a file isn't [playing] here ([Session.providerStream]).
 bool needsConnection({
   required int? limit,
   required String key,
@@ -54,6 +66,15 @@ bool needsConnection({
   return held >= limit;
 }
 
+/// The bitrate a recording is reckoned with while its channel was never measured (bit/s): a good HD channel.
+const _usualBitrate = 8000000;
+
+/// Bytes the [planned] recordings still write: (seconds, bit/s) each, 0 for an unknown bitrate.
+int recordingBytes(Iterable<(int secs, int bps)> planned) => planned.fold(
+  0,
+  (sum, r) => sum + r.$1 * (r.$2 > 0 ? r.$2 : _usualBitrate) ~/ 8,
+);
+
 class Recordings extends ChangeNotifier {
   Recordings(this._session);
   final Session _session;
@@ -63,7 +84,12 @@ class Recordings extends ChangeNotifier {
   /// [skip] keeps playing.
   final conflict = ValueNotifier<({int id, String title})?>(null);
   final Set<int> _skipped = {};
-  int _running = 0;
+
+  /// How many run now.
+  int running = 0;
+
+  /// The planned and running recordings may need more room than is left ([_measure]); the page shows it.
+  ({int need, int free})? tooLittleSpace;
 
   void startTimer() {
     _timer ??= Timer.periodic(const Duration(seconds: 20), (_) => check());
@@ -150,9 +176,10 @@ class Recordings extends ChangeNotifier {
     final lib = _session.library;
     if (lib == null || !canRecord) return;
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    final ended = _running;
+    final ended = running;
+    final short = tooLittleSpace;
     try {
-      _running = await lib.checkRecordings();
+      running = await lib.checkRecordings();
     } catch (_) {}
     final all = list();
     for (final r in all) {
@@ -165,7 +192,7 @@ class Recordings extends ChangeNotifier {
         recording: all
             .where((o) => o.state == 'recording')
             .map((o) => o.itemKey),
-        playing: _session.nowPlaying.value?.key,
+        playing: _session.providerStream,
       );
       if (r.start > now) {
         if (busy && r.start - now <= 60) {
@@ -174,17 +201,43 @@ class Recordings extends ChangeNotifier {
         continue;
       }
       // Owner decision: the recording wins.
+      running++; // from here on no download may start
       if (busy) await _session.stopPlayback();
+      await _session.downloads.makeRoom();
       if (conflict.value?.id == r.id) conflict.value = null;
       try {
         await _start(lib, r);
-        _running++;
       } catch (e) {
+        running--;
         debugPrint('recording ${r.id}: $e');
       }
     }
-    await PlatformBridge.setRecording(_running > 0 ? 'Recording' : null);
-    if (ended != _running) notifyListeners();
+    await _session.keepRunning();
+    await _measure(lib, all, now);
+    if (ended != running || short != tooLittleSpace) notifyListeners();
+  }
+
+  /// Whether what is planned for the next day still fits: said when it is planned and on the page, hours before a
+  /// recording would end early on a full disk. Not for Android's picked folder, whose free space nobody tells.
+  Future<void> _measure(Library lib, List<RecordingInfo> all, int now) async {
+    final need = recordingBytes([
+      for (final r in all)
+        if (const {'scheduled', 'recording'}.contains(r.state) &&
+            r.stop > now &&
+            r.start < now + 86400)
+          (
+            r.stop - (r.start > now ? r.start : now),
+            lib.bitrate(key: r.itemKey).toInt(),
+          ),
+    ]);
+    if (need == 0) return tooLittleSpace = null;
+    final folder = await this.folder();
+    if (folder.startsWith('content://')) return tooLittleSpace = null;
+    await Directory(folder).create(recursive: true);
+    final free = await PlatformBridge.freeBytes(folder);
+    tooLittleSpace = free != null && free < need
+        ? (need: need, free: free)
+        : null;
   }
 
   Future<void> _start(Library lib, RecordingInfo r) async {

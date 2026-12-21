@@ -25,6 +25,7 @@ import '../theme.dart';
 import 'app_logo.dart';
 import 'buffer_picker.dart';
 import 'details_screen.dart' show hoursMinutes;
+import 'downloads_screen.dart';
 import 'guide_settings.dart';
 import 'keyboard_help.dart';
 import 'list_modes.dart';
@@ -737,6 +738,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
               keywords: l10n.settingsKeywordsRecordings,
               build: (_) => RecordingsFolderSetting(session: session),
             ),
+          // Downloads: the folder where there is a choice (desktop), mobile data where there is some.
+          if (lib != null && isDesktop)
+            SettingsEntry(
+              id: 'downloadsFolder',
+              section: l10n.downloads,
+              title: l10n.downloadsFolder,
+              keywords: l10n.settingsKeywordsDownloads,
+              build: (_) => DownloadsFolderSetting(session: session),
+            ),
+          if (lib != null && !isDesktop && !TvScope.of(context))
+            SettingsEntry(
+              id: 'downloadsWifi',
+              section: l10n.downloads,
+              title: l10n.downloadsWifiOnly,
+              keywords: l10n.settingsKeywordsDownloads,
+              build: (_) => DownloadsMobileSetting(session: session),
+            ),
           if (lib != null)
             SettingsEntry(
               id: 'tracks',
@@ -1057,6 +1075,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           );
         },
       ),
+    ),
+    SettingsEntry(
+      id: 'filmCache',
+      section: l10n.settingsBuffer,
+      title: l10n.filmCache,
+      keywords: l10n.settingsKeywordsBuffer,
+      build: (_) => FilmCacheSetting(session: session),
     ),
   ];
 
@@ -2267,3 +2292,60 @@ String _menuBarHint(AppLocalizations l10n) =>
     defaultTargetPlatform == TargetPlatform.linux
     ? l10n.trayKeepHint
     : l10n.menuBarHint;
+
+/// How much disk the film cache may take (core filmcache.rs), of this device: it reads that far ahead of a movie.
+class FilmCacheSetting extends StatefulWidget {
+  const FilmCacheSetting({super.key, required this.session});
+  final Session session;
+
+  @override
+  State<FilmCacheSetting> createState() => _FilmCacheSettingState();
+}
+
+class _FilmCacheSettingState extends State<FilmCacheSetting> {
+  static const _sizes = [1, 2, 4, 8, 16];
+  int? _gb;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.session.filmCacheGb().then((gb) {
+      if (mounted) setState(() => _gb = gb);
+    });
+  }
+
+  void _pick(int? gb) {
+    final dir = widget.session.appDir;
+    if (dir == null || gb == null) return;
+    setAppSetting(dir: dir, key: settingFilmCache, value: '$gb');
+    setState(() => _gb = gb);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final options = [
+      for (final gb in _sizes) (gb, l10n.filmCacheSize('$gb GB'), ''),
+    ];
+    final value = _sizes.contains(_gb) ? _gb! : 4;
+    return TvChoice<int>(
+      title: l10n.filmCache,
+      value: value,
+      options: options,
+      onChanged: _pick,
+      child: ListTile(
+        title: Text(l10n.filmCache),
+        subtitle: Text(l10n.filmCacheHint),
+        trailing: DropdownButton<int>(
+          key: const Key('settings.filmCache'),
+          value: value,
+          items: [
+            for (final (v, label, _) in options)
+              DropdownMenuItem(value: v, child: Text(label)),
+          ],
+          onChanged: _pick,
+        ),
+      ),
+    );
+  }
+}

@@ -328,7 +328,9 @@ class _GuideSourcesState extends State<GuideSources> {
               children: [
                 for (final src in sources)
                   ListTile(
-                    key: Key('guide.source.${src.builtin ? 'builtin' : src.id}'),
+                    key: Key(
+                      'guide.source.${src.builtin ? 'builtin' : src.id}',
+                    ),
                     leading: Icon(
                       src.status.isNotEmpty
                           ? Icons.error_outline
@@ -693,7 +695,8 @@ class _UnmatchedChannelsScreenState extends State<UnmatchedChannelsScreen> {
               return false;
             },
             child: ListView.builder(
-              itemCount: _channels.length + (_loading || _error != null ? 1 : 0),
+              itemCount:
+                  _channels.length + (_loading || _error != null ? 1 : 0),
               itemBuilder: (context, i) {
                 if (i == _channels.length) {
                   if (_error != null) {

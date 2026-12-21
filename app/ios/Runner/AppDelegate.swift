@@ -2,6 +2,7 @@ import AVFoundation
 import AVKit
 import Flutter
 import MediaPlayer
+import Network
 import UIKit
 import UserNotifications
 import media_kit_video
@@ -36,6 +37,19 @@ import media_kit_video
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
+  /// The system's downloader finished while gerdTV was suspended (or ended): it was started again for a moment.
+  override func application(
+    _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+    completionHandler: @escaping () -> Void
+  ) {
+    if identifier == RangeDownloader.identifier {
+      RangeDownloader.shared.settled = completionHandler
+    } else {
+      super.application(
+        application, handleEventsForBackgroundURLSession: identifier, completionHandler: completionHandler)
+    }
+  }
+
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "GerdtvPlatform") {
@@ -47,7 +61,8 @@ import media_kit_video
 /// The "gerdtv/platform" channel on iOS: setPlaying (audio session), nowPlaying(…), clearNowPlaying (→ mediaCommand), preparePip(on), setFloating(on), pipState(playing, position,
 /// duration, live), startPip → Bool, stopPip, setLogo(name), openUrl(url) → Bool, brightness → Double,
 /// setBrightness(value), resetBrightness, takeLink → String?, setQuickActions(profile, items), takeOpenItem →
-/// {profile, key}?; → openItem({profile, key}: a quick action on the app icon), pipCommand(action "play"/"pause"/"skip", secs),
+/// {profile, key}?, freeBytes(path) → Int, metered → Bool, downloadTime(Bool), fetchRanges(ranges, folder, userAgent,
+/// mobile), rangesLeft → Int, cancelRanges (RangeDownloader); → openItem({profile, key}: a quick action on the app icon), pipCommand(action "play"/"pause"/"skip", secs),
 /// pip(Bool: the window shows), pipRestore (its restore button, or back in the app while it floats), pipClosed (the
 /// user closed it: playback ends), link(String).
 final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
@@ -215,6 +230,25 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
       case "stopPip":
         self.stopPip()
         result(nil)
+      case "freeBytes":
+        let folder = URL(fileURLWithPath: args["path"] as? String ?? "/")
+        // What the system would make room for, as Apple advises for something the user asked for.
+        let values = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        result(values?.volumeAvailableCapacityForImportantUsage.map { NSNumber(value: $0) })
+      case "metered":
+        result(RangeDownloader.shared.metered)
+      case "downloadTime":
+        RangeDownloader.shared.takeTime(call.arguments as? Bool ?? false)
+        result(nil)
+      case "fetchRanges":
+        RangeDownloader.shared.fetch(
+          args["ranges"] as? [[String: Any]] ?? [], folder: args["folder"] as? String ?? "",
+          userAgent: args["userAgent"] as? String ?? "", mobile: args["mobile"] as? Bool ?? false)
+        result(nil)
+      case "rangesLeft":
+        RangeDownloader.shared.left { result($0) }
+      case "cancelRanges":
+        RangeDownloader.shared.cancel { result(nil) }
       case "castDevices":
         CastBrowser.shared.find(seconds: args["seconds"] as? Double ?? 3) { result($0) }
       default:
@@ -457,5 +491,121 @@ final class CastBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDelegate
         found.append(["name": name, "host": host, "port": sender.port])
       }
     }
+  }
+}
+
+/// Downloads while gerdTV is suspended (Dart: lib/services/downloads.dart): iOS stops an app's own connections in the
+/// background, but its background URLSession goes on, even after the app was ended by the system. It fetches byte
+/// ranges, one after the other (the account allows one connection), and leaves each as `<file>.<from>.segment` in the
+/// downloads folder, where the core takes it in at gerdTV's next look. Ranges rather than whole files: the provider
+/// sends no ETag, so iOS couldn't resume a broken-off file and would start it over.
+/// Debugging: "RangeDownloader:" lines in the device log; the addresses carry the login and are never logged. A swipe
+/// away in the app switcher ends background downloads: that is iOS's rule, and gerdTV goes on when it is opened.
+final class RangeDownloader: NSObject, URLSessionDownloadDelegate {
+  static let shared = RangeDownloader()
+  static let identifier = "world.zakis.gerdtv.downloads"
+
+  /// iOS waits for this call once everything has been delivered.
+  var settled: (() -> Void)? {
+    didSet { _ = session }
+  }
+  private var time = UIBackgroundTaskIdentifier.invalid
+  private let network = NWPathMonitor()
+
+  /// Mobile data or a hotspot.
+  var metered: Bool { network.currentPath.isExpensive }
+
+  private lazy var session: URLSession = {
+    let config = URLSessionConfiguration.background(withIdentifier: Self.identifier)
+    config.httpMaximumConnectionsPerHost = 1
+    config.isDiscretionary = false
+    config.sessionSendsLaunchEvents = true
+    return URLSession(configuration: config, delegate: self, delegateQueue: .main)
+  }()
+
+  /// The same folder as Dart's: the app's support folder moves with every update, so it is asked for each time.
+  private var folder: URL {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("Downloads", isDirectory: true)
+  }
+
+  override init() {
+    super.init()
+    network.start(queue: .main)
+  }
+
+  /// The seconds iOS gives a left app to finish something: here to ask for the films' sizes.
+  func takeTime(_ on: Bool) {
+    if on, time == .invalid {
+      time = UIApplication.shared.beginBackgroundTask { [weak self] in self?.takeTime(false) }
+    } else if !on, time != .invalid {
+      UIApplication.shared.endBackgroundTask(time)
+      time = .invalid
+    }
+  }
+
+  func fetch(_ ranges: [[String: Any]], folder path: String, userAgent: String, mobile: Bool) {
+    // Gigabytes that can be fetched again don't belong into the iCloud backup.
+    var own = URL(fileURLWithPath: path, isDirectory: true)
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? own.setResourceValues(values)
+    for r in ranges {
+      guard let address = r["url"] as? String, let url = URL(string: address), let file = r["file"] as? String,
+        let from = r["from"] as? Int, let to = r["to"] as? Int
+      else { continue }
+      var request = URLRequest(url: url)
+      request.setValue("bytes=\(from)-\(to - 1)", forHTTPHeaderField: "Range")
+      request.setValue(userAgent.isEmpty ? "libmpv" : userAgent, forHTTPHeaderField: "User-Agent")
+      request.allowsCellularAccess = mobile
+      request.allowsExpensiveNetworkAccess = mobile
+      let task = session.downloadTask(with: request)
+      // All the delegate knows of it after a restart.
+      task.taskDescription = "\(file).\(from).segment"
+      task.countOfBytesClientExpectsToReceive = Int64(to - from)
+      task.resume()
+    }
+  }
+
+  func left(_ done: @escaping (Int) -> Void) {
+    session.getAllTasks { tasks in
+      let open = tasks.filter { $0.state == .running || $0.state == .suspended }.count
+      DispatchQueue.main.async { done(open) }
+    }
+  }
+
+  func cancel(_ done: @escaping () -> Void) {
+    session.getAllTasks { tasks in
+      tasks.forEach { $0.cancel() }
+      DispatchQueue.main.async { done() }
+    }
+  }
+
+  /// The file is gone once this returns: moved at once. Anything but the asked range (a refusal's page, a server that
+  /// sent the whole film) is left out; the core fetches it again and tells why.
+  func urlSession(
+    _ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL
+  ) {
+    let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
+    guard status == 206, let name = downloadTask.taskDescription else {
+      NSLog("RangeDownloader: the provider answered \(status)")
+      return
+    }
+    do {
+      let target = folder.appendingPathComponent(name)
+      try? FileManager.default.removeItem(at: target)
+      try FileManager.default.moveItem(at: location, to: target)
+    } catch {
+      NSLog("RangeDownloader: \(error.localizedDescription)")
+    }
+  }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    if let error { NSLog("RangeDownloader: \((error as NSError).code)") }
+  }
+
+  func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+    settled?()
+    settled = nil
   }
 }

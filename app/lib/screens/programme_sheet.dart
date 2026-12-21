@@ -9,11 +9,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../services/downloads.dart';
 import '../services/recordings.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'browse_screen.dart';
+import 'downloads_screen.dart';
+import 'recordings_screen.dart' show spaceWarning;
 import 'player_screen.dart';
 import 'programme_text.dart';
 import 'names.dart';
@@ -150,6 +153,12 @@ Future<void> showProgrammeSheet(
                         ),
                         onPressed: () => live(sheet),
                       ),
+                    if (past && archive)
+                      DownloadButton(
+                        session: session,
+                        itemKey: Session.catchupItem(channel, p).key,
+                        info: () => Downloads.catchup(channel, p),
+                      ),
                     if (running && archive)
                       OutlinedButton.icon(
                         key: const Key('programme.fromStart'),
@@ -174,8 +183,19 @@ Future<void> showProgrammeSheet(
                         onPressed: planned
                             ? null
                             : () async {
+                                final messenger = ScaffoldMessenger.maybeOf(
+                                  context,
+                                );
                                 await session.recordings.plan(channel, p);
                                 setSheet(() => planned = true);
+                                if (session.recordings.tooLittleSpace
+                                    case final short?) {
+                                  messenger?.showSnackBar(
+                                    SnackBar(
+                                      content: Text(spaceWarning(l10n, short)),
+                                    ),
+                                  );
+                                }
                               },
                       ),
                     if (future && session.library != null)

@@ -398,91 +398,89 @@ void main() {
     },
   );
 
-  test(
-    'switching titles quickly drops overtaken starts without opening or tracking them',
-    () async {
-      final core = useFakeCore();
-      core.scrobbles.clear();
-      final lib = _PlayLibrary();
-      final session = _PlaySession(lib);
-      addTearDown(session.dispose);
-
-      // Link Simkl so _track('start') records into core.scrobbles when a start finishes.
-      final simkl = session.tracking.services.firstWhere(
-        (s) => s.id == 'simkl',
-      );
-      session.tracking.load('p1', await session.tracking.read('p1'));
-      await session.tracking.setApp(simkl, ('cid', ''));
-      await session.tracking.link(simkl, '{"access":"tok"}');
-
-      ItemInfo movie(String key) => ItemInfo(
-        key: key,
-        kind: ItemKind.movie,
-        name: key,
-        category: 'g',
-        logo: '',
-        archiveDays: 0,
-        group: '',
-      );
-
-      final gateA = lib.prepareGate['movie:a'] = Completer<void>();
-      final playA = session.play(movie('movie:a'));
-      // While movie:a is still awaiting prepareStream, switch to movie:b.
-      await session.play(movie('movie:b'));
-      expect(session.fakeAdapter.played, ['http://example.invalid/movie:b']);
-      await pumpEventQueue();
-      expect(core.scrobbles.where((s) => s.contains('start')), hasLength(1));
-
-      // Now movie:a's prepareStream finishes: it must NOT open over movie:b or track 'start'.
-      gateA.complete();
-      await playA;
-      await pumpEventQueue();
-      expect(session.nowPlaying.value?.key, 'movie:b');
-      expect(session.fakeAdapter.played, ['http://example.invalid/movie:b']);
-      expect(core.scrobbles.where((s) => s.contains('start')), hasLength(1));
-
-      // A start overtaken by stopPlayback also does not open or track 'start'.
-      final gateC = lib.prepareGate['movie:c'] = Completer<void>();
-      final playC = session.play(movie('movie:c'));
-      await session.stopPlayback();
-      gateC.complete();
-      await playC;
-      await pumpEventQueue();
-      expect(session.nowPlaying.value, isNull);
-      expect(session.fakeAdapter.played, ['http://example.invalid/movie:b']);
-      expect(core.scrobbles.where((s) => s.contains('start')), hasLength(1));
-    },
-  );
-
-  test('userPause(true) saves the running movie position immediately', () async {
-    useFakeCore();
+  test('switching titles quickly drops overtaken starts without opening or tracking them', () async {
+    final core = useFakeCore();
+    core.scrobbles.clear();
     final lib = _PlayLibrary();
     final session = _PlaySession(lib);
     addTearDown(session.dispose);
-    session.playerOpen.value = true;
-    await session.play(
-      const ItemInfo(
-        key: 'movie:save',
-        kind: ItemKind.movie,
-        name: 'Movie',
-        category: 'g',
-        logo: '',
-        archiveDays: 0,
-        group: '',
-      ),
+
+    // Link Simkl so _track('start') records into core.scrobbles when a start finishes.
+    final simkl = session.tracking.services.firstWhere((s) => s.id == 'simkl');
+    session.tracking.load('p1', await session.tracking.read('p1'));
+    await session.tracking.setApp(simkl, ('cid', ''));
+    await session.tracking.link(simkl, '{"access":"tok"}');
+
+    ItemInfo movie(String key) => ItemInfo(
+      key: key,
+      kind: ItemKind.movie,
+      name: key,
+      category: 'g',
+      logo: '',
+      archiveDays: 0,
+      group: '',
     );
-    session.engine.state = session.engine.state.copyWith(
-      position: const Duration(seconds: 320),
-      duration: const Duration(seconds: 3600),
-    );
-    lib.saved.clear();
-    await session.userPause(true);
+
+    final gateA = lib.prepareGate['movie:a'] = Completer<void>();
+    final playA = session.play(movie('movie:a'));
+    // While movie:a is still awaiting prepareStream, switch to movie:b.
+    await session.play(movie('movie:b'));
+    expect(session.fakeAdapter.played, ['http://example.invalid/movie:b']);
     await pumpEventQueue();
-    expect(lib.saved, [('movie:save', 320, 3600)]);
-    // Resuming does not save again.
-    lib.saved.clear();
-    await session.userPause(false);
+    expect(core.scrobbles.where((s) => s.contains('start')), hasLength(1));
+
+    // Now movie:a's prepareStream finishes: it must NOT open over movie:b or track 'start'.
+    gateA.complete();
+    await playA;
     await pumpEventQueue();
-    expect(lib.saved, isEmpty);
+    expect(session.nowPlaying.value?.key, 'movie:b');
+    expect(session.fakeAdapter.played, ['http://example.invalid/movie:b']);
+    expect(core.scrobbles.where((s) => s.contains('start')), hasLength(1));
+
+    // A start overtaken by stopPlayback also does not open or track 'start'.
+    final gateC = lib.prepareGate['movie:c'] = Completer<void>();
+    final playC = session.play(movie('movie:c'));
+    await session.stopPlayback();
+    gateC.complete();
+    await playC;
+    await pumpEventQueue();
+    expect(session.nowPlaying.value, isNull);
+    expect(session.fakeAdapter.played, ['http://example.invalid/movie:b']);
+    expect(core.scrobbles.where((s) => s.contains('start')), hasLength(1));
   });
+
+  test(
+    'userPause(true) saves the running movie position immediately',
+    () async {
+      useFakeCore();
+      final lib = _PlayLibrary();
+      final session = _PlaySession(lib);
+      addTearDown(session.dispose);
+      session.playerOpen.value = true;
+      await session.play(
+        const ItemInfo(
+          key: 'movie:save',
+          kind: ItemKind.movie,
+          name: 'Movie',
+          category: 'g',
+          logo: '',
+          archiveDays: 0,
+          group: '',
+        ),
+      );
+      session.engine.state = session.engine.state.copyWith(
+        position: const Duration(seconds: 320),
+        duration: const Duration(seconds: 3600),
+      );
+      lib.saved.clear();
+      await session.userPause(true);
+      await pumpEventQueue();
+      expect(lib.saved, [('movie:save', 320, 3600)]);
+      // Resuming does not save again.
+      lib.saved.clear();
+      await session.userPause(false);
+      await pumpEventQueue();
+      expect(lib.saved, isEmpty);
+    },
+  );
 }

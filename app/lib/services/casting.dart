@@ -38,6 +38,9 @@ class Casting {
   );
   CastHandle? _handle;
 
+  /// A device is being asked: the connection is spoken for, so no download starts meanwhile.
+  bool starting = false;
+
   /// Raised on every start and stop so an overtaken start stops its late handle instead of installing it.
   int _seq = 0;
 
@@ -73,7 +76,22 @@ class Casting {
     await _stopCurrent();
     if (seq != _seq) return;
     // The device takes the connection.
+    starting = true;
+    try {
+      await _start(lib, device, item, seq);
+    } finally {
+      if (seq == _seq) starting = false;
+    }
+  }
+
+  Future<void> _start(
+    Library lib,
+    CastDeviceInfo device,
+    ItemInfo item,
+    int seq,
+  ) async {
     await _session.stopPlayback();
+    await _session.downloads.makeRoom();
     if (seq != _seq) return;
     final cacheDir = (await getTemporaryDirectory()).path;
     if (seq != _seq) return;
@@ -122,6 +140,8 @@ class Casting {
 
   Future<void> stop() async {
     _seq++;
+    starting = false;
     await _stopCurrent();
+    unawaited(_session.downloads.check()); // the connection is free again
   }
 }

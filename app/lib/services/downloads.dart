@@ -1,0 +1,646 @@
+// Downloads: movies, episodes and catch-up programmes kept on this device for watching without a network (core:
+// downloads.rs fetches one film, library.rs keeps the list; both on this device only, never synced).
+//
+// Who goes first (owner decision; most accounts allow one stream): a download runs only while nothing plays from the
+// provider, records or is cast, and pauses by itself when that starts ([makeRoom], called before every such start).
+// The title being downloaded is the exception: it plays from its own download ([localUrl]), one connection for both.
+// A finished one plays from its file and needs no connection at all ([Session.playsLocally]). A download goes by
+// itself once it was watched, and a series' rule keeps the next three unwatched episodes there.
+//
+// Where: desktop: a folder the user can choose, else Movies/gerdTV/Downloads; phones and TVs: the app's own storage
+// (deleted with the app; iOS moves it with every update, so the core notes only the file's name there). Beside a file
+// lie its picture (.img) and the subtitles chosen online (.srt).
+//
+// Phones: Wi-Fi only unless switched off (Settings → Playback). Android keeps running through the same service as a
+// recording. iOS suspends the app, so on leaving it the missing byte ranges go to the system's downloader
+// ([_handOver], AppDelegate.swift), which brings them back as files the core takes in ([_takeIn]).
+//
+// Debugging: nothing downloads: [waitingFor] says why, and the page shows it.
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../platform/platform_bridge.dart';
+import '../src/rust/api/film.dart';
+import '../src/rust/api/library.dart';
+import '../src/rust/api/logos.dart';
+import '../src/rust/api/pairing.dart' show PeerInfo;
+import 'recordings.dart' show safeFileName;
+import 'session.dart';
+
+/// App-wide settings: the chosen folder (desktop), and '1' to download over mobile data too.
+const settingDownloadsFolder = 'downloads_folder';
+const settingDownloadsMobile = 'downloads_mobile';
+
+/// Left free on the disk: a full one breaks more than the download.
+const spaceToSpare = 1000000000;
+
+/// iOS: the size of one range for the system's downloader; an interruption costs at most one.
+const _segment = 64 * 1024 * 1024;
+
+/// How many downloads iOS's downloader gets when gerdTV is left (each needs its size asked first).
+const _handedOver = 5;
+
+/// Why no download runs although some are queued.
+enum DownloadWait { nothing, playing, wifi, space }
+
+/// What may run now, in the order the reasons count.
+DownloadWait downloadWait({
+  required bool busy,
+  required bool metered,
+  required bool mobileAllowed,
+  required int? freeBytes,
+}) {
+  if (busy) return DownloadWait.playing;
+  if (metered && !mobileAllowed) return DownloadWait.wifi;
+  if (freeBytes != null && freeBytes < spaceToSpare) return DownloadWait.space;
+  return DownloadWait.nothing;
+}
+
+/// "Show S01E02.mkv", "Film (2024).mp4": the file's name; [taken] ones get a number.
+String downloadFileName(
+  DownloadInfo d,
+  String ending,
+  bool Function(String) taken,
+) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  final name = safeFileName(
+    d.episode && d.series.isNotEmpty && d.number > 0
+        ? '${d.series} S${two(d.season)}E${two(d.number)}'
+        : d.title,
+  );
+  var file = '$name.$ending';
+  for (var n = 2; taken(file); n++) {
+    file = '$name ($n).$ending';
+  }
+  return file;
+}
+
+/// The finished downloads' keys, for the mark on every tile and row: those know their item but not the session (as
+/// they are given their other marks one by one, through every list).
+final downloadedKeys = ValueNotifier<Set<String>>(const {});
+
+class Downloads extends ChangeNotifier {
+  Downloads(this._session);
+  final Session _session;
+  Timer? _timer;
+  AppLifecycleListener? _lifecycle;
+  bool _checking = false;
+  bool _again = false;
+
+  /// By item key, in the list's order.
+  Map<String, DownloadInfo> _all = const {};
+
+  /// Why the queue stands still.
+  DownloadWait waitingFor = DownloadWait.nothing;
+
+  /// Free bytes where the downloads go; null while unknown.
+  int? freeBytes;
+
+  /// iOS: the system's downloader has ranges to fetch.
+  /// Asked at the first look: they outlive the app.
+  bool _handed = !kIsWeb && Platform.isIOS;
+
+  /// Series whose rule was filled in this run (again after each sync and each watched episode).
+  int? _filledAt;
+
+  Iterable<DownloadInfo> get all => _all.values;
+  DownloadInfo? of(String key) => _all[key];
+  bool isDone(String key) => _all[key]?.state == 'done';
+  bool get running => _all.values.any((d) => d.state == 'running');
+
+  List<DownloadRule> get rules {
+    try {
+      return _session.library?.downloadRules() ?? const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  bool keeps(String seriesKey) => rules.any((r) => r.seriesKey == seriesKey);
+
+  /// Starts with the open profile (its database holds the list).
+  void start() {
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 3), (_) {
+      // Every 3 s only while a download moves; else about every 20 s, like the recordings.
+      if (running || _handed || (_ticks = (_ticks + 1) % 7) == 0) check();
+    });
+    if (!kIsWeb && Platform.isIOS) {
+      _lifecycle ??= AppLifecycleListener(
+        onHide: () => unawaited(_handOver()),
+        onShow: () => unawaited(check()),
+      );
+    }
+    _filledAt = null;
+    unawaited(check());
+  }
+
+  int _ticks = 0;
+
+  void _read() {
+    try {
+      final list = _session.library?.downloads() ?? const <DownloadInfo>[];
+      _all = {for (final d in list) d.key: d};
+    } catch (_) {
+      _all = const {};
+    }
+    _mark();
+  }
+
+  void _mark() {
+    final done = {
+      for (final d in _all.values)
+        if (d.state == 'done') d.key,
+    };
+    if (!setEquals(done, downloadedKeys.value)) downloadedKeys.value = done;
+  }
+
+  // ---- the list ----
+
+  /// Puts titles on the list and starts at once when nothing is in the way.
+  Future<void> add(Iterable<DownloadInfo> wanted) async {
+    final lib = _session.library;
+    if (lib == null) return;
+    for (final d in wanted) {
+      if (!isDone(d.key)) await lib.addDownload(d: d);
+    }
+    await check();
+  }
+
+  /// A movie, or an episode by its page's entry.
+  static DownloadInfo movie(ItemInfo item, {String plot = ''}) => DownloadInfo(
+    key: item.key,
+    episode: false,
+    title: item.name,
+    logo: item.logo,
+    plot: plot,
+  );
+
+  static DownloadInfo episode(EpisodeInfo e, {required String series}) =>
+      DownloadInfo(
+        key: e.item.key,
+        episode: true,
+        seriesKey: e.item.category,
+        series: series,
+        season: e.season,
+        number: e.number,
+        title: e.title.isNotEmpty ? e.title : e.item.name,
+        logo: e.still.isNotEmpty ? e.still : e.item.logo,
+        plot: e.plot,
+      );
+
+  /// A past programme of a channel's archive, under the key it plays with ([Session.catchupItem]).
+  static DownloadInfo catchup(ItemInfo channel, ProgrammeInfo p) {
+    final item = Session.catchupItem(channel, p);
+    return DownloadInfo(
+      key: item.key,
+      episode: false,
+      title: item.name,
+      logo: item.logo,
+      plot: p.desc,
+      source: 'until:${p.stop}',
+    );
+  }
+
+  /// Keeps the next unwatched episodes of a series here, or no longer (what is there stays).
+  Future<void> keep(String seriesKey, String series, bool on) async {
+    _session.library?.setDownloadRule(
+      seriesKey: seriesKey,
+      series: series,
+      on_: on,
+    );
+    _filledAt = null;
+    notifyListeners();
+    await check();
+  }
+
+  Future<void> pause(String key) => _set(key, 'paused');
+  Future<void> resume(String key) => _set(key, 'queued');
+
+  Future<void> _set(String key, String state) async {
+    if (_handed) await _cancelHandedOver();
+    await _session.library?.setDownload(
+      key: key,
+      state: state,
+      message: '',
+      bytes: 0,
+    );
+    await check();
+  }
+
+  Future<void> delete(String key, {bool byUser = true}) async {
+    if (_handed) await _cancelHandedOver();
+    if (_session.nowPlaying.value?.key == key && _session.playsLocally) {
+      await _session.stopPlayback();
+    }
+    await _session.library?.deleteDownload(
+      key: key,
+      folder: await folder(),
+      byUser: byUser,
+    );
+    await check();
+  }
+
+  // ---- playing ----
+
+  /// The item as the player takes it, also when the provider no longer has it.
+  static ItemInfo item(DownloadInfo d) => ItemInfo(
+    key: d.key,
+    kind: d.episode ? ItemKind.episode : ItemKind.movie,
+    name: d.title,
+    category: d.seriesKey,
+    logo: d.logo,
+    archiveDays: 0,
+    group: d.series,
+  );
+
+  /// What plays [key] on this device: its finished file, or its download's own address while that runs (it is started
+  /// for it); null: play it from the provider. Subtitles kept with it come along.
+  Future<({String url, String? subtitles})?> localUrl(String key) async {
+    final lib = _session.library;
+    final d = _all[key];
+    if (lib == null || d == null) return null;
+    final path = await pathOf(d);
+    final srt = File('$path.srt');
+    final subtitles = srt.existsSync() ? srt.path : null;
+    if (d.state == 'done') {
+      return File(path).existsSync() ? (url: path, subtitles: subtitles) : null;
+    }
+    // Paused by the user, or not begun: from the provider as always.
+    if (d.file.isEmpty || !const {'queued', 'running'}.contains(d.state)) {
+      return null;
+    }
+    try {
+      if (_handed) await _cancelHandedOver();
+      if (d.state != 'running') {
+        await lib.startDownload(key: key, path: path, file: d.file);
+      }
+      final url = await lib.playDownload(key: key);
+      _read();
+      notifyListeners();
+      return url == null ? null : (url: url, subtitles: subtitles);
+    } catch (e) {
+      debugPrint('download: can\'t play it early: $e');
+      return null;
+    }
+  }
+
+  /// Lets go of the provider's connection, before anything else needs it.
+  Future<void> makeRoom() async {
+    if (_handed) await _cancelHandedOver();
+    // A check on its way may be starting one: it looks again itself afterwards ([_begin]).
+    final now = _all.values.where((d) => d.state == 'running').firstOrNull;
+    if (now == null || _fromDevice(now)) return;
+    try {
+      await _session.library?.pauseDownload();
+    } catch (_) {}
+    _read();
+    notifyListeners();
+  }
+
+  /// Keeps a subtitle chosen online with [key]'s download.
+  Future<void> keepSubtitles(String key, String file) async {
+    final d = _all[key];
+    if (d == null || d.file.isEmpty) return;
+    try {
+      await File(file).copy('${await pathOf(d)}.srt');
+    } catch (e) {
+      debugPrint('download subtitles: $e');
+    }
+  }
+
+  // ---- where ----
+
+  /// Where downloads go.
+  Future<String> folder() async {
+    final chosen = chosenFolder;
+    if (chosen != null) return chosen;
+    final Directory base;
+    if (!kIsWeb && Platform.isAndroid) {
+      base =
+          await getExternalStorageDirectory() ??
+          await getApplicationSupportDirectory();
+    } else if (!kIsWeb && Platform.isIOS) {
+      base = await getApplicationSupportDirectory();
+    } else {
+      base = Directory('${Platform.environment['HOME'] ?? '.'}/Movies/gerdTV');
+    }
+    return '${base.path}/Downloads';
+  }
+
+  String? get chosenFolder {
+    final dir = _session.appDir;
+    final chosen = dir == null
+        ? null
+        : appSetting(dir: dir, key: settingDownloadsFolder);
+    return chosen == null || chosen.isEmpty ? null : chosen;
+  }
+
+  /// New downloads go there; the others stay where they are.
+  void setFolder(String folder) {
+    final dir = _session.appDir;
+    if (dir == null) return;
+    setAppSetting(dir: dir, key: settingDownloadsFolder, value: folder);
+    notifyListeners();
+    unawaited(check());
+  }
+
+  bool get mobileAllowed {
+    final dir = _session.appDir;
+    return dir != null &&
+        appSetting(dir: dir, key: settingDownloadsMobile) == '1';
+  }
+
+  void setMobileAllowed(bool on) {
+    final dir = _session.appDir;
+    if (dir == null) return;
+    setAppSetting(dir: dir, key: settingDownloadsMobile, value: on ? '1' : '');
+    notifyListeners();
+    unawaited(check());
+  }
+
+  /// The file of [d]: a path as noted, or a name in the app's own folder.
+  Future<String> pathOf(DownloadInfo d) async =>
+      d.file.startsWith('/') ? d.file : '${await folder()}/${d.file}';
+
+  // ---- the scheduler ----
+
+  /// Looks after everything: what ended, what was watched, the rules, and what may run now. One at a time; a call
+  /// meanwhile makes it look once more.
+  Future<void> check() async {
+    if (_checking) {
+      _again = true;
+      return;
+    }
+    _checking = true;
+    try {
+      do {
+        _again = false;
+        await _check();
+      } while (_again);
+    } catch (e) {
+      debugPrint('downloads: $e');
+    } finally {
+      _checking = false;
+    }
+  }
+
+  Future<void> _check() async {
+    final lib = _session.library;
+    if (lib == null) {
+      _all = const {};
+      _mark();
+      return;
+    }
+    final before = _all;
+    _read();
+    if (_all.isEmpty && rules.isEmpty) {
+      if (before.isNotEmpty) notifyListeners();
+      return;
+    }
+    final dir = await folder();
+    await Directory(dir).create(recursive: true);
+    if (_handed) await _takeIn(dir);
+    final active = await lib.checkDownload(folder: dir);
+    for (final key in await lib.watchedDownloads()) {
+      // Not from under the player: it goes once something else plays, or at Stop.
+      if (_session.nowPlaying.value?.key == key) continue;
+      await lib.deleteDownload(key: key, folder: dir, byUser: false);
+    }
+    // The rules' next episodes: after each sync, and when an episode's mark changed.
+    final now = Object.hash(_session.generation, _session.watched.length);
+    if (_filledAt != now && !_session.syncing) {
+      _filledAt = now;
+      if (rules.isNotEmpty) await lib.fillDownloadRules();
+    }
+    freeBytes = await PlatformBridge.freeBytes(dir);
+    _read();
+    await _run(lib, active, dir);
+    _read();
+    await _session.keepRunning();
+    notifyListeners();
+  }
+
+  /// Copied from a paired device: over the local network, nothing of the provider's.
+  static bool _fromDevice(DownloadInfo d) => d.source.startsWith('http://');
+
+  /// Something else has the provider's connection, or is about to take it.
+  bool get _busy =>
+      _session.providerBusy || _session.recordings.running > 0 || _handed;
+
+  Future<void> _run(Library lib, String? active, String dir) async {
+    // A title that plays from its own download takes no connection of its own.
+    final playing = _session.nowPlaying.value?.key;
+    waitingFor = downloadWait(
+      busy: _busy,
+      metered: await PlatformBridge.metered(),
+      mobileAllowed: mobileAllowed,
+      freeBytes: freeBytes,
+    );
+    if (active != null) {
+      final d = _all[active];
+      // Known only now: more than the disk holds.
+      final missing = d == null ? 0 : d.size - d.bytes;
+      if (freeBytes case final free? when missing > free - spaceToSpare) {
+        waitingFor = DownloadWait.space;
+      }
+      if (waitingFor == DownloadWait.nothing || playing == active) return;
+      if (d != null && _fromDevice(d) && waitingFor != DownloadWait.space) {
+        return;
+      }
+      await lib.pauseDownload();
+      return;
+    }
+    for (final d in _all.values) {
+      if (d.state != 'queued') continue;
+      if (waitingFor == DownloadWait.space) return;
+      if (waitingFor != DownloadWait.nothing && !_fromDevice(d)) continue;
+      final missing = d.size - d.bytes;
+      if (freeBytes case final free? when missing > free - spaceToSpare) {
+        waitingFor = DownloadWait.space;
+        continue;
+      }
+      if (await _begin(lib, d, dir)) return;
+    }
+  }
+
+  /// Starts [d]; false when it couldn't (the core noted why) and the next one may.
+  Future<bool> _begin(Library lib, DownloadInfo d, String dir) async {
+    try {
+      final file = await _fileOf(lib, d, dir);
+      // Playback or a recording may have begun meanwhile; the same again after the start, which takes a moment.
+      bool late() => _busy && !_handed && !_fromDevice(d);
+      if (late()) return true;
+      await lib.startDownload(
+        key: d.key,
+        path: file.startsWith('/') ? file : '$dir/$file',
+        file: file,
+      );
+      if (late() && await lib.checkDownload(folder: dir) == d.key) {
+        await lib.pauseDownload();
+      }
+      unawaited(_keepPicture(d, file.startsWith('/') ? file : '$dir/$file'));
+      return true;
+    } catch (e) {
+      // Usually no network: it stays queued and is tried again at the next look.
+      debugPrint('download ${d.key}: $e');
+      return false;
+    }
+  }
+
+  /// The name (or, in a chosen folder, the path) a download has or gets.
+  Future<String> _fileOf(Library lib, DownloadInfo d, String dir) async {
+    if (d.file.isNotEmpty) return d.file;
+    final source = await lib.downloadSource(key: d.key);
+    final used = {for (final o in _all.values) o.file.split('/').last};
+    final name = downloadFileName(
+      d,
+      source.ending,
+      (n) => used.contains(n) || File('$dir/$n').existsSync(),
+    );
+    return chosenFolder == null ? name : '$dir/$name';
+  }
+
+  /// The picture beside the file: the pictures' cache drops old ones.
+  Future<void> _keepPicture(DownloadInfo d, String path) async {
+    if (d.logo.isEmpty || File('$path.img').existsSync()) return;
+    try {
+      final file = await logoFile(url: d.logo);
+      if (file != null) await File(file).copy('$path.img');
+    } catch (e) {
+      debugPrint('download picture: $e');
+    }
+  }
+
+  // ---- iOS in the background ----
+
+  /// Leaving the app: the system's downloader gets what is missing of the next few. Their sizes are asked first (each
+  /// started and stopped again), within the seconds iOS gives an app that is left.
+  Future<void> _handOver() async {
+    final lib = _session.library;
+    if (lib == null || _handed || _session.providerBusy) return;
+    final next = [
+      for (final d in _all.values)
+        if (const {'queued', 'running'}.contains(d.state)) d,
+    ].take(_handedOver).toList();
+    if (next.isEmpty || waitingFor != DownloadWait.nothing) return;
+    await PlatformBridge.downloadTime(true);
+    try {
+      final dir = await folder();
+      final ranges = <Map<String, Object>>[];
+      for (final d in next) {
+        if (!await _begin(lib, d, dir)) continue;
+        await lib.pauseDownload();
+        _read();
+        final file = _all[d.key]?.file ?? '';
+        final url = (await lib.downloadSource(key: d.key)).url;
+        for (final r in await downloadGaps(
+          path: '$dir/$file',
+          most: _segment,
+        )) {
+          ranges.add({'url': url, 'file': file, 'from': r.from, 'to': r.to});
+        }
+      }
+      if (ranges.isEmpty) return;
+      _handed = true;
+      await PlatformBridge.fetchRanges(
+        ranges: ranges,
+        folder: dir,
+        userAgent: _session.profile?.userAgent ?? '',
+        mobile: mobileAllowed,
+      );
+    } catch (e) {
+      debugPrint('downloads in the background: $e');
+    } finally {
+      await PlatformBridge.downloadTime(false);
+    }
+  }
+
+  /// What the system's downloader brought: files named `<file>.<from>.segment` in [dir]. Its work is over once it has
+  /// nothing left to fetch; then the core goes on.
+  Future<void> _takeIn(String dir) async {
+    final left = await PlatformBridge.rangesLeft();
+    await for (final f in Directory(dir).list()) {
+      final m = RegExp(r'^(.*)\.(\d+)\.segment$')
+          .firstMatch(f.path.split('/').last);
+      if (m == null) continue;
+      try {
+        await absorbDownload(
+          path: '$dir/${m[1]}',
+          segment: f.path,
+          from: int.parse(m[2]!),
+        );
+      } catch (e) {
+        debugPrint('download range: $e'); // fetched again by the core
+      }
+    }
+    if (left == 0) _handed = false;
+  }
+
+  Future<void> _cancelHandedOver() async {
+    await PlatformBridge.cancelRanges();
+    _handed = false;
+    await _takeIn(await folder());
+  }
+
+  // ---- between devices ----
+
+  /// What this device offers, by file: each is served until gerdTV ends.
+  final _shared = <String, SharedFilm>{};
+
+  /// Offers a finished download to [device], which fetches it over the local network ([RemoteTarget] "take").
+  Future<void> copyTo(PeerInfo device, DownloadInfo d) async {
+    final path = await pathOf(d);
+    final shared = _shared[path] ??= await shareFilm(path: path);
+    await _session.devices.remote(device, {
+      'c': 'take',
+      'url': shared.url(),
+      'item': {
+        'key': d.key,
+        'episode': d.episode,
+        'seriesKey': d.seriesKey,
+        'series': d.series,
+        'season': d.season,
+        'number': d.number,
+        'title': d.title,
+        'logo': d.logo,
+        'plot': d.plot,
+      },
+    });
+  }
+
+  /// A paired device offers a download (its command arrived over the sealed pairing channel).
+  Future<void> take(Map<String, Object?> m) async {
+    final url = m['url'], i = m['item'];
+    if (url is! String || !url.startsWith('http://') || i is! Map) return;
+    String s(String k) => i[k] is String ? i[k] as String : '';
+    int n(String k) => i[k] is int ? i[k] as int : 0;
+    if (s('key').isEmpty) return;
+    await add([
+      DownloadInfo(
+        key: s('key'),
+        episode: i['episode'] == true,
+        seriesKey: s('seriesKey'),
+        series: s('series'),
+        season: n('season'),
+        number: n('number'),
+        title: s('title'),
+        logo: s('logo'),
+        plot: s('plot'),
+        source: url,
+      ),
+    ]);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _lifecycle?.dispose();
+    super.dispose();
+  }
+}

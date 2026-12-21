@@ -19,6 +19,10 @@ import 'home_screen.dart' show RowLabel;
 import 'names.dart';
 import 'player_screen.dart';
 
+/// "This recording may need 6 GB, but only 2 GB is free."
+String spaceWarning(AppLocalizations l10n, ({int need, int free}) s) =>
+    l10n.recordingSpace(sizeLabel(s.need), sizeLabel(s.free));
+
 class RecordingsScreen extends StatefulWidget {
   const RecordingsScreen({super.key, required this.session});
   final Session session;
@@ -55,6 +59,12 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
               : 'recording.delete.${r.id}';
           return ListView(
             children: [
+              if (rec.tooLittleSpace case final short?)
+                ListTile(
+                  key: const Key('recordings.space'),
+                  leading: const Icon(Icons.sd_card_alert_outlined),
+                  title: Text(spaceWarning(l10n, short)),
+                ),
               if (rules.isNotEmpty) ...[
                 RowLabel(l10n.seriesRules),
                 for (final (i, SeriesRuleRow(rule: r, :channel))
@@ -82,8 +92,10 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
                         focusAfterRemove(
                           context,
                           targets: [
-                            if (i + 1 < rules.length) ruleKey(rules[i + 1].rule),
+                            if (i + 1 < rules.length)
+                              ruleKey(rules[i + 1].rule),
                             if (i > 0) ruleKey(rules[i - 1].rule),
+                            if (list.isNotEmpty) recControlKey(list.first),
                           ],
                           removed: ruleKey(r),
                         );

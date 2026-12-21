@@ -100,6 +100,7 @@ Future<void> main() async {
     onHide: () =>
         tv ? unawaited(session.stopPlayback()) : session.saveProgress(),
   );
+  session.online.start();
   // Android TV: the soft keyboard waits for OK on a field (FieldDpadKeys in theme.dart).
   runApp(GerdTvApp(session: session, tv: tv));
   Diagnostics.log('start: app up after ${clock.elapsedMilliseconds} ms');

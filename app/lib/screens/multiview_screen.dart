@@ -76,8 +76,7 @@ class _MultiviewScreenState extends State<MultiviewScreen> {
       // Favourites first, otherwise in the groups' order (stable sort).
       final fav = session.favourites;
       all.sort(
-        (a, b) =>
-            (fav.contains(b.key) ? 1 : 0) - (fav.contains(a.key) ? 1 : 0),
+        (a, b) => (fav.contains(b.key) ? 1 : 0) - (fav.contains(a.key) ? 1 : 0),
       );
       if (!mounted) return;
       setState(() {

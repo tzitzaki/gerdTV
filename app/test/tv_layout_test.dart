@@ -2087,42 +2087,43 @@ void main() {
     },
   );
 
-  testWidgets('LibraryScreen shows EmptyState with Retry on error and recovers', (
-    tester,
-  ) async {
-    useFakeCore();
-    final lib = _Library()..failFacets = true;
-    final session = Session(appDir: '/nonexistent')..library = lib;
-    addTearDown(session.dispose);
-    const group = CategoryInfo(
-      id: 'g',
-      name: 'Group',
-      count: 50,
-      title: 'Group',
-      country: '',
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          ...GlobalMaterialLocalizations.delegates,
-        ],
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: LibraryScreen(
-          session: session,
-          kind: ItemKind.movie,
-          group: group,
+  testWidgets(
+    'LibraryScreen shows EmptyState with Retry on error and recovers',
+    (tester) async {
+      useFakeCore();
+      final lib = _Library()..failFacets = true;
+      final session = Session(appDir: '/nonexistent')..library = lib;
+      addTearDown(session.dispose);
+      const group = CategoryInfo(
+        id: 'g',
+        name: 'Group',
+        count: 50,
+        title: 'Group',
+        country: '',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: LibraryScreen(
+            session: session,
+            kind: ItemKind.movie,
+            group: group,
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(SkeletonRow), findsNothing);
-    expect(find.byType(EmptyState), findsOneWidget);
-    expect(find.textContaining('disk error'), findsOneWidget);
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SkeletonRow), findsNothing);
+      expect(find.byType(EmptyState), findsOneWidget);
+      expect(find.textContaining('disk error'), findsOneWidget);
 
-    lib.failFacets = false;
-    await tester.tap(find.byKey(const Key('empty.action')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('library.rows.g')), findsOneWidget);
-  });
+      lib.failFacets = false;
+      await tester.tap(find.byKey(const Key('empty.action')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('library.rows.g')), findsOneWidget);
+    },
+  );
 }

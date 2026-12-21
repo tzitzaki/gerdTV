@@ -76,6 +76,11 @@ class _PlayerLibrary extends Fake implements Library {
   @override
   List<String> favouriteKeys() => const [];
   @override
+  Future<List<ItemInfo>> favourites({
+    required List<ItemKind> kinds,
+    required String sort,
+  }) async => const [];
+  @override
   BufferChoice bufferFor({required String key}) =>
       const BufferChoice(preset: BufferPreset.balanced, seconds: 5);
   @override
@@ -113,6 +118,7 @@ class _PlayerSession extends Session {
   @override
   late final WatchdogAdapter adapter = _FakeAdapter();
   @override
+  // ignore: overridden_fields
   late final VideoWindow videoWindow = _FakeVideoWindow();
   int pauseCalls = 0;
   int stopCalls = 0;
@@ -355,6 +361,7 @@ void main() {
       tester.view.physicalSize = const Size(1280, 720);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
 
       final navKey = GlobalKey<NavigatorState>();
       await tester.pumpWidget(
@@ -372,7 +379,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
-      // Hover over the picture to reveal media_kit's desktop bottom controls.
+      // Hover over the picture to reveal media_kit's desktop bottom controls (it picks them by the platform).
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       addTearDown(mouse.removePointer);
       await mouse.addPointer(location: const Offset(400, 300));
@@ -395,7 +402,9 @@ void main() {
       // Clicking over the bottom controls while the menu is open only closes the menu (no pause/stop).
       await tester.tap(find.byKey(const Key('player.buffer')));
       await tester.pump();
-      await tester.tapAt(tester.getCenter(find.byKey(const Key('player.stop'))));
+      await tester.tapAt(
+        tester.getCenter(find.byKey(const Key('player.stop'))),
+      );
       await tester.pump();
       expect(find.byKey(const Key('player.menu')), findsNothing);
       expect(session.stopCalls, 0);
@@ -423,6 +432,7 @@ void main() {
       // Clean up the player route so its timers are cancelled before tearDown.
       navKey.currentState!.pop();
       await tester.pumpAndSettle();
+      debugDefaultTargetPlatformOverride = null;
     },
   );
 
@@ -452,7 +462,6 @@ void main() {
       addTearDown(session.dispose);
 
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -466,6 +475,11 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           home: PlayerScreen(session: session, item: ch1),
         ),
+      );
+      await tester.pump();
+      // Beside the other chips, further than the test font leaves room for.
+      await tester.ensureVisible(
+        find.byKey(const Key('player.buffer'), skipOffstage: false),
       );
       await tester.pump();
       await tester.tap(find.byKey(const Key('player.buffer')));
@@ -500,7 +514,8 @@ void main() {
       expect(find.byKey(const Key('player.outside')), findsNothing);
 
       await tester.pumpWidget(const SizedBox());
-      await tester.pump();
+      await tester.pump(const Duration(seconds: 3)); // media_kit's hide timer
+      debugDefaultTargetPlatformOverride = null;
     },
   );
 
@@ -552,7 +567,7 @@ void main() {
       PopScope popScope() => tester.widget<PopScope>(
         find.descendant(
           of: find.byType(PlayerScreen),
-          matching: find.byType(PopScope),
+          matching: find.byWidgetPredicate((w) => w is PopScope),
         ),
       );
 

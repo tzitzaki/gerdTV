@@ -673,9 +673,7 @@ void _focusAfterRemove(
         .where((n) => n.canRequestFocus && n.context != null)
         .toList();
     // Wait for an async reload (FutureBuilder) to drop the removed row before picking a fallback.
-    if (removed != null &&
-        tries > 0 &&
-        nodes.any((n) => _hasKey(n, removed))) {
+    if (removed != null && tries > 0 && nodes.any((n) => _hasKey(n, removed))) {
       _focusAfterRemove(scope, targets, removed, origin, tries - 1);
       return;
     }
@@ -710,7 +708,12 @@ void _focusAfterRemove(
       return dx * dx + dy * dy;
     }
 
-    pool.sort((a, b) => dist2(a).compareTo(dist2(b)));
+    // Level with a row's button lies the row itself too: then the one whose middle is nearer.
+    double middle(FocusNode n) => (n.rect.center - p).distanceSquared;
+    pool.sort((a, b) {
+      final d = dist2(a).compareTo(dist2(b));
+      return d != 0 ? d : middle(a).compareTo(middle(b));
+    });
     revealFocus(pool.first);
   });
   WidgetsBinding.instance.ensureVisualUpdate();

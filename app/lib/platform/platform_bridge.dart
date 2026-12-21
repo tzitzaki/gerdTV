@@ -151,9 +151,64 @@ class PlatformBridge {
 
   static int _multicastHolds = 0;
 
-  /// Android: keeps the background service while a recording runs ([title]; null: none runs).
+  /// Android: keeps the background service while a recording or download runs ([title]; null: none runs).
   static Future<void> setRecording(String? title) =>
       _android<void>('setRecording', {'title': title});
+
+  /// Free bytes on the drive of [folder] (which exists); null where nothing tells. Desktop asks `df`, whose fourth
+  /// column of the second line is the free 1024-byte blocks (-P: one line per drive, however long its name).
+  static Future<int?> freeBytes(String folder) async {
+    if (kIsWeb) return null;
+    if (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS) {
+      return _phone<int>('freeBytes', {'path': folder});
+    }
+    try {
+      final r = await Process.run('df', ['-kP', folder]);
+      return parseDf('${r.stdout}');
+    } on ProcessException {
+      return null;
+    }
+  }
+
+  @visibleForTesting
+  static int? parseDf(String out) {
+    final lines = out.trim().split('\n');
+    if (lines.length < 2) return null;
+    // From the end: the drive's name may hold spaces; the mount point after the percentage too.
+    final m = RegExp(r'(\d+)\s+\d+%').firstMatch(lines[1]);
+    final blocks = int.tryParse(m?[1] ?? '');
+    return blocks == null ? null : blocks * 1024;
+  }
+
+  /// Phones and tablets: the network costs money (mobile data, a hotspot).
+  static Future<bool> metered() async => await _phone<bool>('metered') ?? false;
+
+  /// iOS: the system's downloader for the time gerdTV is suspended (AppDelegate.swift RangeDownloader; Dart:
+  /// services/downloads.dart). [downloadTime]: asks for the seconds to prepare it; [fetchRanges]: byte ranges
+  /// ({url, file, from, to}: to before `to`), each becoming `<file>.<from>.segment` in the downloads folder.
+  static Future<void> downloadTime(bool on) => _iosCall('downloadTime', on);
+  static Future<void> fetchRanges({
+    required List<Map<String, Object>> ranges,
+    required String folder,
+    required String userAgent,
+    required bool mobile,
+  }) => _iosCall('fetchRanges', {
+    'ranges': ranges,
+    'folder': folder,
+    'userAgent': userAgent,
+    'mobile': mobile,
+  });
+
+  /// How many ranges it still has to fetch.
+  static Future<int> rangesLeft() async =>
+      await _iosCall<int>('rangesLeft') ?? 0;
+  static Future<void> cancelRanges() => _iosCall('cancelRanges');
+
+  static Future<T?> _iosCall<T>(String method, [Object? args]) async =>
+      defaultTargetPlatform == TargetPlatform.iOS
+      ? _phone<T>(method, args)
+      : null;
 
   /// Android: the system's folder picker; the folder's tree URI, "" when cancelled, null without a picker.
   static Future<String?> pickFolder() => _android<String>('pickFolder');

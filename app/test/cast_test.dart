@@ -18,8 +18,7 @@ import 'package:material_ui/material_ui.dart';
 import 'support/fake_core.dart';
 
 class _FakeCastHandle extends Fake implements CastHandle {
-  _FakeCastHandle({this.playingResult = true, this.playingError});
-  bool playingResult;
+  _FakeCastHandle({this.playingError});
   Object? playingError;
   int playingCalls = 0;
   int stopped = 0;
@@ -28,7 +27,7 @@ class _FakeCastHandle extends Fake implements CastHandle {
   Future<bool> playing() async {
     playingCalls++;
     if (playingError != null) throw playingError!;
-    return playingResult;
+    return true;
   }
 
   @override
@@ -160,15 +159,20 @@ void main() {
       final session = _CastSession(lib);
       addTearDown(session.dispose);
 
-      const dev1 = CastDeviceInfo(name: 'Living room', host: '1.1.1.1', port: 1);
+      const dev1 = CastDeviceInfo(
+        name: 'Living room',
+        host: '1.1.1.1',
+        port: 1,
+      );
       const dev2 = CastDeviceInfo(name: 'Bedroom', host: '1.1.1.2', port: 1);
       final c1 = lib.starts['Living room'] = Completer<CastHandle>();
       final c2 = lib.starts['Bedroom'] = Completer<CastHandle>();
       final h1 = _FakeCastHandle();
       final h2 = _FakeCastHandle();
 
-      // Start dev1, then immediately start dev2 before dev1 finishes connecting.
+      // Start dev1, then start dev2 before dev1 finishes connecting.
       final f1 = session.casting.start(dev1, item('live:1'));
+      await tester.pump(); // it asks dev1 now
       final f2 = session.casting.start(dev2, item('live:2'));
       c2.complete(h2);
       await f2;
@@ -202,6 +206,7 @@ void main() {
       final c4 = lib.starts['Bedroom'] = Completer<CastHandle>();
       final h4 = _FakeCastHandle();
       final f4 = session.casting.start(dev2, item('live:4'));
+      await tester.pump();
       await session.casting.stop();
       c4.complete(h4);
       await f4;

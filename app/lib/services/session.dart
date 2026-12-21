@@ -46,6 +46,8 @@ import 'remote.dart';
 import 'media_card.dart';
 import 'devices.dart';
 import 'diagnostics.dart';
+import 'downloads.dart';
+import 'online.dart';
 import 'updater.dart';
 import 'secrets.dart';
 import 'together.dart';
@@ -264,6 +266,48 @@ class Session extends ChangeNotifier {
 
   /// Recordings (services/recordings.dart); its timer starts with the first profile.
   late final recordings = Recordings(this);
+
+  /// Downloads for watching offline (services/downloads.dart), of the open profile.
+  late final downloads = Downloads(this);
+
+  /// Whether the provider can be reached (services/online.dart; started by main.dart).
+  late final online = Online(this);
+
+  /// The playing item's key when it plays this device's copy: its download, finished or still running.
+  String? _localKey;
+
+  /// Plays from a finished download: no connection, no network.
+  bool get playsLocally {
+    final key = nowPlaying.value?.key;
+    return key != null && key == _localKey && downloads.isDone(key);
+  }
+
+  /// The key of what plays over one of the provider's streams (its running download counts: it is that stream), else
+  /// null: free TV, a recording, a Mediathek film, a cloud file and a finished download come from elsewhere.
+  String? get providerStream {
+    final key = nowPlaying.value?.key;
+    const elsewhere = ['free:', 'recording:', 'mediathek:', 'premiumize:'];
+    return key == null || playsLocally || elsewhere.any(key.startsWith)
+        ? null
+        : key;
+  }
+
+  /// Playing or casting takes the provider's connection now.
+  bool get providerBusy {
+    final cast = casting.active.value?.item.key;
+    return providerStream != null ||
+        casting.starting ||
+        (cast != null && !isFreeTv(cast));
+  }
+
+  /// Android keeps the process while a recording or a download runs, in the one place that knows both.
+  Future<void> keepRunning() => PlatformBridge.setRecording(
+    recordings.running > 0
+        ? 'Recording'
+        : downloads.running
+        ? 'Downloading'
+        : null,
+  );
 
   /// Devices & sync: pairing with and syncing to other gerdTV installs (services/devices.dart).
   late final devices = Devices(this);
@@ -499,9 +543,11 @@ class Session extends ChangeNotifier {
     _mpv,
     cacheDir: _mpvCacheDir,
     userPaused: () => userPaused.value,
-    // Owner decision: 1 GB on disk, half of it on a TV's small flash; it goes when playback stops.
-    filmCacheBytes: () async =>
-        (await PlatformBridge.isTv() ? 512 : 1024) * 1024 * 1024,
+    filmCacheBytes: () async => filmCacheBudget(
+      await filmCacheGb(),
+      await PlatformBridge.freeBytes(await _mpvCacheDir()),
+    ),
+    mayReadAhead: () => recordings.running == 0,
     onHealth: (trigger, attempts, recovered, secs) {
       final key = _playingKey;
       if (key != null) {
@@ -1194,6 +1240,7 @@ class Session extends ChangeNotifier {
       devices.refresh(),
     ); // a sync from another device now answers with this profile
     if (canRecord) recordings.startTimer();
+    downloads.start();
     unawaited(applySeriesRules());
     unawaited(
       reminders?.watchLinux(lib),
@@ -1675,6 +1722,9 @@ class Session extends ChangeNotifier {
     );
     // Added as a track of its own and selected; gone with the next start.
     await (_mpv.platform as NativePlayer).command(['sub-add', path, 'select']);
+    if (nowPlaying.value case final it?) {
+      await downloads.keepSubtitles(it.key, path);
+    }
   }
 
   /// The owner of app-wide secrets in secure storage (profile secrets carry the profile's id there).
@@ -1790,7 +1840,12 @@ class Session extends ChangeNotifier {
   }
 
   /// Everything mpv gets before each start besides the buffer: tracks, sound, the item's picture, deinterlacing.
-  Future<List<MpvOption>> _startOptions(Library lib) async => [
+  /// [subtitles]: a file kept with a download; mpv offers it as one more track. Set at every start, as mpv keeps it.
+  Future<List<MpvOption>> _startOptions(
+    Library lib, {
+    String? subtitles,
+  }) async => [
+    MpvOption(name: 'sub-files', value: subtitles ?? ''),
     ..._trackOptions(lib),
     boostOption(lib.setting(key: settingVolumeBoost)),
     ...pictureAdjust.value.options,
@@ -2018,24 +2073,31 @@ class Session extends ChangeNotifier {
     }
   }
 
+  /// A programme of a channel's archive as the player and the downloads know it.
+  static ItemInfo catchupItem(ItemInfo channel, ProgrammeInfo p) => ItemInfo(
+    key: 'catchup:${channel.key}:${p.start}',
+    kind: ItemKind.movie,
+    name: '${channel.label} · ${p.title}',
+    category: channel.category,
+    logo: channel.logo,
+    number: channel.number,
+    archiveDays: 0,
+    group: '',
+  );
+
   /// Plays a programme from the channel's catch-up archive, from its start (false when there is none: no archive,
   /// out of reach, or not Xtream Codes). It plays like a recording: seekable, no live timeshift; the channel's own
   /// buffer applies. The now-playing item is the programme on its channel.
   Future<bool> playCatchup(ItemInfo channel, ProgrammeInfo p) async {
     final lib = library;
     if (lib == null) return false;
+    final item = catchupItem(channel, p);
+    if (downloads.of(item.key) != null) {
+      await play(item);
+      return true;
+    }
     final url = lib.catchupUrl(key: channel.key, start: p.start, stop: p.stop);
     if (url == null) return false;
-    final item = ItemInfo(
-      key: 'catchup:${channel.key}:${p.start}',
-      kind: ItemKind.movie,
-      name: '${channel.label} · ${p.title}',
-      category: channel.category,
-      logo: channel.logo,
-      number: channel.number,
-      archiveDays: 0,
-      group: '',
-    );
     if (nowPlaying.value?.key == item.key) return true;
     final seq = ++_playSeq;
     _startStillWatching(lib);
@@ -2051,6 +2113,7 @@ class Session extends ChangeNotifier {
     timeshiftWindow.value =
         0; // an archive plays like a recording: its own seek bar
     final extraOptions = await _startOptions(lib);
+    await downloads.makeRoom();
     if (seq != _playSeq) return false;
     await adapter.play(
       ({required hls}) => url,
@@ -2182,8 +2245,20 @@ class Session extends ChangeNotifier {
   /// live channels the timeshift back buffer (pause/rewind) from settings.
   Future<void> _start(ItemInfo item, Library lib, int seq) async {
     final live = item.kind == ItemKind.live;
+    // This device's copy, else the provider's, which a running download then makes room for.
+    final local = live ? null : await downloads.localUrl(item.key);
+    if (seq != _playSeq) return;
+    _localKey = local == null ? null : item.key;
+    if (local == null && !isFreeTv(item.key)) await downloads.makeRoom();
+    // A catch-up programme's own address is known through its download.
+    final url =
+        local?.url ??
+        (item.key.startsWith('catchup:')
+            ? (await lib.downloadSource(key: item.key)).url
+            : null);
+    if (seq != _playSeq) return;
     // A Pluto TV channel needs a session before its URL exists (gerdtv_core::free); nothing for anything else.
-    await lib.prepareStream(key: item.key);
+    if (local == null) await lib.prepareStream(key: item.key);
     if (seq != _playSeq) return;
     if (live && _avForLive && !_avFailed.contains(item.key)) {
       await _startAv(item, lib, seq);
@@ -2201,10 +2276,10 @@ class Session extends ChangeNotifier {
     timeshiftWindow.value = live && shift > 0 ? shift : 0;
     final resumeSecs = live ? null : await _resumeAt(lib, item);
     if (seq != _playSeq) return;
-    final extraOptions = await _startOptions(lib);
+    final extraOptions = await _startOptions(lib, subtitles: local?.subtitles);
     if (seq != _playSeq) return;
     await adapter.play(
-      ({required hls}) => lib.streamUrl(key: item.key, preferHls: hls),
+      ({required hls}) => url ?? lib.streamUrl(key: item.key, preferHls: hls),
       live: live,
       preset: choice.preset,
       customSeconds: choice.seconds,
@@ -2482,6 +2557,29 @@ class Session extends ChangeNotifier {
     _mpvPip(false);
     await _adapter?.stop();
     await _player?.stop();
+    _localKey = null;
+    // The connection is free again, and a download watched to its end goes.
+    unawaited(_saved.then((_) => downloads.check()));
+  }
+
+  /// Seconds the running film can play on without the network: what mpv holds, and what lies on disk after that.
+  int get bufferedTo {
+    final st = player.state;
+    if (onAvPlayer.value) return st.buffer.inSeconds;
+    final ahead = nowPlaying.value?.key == _localKey
+        ? library?.downloadAhead() ?? 0
+        : adapter.ahead;
+    return st.buffer.inSeconds + (ahead * st.duration.inSeconds).round();
+  }
+
+  /// The setting of the film cache in GB (Settings → Buffer): 4, on a TV's small flash 1 (owner decision). This
+  /// device's own, not synced: the disks differ.
+  Future<int> filmCacheGb() async {
+    final dir = appDir;
+    final set = dir == null
+        ? null
+        : appSetting(dir: dir, key: settingFilmCache);
+    return int.tryParse(set ?? '') ?? (await PlatformBridge.isTv() ? 1 : 4);
   }
 
   @override
@@ -2495,6 +2593,8 @@ class Session extends ChangeNotifier {
     sleepTimer.cancel();
     stillWatching.cancel();
     recordings.dispose();
+    downloads.dispose();
+    online.dispose();
     updater.dispose();
     for (final s in _floatSubs ?? const <StreamSubscription<Object?>>[]) {
       unawaited(s.cancel());
@@ -2514,6 +2614,17 @@ class Session extends ChangeNotifier {
 const settingBuffer = 'buffer_preset';
 const settingAdaptive = 'adaptive_buffer';
 const settingTimeshift = 'timeshift_secs';
+
+/// App-wide: the film cache's size in GB.
+const settingFilmCache = 'film_cache_gb';
+
+/// The film cache's bytes on disk for the setting's [gb]: never more than a quarter of the [free] ones; where nothing
+/// tells those, 1 GB at most.
+int filmCacheBudget(int gb, int? free) {
+  const giga = 1000000000;
+  final most = free == null ? giga : free ~/ 4;
+  return gb * giga < most ? gb * giga : most;
+}
 
 /// True on iPhone/iPad (Apple Picture-in-Picture of mpv's picture).
 bool get isApple => !kIsWeb && Platform.isIOS;
