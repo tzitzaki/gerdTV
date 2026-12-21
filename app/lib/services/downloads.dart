@@ -280,12 +280,14 @@ class Downloads extends ChangeNotifier {
       return null;
     }
     try {
+      _handing++;
       if (_handed) await _cancelHandedOver();
       final url = await _inTurn(() async {
         _read(); // as it is now: it may have been paused meanwhile
         final now = _all[key];
         if (now?.state == 'done') return path; // just finished
         if (now == null || _tooBig(now)) return null;
+        if (!const {'queued', 'running'}.contains(now.state)) return null;
         if (now.state != 'running') {
           await lib.startDownload(key: key, path: path, file: d.file);
         }
@@ -485,8 +487,11 @@ class Downloads extends ChangeNotifier {
       if (goesOn) return;
       await _inTurn(() async {
         _read();
-        // Not one that playback started meanwhile.
-        if (_running?.key == active) await lib.pauseDownload();
+        // Not one that began to play meanwhile.
+        if (_running?.key == active &&
+            _session.nowPlaying.value?.key != active) {
+          await lib.pauseDownload();
+        }
       });
       return;
     }
@@ -513,7 +518,13 @@ class Downloads extends ChangeNotifier {
   };
 
   /// Starts [d]; false when it couldn't (the core noted why) and the next one may.
-  Future<bool> _begin(Library lib, DownloadInfo d, String dir) async {
+  /// [toHandOver]: iOS leaves the app, only the size is asked; it tells whether that was overtaken.
+  Future<bool> _begin(
+    Library lib,
+    DownloadInfo d,
+    String dir, {
+    bool Function()? toHandOver,
+  }) async {
     try {
       final file = await _fileOf(lib, d, dir);
       final path = file.startsWith('/') ? file : '$dir/$file';
@@ -522,7 +533,12 @@ class Downloads extends ChangeNotifier {
         _read();
         if (_running != null || _all[d.key]?.state != 'queued') return false;
         if (_busy && !_fromDevice(d)) return false;
+        if (toHandOver == null ? _handingOver || _handed : toHandOver()) {
+          return false;
+        }
         await lib.startDownload(key: d.key, path: path, file: file);
+        // Only its size was wanted, which the core noted: let go again in the same turn.
+        if (toHandOver != null) await lib.pauseDownload();
         return true;
       });
       if (!started) return false;
@@ -580,18 +596,15 @@ class Downloads extends ChangeNotifier {
     await PlatformBridge.downloadTime(true);
     try {
       final dir = await folder();
-      await _inTurn(lib.pauseDownload); // the core's own stops with the app
+      // The core's own stops with the app.
+      await _inTurn(() async {
+        if (!overtaken()) await lib.pauseDownload();
+      });
       _read();
       final ranges = <Map<String, Object>>[];
       for (final d in next) {
         if (overtaken()) return;
-        if (!await _begin(lib, d, dir)) continue;
-        await _inTurn(() async {
-          _read();
-          // Not one that playback started meanwhile.
-          if (_running?.key == d.key && !overtaken()) await lib.pauseDownload();
-        });
-        if (overtaken()) return;
+        if (!await _begin(lib, d, dir, toHandOver: overtaken)) continue;
         _read();
         final file = _all[d.key]?.file ?? '';
         final url = (await lib.downloadSource(key: d.key)).url;

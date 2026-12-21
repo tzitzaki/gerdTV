@@ -196,7 +196,11 @@ impl Download {
     /// Ends it, keeping what is there: when this returns, the provider connection is closed (the account may allow
     /// only one) and nothing writes any more, whoever else still holds this.
     pub async fn stop(&self) -> Status {
-        let server = self.served.lock().await.take().map(|(_, t)| t);
+        let (server, before) = {
+            let mut served = self.served.lock().await; // so nothing serves it from here on
+            let before = self.stopped.swap(true, Ordering::Relaxed);
+            (served.take().map(|(_, t)| t), before)
+        };
         for t in server.iter().chain([&self.task]) {
             t.abort();
             // An aborted task ends at its next step.
@@ -207,11 +211,10 @@ impl Download {
         let status = self.status();
         if let Some(f) = &self.film {
             f.hang_up().await;
-            if status.ended == Ended::Running && !self.stopped.load(Ordering::Relaxed) {
+            if status.ended == Ended::Running && !before {
                 let _ = f.note(&self.map); // what isn't noted is fetched again
             }
         }
-        self.stopped.store(true, Ordering::Relaxed);
         status
     }
 
@@ -258,12 +261,11 @@ fn finish(status: &Mutex<Status>, part: &Path, map: Option<&Path>, path: &Path) 
 
 async fn pieces(film: &Film, status: &Mutex<Status>, part: &Path, map: &Path, path: &Path) {
     let waiting = |w| status.lock().unwrap().waiting = w;
-    let ended = match film.fetch_all(map, waiting).await {
-        Ok(()) => {
-            // It may live on for its player: the provider's connection is no longer needed.
-            film.hang_up().await;
-            return finish(status, part, Some(map), path);
-        }
+    let end = film.fetch_all(map, waiting).await;
+    // Before it says so: the next one may start then, and this one may live on for its player.
+    film.hang_up().await;
+    let ended = match end {
+        Ok(()) => return finish(status, part, Some(map), path),
         Err(Ok(CHANGED)) => Ended::Changed,
         Err(Ok(code)) => Ended::Refused(code),
         Err(Err(e)) => Ended::Failed(crate::recorder::write_failure(&e)),

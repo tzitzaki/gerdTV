@@ -1587,6 +1587,8 @@ impl Library {
         *self.download.lock().unwrap() = None;
         if s.ended == Ended::Done && d.is_served().await {
             *self.played.lock().unwrap() = Some((key.clone(), d));
+        } else {
+            d.stop().await;
         }
         self.note_download(&key, &s)?;
         if s.ended == Ended::Changed {
