@@ -1,6 +1,7 @@
 // Owns: downloads (services/downloads.dart, screens/downloads_screen.dart): who may run, when one gives way to
 // playback and goes on, what plays from this device, the watched ones leaving, a file's name, the page with its
 // buttons, and the offline bar (services/online.dart). The files and the list themselves: core downloads.rs, library.rs.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -57,6 +58,9 @@ class _Library extends Fake implements Library {
   final rules = <DownloadRule>[];
   List<String> watched = [];
 
+  /// Held back: the provider hasn't answered a start yet.
+  Completer<void>? answer;
+
   void put(DownloadInfo d) => list[d.key] = d;
   void _state(String key, String state) {
     final d = list[key]!;
@@ -107,6 +111,7 @@ class _Library extends Fake implements Library {
   }) async {
     if (_running case final r?) _state(r, 'queued');
     log.add('start $key');
+    await answer?.future;
     _state(key, 'running');
   }
 
@@ -246,6 +251,21 @@ void main() {
       expect(d.of('movie:1')?.state, 'running');
     });
 
+    test('playback that begins while a download starts ends it', () async {
+      lib.answer = Completer();
+      final added = session.downloads.add([_d('movie:1')]);
+      while (lib.log.isEmpty) {
+        await pumpEventQueue();
+      }
+      session.nowPlaying.value = _movie('movie:9');
+      final room = session.downloads.makeRoom();
+      lib.answer!.complete();
+      await room;
+      expect(lib.log, ['start movie:1', 'pause movie:1']);
+      await added;
+      expect(session.downloads.running, isFalse);
+    });
+
     test('a copy from another device needs no line of the provider', () async {
       session.nowPlaying.value = _movie('movie:9');
       await session.downloads.add([
@@ -322,8 +342,8 @@ void main() {
       0.5,
     );
     expect(find.text('Show · S1 E2 · Title episode:3'), findsOneWidget);
-    expect(find.byKey(const Key('download.pause.movie:1')), findsOneWidget);
-    expect(find.byKey(const Key('download.resume.movie:2')), findsOneWidget);
+    expect(find.byKey(const Key('download.toggle.movie:1')), findsOneWidget);
+    expect(find.byKey(const Key('download.toggle.movie:2')), findsOneWidget);
     expect(find.byKey(const Key('downloads.rule.series:1')), findsOneWidget);
 
     // A finished one is asked for before it is deleted.

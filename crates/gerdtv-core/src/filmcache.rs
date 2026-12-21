@@ -54,7 +54,8 @@ pub(crate) struct Store {
     max: u64,
     /// A download's: every piece at its own place and none dropped, so the file is the film once all are there.
     whole: bool,
-    /// Why a download can't write any more (disk full).
+    /// Why nothing more could be written (disk full): it ends a download, and stops the cache's reading ahead until a
+    /// piece fits again.
     error: Option<io::Error>,
 }
 
@@ -101,27 +102,27 @@ impl Store {
         match self.file.write_all_at(data, slot * CHUNK) {
             Ok(()) => {
                 self.slots.insert(chunk, slot);
+                if !self.whole {
+                    self.error = None;
+                }
             }
             Err(e) if self.whole => self.error = Some(e),
             Err(e) => {
                 // The slot numbering counts on every slot below len() being taken: stop growing instead.
                 tracing::warn!("film cache: can't write, keeping what is there: {e}");
                 self.max = (self.slots.len() as u64).max(1);
+                self.error = Some(e);
             }
         }
     }
 
-    /// A download's note of its pieces: the film's size, then a bit per piece. The film's bytes go to the disk first,
-    /// so the note never names a piece a power cut took.
-    fn note(&self, size: u64, path: &Path) -> io::Result<()> {
-        self.file.sync_data()?;
+    /// A download's note of its pieces: the film's size, then a bit per piece.
+    fn note(&self, size: u64) -> Vec<u8> {
         let mut bits = vec![0u8; (size.div_ceil(CHUNK)).div_ceil(8) as usize];
         for c in self.slots.keys() {
             bits[(c / 8) as usize] |= 1 << (c % 8);
         }
-        let new = path.with_extension("map-new");
-        std::fs::write(&new, [&size.to_le_bytes()[..], &bits].concat())?;
-        std::fs::rename(new, path)
+        [&size.to_le_bytes()[..], &bits].concat()
     }
 
     /// Reads [Store::note]: the size and the pieces; None when there is none or it can't be right.
@@ -163,6 +164,8 @@ struct Reader {
     run: u64,
     /// mpv's open requests.
     open: u32,
+    /// It jumped: where its place's pieces end is looked for anew (some may have been dropped since).
+    jumped: bool,
 }
 
 pub(crate) struct Film {
@@ -342,8 +345,10 @@ impl Film {
             let mut r = self.reader.lock().unwrap();
             r.run = if jump { 0 } else { r.run + 1 };
             r.at = chunk;
+            r.jumped |= jump;
         }
         if jump {
+            self.filled.store(chunk, Ordering::Relaxed);
             self.jumped.notify_waiters();
         }
         self.moved.notify_one();
@@ -357,7 +362,8 @@ impl Film {
             (r.at, r.run, r.open)
         };
         let store = self.store.lock().unwrap();
-        if self.held.load(Ordering::Relaxed) {
+        // On hold, or the cache's disk is full: asking for what can't be kept would only reopen the connection.
+        if self.held.load(Ordering::Relaxed) || (!store.whole && store.error.is_some()) {
             return None;
         }
         // A film in the cache is only read ahead while mpv reads it; a download just waits for mpv's jumps to end.
@@ -369,7 +375,8 @@ impl Film {
         } else {
             self.chunks().min(at + (store.max - store.back()))
         };
-        if at < line.from || at > line.next {
+        let jumped = std::mem::take(&mut self.reader.lock().unwrap().jumped);
+        if jumped || at < line.from || at > line.next {
             line.next = at;
         }
         line.from = at;
@@ -561,7 +568,7 @@ fn store_file(path: &Path, empty: bool) -> io::Result<std::fs::File> {
     std::fs::File::options()
         .read(true)
         .write(true)
-        .create(true)
+        .create(empty)
         .truncate(empty)
         .open(path)
 }
@@ -594,8 +601,14 @@ impl Film {
                 BTreeMap::new(),
             ),
         };
+        let file = store_file(part, resp.is_some())?;
+        // A note without its film (or with a shorter one) would leave holes nobody fetches.
+        let noted = slots.last_key_value().map_or(0, |(c, _)| c * CHUNK + 1);
+        if file.metadata()?.len() < noted {
+            return Err(io::Error::other("the note isn't this file's"));
+        }
         let store = Store {
-            file: store_file(part, resp.is_some())?,
+            file,
             slots,
             max: u64::MAX,
             whole: true,
@@ -617,7 +630,21 @@ impl Film {
     }
 
     pub(crate) fn note(&self, map: &Path) -> io::Result<()> {
-        self.store.lock().unwrap().note(self.size, map)
+        // The film's bytes go to the disk before the note, so it never names a piece a power cut took; outside the
+        // lock, as a slow disk takes its time and mpv reads meanwhile.
+        let (note, file) = {
+            let store = self.store.lock().unwrap();
+            (store.note(self.size), store.file.try_clone()?)
+        };
+        file.sync_data()?;
+        let new = map.with_extension("map-new");
+        std::fs::write(&new, note)?;
+        std::fs::rename(new, map)
+    }
+
+    /// Closes the provider connection (nobody reads any more).
+    pub(crate) async fn hang_up(&self) {
+        self.upstream.lock().await.up = None;
     }
 
     /// The byte ranges a download still lacks (`from` to before `to`), cut to `most` bytes each: for a downloader
@@ -643,7 +670,7 @@ impl Film {
         let mut file = std::fs::File::open(segment)?;
         let len = file.metadata()?.len();
         let whole = from + len == self.size || len.is_multiple_of(CHUNK);
-        if !from.is_multiple_of(CHUNK) || from + len > self.size || !whole {
+        if len == 0 || !from.is_multiple_of(CHUNK) || from + len > self.size || !whole {
             return Err(io::Error::other("not a piece of this film"));
         }
         let mut store = self.store.lock().unwrap();
@@ -672,8 +699,13 @@ impl Film {
             } else if self.progress().0 >= self.size {
                 end = Some(Ok(()));
             } else if let Some(code) = failure {
-                refusals += 1;
-                if code == CHANGED || (matches!(code, 401 | 403 | 404) && refusals >= ATTEMPTS) {
+                // Only refusals in a row: a dead line in between says nothing about the login.
+                refusals = if matches!(code, 401 | 403 | 404) {
+                    refusals + 1
+                } else {
+                    0
+                };
+                if code == CHANGED || refusals >= ATTEMPTS {
                     end = Some(Err(Ok(code)));
                 }
             } else {
@@ -720,20 +752,20 @@ impl Film {
     }
 }
 
-/// The start of `Range: bytes=<from>-`; mpv only asks for open ends. No header means from the beginning.
-fn range_start(head: &str) -> u64 {
-    head.lines()
+/// `Range: bytes=<from>-[<last>]`: the first byte and the one after the last. mpv only asks for open ends, iOS's
+/// downloader (a copy from another device) for pieces. No header means the whole film.
+fn range(head: &str, size: u64) -> (u64, u64) {
+    let asked = head
+        .lines()
         .filter_map(|l| l.split_once(':'))
         .find(|(k, _)| k.eq_ignore_ascii_case("range"))
-        .and_then(|(_, v)| {
-            v.trim()
-                .strip_prefix("bytes=")?
-                .split('-')
-                .next()?
-                .parse()
-                .ok()
-        })
-        .unwrap_or(0)
+        .and_then(|(_, v)| v.trim().strip_prefix("bytes=")?.split_once('-'));
+    let (from, last) = asked.unwrap_or(("0", ""));
+    (
+        from.parse().unwrap_or(0),
+        last.parse::<u64>()
+            .map_or(size, |l| l.saturating_add(1).min(size)),
+    )
 }
 
 /// Answers one request of mpv, until mpv closes it (a seek, a track switch).
@@ -769,16 +801,16 @@ impl Drop for Open<'_> {
     }
 }
 
-/// The answer itself: from the asked byte to the film's end.
+/// The answer itself: the asked bytes.
 async fn send(mut stream: OwnedWriteHalf, head: &str, token: &str, film: &Film) {
-    let from = range_start(head);
+    let (from, end) = range(head, film.size);
     let known = head
         .strip_prefix("GET /")
         .and_then(|l| l.split(' ').next())
         .is_some_and(|p| p == token);
     let status =
         |code: u16| format!("HTTP/1.1 {code} -\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
-    if !known || from >= film.size {
+    if !known || from >= end {
         let code = if known { 416 } else { 404 };
         let _ = stream.write_all(status(code).as_bytes()).await;
         return;
@@ -799,19 +831,22 @@ async fn send(mut stream: OwnedWriteHalf, head: &str, token: &str, film: &Film) 
         "HTTP/1.1 206 Partial Content\r\ncontent-type: {}\r\naccept-ranges: bytes\r\ncontent-length: {}\r\n\
          content-range: bytes {from}-{}/{}\r\nconnection: close\r\n\r\n",
         film.kind,
-        film.size - from,
-        film.size - 1,
+        end - from,
+        end - 1,
         film.size
     );
     if stream.write_all(head.as_bytes()).await.is_err() {
         return;
     }
+    let mut left = end - from;
     loop {
+        data.truncate(left.min(CHUNK) as usize);
+        left -= data.len() as u64;
         if stream.write_all(&data).await.is_err() {
             return;
         }
         chunk += 1;
-        if chunk * CHUNK >= film.size {
+        if left == 0 {
             return;
         }
         film.reads(chunk, false);
@@ -840,6 +875,19 @@ mod tests {
     async fn start(srv: &FaultServer, name: &str, max_bytes: u64) -> io::Result<FilmCache> {
         let dir = std::env::temp_dir().join(format!("gerdtv-film-{name}-{}", std::process::id()));
         FilmCache::start(srv.url("/vod/film.mkv"), "gerdTV", dir, max_bytes).await
+    }
+
+    /// mpv asks for open ends, iOS's downloader for a piece.
+    #[test]
+    fn ranges() {
+        for (head, want) in [
+            ("GET / HTTP/1.1", (0, 1000)),
+            ("GET / HTTP/1.1\r\nRange: bytes=5-", (5, 1000)),
+            ("GET / HTTP/1.1\r\nrange: bytes=5-9", (5, 10)),
+            ("GET / HTTP/1.1\r\nrange: bytes=5-5000", (5, 1000)),
+        ] {
+            assert_eq!(range(head, 1000), want, "{head}");
+        }
     }
 
     /// The bytes are the provider's, also when its connection breaks on the way and when the budget holds only a few

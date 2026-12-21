@@ -47,6 +47,13 @@ void main() {
     }
   });
 
+  test(
+    'what planned recordings still write, an unmeasured channel guessed',
+    () {
+      expect(recordingBytes([(10, 800), (10, 0)]), 1000 + 10 * 1000000);
+    },
+  );
+
   test('a start needs the connection only when the account is full', () {
     const free = 'free:de:zdf', pluto = 'free:pluto:p1';
     for (final (limit, key, recording, playing, want) in [

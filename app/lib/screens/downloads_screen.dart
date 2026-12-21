@@ -39,7 +39,7 @@ class DownloadsScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: Text(l10n.downloads)),
       body: ListenableBuilder(
-        listenable: Listenable.merge([d, session.watchedChanged]),
+        listenable: Listenable.merge([d, session.devices.reachable]),
         builder: (context, _) {
           final all = d.all.toList();
           final rules = d.rules;
@@ -57,6 +57,7 @@ class DownloadsScreen extends StatelessWidget {
             for (final x in all)
               if (x.state != 'done') x,
           ];
+          final order = [for (final x in open.followedBy(done)) x.key];
           final used = done.fold(0, (sum, x) => sum + x.bytes);
           final wait = switch (d.waitingFor) {
             _ when open.every((x) => x.state != 'queued') => null,
@@ -75,11 +76,13 @@ class DownloadsScreen extends StatelessWidget {
                     leading: const Icon(Icons.pause_circle_outline),
                     title: Text(wait),
                   ),
-                for (final x in open) DownloadRow(session: session, d: x),
+                for (final x in open)
+                  DownloadRow(session: session, d: x, order: order),
               ],
               if (done.isNotEmpty) ...[
                 RowLabel(l10n.downloadsDone),
-                for (final x in done) DownloadRow(session: session, d: x),
+                for (final x in done)
+                  DownloadRow(session: session, d: x, order: order),
               ],
               if (rules.isNotEmpty) ...[
                 RowLabel(l10n.downloadsKept),
@@ -92,7 +95,16 @@ class DownloadsScreen extends StatelessWidget {
                     trailing: IconButton(
                       tooltip: l10n.remove,
                       icon: const Icon(Icons.delete_outline),
-                      onPressed: () => d.keep(r.seriesKey, r.series, false),
+                      onPressed: () {
+                        final origin = FocusManager.instance.primaryFocus?.rect;
+                        unawaited(d.keep(r.seriesKey, r.series, false));
+                        focusAfterRemove(
+                          context,
+                          origin: origin,
+                          targets: const [],
+                          removed: 'downloads.rule.${r.seriesKey}',
+                        );
+                      },
                     ),
                   ),
               ],
@@ -118,12 +130,23 @@ class DownloadsScreen extends StatelessWidget {
 
 /// One download: its picture and name, how far it is, a tap plays it.
 class DownloadRow extends StatelessWidget {
-  const DownloadRow({super.key, required this.session, required this.d});
+  const DownloadRow({
+    super.key,
+    required this.session,
+    required this.d,
+    required this.order,
+  });
   final Session session;
   final DownloadInfo d;
 
+  /// The page's keys from top to bottom: a remote's focus goes on to the neighbour once this one is deleted.
+  final List<String> order;
+
   Future<void> _delete(BuildContext context) async {
     final l10n = AppLocalizations.of(context);
+    final origin = FocusManager.instance.primaryFocus?.rect;
+    final page = Scaffold.of(context).context;
+    final i = order.indexOf(d.key);
     // Only what took time to fetch is asked for (the design's one modal: a destructive action).
     if (d.state == 'done') {
       final ok = await showDialog<bool>(
@@ -146,6 +169,16 @@ class DownloadRow extends StatelessWidget {
       if (ok != true) return;
     }
     await session.downloads.delete(d.key);
+    if (!page.mounted) return;
+    focusAfterRemove(
+      page,
+      origin: origin,
+      targets: [
+        if (i + 1 < order.length) 'download.delete.${order[i + 1]}',
+        if (i > 0) 'download.delete.${order[i - 1]}',
+      ],
+      removed: 'download.${d.key}',
+    );
   }
 
   Future<void> _copy(BuildContext context) async {
@@ -236,14 +269,15 @@ class DownloadRow extends StatelessWidget {
             ),
           if (d.state == 'running' || d.state == 'queued')
             IconButton(
-              key: Key('download.pause.${d.key}'),
+              // One key for both, so a remote's focus stays on it.
+              key: Key('download.toggle.${d.key}'),
               tooltip: l10n.downloadPause,
               icon: const Icon(Icons.pause),
               onPressed: () => downloads.pause(d.key),
             )
           else if (!done)
             IconButton(
-              key: Key('download.resume.${d.key}'),
+              key: Key('download.toggle.${d.key}'),
               tooltip: d.state == 'paused' ? l10n.downloadResume : l10n.retry,
               icon: Icon(d.state == 'paused' ? Icons.download : Icons.refresh),
               onPressed: () => downloads.resume(d.key),
@@ -282,6 +316,12 @@ class _PictureState extends State<_Picture> {
   void initState() {
     super.initState();
     _find();
+  }
+
+  @override
+  void didUpdateWidget(_Picture old) {
+    super.didUpdateWidget(old);
+    if (_kept == null && old.d != widget.d) _find();
   }
 
   Future<void> _find() async {
@@ -416,10 +456,20 @@ class SeriesDownloads extends StatelessWidget {
                   label: Text(
                     season > 0 ? l10n.downloadSeason(season) : l10n.downloadAll,
                   ),
-                  onPressed: () => startDownload(context, session, [
-                    for (final e in missing)
-                      Downloads.episode(e, series: series.label),
-                  ]),
+                  onPressed: () {
+                    unawaited(
+                      startDownload(context, session, [
+                        for (final e in missing)
+                          Downloads.episode(e, series: series.label),
+                      ]),
+                    );
+                    // It goes: a remote's focus moves on to its neighbour.
+                    focusAfterRemove(
+                      context,
+                      targets: const ['series.keep'],
+                      removed: 'series.download',
+                    );
+                  },
                 ),
               FilterChip(
                 key: const Key('series.keep'),

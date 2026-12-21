@@ -1081,7 +1081,7 @@ impl Library {
     /// Lets go of the provider connection at once; the download stays queued. Async: ending the task needs the
     /// bridge's runtime.
     pub async fn pause_download(&self) -> Result<(), String> {
-        self.0.pause_download().map_err(err)
+        self.0.pause_download().await.map_err(err)
     }
 
     /// Notes a download that ended; the key of the one still running. `folder`: the app's own downloads folder.
@@ -1112,6 +1112,7 @@ impl Library {
     ) -> Result<(), String> {
         self.0
             .set_download(&key, &state, &message, bytes as u64)
+            .await
             .map_err(err)
     }
 
@@ -1124,6 +1125,7 @@ impl Library {
     ) -> Result<(), String> {
         self.0
             .delete_download(&key, std::path::Path::new(&folder), by_user)
+            .await
             .map_err(err)
     }
 

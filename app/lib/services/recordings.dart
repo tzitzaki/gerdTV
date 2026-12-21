@@ -172,7 +172,22 @@ class Recordings extends ChangeNotifier {
   }
 
   /// Starts the due recordings, warns a minute ahead of a conflict, notes the ended ones.
-  Future<void> check() async {
+  /// One round at a time: a second one meanwhile counted the recording just starting as not running. It looks again.
+  Future<void> check() {
+    _again = true;
+    return _checking ??= _rounds().whenComplete(() => _checking = null);
+  }
+
+  Future<void>? _checking;
+  bool _again = false;
+  Future<void> _rounds() async {
+    while (_again) {
+      _again = false;
+      await _check();
+    }
+  }
+
+  Future<void> _check() async {
     final lib = _session.library;
     if (lib == null || !canRecord) return;
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
@@ -233,7 +248,12 @@ class Recordings extends ChangeNotifier {
     if (need == 0) return tooLittleSpace = null;
     final folder = await this.folder();
     if (folder.startsWith('content://')) return tooLittleSpace = null;
-    await Directory(folder).create(recursive: true);
+    try {
+      await Directory(folder).create(recursive: true);
+    } on FileSystemException {
+      return tooLittleSpace =
+          null; // an unplugged drive: the recording itself says so
+    }
     final free = await PlatformBridge.freeBytes(folder);
     tooLittleSpace = free != null && free < need
         ? (need: need, free: free)

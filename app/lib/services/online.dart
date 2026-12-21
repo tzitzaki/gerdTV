@@ -73,30 +73,33 @@ class Online {
     if (_asking || p == null || _session.library == null) return;
     _asking = true;
     _of = p.id;
-    try {
-      final was = offline.value;
-      // Once more before it says so: a phone that wakes up needs a moment for its network.
-      var ok = await reaches(p.server);
-      if (!ok && !was) {
-        await Future<void>.delayed(const Duration(seconds: 2));
-        ok = await reaches(p.server);
-      }
-      offline.value = !ok;
-      // Back: what failed meanwhile is made up for.
-      if (ok && was) {
-        if (_session.syncError != null) unawaited(_session.sync());
-        unawaited(_session.downloads.check());
-      }
-    } finally {
-      _asking = false;
+    final was = offline.value;
+    // Once more before it says so: a phone that wakes up needs a moment for its network.
+    var ok = await reaches(p.server);
+    if (!ok && !was) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      ok = await reaches(p.server);
     }
+    _asking = false;
+    if (_disposed) return;
+    if (_of != _session.profile?.id) {
+      return check(); // another one opened meanwhile
+    }
+    offline.value = !ok;
     _timer?.cancel();
-    if (offline.value) {
+    if (!ok) {
       _timer = Timer(const Duration(seconds: 30), () => unawaited(check()));
+    } else if (was) {
+      // Back: what failed meanwhile is made up for.
+      if (_session.syncError != null) unawaited(_session.sync());
+      unawaited(_session.downloads.check());
     }
   }
 
+  bool _disposed = false;
+
   void dispose() {
+    _disposed = true;
     _timer?.cancel();
     _lifecycle?.dispose();
     _session.removeListener(_onSession);

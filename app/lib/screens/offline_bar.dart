@@ -17,9 +17,9 @@ class OfflineBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return ValueListenableBuilder<bool>(
-      valueListenable: session.online.offline,
-      builder: (context, offline, _) => !offline
+    return ListenableBuilder(
+      listenable: Listenable.merge([session.online.offline, session.downloads]),
+      builder: (context, _) => !session.online.offline.value
           ? const SizedBox.shrink()
           : MaterialBanner(
               key: const Key('offline.bar'),

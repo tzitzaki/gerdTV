@@ -20,7 +20,8 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/widgets.dart' show AppLifecycleListener;
+import 'package:flutter/widgets.dart'
+    show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -29,6 +30,7 @@ import '../src/rust/api/film.dart';
 import '../src/rust/api/library.dart';
 import '../src/rust/api/logos.dart';
 import '../src/rust/api/pairing.dart' show PeerInfo;
+import '../screens/names.dart';
 import 'recordings.dart' show safeFileName;
 import 'session.dart';
 
@@ -89,7 +91,7 @@ class Downloads extends ChangeNotifier {
   final Session _session;
   Timer? _timer;
   AppLifecycleListener? _lifecycle;
-  bool _checking = false;
+  Future<void>? _checking;
   bool _again = false;
 
   /// By item key, in the list's order.
@@ -101,8 +103,7 @@ class Downloads extends ChangeNotifier {
   /// Free bytes where the downloads go; null while unknown.
   int? freeBytes;
 
-  /// iOS: the system's downloader has ranges to fetch.
-  /// Asked at the first look: they outlive the app.
+  /// iOS: the system's downloader may have ranges to fetch (they outlive the app: looked after at the start too).
   bool _handed = !kIsWeb && Platform.isIOS;
 
   /// Series whose rule was filled in this run (again after each sync and each watched episode).
@@ -176,7 +177,7 @@ class Downloads extends ChangeNotifier {
   static DownloadInfo movie(ItemInfo item, {String plot = ''}) => DownloadInfo(
     key: item.key,
     episode: false,
-    title: item.name,
+    title: item.label,
     logo: item.logo,
     plot: plot,
   );
@@ -189,7 +190,7 @@ class Downloads extends ChangeNotifier {
         series: series,
         season: e.season,
         number: e.number,
-        title: e.title.isNotEmpty ? e.title : e.item.name,
+        title: e.title.isNotEmpty ? e.title : e.item.label,
         logo: e.still.isNotEmpty ? e.still : e.item.logo,
         plot: e.plot,
       );
@@ -233,15 +234,16 @@ class Downloads extends ChangeNotifier {
     await check();
   }
 
-  Future<void> delete(String key, {bool byUser = true}) async {
+  Future<void> delete(String key) async {
     if (_handed) await _cancelHandedOver();
-    if (_session.nowPlaying.value?.key == key && _session.playsLocally) {
+    if (_session.nowPlaying.value?.key == key && _session.playsDownload) {
       await _session.stopPlayback();
     }
+    if (_all[key] case final d?) _shared.remove(await pathOf(d))?.dispose();
     await _session.library?.deleteDownload(
       key: key,
       folder: await folder(),
-      byUser: byUser,
+      byUser: true,
     );
     await check();
   }
@@ -277,10 +279,12 @@ class Downloads extends ChangeNotifier {
     }
     try {
       if (_handed) await _cancelHandedOver();
-      if (d.state != 'running') {
-        await lib.startDownload(key: key, path: path, file: d.file);
-      }
-      final url = await lib.playDownload(key: key);
+      final url = await _inTurn(() async {
+        if (d.state != 'running') {
+          await lib.startDownload(key: key, path: path, file: d.file);
+        }
+        return lib.playDownload(key: key);
+      });
       _read();
       notifyListeners();
       return url == null ? null : (url: url, subtitles: subtitles);
@@ -292,15 +296,20 @@ class Downloads extends ChangeNotifier {
 
   /// Lets go of the provider's connection, before anything else needs it.
   Future<void> makeRoom() async {
+    _handing++;
     if (_handed) await _cancelHandedOver();
-    // A check on its way may be starting one: it looks again itself afterwards ([_begin]).
-    final now = _all.values.where((d) => d.state == 'running').firstOrNull;
-    if (now == null || _fromDevice(now)) return;
-    try {
-      await _session.library?.pauseDownload();
-    } catch (_) {}
-    _read();
-    notifyListeners();
+    await _inTurn(() async {
+      _read(); // as it is in the core now
+      final now = _all.values.where((d) => d.state == 'running').firstOrNull;
+      if (now == null || _fromDevice(now)) return;
+      try {
+        await _session.library?.pauseDownload();
+      } catch (e) {
+        debugPrint('download pause: $e');
+      }
+      _read();
+      notifyListeners();
+    });
   }
 
   /// Keeps a subtitle chosen online with [key]'s download.
@@ -371,23 +380,30 @@ class Downloads extends ChangeNotifier {
   // ---- the scheduler ----
 
   /// Looks after everything: what ended, what was watched, the rules, and what may run now. One at a time; a call
-  /// meanwhile makes it look once more.
-  Future<void> check() async {
-    if (_checking) {
-      _again = true;
-      return;
-    }
-    _checking = true;
-    try {
-      do {
-        _again = false;
+  /// meanwhile makes it look once more and waits for that.
+  Future<void> check() {
+    _again = true;
+    return _checking ??= _rounds().whenComplete(() => _checking = null);
+  }
+
+  Future<void> _rounds() async {
+    while (_again) {
+      _again = false;
+      try {
         await _check();
-      } while (_again);
-    } catch (e) {
-      debugPrint('downloads: $e');
-    } finally {
-      _checking = false;
+      } catch (e) {
+        debugPrint('downloads: $e');
+      }
     }
+  }
+
+  /// Everything that takes or frees the provider's connection for a download, one after the other: a start asks the
+  /// provider for a moment, and whoever needs the connection meanwhile ([makeRoom]) has to find it running.
+  Future<void> _turn = Future.value();
+  Future<T> _inTurn<T>(Future<T> Function() step) {
+    final mine = _turn.then((_) => step());
+    _turn = mine.then<void>((_) {}, onError: (Object _) {});
+    return mine;
   }
 
   Future<void> _check() async {
@@ -400,12 +416,18 @@ class Downloads extends ChangeNotifier {
     final before = _all;
     _read();
     if (_all.isEmpty && rules.isEmpty) {
-      if (before.isNotEmpty) notifyListeners();
+      waitingFor = DownloadWait.nothing;
+      _handed = false;
+      if (before.isNotEmpty) {
+        await _session.keepRunning(); // the last one went: Android lets go
+        notifyListeners();
+      }
       return;
     }
     final dir = await folder();
     await Directory(dir).create(recursive: true);
-    if (_handed) await _takeIn(dir);
+    // In front again (or started): the core goes on itself, which the page can show; behind, the system does.
+    if (_handed) await (_inFront ? _cancelHandedOver() : _takeIn(dir));
     final active = await lib.checkDownload(folder: dir);
     for (final key in await lib.watchedDownloads()) {
       // Not from under the player: it goes once something else plays, or at Stop.
@@ -449,23 +471,29 @@ class Downloads extends ChangeNotifier {
       if (freeBytes case final free? when missing > free - spaceToSpare) {
         waitingFor = DownloadWait.space;
       }
-      if (waitingFor == DownloadWait.nothing || playing == active) return;
-      if (d != null && _fromDevice(d) && waitingFor != DownloadWait.space) {
-        return;
-      }
-      await lib.pauseDownload();
+      final goesOn = switch (waitingFor) {
+        DownloadWait.nothing => true,
+        DownloadWait.space => false,
+        // Its own playback, or nothing of the provider's.
+        _ => playing == active || (d != null && _fromDevice(d)),
+      };
+      if (!goesOn) await _inTurn(lib.pauseDownload);
       return;
     }
+    if (_handingOver || waitingFor == DownloadWait.space) return;
+    var tooBig = false;
     for (final d in _all.values) {
       if (d.state != 'queued') continue;
-      if (waitingFor == DownloadWait.space) return;
       if (waitingFor != DownloadWait.nothing && !_fromDevice(d)) continue;
       final missing = d.size - d.bytes;
       if (freeBytes case final free? when missing > free - spaceToSpare) {
-        waitingFor = DownloadWait.space;
+        tooBig = true; // a smaller one may fit
         continue;
       }
       if (await _begin(lib, d, dir)) return;
+    }
+    if (tooBig && waitingFor == DownloadWait.nothing) {
+      waitingFor = DownloadWait.space;
     }
   }
 
@@ -473,18 +501,15 @@ class Downloads extends ChangeNotifier {
   Future<bool> _begin(Library lib, DownloadInfo d, String dir) async {
     try {
       final file = await _fileOf(lib, d, dir);
-      // Playback or a recording may have begun meanwhile; the same again after the start, which takes a moment.
-      bool late() => _busy && !_handed && !_fromDevice(d);
-      if (late()) return true;
-      await lib.startDownload(
-        key: d.key,
-        path: file.startsWith('/') ? file : '$dir/$file',
-        file: file,
-      );
-      if (late() && await lib.checkDownload(folder: dir) == d.key) {
-        await lib.pauseDownload();
-      }
-      unawaited(_keepPicture(d, file.startsWith('/') ? file : '$dir/$file'));
+      final path = file.startsWith('/') ? file : '$dir/$file';
+      final started = await _inTurn(() async {
+        // Playback or a recording may have begun meanwhile.
+        if (_busy && !_fromDevice(d)) return false;
+        await lib.startDownload(key: d.key, path: path, file: file);
+        return true;
+      });
+      if (!started) return false;
+      unawaited(_keepPicture(d, path));
       return true;
     } catch (e) {
       // Usually no network: it stays queued and is tried again at the next look.
@@ -493,7 +518,7 @@ class Downloads extends ChangeNotifier {
     }
   }
 
-  /// The name (or, in a chosen folder, the path) a download has or gets.
+  /// The name (on desktop the path) a download has or gets.
   Future<String> _fileOf(Library lib, DownloadInfo d, String dir) async {
     if (d.file.isNotEmpty) return d.file;
     final source = await lib.downloadSource(key: d.key);
@@ -503,7 +528,8 @@ class Downloads extends ChangeNotifier {
       source.ending,
       (n) => used.contains(n) || File('$dir/$n').existsSync(),
     );
-    return chosenFolder == null ? name : '$dir/$name';
+    // Desktop: the whole path, as the folder can be changed; phones: the name, as the app's folder moves.
+    return isDesktop ? '$dir/$name' : name;
   }
 
   /// The picture beside the file: the pictures' cache drops old ones.
@@ -523,19 +549,25 @@ class Downloads extends ChangeNotifier {
   /// started and stopped again), within the seconds iOS gives an app that is left.
   Future<void> _handOver() async {
     final lib = _session.library;
-    if (lib == null || _handed || _session.providerBusy) return;
+    if (lib == null || _handed || _busy) return;
+    if (waitingFor != DownloadWait.nothing) return;
     final next = [
       for (final d in _all.values)
         if (const {'queued', 'running'}.contains(d.state)) d,
     ].take(_handedOver).toList();
-    if (next.isEmpty || waitingFor != DownloadWait.nothing) return;
+    if (next.isEmpty) return;
+    final mine = ++_handing;
+    // Back in front, or something else needs the connection: nothing is handed over.
+    bool overtaken() => mine != _handing || _inFront || _busy;
+    _handingOver = true;
     await PlatformBridge.downloadTime(true);
     try {
       final dir = await folder();
       final ranges = <Map<String, Object>>[];
       for (final d in next) {
+        if (overtaken()) return;
         if (!await _begin(lib, d, dir)) continue;
-        await lib.pauseDownload();
+        await _inTurn(lib.pauseDownload);
         _read();
         final file = _all[d.key]?.file ?? '';
         final url = (await lib.downloadSource(key: d.key)).url;
@@ -546,20 +578,30 @@ class Downloads extends ChangeNotifier {
           ranges.add({'url': url, 'file': file, 'from': r.from, 'to': r.to});
         }
       }
-      if (ranges.isEmpty) return;
+      if (ranges.isEmpty || overtaken()) return;
       _handed = true;
       await PlatformBridge.fetchRanges(
         ranges: ranges,
-        folder: dir,
         userAgent: _session.profile?.userAgent ?? '',
         mobile: mobileAllowed,
       );
     } catch (e) {
       debugPrint('downloads in the background: $e');
     } finally {
+      _handingOver = false;
       await PlatformBridge.downloadTime(false);
     }
   }
+
+  /// Raised by whatever overtakes a hand-over; one is being prepared.
+  int _handing = 0;
+  bool _handingOver = false;
+
+  static bool get _inFront => !const {
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+    AppLifecycleState.detached,
+  }.contains(WidgetsBinding.instance.lifecycleState);
 
   /// What the system's downloader brought: files named `<file>.<from>.segment` in [dir]. Its work is over once it has
   /// nothing left to fetch; then the core goes on.
@@ -641,6 +683,9 @@ class Downloads extends ChangeNotifier {
   void dispose() {
     _timer?.cancel();
     _lifecycle?.dispose();
+    for (final s in _shared.values) {
+      s.dispose();
+    }
     super.dispose();
   }
 }

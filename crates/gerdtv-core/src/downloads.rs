@@ -14,7 +14,7 @@
 use crate::filmcache::{self as film, CHANGED, Film, Refused};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicU32;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -52,7 +52,10 @@ pub struct Download {
     status: Arc<Mutex<Status>>,
     map: PathBuf,
     task: tokio::task::AbortHandle,
-    served: Mutex<Option<(String, tokio::task::AbortHandle)>>,
+    /// The lock is held while it starts, so two calls get the same one.
+    served: tokio::sync::Mutex<Option<(String, tokio::task::AbortHandle)>>,
+    /// Stopped and noted ([Download::stop]): its files may be gone or another run's by the time it is dropped.
+    stopped: AtomicBool,
 }
 
 fn beside(path: &Path, ending: &str) -> PathBuf {
@@ -144,11 +147,10 @@ impl Download {
         }
         let (f, st, m) = (film.clone(), status.clone(), map.clone());
         let task = tokio::spawn(async move {
-            let ended = match f {
+            match f {
                 Some(f) => pieces(&f, &st, &part, &m, &path).await,
                 None => in_one_go(&client, &url, answer, &st, &part, &path).await,
-            };
-            st.lock().unwrap().ended = ended;
+            }
         })
         .abort_handle();
         Ok(Download {
@@ -156,7 +158,8 @@ impl Download {
             status,
             map,
             task,
-            served: Mutex::default(),
+            served: Default::default(),
+            stopped: AtomicBool::new(false),
         })
     }
 
@@ -173,12 +176,35 @@ impl Download {
         let Some(film) = &self.film else {
             return Ok(None);
         };
-        if let Some((url, _)) = &*self.served.lock().unwrap() {
+        let mut served = self.served.lock().await;
+        if let Some((url, _)) = &*served {
             return Ok(Some(url.clone()));
         }
         let (url, task) = film.serve_at(None).await?;
-        *self.served.lock().unwrap() = Some((url.clone(), task));
+        *served = Some((url.clone(), task));
         Ok(Some(url))
+    }
+
+    /// Ends it, keeping what is there: when this returns, the provider connection is closed (the account may allow
+    /// only one) and nothing writes any more, whoever else still holds this.
+    pub async fn stop(&self) -> Status {
+        let server = self.served.lock().await.take().map(|(_, t)| t);
+        for t in server.iter().chain([&self.task]) {
+            t.abort();
+            // An aborted task ends at its next step.
+            while !t.is_finished() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        }
+        let status = self.status();
+        if let Some(f) = &self.film {
+            f.hang_up().await;
+            if status.ended == Ended::Running && !self.stopped.load(Ordering::Relaxed) {
+                let _ = f.note(&self.map); // what isn't noted is fetched again
+            }
+        }
+        self.stopped.store(true, Ordering::Relaxed);
+        status
     }
 
     /// How much of the film (0–1) lies on disk right after what the player read.
@@ -190,11 +216,13 @@ impl Download {
 impl Drop for Download {
     fn drop(&mut self) {
         self.task.abort();
-        if let Some((_, t)) = self.served.lock().unwrap().take() {
+        if let Some((_, t)) = self.served.get_mut().take() {
             t.abort();
         }
-        if let (Some(f), Ended::Running) = (&self.film, &self.status.lock().unwrap().ended) {
-            let _ = f.note(&self.map); // what isn't noted is fetched again
+        // gerdTV closes, or the profile changed.
+        let running = !*self.stopped.get_mut() && self.status().ended == Ended::Running;
+        if let (Some(f), true) = (&self.film, running) {
+            let _ = f.note(&self.map);
         }
     }
 }
@@ -207,34 +235,28 @@ fn refusal(code: u16) -> String {
     }
 }
 
-/// The download is complete: it gets its name.
-fn finish(part: &Path, path: &Path) -> Ended {
-    match std::fs::rename(part, path) {
+/// The download is complete: it gets its name, and says so in the same step (whoever stops it meanwhile would note a
+/// finished film as unfinished).
+fn finish(status: &Mutex<Status>, part: &Path, map: Option<&Path>, path: &Path) {
+    let mut s = status.lock().unwrap();
+    s.ended = match std::fs::rename(part, path) {
         Ok(()) => Ended::Done,
         Err(e) => Ended::Failed(e.to_string()),
+    };
+    if let (Some(map), Ended::Done) = (map, &s.ended) {
+        let _ = std::fs::remove_file(map);
     }
 }
 
-async fn pieces(
-    film: &Film,
-    status: &Mutex<Status>,
-    part: &Path,
-    map: &Path,
-    path: &Path,
-) -> Ended {
+async fn pieces(film: &Film, status: &Mutex<Status>, part: &Path, map: &Path, path: &Path) {
     let waiting = |w| status.lock().unwrap().waiting = w;
-    match film.fetch_all(map, waiting).await {
-        Ok(()) => {
-            let ended = finish(part, path);
-            if ended == Ended::Done {
-                let _ = std::fs::remove_file(map);
-            }
-            ended
-        }
+    let ended = match film.fetch_all(map, waiting).await {
+        Ok(()) => return finish(status, part, Some(map), path),
         Err(Ok(CHANGED)) => Ended::Changed,
         Err(Ok(code)) => Ended::Refused(code),
         Err(Err(e)) => Ended::Failed(crate::recorder::write_failure(&e)),
-    }
+    };
+    status.lock().unwrap().ended = ended;
 }
 
 /// A server without ranges: from start to end; a break starts over.
@@ -245,7 +267,8 @@ async fn in_one_go(
     status: &Mutex<Status>,
     part: &Path,
     path: &Path,
-) -> Ended {
+) {
+    let end = |ended| status.lock().unwrap().ended = ended;
     let mut attempt = 0;
     loop {
         let resp = match first.take() {
@@ -253,13 +276,13 @@ async fn in_one_go(
             None => film::ask(client, url, 0, &AtomicU32::new(0)).await,
         };
         let broke = match resp {
-            Err(Refused(code @ (401 | 403 | 404))) => return Ended::Refused(code),
+            Err(Refused(code @ (401 | 403 | 404))) => return end(Ended::Refused(code)),
             Err(_) => true,
             Ok(mut r) => {
                 let size = r.content_length().unwrap_or(0);
                 let mut file = match std::fs::File::create(part) {
                     Ok(f) => f,
-                    Err(e) => return Ended::Failed(e.to_string()),
+                    Err(e) => return end(Ended::Failed(e.to_string())),
                 };
                 *status.lock().unwrap() = Status {
                     size,
@@ -269,7 +292,7 @@ async fn in_one_go(
                     match tokio::time::timeout(STALL, r.chunk()).await {
                         Ok(Ok(Some(bytes))) => {
                             if let Err(e) = file.write_all(&bytes) {
-                                return Ended::Failed(crate::recorder::write_failure(&e));
+                                return end(Ended::Failed(crate::recorder::write_failure(&e)));
                             }
                             status.lock().unwrap().bytes += bytes.len() as u64;
                         }
@@ -281,11 +304,13 @@ async fn in_one_go(
             }
         };
         if !broke {
-            return finish(part, path);
+            return finish(status, part, None, path);
         }
         attempt += 1;
         if attempt >= WHOLE_ATTEMPTS {
-            return Ended::Failed("the connection broke off, and this one can't resume".into());
+            return end(Ended::Failed(
+                "the connection broke off, and this one can't resume".into(),
+            ));
         }
         status.lock().unwrap().waiting = true;
         tokio::time::sleep(Duration::from_secs(5 * attempt as u64)).await;
@@ -354,8 +379,18 @@ mod tests {
         srv.set(Fault::Status { code: 503 });
         let s = wait(&d, |s| s.waiting).await;
         assert!(s.bytes > 0 && s.bytes < s.size, "{s:?}");
-        drop(d);
+        d.stop().await;
         assert!(!path.exists() && beside(&path, ".map").exists());
+        // Deleted while something still holds it: nothing comes back. A note without its film names nothing.
+        let map = std::fs::read(beside(&path, ".map")).unwrap();
+        let part = std::fs::read(beside(&path, ".part")).unwrap();
+        delete(&path);
+        drop(d);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        std::fs::write(beside(&path, ".map"), map).unwrap();
+        assert!(super::gaps(&path, 100_000).is_empty());
+        assert!(!beside(&path, ".part").exists());
+        std::fs::write(beside(&path, ".part"), part).unwrap();
 
         // What the system's downloader fetched meanwhile (iOS) counts; a range that doesn't fit is thrown away.
         let gaps = super::gaps(&path, 100_000);

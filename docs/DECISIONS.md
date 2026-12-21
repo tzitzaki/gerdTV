@@ -26,7 +26,9 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - Player controls: the streaming apps' layout (back and title on top with Play on, picture-in-picture and Cast at the right, skips and play/pause centred, a full-width seek bar, time or LIVE left, utilities and Stop right); every menu is a tab of one panel beside the picture, never a sheet over it, and fullscreen stays on.
 - Upright phones show the picture on top and the title, actions and list below it.
 - Remembered: the subtitles' look and the sound's everywhere, picture format and adjustments per channel, movie or series, speed and track languages per series.
-- Movies and episodes play through a local cache on disk (1 GB, 512 MB on TV, deleted at Stop), so a track switch never reloads; live starts after about 2 s and waits for the whole buffer only after a stutter.
+- Movies and episodes play through a local cache on disk that reads ahead (4 GB, 1 GB on TV, adjustable, at most a quarter of the free space, deleted at Stop), so a track switch never reloads; live starts after about 2 s and waits for the whole buffer only after a stutter.
+- Downloads give way to playback, casting and recordings (one provider connection); the title being downloaded plays from its own download; a watched one is deleted; they are never synced; Wi-Fi only by default.
+- A click or tap beside an open player menu or the channel list only closes it.
 - Seek previews come only from what was already played: a second stream for thumbnails would take a provider connection.
 - Watch together runs over the pairing channel between two paired devices, each with its own provider stream; no server of its own.
 - Compact by default: rare actions behind a ⋮ (the provider's, an item's, a paired device's, the guide's order and 20:15), stars and checks only mark, the player's top bar fades after 3 s, compact density on every platform, the guide one line per row.

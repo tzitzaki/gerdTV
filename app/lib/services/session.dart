@@ -276,11 +276,14 @@ class Session extends ChangeNotifier {
   /// The playing item's key when it plays this device's copy: its download, finished or still running.
   String? _localKey;
 
-  /// Plays from a finished download: no connection, no network.
-  bool get playsLocally {
+  /// Plays from its download, finished or still running.
+  bool get playsDownload {
     final key = nowPlaying.value?.key;
-    return key != null && key == _localKey && downloads.isDone(key);
+    return key != null && key == _localKey;
   }
+
+  /// Plays from a finished download: no connection, no network.
+  bool get playsLocally => playsDownload && downloads.isDone(_localKey!);
 
   /// The key of what plays over one of the provider's streams (its running download counts: it is that stream), else
   /// null: free TV, a recording, a Mediathek film, a cloud file and a finished download come from elsewhere.
@@ -1839,13 +1842,31 @@ class Session extends ChangeNotifier {
     return lib.resumePosition(key: item.key);
   }
 
+  /// mpv keeps `sub-files` across files, so the next start takes it out again: by command, as an empty value would be
+  /// a file without a name, whose error the watchdog takes for the stream's.
+  bool _subtitleFileSet = false;
+  Future<List<MpvOption>> _subtitleFile(String? path) async {
+    if (_subtitleFileSet) {
+      _subtitleFileSet = false;
+      await (_mpv.platform as NativePlayer).command([
+        'change-list',
+        'sub-files',
+        'clr',
+        '',
+      ]);
+    }
+    if (path == null) return const [];
+    _subtitleFileSet = true;
+    return [MpvOption(name: 'sub-files', value: path)];
+  }
+
   /// Everything mpv gets before each start besides the buffer: tracks, sound, the item's picture, deinterlacing.
-  /// [subtitles]: a file kept with a download; mpv offers it as one more track. Set at every start, as mpv keeps it.
+  /// [subtitles]: a file kept with a download; mpv offers it as one more track.
   Future<List<MpvOption>> _startOptions(
     Library lib, {
     String? subtitles,
   }) async => [
-    MpvOption(name: 'sub-files', value: subtitles ?? ''),
+    ...await _subtitleFile(subtitles),
     ..._trackOptions(lib),
     boostOption(lib.setting(key: settingVolumeBoost)),
     ...pictureAdjust.value.options,
@@ -2245,6 +2266,13 @@ class Session extends ChangeNotifier {
   /// live channels the timeshift back buffer (pause/rewind) from settings.
   Future<void> _start(ItemInfo item, Library lib, int seq) async {
     final live = item.kind == ItemKind.live;
+    // An unfinished download starts for its own playback and takes the connection the stream before still holds.
+    if (downloads.of(item.key) case final d? when d.state != 'done') {
+      await _useMpv();
+      await _adapter?.stop();
+      await _player?.stop();
+      if (seq != _playSeq) return;
+    }
     // This device's copy, else the provider's, which a running download then makes room for.
     final local = live ? null : await downloads.localUrl(item.key);
     if (seq != _playSeq) return;
@@ -2566,9 +2594,8 @@ class Session extends ChangeNotifier {
   int get bufferedTo {
     final st = player.state;
     if (onAvPlayer.value) return st.buffer.inSeconds;
-    final ahead = nowPlaying.value?.key == _localKey
-        ? library?.downloadAhead() ?? 0
-        : adapter.ahead;
+    if (playsLocally) return st.duration.inSeconds;
+    final ahead = playsDownload ? library?.downloadAhead() ?? 0 : adapter.ahead;
     return st.buffer.inSeconds + (ahead * st.duration.inSeconds).round();
   }
 

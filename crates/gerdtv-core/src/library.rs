@@ -614,6 +614,10 @@ pub struct Library {
     recording: Mutex<std::collections::HashMap<i64, crate::recorder::Recording>>,
     /// The running download and its item: one at a time, for the account's sake.
     download: Mutex<Option<(String, Arc<crate::downloads::Download>)>>,
+    /// The one that finished last: its address goes on for a player that began while it ran.
+    played: Mutex<Option<(String, Arc<crate::downloads::Download>)>>,
+    /// Starting, pausing and deleting downloads take turns, so there is never a second provider connection.
+    download_turn: tokio::sync::Mutex<()>,
     secrets: Vec<String>,
     xc: Option<Xtream>,
     /// The languages the user speaks (lang.rs; the app sets them on open): titles in others sink in ranked rows.
@@ -653,6 +657,8 @@ impl Library {
             conn: db::Db::new(conn)?,
             recording: Mutex::default(),
             download: Mutex::default(),
+            played: Mutex::default(),
+            download_turn: Default::default(),
             shows_asked: Mutex::default(),
             secrets,
             xc,
@@ -1505,7 +1511,8 @@ impl Library {
     /// Starts (or goes on with) a download into `path`, noted as `file`; whatever else ran pauses. An error is noted
     /// too: a refusal, or that nothing answers (then it stays queued).
     pub async fn start_download(&self, key: &str, path: &Path, file: &str) -> Result<()> {
-        self.pause_download()?;
+        let _turn = self.download_turn.lock().await;
+        self.stop_download(None).await?;
         let (url, _) = self.download_source(key)?;
         self.conn.lock().execute(
             "UPDATE downloads SET file = ?2, message = '', updated_at = ?3 WHERE key = ?1",
@@ -1531,10 +1538,20 @@ impl Library {
     }
 
     /// Lets go of the provider connection; the download stays queued with what it has.
-    pub fn pause_download(&self) -> Result<()> {
-        let running = self.download.lock().unwrap().take();
+    pub async fn pause_download(&self) -> Result<()> {
+        let _turn = self.download_turn.lock().await;
+        self.stop_download(None).await
+    }
+
+    /// Ends the running download (`only`: if it is this one), within the caller's turn.
+    async fn stop_download(&self, only: Option<&str>) -> Result<()> {
+        let running = self
+            .download
+            .lock()
+            .unwrap()
+            .take_if(|(k, _)| only.is_none_or(|o| o == k));
         if let Some((key, d)) = running {
-            self.note_download(&key, &d.status())?;
+            self.note_download(&key, &d.stop().await)?;
         }
         Ok(())
     }
@@ -1569,6 +1586,9 @@ impl Library {
         }
         *running = None;
         drop(running);
+        if s.ended == Ended::Done {
+            *self.played.lock().unwrap() = Some((key.clone(), d));
+        }
         self.note_download(&key, &s)?;
         if s.ended == Ended::Changed {
             let file: String = self.conn.read().query_row(
@@ -1598,16 +1618,15 @@ impl Library {
 
     /// The user pauses a download (`paused`) or lets it go on (`queued`, also after a failure), or a downloader
     /// outside the core is done with it (`done`) or failed.
-    pub fn set_download(&self, key: &str, state: &str, message: &str, bytes: u64) -> Result<()> {
-        if self
-            .download
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|(k, _)| k == key)
-        {
-            self.pause_download()?;
-        }
+    pub async fn set_download(
+        &self,
+        key: &str,
+        state: &str,
+        message: &str,
+        bytes: u64,
+    ) -> Result<()> {
+        let _turn = self.download_turn.lock().await;
+        self.stop_download(Some(key)).await?;
         self.conn.lock().execute(
             "UPDATE downloads SET state = ?2, message = ?3, bytes = max(bytes, ?4),
                 size = CASE ?2 WHEN 'done' THEN ?4 ELSE size END, updated_at = ?5 WHERE key = ?1",
@@ -1618,16 +1637,10 @@ impl Library {
 
     /// Deletes a download and its file. One of a series' rule deleted by the user (`by_user`) is remembered, so the
     /// rule takes the next episode instead of this one again.
-    pub fn delete_download(&self, key: &str, folder: &Path, by_user: bool) -> Result<()> {
-        if self
-            .download
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|(k, _)| k == key)
-        {
-            self.pause_download()?;
-        }
+    pub async fn delete_download(&self, key: &str, folder: &Path, by_user: bool) -> Result<()> {
+        let _turn = self.download_turn.lock().await;
+        self.stop_download(Some(key)).await?;
+        self.played.lock().unwrap().take_if(|(k, _)| k == key);
         let conn = self.conn.lock();
         let row: Option<(String, bool)> = conn
             .query_row(
@@ -1724,7 +1737,7 @@ impl Library {
         let rows = st.query_map([series_key], |r| {
             let row = DownloadRow {
                 key: r.get(0)?,
-                title: r.get(1)?,
+                title: db::clean_name(&r.get::<_, String>(1)?),
                 logo: r.get(2)?,
                 episode_of: Some(EpisodeOf {
                     series_key: series_key.into(),
@@ -5322,7 +5335,7 @@ mod tests {
         lib.set_download_rule("show", "Show", true).unwrap();
         lib.fill_download_rules().await.unwrap();
         assert_eq!(auto(), eps[1..4]);
-        lib.delete_download(&eps[2], &dir, true).unwrap();
+        lib.delete_download(&eps[2], &dir, true).await.unwrap();
         lib.fill_download_rules().await.unwrap();
         assert_eq!(
             auto(),
@@ -5331,7 +5344,7 @@ mod tests {
         );
         lib.set_download_rule("show", "Show", false).unwrap();
         for k in auto() {
-            lib.delete_download(&k, &dir, true).unwrap();
+            lib.delete_download(&k, &dir, true).await.unwrap();
         }
         assert!(lib.downloads().unwrap().is_empty());
 
@@ -5349,6 +5362,7 @@ mod tests {
         lib.start_download(&movie.key, &dir.join(&file), &file)
             .await
             .unwrap();
+        let played = lib.play_download(&movie.key).await.unwrap().unwrap();
         for _ in 0..200 {
             if lib.check_download(&dir).unwrap().is_none() {
                 break;
@@ -5358,6 +5372,9 @@ mod tests {
         let row = lib.downloads().unwrap().remove(0);
         assert_eq!((row.state.as_str(), &row.file), ("done", &file), "{row:?}");
         assert_eq!(row.bytes, std::fs::metadata(dir.join(&file)).unwrap().len());
+        // Who began to watch while it ran goes on.
+        let rest = gerdtv_testkit::http::get(&played).await.2;
+        assert_eq!(rest.len() as u64, row.bytes);
         let watched_at = |t: i64| {
             lib.set_watched(&movie.key, true).unwrap();
             lib.conn
@@ -5370,7 +5387,7 @@ mod tests {
             lib.watched_downloads().unwrap().len()
         };
         assert_eq!((watched_at(now() - 60), watched_at(now() + 60)), (0, 1));
-        lib.delete_download(&movie.key, &dir, false).unwrap();
+        lib.delete_download(&movie.key, &dir, false).await.unwrap();
         assert!(!dir.join(&file).exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }

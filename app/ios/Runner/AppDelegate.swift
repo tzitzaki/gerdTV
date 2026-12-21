@@ -242,7 +242,7 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
         result(nil)
       case "fetchRanges":
         RangeDownloader.shared.fetch(
-          args["ranges"] as? [[String: Any]] ?? [], folder: args["folder"] as? String ?? "",
+          args["ranges"] as? [[String: Any]] ?? [],
           userAgent: args["userAgent"] as? String ?? "", mobile: args["mobile"] as? Bool ?? false)
         result(nil)
       case "rangesLeft":
@@ -512,11 +512,13 @@ final class RangeDownloader: NSObject, URLSessionDownloadDelegate {
   private var time = UIBackgroundTaskIdentifier.invalid
   private let network = NWPathMonitor()
 
-  /// Mobile data or a hotspot.
-  var metered: Bool { network.currentPath.isExpensive }
+  /// Mobile data or a hotspot; also as long as the network isn't known (right after the start), so nothing begins.
+  var metered: Bool { network.currentPath.status != .satisfied || network.currentPath.isExpensive }
 
   private lazy var session: URLSession = {
     let config = URLSessionConfiguration.background(withIdentifier: Self.identifier)
+    // All ranges are handed in at once, as iOS wants it (it wakes the app only when all are through); the provider's
+    // account may allow a single connection, so they go one after the other.
     config.httpMaximumConnectionsPerHost = 1
     config.isDiscretionary = false
     config.sessionSendsLaunchEvents = true
@@ -532,6 +534,12 @@ final class RangeDownloader: NSObject, URLSessionDownloadDelegate {
   override init() {
     super.init()
     network.start(queue: .main)
+    // Gigabytes that can be fetched again don't belong into the iCloud backup.
+    var own = folder
+    try? FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? own.setResourceValues(values)
   }
 
   /// The seconds iOS gives a left app to finish something: here to ask for the films' sizes.
@@ -544,12 +552,7 @@ final class RangeDownloader: NSObject, URLSessionDownloadDelegate {
     }
   }
 
-  func fetch(_ ranges: [[String: Any]], folder path: String, userAgent: String, mobile: Bool) {
-    // Gigabytes that can be fetched again don't belong into the iCloud backup.
-    var own = URL(fileURLWithPath: path, isDirectory: true)
-    var values = URLResourceValues()
-    values.isExcludedFromBackup = true
-    try? own.setResourceValues(values)
+  func fetch(_ ranges: [[String: Any]], userAgent: String, mobile: Bool) {
     for r in ranges {
       guard let address = r["url"] as? String, let url = URL(string: address), let file = r["file"] as? String,
         let from = r["from"] as? Int, let to = r["to"] as? Int
@@ -574,10 +577,14 @@ final class RangeDownloader: NSObject, URLSessionDownloadDelegate {
     }
   }
 
-  func cancel(_ done: @escaping () -> Void) {
+  /// Done once the provider's connection is free: a cancelled task still ends (2 s at most, playback waits for it).
+  func cancel(tries: Int = 40, _ done: @escaping () -> Void) {
     session.getAllTasks { tasks in
-      tasks.forEach { $0.cancel() }
-      DispatchQueue.main.async { done() }
+      tasks.filter { $0.state != .canceling }.forEach { $0.cancel() }
+      let wait = !tasks.isEmpty && tries > 0
+      DispatchQueue.main.asyncAfter(deadline: .now() + (wait ? 0.05 : 0)) {
+        if wait { self.cancel(tries: tries - 1, done) } else { done() }
+      }
     }
   }
 

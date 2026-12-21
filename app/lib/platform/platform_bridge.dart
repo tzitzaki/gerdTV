@@ -176,9 +176,10 @@ class PlatformBridge {
     final lines = out.trim().split('\n');
     if (lines.length < 2) return null;
     // From the end: the drive's name may hold spaces; the mount point after the percentage too.
-    final m = RegExp(r'(\d+)\s+\d+%').firstMatch(lines[1]);
+    final m = RegExp(r'(-?\d+)\s+\d+%').firstMatch(lines[1]);
     final blocks = int.tryParse(m?[1] ?? '');
-    return blocks == null ? null : blocks * 1024;
+    // Negative once only the system's reserve is left.
+    return blocks == null ? null : (blocks < 0 ? 0 : blocks * 1024);
   }
 
   /// Phones and tablets: the network costs money (mobile data, a hotspot).
@@ -190,12 +191,10 @@ class PlatformBridge {
   static Future<void> downloadTime(bool on) => _iosCall('downloadTime', on);
   static Future<void> fetchRanges({
     required List<Map<String, Object>> ranges,
-    required String folder,
     required String userAgent,
     required bool mobile,
   }) => _iosCall('fetchRanges', {
     'ranges': ranges,
-    'folder': folder,
     'userAgent': userAgent,
     'mobile': mobile,
   });
