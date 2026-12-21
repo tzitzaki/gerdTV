@@ -177,12 +177,20 @@ impl Download {
             return Ok(None);
         };
         let mut served = self.served.lock().await;
+        if self.stopped.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
         if let Some((url, _)) = &*served {
             return Ok(Some(url.clone()));
         }
         let (url, task) = film.serve_at(None).await?;
         *served = Some((url.clone(), task));
         Ok(Some(url))
+    }
+
+    /// Something plays it, or did.
+    pub async fn is_served(&self) -> bool {
+        self.served.lock().await.is_some()
     }
 
     /// Ends it, keeping what is there: when this returns, the provider connection is closed (the account may allow
@@ -251,7 +259,11 @@ fn finish(status: &Mutex<Status>, part: &Path, map: Option<&Path>, path: &Path) 
 async fn pieces(film: &Film, status: &Mutex<Status>, part: &Path, map: &Path, path: &Path) {
     let waiting = |w| status.lock().unwrap().waiting = w;
     let ended = match film.fetch_all(map, waiting).await {
-        Ok(()) => return finish(status, part, Some(map), path),
+        Ok(()) => {
+            // It may live on for its player: the provider's connection is no longer needed.
+            film.hang_up().await;
+            return finish(status, part, Some(map), path);
+        }
         Err(Ok(CHANGED)) => Ended::Changed,
         Err(Ok(code)) => Ended::Refused(code),
         Err(Err(e)) => Ended::Failed(crate::recorder::write_failure(&e)),

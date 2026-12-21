@@ -1574,19 +1574,18 @@ impl Library {
 
     /// Notes a download that ended; the key of the one still running. `path_of` finds a row's file (the app knows
     /// its folder) to drop a part that no longer fits.
-    pub fn check_download(&self, folder: &Path) -> Result<Option<String>> {
+    pub async fn check_download(&self, folder: &Path) -> Result<Option<String>> {
         use crate::downloads::Ended;
-        let mut running = self.download.lock().unwrap();
-        let Some((key, d)) = running.clone() else {
+        let _turn = self.download_turn.lock().await;
+        let Some((key, d)) = self.download.lock().unwrap().clone() else {
             return Ok(None);
         };
         let s = d.status();
         if s.ended == Ended::Running {
             return Ok(Some(key));
         }
-        *running = None;
-        drop(running);
-        if s.ended == Ended::Done {
+        *self.download.lock().unwrap() = None;
+        if s.ended == Ended::Done && d.is_served().await {
             *self.played.lock().unwrap() = Some((key.clone(), d));
         }
         self.note_download(&key, &s)?;
@@ -1603,6 +1602,7 @@ impl Library {
 
     /// The address that plays the running download of `key`; None when it isn't running or can't play early.
     pub async fn play_download(&self, key: &str) -> Result<Option<String>> {
+        let _turn = self.download_turn.lock().await;
         let running = self.download.lock().unwrap().clone();
         match running {
             Some((k, d)) if k == key => Ok(d.serve().await?),
@@ -1640,7 +1640,10 @@ impl Library {
     pub async fn delete_download(&self, key: &str, folder: &Path, by_user: bool) -> Result<()> {
         let _turn = self.download_turn.lock().await;
         self.stop_download(Some(key)).await?;
-        self.played.lock().unwrap().take_if(|(k, _)| k == key);
+        let played = self.played.lock().unwrap().take_if(|(k, _)| k == key);
+        if let Some((_, d)) = played {
+            d.stop().await;
+        }
         let conn = self.conn.lock();
         let row: Option<(String, bool)> = conn
             .query_row(
@@ -5364,7 +5367,7 @@ mod tests {
             .unwrap();
         let played = lib.play_download(&movie.key).await.unwrap().unwrap();
         for _ in 0..200 {
-            if lib.check_download(&dir).unwrap().is_none() {
+            if lib.check_download(&dir).await.unwrap().is_none() {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;

@@ -1088,6 +1088,7 @@ impl Library {
     pub async fn check_download(&self, folder: String) -> Result<Option<String>, String> {
         self.0
             .check_download(std::path::Path::new(&folder))
+            .await
             .map_err(err)
     }
 

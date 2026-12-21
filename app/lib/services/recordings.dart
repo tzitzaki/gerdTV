@@ -175,15 +175,19 @@ class Recordings extends ChangeNotifier {
   /// One round at a time: a second one meanwhile counted the recording just starting as not running. It looks again.
   Future<void> check() {
     _again = true;
-    return _checking ??= _rounds().whenComplete(() => _checking = null);
+    return _checking ??= _rounds();
   }
 
   Future<void>? _checking;
   bool _again = false;
   Future<void> _rounds() async {
-    while (_again) {
-      _again = false;
-      await _check();
+    try {
+      while (_again) {
+        _again = false;
+        await _check();
+      }
+    } finally {
+      _checking = null; // at once: a call right after this begins a new round
     }
   }
 

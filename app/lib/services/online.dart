@@ -31,8 +31,8 @@ Future<bool> _reaches(String server) async {
     );
     s.destroy();
     return true;
-  } on SocketException {
-    return false;
+  } catch (_) {
+    return false; // no network, no such host, or not an address at all
   }
 }
 

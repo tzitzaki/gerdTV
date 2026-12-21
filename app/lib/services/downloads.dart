@@ -112,7 +112,9 @@ class Downloads extends ChangeNotifier {
   Iterable<DownloadInfo> get all => _all.values;
   DownloadInfo? of(String key) => _all[key];
   bool isDone(String key) => _all[key]?.state == 'done';
-  bool get running => _all.values.any((d) => d.state == 'running');
+  bool get running => _running != null;
+  DownloadInfo? get _running =>
+      _all.values.where((d) => d.state == 'running').firstOrNull;
 
   List<DownloadRule> get rules {
     try {
@@ -280,7 +282,11 @@ class Downloads extends ChangeNotifier {
     try {
       if (_handed) await _cancelHandedOver();
       final url = await _inTurn(() async {
-        if (d.state != 'running') {
+        _read(); // as it is now: it may have been paused meanwhile
+        final now = _all[key];
+        if (now?.state == 'done') return path; // just finished
+        if (now == null || _tooBig(now)) return null;
+        if (now.state != 'running') {
           await lib.startDownload(key: key, path: path, file: d.file);
         }
         return lib.playDownload(key: key);
@@ -300,7 +306,7 @@ class Downloads extends ChangeNotifier {
     if (_handed) await _cancelHandedOver();
     await _inTurn(() async {
       _read(); // as it is in the core now
-      final now = _all.values.where((d) => d.state == 'running').firstOrNull;
+      final now = _running;
       if (now == null || _fromDevice(now)) return;
       try {
         await _session.library?.pauseDownload();
@@ -383,7 +389,7 @@ class Downloads extends ChangeNotifier {
   /// meanwhile makes it look once more and waits for that.
   Future<void> check() {
     _again = true;
-    return _checking ??= _rounds().whenComplete(() => _checking = null);
+    return _checking ??= _rounds();
   }
 
   Future<void> _rounds() async {
@@ -395,6 +401,7 @@ class Downloads extends ChangeNotifier {
         debugPrint('downloads: $e');
       }
     }
+    _checking = null; // at once: a call right after this begins a new round
   }
 
   /// Everything that takes or frees the provider's connection for a download, one after the other: a start asks the
@@ -417,7 +424,7 @@ class Downloads extends ChangeNotifier {
     _read();
     if (_all.isEmpty && rules.isEmpty) {
       waitingFor = DownloadWait.nothing;
-      _handed = false;
+      if (_handed) await _cancelHandedOver(); // another profile's, or deleted
       if (before.isNotEmpty) {
         await _session.keepRunning(); // the last one went: Android lets go
         notifyListeners();
@@ -467,17 +474,20 @@ class Downloads extends ChangeNotifier {
     if (active != null) {
       final d = _all[active];
       // Known only now: more than the disk holds.
-      final missing = d == null ? 0 : d.size - d.bytes;
-      if (freeBytes case final free? when missing > free - spaceToSpare) {
-        waitingFor = DownloadWait.space;
-      }
+      if (d != null && _tooBig(d)) waitingFor = DownloadWait.space;
       final goesOn = switch (waitingFor) {
         DownloadWait.nothing => true,
+        // Its own playback ends with it, so that goes on, too, until the disk is really full.
+        _ when playing == active => true,
         DownloadWait.space => false,
-        // Its own playback, or nothing of the provider's.
-        _ => playing == active || (d != null && _fromDevice(d)),
+        _ => d != null && _fromDevice(d), // nothing of the provider's
       };
-      if (!goesOn) await _inTurn(lib.pauseDownload);
+      if (goesOn) return;
+      await _inTurn(() async {
+        _read();
+        // Not one that playback started meanwhile.
+        if (_running?.key == active) await lib.pauseDownload();
+      });
       return;
     }
     if (_handingOver || waitingFor == DownloadWait.space) return;
@@ -485,8 +495,7 @@ class Downloads extends ChangeNotifier {
     for (final d in _all.values) {
       if (d.state != 'queued') continue;
       if (waitingFor != DownloadWait.nothing && !_fromDevice(d)) continue;
-      final missing = d.size - d.bytes;
-      if (freeBytes case final free? when missing > free - spaceToSpare) {
+      if (_tooBig(d)) {
         tooBig = true; // a smaller one may fit
         continue;
       }
@@ -497,13 +506,21 @@ class Downloads extends ChangeNotifier {
     }
   }
 
+  /// More is missing than the disk holds.
+  bool _tooBig(DownloadInfo d) => switch (freeBytes) {
+    final free? => d.size - d.bytes > free - spaceToSpare,
+    null => false,
+  };
+
   /// Starts [d]; false when it couldn't (the core noted why) and the next one may.
   Future<bool> _begin(Library lib, DownloadInfo d, String dir) async {
     try {
       final file = await _fileOf(lib, d, dir);
       final path = file.startsWith('/') ? file : '$dir/$file';
       final started = await _inTurn(() async {
-        // Playback or a recording may have begun meanwhile.
+        // Playback, a recording or its own download's playback may have begun meanwhile, or the user paused it.
+        _read();
+        if (_running != null || _all[d.key]?.state != 'queued') return false;
         if (_busy && !_fromDevice(d)) return false;
         await lib.startDownload(key: d.key, path: path, file: file);
         return true;
@@ -549,7 +566,7 @@ class Downloads extends ChangeNotifier {
   /// started and stopped again), within the seconds iOS gives an app that is left.
   Future<void> _handOver() async {
     final lib = _session.library;
-    if (lib == null || _handed || _busy) return;
+    if (lib == null || _handed || _handingOver || _busy) return;
     if (waitingFor != DownloadWait.nothing) return;
     final next = [
       for (final d in _all.values)
@@ -563,11 +580,18 @@ class Downloads extends ChangeNotifier {
     await PlatformBridge.downloadTime(true);
     try {
       final dir = await folder();
+      await _inTurn(lib.pauseDownload); // the core's own stops with the app
+      _read();
       final ranges = <Map<String, Object>>[];
       for (final d in next) {
         if (overtaken()) return;
         if (!await _begin(lib, d, dir)) continue;
-        await _inTurn(lib.pauseDownload);
+        await _inTurn(() async {
+          _read();
+          // Not one that playback started meanwhile.
+          if (_running?.key == d.key && !overtaken()) await lib.pauseDownload();
+        });
+        if (overtaken()) return;
         _read();
         final file = _all[d.key]?.file ?? '';
         final url = (await lib.downloadSource(key: d.key)).url;
@@ -590,6 +614,7 @@ class Downloads extends ChangeNotifier {
     } finally {
       _handingOver = false;
       await PlatformBridge.downloadTime(false);
+      if (_inFront) unawaited(check()); // back already: the core goes on
     }
   }
 
