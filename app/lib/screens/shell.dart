@@ -26,6 +26,7 @@ import 'guide_screen.dart';
 import 'home_screen.dart';
 import 'list_modes.dart' show ListSort, sortLabel, sortOptions, sortSetting;
 import 'now_playing_bar.dart';
+import 'offline_bar.dart';
 import 'premiumize_library.dart';
 import 'search_all_screen.dart';
 import 'section_search.dart';
@@ -738,6 +739,9 @@ class _ShellState extends State<Shell> {
         (_page == ShellPage.home ||
             isRows ||
             (isGroupsList && !Reach.searchAtBottom(context)));
+    // Offline has its own bar, which says why the sync failed.
+    bool showsSyncError() =>
+        !s.syncing && s.syncError != null && !s.online.offline.value;
     Widget syncErrorBanner() => MaterialBanner(
       content: Text(l10n.syncFailed(s.syncError!)),
       actions: [TextButton(onPressed: s.sync, child: Text(l10n.retry))],
@@ -756,11 +760,16 @@ class _ShellState extends State<Shell> {
     );
     final body = behindTop
         ? ListenableBuilder(
-            listenable: Listenable.merge([s, s.recordings.conflict]),
+            listenable: Listenable.merge([
+              s,
+              s.recordings.conflict,
+              s.online.offline,
+            ]),
             builder: (context, _) {
               final hasBanner =
                   s.recordings.conflict.value != null ||
-                  (!s.syncing && s.syncError != null);
+                  s.online.offline.value ||
+                  showsSyncError();
               final topInset = MediaQuery.paddingOf(context).top;
               return Stack(
                 fit: StackFit.expand,
@@ -776,8 +785,8 @@ class _ShellState extends State<Shell> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               RecordingConflict(session: s),
-                              if (!s.syncing && s.syncError != null)
-                                syncErrorBanner(),
+                              OfflineBar(session: s),
+                              if (showsSyncError()) syncErrorBanner(),
                             ],
                           ),
                         )
@@ -808,13 +817,14 @@ class _ShellState extends State<Shell> {
         : Column(
             children: [
               RecordingConflict(session: s),
+              OfflineBar(session: s),
               ListenableBuilder(
-                listenable: s,
+                listenable: Listenable.merge([s, s.online.offline]),
                 builder: (context, _) {
                   if (s.syncing) {
                     return const LinearProgressIndicator(minHeight: 2);
                   }
-                  if (s.syncError != null) return syncErrorBanner();
+                  if (showsSyncError()) return syncErrorBanner();
                   return const SizedBox(height: 2);
                 },
               ),

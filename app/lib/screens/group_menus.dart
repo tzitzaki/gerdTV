@@ -6,10 +6,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../services/downloads.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'browse_screen.dart' show openItem;
+import 'downloads_screen.dart';
+import 'names.dart';
 import 'list_modes.dart';
 import 'remote_sheet.dart';
 
@@ -224,6 +227,25 @@ List<MenuEntry> itemMenu(
             : l10n.notInterested,
         run: () => session.toggleNotInterested(item),
       ),
+    // As on the movie's page, or to the downloads once it is there; a series: its next three episodes stay here.
+    if (item.kind == ItemKind.movie)
+      if (session.downloads.of(item.key) case final d)
+        (
+          key: 'download',
+          icon: downloadLook(l10n, d).icon,
+          label: downloadLook(l10n, d).label,
+          run: () => d == null
+              ? startDownload(context, session, [Downloads.movie(item)])
+              : openDownloads(context, session),
+        ),
+    if (item.kind == ItemKind.series)
+      if (session.downloads.keeps(item.key) case final on)
+        (
+          key: 'downloadKeep',
+          icon: on ? Icons.file_download_off : Icons.download_outlined,
+          label: on ? l10n.downloadsKeepOff : l10n.downloadsKeep,
+          run: () => session.downloads.keep(item.key, item.label, !on),
+        ),
     // As on the movie's page (details_screen.dart).
     if (item.kind == ItemKind.movie)
       (

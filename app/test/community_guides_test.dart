@@ -1,10 +1,73 @@
 // New, because nothing owned the guide presets: every community guide is one distinct country file URL of the
 // expected form, the sheet lists them by project (collapsed sections of chips, opened by a search) and hands the picked
 // one's URL on; added ones are listed by their short name, with the URL on tap.
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/screens/guide_settings.dart';
+import 'package:gerdtv/services/session.dart';
+import 'package:gerdtv/src/rust/api/library.dart';
+import 'package:gerdtv/theme.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'support/fake_core.dart';
+
+class _GuideLibrary extends Fake implements Library {
+  final sources = <GuideSourceInfo>[
+    const GuideSourceInfo(
+      id: 0,
+      url: '',
+      builtin: true,
+      lastFetch: 0,
+      status: '',
+      channels: 0,
+      programmes: 0,
+      matched: 0,
+      offsetHours: 0,
+    ),
+    const GuideSourceInfo(
+      id: 1,
+      url: 'https://example.invalid/a.xml',
+      builtin: false,
+      lastFetch: 0,
+      status: '',
+      channels: 0,
+      programmes: 0,
+      matched: 0,
+      offsetHours: 0,
+    ),
+    const GuideSourceInfo(
+      id: 2,
+      url: 'https://example.invalid/b.xml',
+      builtin: false,
+      lastFetch: 0,
+      status: '',
+      channels: 0,
+      programmes: 0,
+      matched: 0,
+      offsetHours: 0,
+    ),
+    const GuideSourceInfo(
+      id: 3,
+      url: 'https://example.invalid/c.xml',
+      builtin: false,
+      lastFetch: 0,
+      status: '',
+      channels: 0,
+      programmes: 0,
+      matched: 0,
+      offsetHours: 0,
+    ),
+  ];
+
+  @override
+  Future<List<GuideSourceInfo>> guideSources() async => List.of(sources);
+
+  @override
+  Future<void> removeGuideSource({required int id}) async {
+    sources.removeWhere((s) => s.id == id);
+  }
+}
 
 const _share = 'https://epgshare01.online/epgshare01/epg_ripper_';
 
@@ -125,4 +188,59 @@ void main() {
     await open('de epgshare');
     expect(find.byKey(de), findsOneWidget);
   });
+
+  testWidgets(
+    'TV: removing a guide source moves focus to next, prev, then nearest control',
+    (tester) async {
+      useFakeCore();
+      final lib = _GuideLibrary();
+      final session = Session(appDir: '/nonexistent')..library = lib;
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          builder: (context, child) => TvScope(tv: true, child: child!),
+          home: Scaffold(body: GuideSources(session: session)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      bool focusedIn(Key key) => find
+          .descendant(
+            of: find.byKey(key),
+            matching: find.byWidgetPredicate(
+              (w) => w == FocusManager.instance.primaryFocus?.context?.widget,
+            ),
+          )
+          .evaluate()
+          .isNotEmpty;
+
+      // Focus source 2's remove button and press OK -> moves to source 3 (next).
+      Focus.of(
+        tester.element(
+          find.descendant(
+            of: find.byKey(const Key('guide.source.remove.2')),
+            matching: find.byType(Icon),
+          ),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(focusedIn(const Key('guide.source.remove.3')), isTrue);
+
+      // Remove source 3 (now last) -> moves to source 1 (previous).
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(focusedIn(const Key('guide.source.remove.1')), isTrue);
+
+      // Remove source 1 (last removable) -> moves to nearest control on the page (URL field or Add button).
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(
+        focusedIn(const Key('guide.add')) || focusedIn(const Key('guide.url')),
+        isTrue,
+      );
+    },
+  );
 }

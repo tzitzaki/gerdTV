@@ -94,9 +94,13 @@ Future<void> main() async {
   });
   // A TV plays only in front (owner decision): Home or another app stops the stream, no background playback and no
   // picture-in-picture (the native side ignores setFloating there). Recordings run on, they aren't playback.
-  if (tv) {
-    AppLifecycleListener(onHide: () => unawaited(session.stopPlayback()));
-  }
+  // Elsewhere playback keeps going in the background, so only save the position in case the OS kills the app there
+  // (on TV stopPlayback already saves).
+  AppLifecycleListener(
+    onHide: () =>
+        tv ? unawaited(session.stopPlayback()) : session.saveProgress(),
+  );
+  session.online.start();
   // Android TV: the soft keyboard waits for OK on a field (FieldDpadKeys in theme.dart).
   runApp(GerdTvApp(session: session, tv: tv));
   Diagnostics.log('start: app up after ${clock.elapsedMilliseconds} ms');

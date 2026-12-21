@@ -221,6 +221,80 @@
   "discoverInCatalogue": "In your catalogue",
   "discoverNotHere": "not in your catalogue",
   "discoverTrending": "Trending",
+  "download": "Download",
+  "downloadAdded": "{count, plural, =1{Added to the downloads} other{{count} episodes added to the downloads}}",
+  "@downloadAdded": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "downloadAll": "Download all episodes",
+  "downloadCopy": "Copy to another device",
+  "downloadCopying": "{device} is fetching it. Keep gerdTV open on both devices.",
+  "@downloadCopying": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "downloadDeleteConfirm": "Delete “{title}” from this device?",
+  "@downloadDeleteConfirm": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "downloadFailed": "Download failed",
+  "downloadPause": "Pause download",
+  "downloadPaused": "Paused",
+  "downloadQueued": "Waiting its turn",
+  "downloadResume": "Continue download",
+  "downloadSeason": "Download season {n}",
+  "@downloadSeason": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "downloadWaiting": "Waiting for the connection",
+  "downloaded": "Downloaded",
+  "downloading": "Downloading",
+  "downloads": "Downloads",
+  "downloadsDone": "Ready to watch",
+  "downloadsEmpty": "Nothing downloaded yet. Movies and episodes have a download button on their page.",
+  "downloadsFolder": "Downloads folder",
+  "downloadsFree": "{size} free",
+  "@downloadsFree": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "downloadsKeep": "Keep the next 3 downloaded",
+  "downloadsKeepHint": "The next three unwatched episodes are always on this device",
+  "downloadsKeepOff": "Stop keeping the next episodes",
+  "downloadsKept": "Series kept up to date",
+  "downloadsOpen": "Downloading",
+  "downloadsUsed": "{size} used",
+  "@downloadsUsed": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "downloadsWaitPlaying": "Goes on once nothing else plays, records or is cast",
+  "downloadsWaitSpace": "Not enough free space on this device",
+  "downloadsWaitWifi": "Waiting for Wi-Fi (Settings → Downloads allows mobile data)",
+  "downloadsWatchedGo": "Watched downloads are deleted by themselves",
+  "downloadsWifiOnly": "Download over Wi-Fi only",
+  "downloadsWifiOnlyHint": "Off: mobile data and hotspots too",
   "episodeContinue": "Continue S{season} E{episode}",
   "@episodeContinue": {
     "placeholders": {
@@ -271,6 +345,16 @@
   "favouriteAdd": "Add to favourites",
   "favouriteRemove": "Remove from favourites",
   "favourites": "Favourites",
+  "filmCache": "Read ahead in movies and episodes",
+  "filmCacheHint": "How much disk space it may use while playing, at most a quarter of what is free",
+  "filmCacheSize": "Up to {size}",
+  "@filmCacheSize": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
   "finishedLabel": "Finished",
   "followCompetition": "League",
   "followNone": "You follow nothing yet: a match's menu on the Sport page (the three dots, or a long press) follows its teams or league.",
@@ -550,6 +634,7 @@
   "nightModeNeedsEngine": "Needs the newer gerdTV player version (Settings → Playback)",
   "notInterested": "Not interested",
   "notInterestedUndo": "Suggest it again",
+  "offline": "Your provider can’t be reached. Downloads and recordings still play.",
   "onNow": "On now",
   "@onNow": {
     "description": "Live TV row on phones: favourite or recently watched channels with what is running now."
@@ -759,6 +844,17 @@
   "recordingScheduled": "Planned",
   "recordingSkip": "Skip",
   "recordingSkipped": "Skipped",
+  "recordingSpace": "This recording may need {need}, but only {free} is free.",
+  "@recordingSpace": {
+    "placeholders": {
+      "need": {
+        "type": "String"
+      },
+      "free": {
+        "type": "String"
+      }
+    }
+  },
   "recordings": "Recordings",
   "recordingsAppFolders": "This device has no folder picker: gerdTV's own folder on a drive (deleted when gerdTV is uninstalled).",
   "recordingsEmpty": "No recordings yet. Record from a programme in the guide, or in the player.",
@@ -889,6 +985,7 @@
   "settingsKeywordsDeinterlace": "interlaced combing picture",
   "settingsKeywordsDevices": "devices sync pair qr code transfer phone tv computer",
   "settingsKeywordsDiagnostics": "log debug problem freeze report",
+  "settingsKeywordsDownloads": "offline save wifi mobile data folder",
   "settingsKeywordsEngine": "engine mpv ffmpeg libmpv decoder player",
   "settingsKeywordsFollowing": "follow, team, club, league, sport",
   "settingsKeywordsFootballData": "football soccer fixtures sport league token",

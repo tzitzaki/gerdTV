@@ -20,7 +20,7 @@ use rusqlite::{OptionalExtension, params, types::Null};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -50,6 +50,42 @@ pub struct RecordingRow {
     pub message: String,
     pub bytes: u64,
 }
+
+/// One download as the list shows it and as the app adds it. `state`: queued, running, paused (by the user), done,
+/// refused or failed.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct DownloadRow {
+    pub key: String,
+    /// An episode (else a movie or a catch-up programme).
+    pub episode_of: Option<EpisodeOf>,
+    pub title: String,
+    pub logo: String,
+    pub plot: String,
+    /// '' the provider; `until:<unix seconds>` a catch-up programme's end; else another device's address.
+    pub source: String,
+    pub state: String,
+    /// Its file: a name in the app's own folder, or a path (desktop).
+    pub file: String,
+    pub message: String,
+    pub bytes: u64,
+    /// 0 while unknown.
+    pub size: u64,
+    /// Waits for the line.
+    pub waiting: bool,
+    /// Added by the series' rule.
+    pub auto: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct EpisodeOf {
+    pub series_key: String,
+    pub series: String,
+    pub season: u32,
+    pub episode: u32,
+}
+
+/// How many unwatched episodes a series' rule keeps downloaded (owner decision).
+pub const KEPT_EPISODES: usize = 3;
 
 /// A profile's non-secret settings (one provider).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -576,6 +612,12 @@ pub struct Library {
     pub(crate) conn: db::Db,
     /// Running recordings by id (recorder.rs); each holds a provider connection.
     recording: Mutex<std::collections::HashMap<i64, crate::recorder::Recording>>,
+    /// The running download and its item: one at a time, for the account's sake.
+    download: Mutex<Option<(String, Arc<crate::downloads::Download>)>>,
+    /// The one that finished last: its address goes on for a player that began while it ran.
+    played: Mutex<Option<(String, Arc<crate::downloads::Download>)>>,
+    /// Starting, pausing and deleting downloads take turns, so there is never a second provider connection.
+    download_turn: tokio::sync::Mutex<()>,
     secrets: Vec<String>,
     xc: Option<Xtream>,
     /// The languages the user speaks (lang.rs; the app sets them on open): titles in others sink in ranked rows.
@@ -614,6 +656,9 @@ impl Library {
             profile,
             conn: db::Db::new(conn)?,
             recording: Mutex::default(),
+            download: Mutex::default(),
+            played: Mutex::default(),
+            download_turn: Default::default(),
             shows_asked: Mutex::default(),
             secrets,
             xc,
@@ -1335,6 +1380,399 @@ impl Library {
         // Saved only after everything applied: a failure fetches the same slice again next time (Simkl's advice).
         self.set_setting(&since_key, &changes.all)?;
         Ok(Some(n))
+    }
+
+    /// Every download, episodes by series and number, the rest by when they were added; the running one as it is now.
+    pub fn downloads(&self) -> Result<Vec<DownloadRow>> {
+        let running = self.download.lock().unwrap().clone();
+        let conn = self.conn.read();
+        let mut st = conn.prepare_cached(
+            "SELECT key, series_key, series, season, episode, title, logo, plot, source, state, file, message, bytes,
+                    size, auto, kind FROM downloads WHERE state != 'removed'
+             ORDER BY series, season, episode, added_at, key",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(DownloadRow {
+                key: r.get(0)?,
+                episode_of: (r.get::<_, i64>(15)? == Kind::Episode as i64).then_some(EpisodeOf {
+                    series_key: r.get(1)?,
+                    series: r.get(2)?,
+                    season: r.get(3)?,
+                    episode: r.get(4)?,
+                }),
+                title: r.get(5)?,
+                logo: r.get(6)?,
+                plot: r.get(7)?,
+                source: r.get(8)?,
+                state: r.get(9)?,
+                file: r.get(10)?,
+                message: r.get(11)?,
+                bytes: r.get::<_, i64>(12)? as u64,
+                size: r.get::<_, i64>(13)? as u64,
+                waiting: false,
+                auto: r.get(14)?,
+            })
+        })?;
+        let mut out: Vec<DownloadRow> = rows.collect::<rusqlite::Result<_>>()?;
+        if let Some((key, d)) = running
+            && let Some(row) = out.iter_mut().find(|r| r.key == key)
+        {
+            let s = d.status();
+            row.state = "running".into();
+            (row.bytes, row.size, row.waiting) = (s.bytes, s.size, s.waiting);
+        }
+        Ok(out)
+    }
+
+    /// Puts a title on the list; one that is there and not finished is tried again (from `source`), keeping what it
+    /// has. A title the rule may not bring back may still be added by hand.
+    pub fn add_download(&self, d: &DownloadRow) -> Result<()> {
+        let e = d.episode_of.clone().unwrap_or_default();
+        let kind = if d.episode_of.is_some() {
+            Kind::Episode
+        } else {
+            Kind::Movie
+        };
+        let t = now();
+        self.conn.lock().execute(
+            "INSERT INTO downloads (key, kind, title, series_key, series, season, episode, logo, plot, source, auto,
+                                    added_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)
+             ON CONFLICT (key) DO UPDATE SET state = 'queued', message = '', source = ?10, auto = ?11,
+                added_at = CASE state WHEN 'removed' THEN ?12 ELSE added_at END, updated_at = ?12
+             WHERE state != 'done' AND (?11 = 0 OR state != 'removed')",
+            params![
+                d.key,
+                kind as i64,
+                d.title,
+                e.series_key,
+                e.series,
+                e.season,
+                e.episode,
+                d.logo,
+                d.plot,
+                d.source,
+                d.auto,
+                t
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Where a download comes from. Holds the login: never logged.
+    fn download_url(&self, key: &str, source: &str) -> Result<String> {
+        let Some(stop) = source.strip_prefix("until:") else {
+            return if source.is_empty() {
+                self.stream_url(key, "ts")
+            } else {
+                Ok(source.to_string())
+            };
+        };
+        // catchup:<channel key>:<start>, as the app names an archive programme (Session.playCatchup).
+        key.strip_prefix("catchup:")
+            .and_then(|k| k.rsplit_once(':'))
+            .zip(stop.parse().ok())
+            .and_then(|((channel, start), stop)| Some((channel, start.parse().ok()?, stop)))
+            .and_then(|(channel, start, stop)| self.catchup_url(channel, start, stop).transpose())
+            .unwrap_or_else(|| Err(LibraryError::NoProfile(key.to_string())))
+    }
+
+    /// The address of a download and its file's usual ending, for a downloader outside the core (iOS).
+    pub fn download_source(&self, key: &str) -> Result<(String, String)> {
+        let source: String = self.conn.read().query_row(
+            "SELECT source FROM downloads WHERE key = ?1",
+            [key],
+            |r| r.get(0),
+        )?;
+        let url = self.download_url(key, &source)?;
+        // The item's own container also for a copy from another device, whose address has no ending.
+        let named = if source.starts_with("http") {
+            self.stream_url(key, "ts").unwrap_or_default()
+        } else {
+            url.clone()
+        };
+        let ending = named
+            .split(['?', '#'])
+            .next()
+            .and_then(|p| p.rsplit('/').next()?.rsplit_once('.'))
+            .map(|(_, e)| e.to_ascii_lowercase())
+            .filter(|e| (2..=4).contains(&e.len()) && e.chars().all(|c| c.is_ascii_alphanumeric()))
+            .unwrap_or_else(|| {
+                if key.starts_with("catchup:") {
+                    "ts"
+                } else {
+                    "mkv"
+                }
+                .into()
+            });
+        Ok((url, ending))
+    }
+
+    /// Starts (or goes on with) a download into `path`, noted as `file`; whatever else ran pauses. An error is noted
+    /// too: a refusal, or that nothing answers (then it stays queued).
+    pub async fn start_download(&self, key: &str, path: &Path, file: &str) -> Result<()> {
+        let _turn = self.download_turn.lock().await;
+        self.stop_download(None).await?;
+        let (url, _) = self.download_source(key)?;
+        self.conn.lock().execute(
+            "UPDATE downloads SET file = ?2, message = '', updated_at = ?3 WHERE key = ?1",
+            params![key, file, now()],
+        )?;
+        let ua = match self.profile.user_agent.as_str() {
+            "" => "libmpv",
+            ua => ua,
+        };
+        match crate::downloads::Download::start(url, ua, path.into()).await {
+            Ok(d) => {
+                *self.download.lock().unwrap() = Some((key.to_string(), Arc::new(d)));
+                Ok(())
+            }
+            Err(e) => {
+                self.conn.lock().execute(
+                    "UPDATE downloads SET message = ?2, updated_at = ?3 WHERE key = ?1",
+                    params![key, e.to_string(), now()],
+                )?;
+                Err(e.into())
+            }
+        }
+    }
+
+    /// Lets go of the provider connection; the download stays queued with what it has.
+    pub async fn pause_download(&self) -> Result<()> {
+        let _turn = self.download_turn.lock().await;
+        self.stop_download(None).await
+    }
+
+    /// Ends the running download (`only`: if it is this one), within the caller's turn.
+    async fn stop_download(&self, only: Option<&str>) -> Result<()> {
+        let running = self
+            .download
+            .lock()
+            .unwrap()
+            .take_if(|(k, _)| only.is_none_or(|o| o == k));
+        if let Some((key, d)) = running {
+            self.note_download(&key, &d.stop().await)?;
+        }
+        Ok(())
+    }
+
+    fn note_download(&self, key: &str, s: &crate::downloads::Status) -> Result<()> {
+        use crate::downloads::Ended;
+        let (state, message) = match &s.ended {
+            // Changed: the app deletes the part and it starts over.
+            Ended::Running | Ended::Changed => ("queued", String::new()),
+            Ended::Done => ("done", String::new()),
+            Ended::Refused(code) => ("refused", crate::hls::refusal_message(*code)),
+            Ended::Failed(why) => ("failed", why.clone()),
+        };
+        self.conn.lock().execute(
+            "UPDATE downloads SET state = ?2, message = ?3, bytes = ?4, size = ?5, updated_at = ?6 WHERE key = ?1",
+            params![key, state, message, s.bytes as i64, s.size as i64, now()],
+        )?;
+        Ok(())
+    }
+
+    /// Notes a download that ended; the key of the one still running. `path_of` finds a row's file (the app knows
+    /// its folder) to drop a part that no longer fits.
+    pub async fn check_download(&self, folder: &Path) -> Result<Option<String>> {
+        use crate::downloads::Ended;
+        let _turn = self.download_turn.lock().await;
+        let Some((key, d)) = self.download.lock().unwrap().clone() else {
+            return Ok(None);
+        };
+        let s = d.status();
+        if s.ended == Ended::Running {
+            return Ok(Some(key));
+        }
+        *self.download.lock().unwrap() = None;
+        if s.ended == Ended::Done && d.is_served().await {
+            *self.played.lock().unwrap() = Some((key.clone(), d));
+        } else {
+            d.stop().await;
+        }
+        self.note_download(&key, &s)?;
+        if s.ended == Ended::Changed {
+            let file: String = self.conn.read().query_row(
+                "SELECT file FROM downloads WHERE key = ?1",
+                [&key],
+                |r| r.get(0),
+            )?;
+            crate::downloads::delete(&folder.join(file)); // join keeps an absolute path as it is
+        }
+        Ok(None)
+    }
+
+    /// The address that plays the running download of `key`; None when it isn't running or can't play early.
+    pub async fn play_download(&self, key: &str) -> Result<Option<String>> {
+        let _turn = self.download_turn.lock().await;
+        let running = self.download.lock().unwrap().clone();
+        match running {
+            Some((k, d)) if k == key => Ok(d.serve().await?),
+            _ => Ok(None),
+        }
+    }
+
+    /// How much of the running download (0–1) lies on disk right after what the player read.
+    pub fn download_ahead(&self) -> f64 {
+        let running = self.download.lock().unwrap();
+        running.as_ref().map_or(0.0, |(_, d)| d.ahead())
+    }
+
+    /// The user pauses a download (`paused`) or lets it go on (`queued`, also after a failure), or a downloader
+    /// outside the core is done with it (`done`) or failed.
+    pub async fn set_download(
+        &self,
+        key: &str,
+        state: &str,
+        message: &str,
+        bytes: u64,
+    ) -> Result<()> {
+        let _turn = self.download_turn.lock().await;
+        self.stop_download(Some(key)).await?;
+        self.conn.lock().execute(
+            "UPDATE downloads SET state = ?2, message = ?3, bytes = max(bytes, ?4),
+                size = CASE ?2 WHEN 'done' THEN ?4 ELSE size END, updated_at = ?5 WHERE key = ?1",
+            params![key, state, message, bytes as i64, now()],
+        )?;
+        Ok(())
+    }
+
+    /// Deletes a download and its file. One of a series' rule deleted by the user (`by_user`) is remembered, so the
+    /// rule takes the next episode instead of this one again.
+    pub async fn delete_download(&self, key: &str, folder: &Path, by_user: bool) -> Result<()> {
+        let _turn = self.download_turn.lock().await;
+        self.stop_download(Some(key)).await?;
+        let played = self.played.lock().unwrap().take_if(|(k, _)| k == key);
+        if let Some((_, d)) = played {
+            d.stop().await;
+        }
+        let conn = self.conn.lock();
+        let row: Option<(String, bool)> = conn
+            .query_row(
+                "SELECT file, auto AND series_key IN (SELECT series_key FROM download_rules) FROM downloads
+                 WHERE key = ?1",
+                [key],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((file, ruled)) = row else {
+            return Ok(());
+        };
+        if !file.is_empty() {
+            crate::downloads::delete(&folder.join(file));
+        }
+        if ruled && by_user {
+            conn.execute(
+                "UPDATE downloads SET state = 'removed', file = '', bytes = 0, updated_at = ?2 WHERE key = ?1",
+                params![key, now()],
+            )?;
+        } else {
+            conn.execute("DELETE FROM downloads WHERE key = ?1", [key])?;
+        }
+        Ok(())
+    }
+
+    /// Finished downloads watched to the end since they were added (owner decision: they go by themselves). One
+    /// downloaded to be seen again stays until it was.
+    pub fn watched_downloads(&self) -> Result<Vec<String>> {
+        let conn = self.conn.read();
+        let mut st = conn.prepare_cached(
+            "SELECT d.key FROM downloads d JOIN watched w ON w.key = d.key AND w.watched = 1
+             WHERE d.state = 'done' AND w.updated_at > d.added_at",
+        )?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Keeps the next unwatched episodes of a series downloaded, or no longer (what is there stays).
+    pub fn set_download_rule(&self, series_key: &str, series: &str, on: bool) -> Result<()> {
+        let conn = self.conn.lock();
+        if on {
+            conn.execute(
+                "INSERT INTO download_rules VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
+                params![series_key, series, now()],
+            )?;
+        } else {
+            conn.execute(
+                "DELETE FROM download_rules WHERE series_key = ?1",
+                [series_key],
+            )?;
+            conn.execute(
+                "DELETE FROM downloads WHERE series_key = ?1 AND state = 'removed'",
+                [series_key],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// The series with a rule: key and name.
+    pub fn download_rules(&self) -> Result<Vec<(String, String)>> {
+        let conn = self.conn.read();
+        let mut st =
+            conn.prepare_cached("SELECT series_key, series FROM download_rules ORDER BY series")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Adds what the rules ask for: per series the first [KEPT_EPISODES] unwatched episodes after the last one
+    /// watched or started (from the first one before any), without those the user deleted. The provider is asked for
+    /// the episodes; without an answer the stored ones count.
+    pub async fn fill_download_rules(&self) -> Result<()> {
+        for (series_key, series) in self.download_rules()? {
+            if let Err(e) = self.episodes(&series_key).await {
+                tracing::warn!("keeping episodes downloaded: {e}");
+            }
+            for d in self.episodes_to_keep(&series_key, &series)? {
+                self.add_download(&d)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn episodes_to_keep(&self, series_key: &str, series: &str) -> Result<Vec<DownloadRow>> {
+        let conn = self.conn.read();
+        let mut st = conn.prepare_cached(
+            "SELECT i.key, i.name, i.logo, coalesce(i.season, 0), coalesce(i.episode, 0),
+                    coalesce(w.watched, 0), max(coalesce(w.watched * w.updated_at, 0), coalesce(r.updated_at, 0)),
+                    coalesce(d.state, '')
+             FROM items i LEFT JOIN watched w ON w.key = i.key LEFT JOIN resume r ON r.key = i.key
+                LEFT JOIN downloads d ON d.key = i.key
+             WHERE i.kind = 2 AND i.category = ?1 ORDER BY i.season, i.episode, i.position",
+        )?;
+        let rows = st.query_map([series_key], |r| {
+            let row = DownloadRow {
+                key: r.get(0)?,
+                title: db::clean_name(&r.get::<_, String>(1)?),
+                logo: r.get(2)?,
+                episode_of: Some(EpisodeOf {
+                    series_key: series_key.into(),
+                    series: series.into(),
+                    season: r.get(3)?,
+                    episode: r.get(4)?,
+                }),
+                auto: true,
+                ..DownloadRow::default()
+            };
+            Ok((
+                row,
+                r.get::<_, bool>(5)?,
+                r.get::<_, i64>(6)?,
+                r.get::<_, String>(7)?,
+            ))
+        })?;
+        let all: Vec<_> = rows.collect::<rusqlite::Result<_>>()?;
+        // The last one touched; of several at the same second the furthest.
+        let from = (0..all.len())
+            .filter(|i| all[*i].2 > 0)
+            .max_by_key(|i| all[*i].2);
+        Ok(all
+            .into_iter()
+            .skip(from.unwrap_or(0))
+            .filter(|(_, watched, _, state)| !watched && state != "removed")
+            .take(KEPT_EPISODES)
+            .filter(|(_, _, _, state)| state.is_empty()) // on the list already
+            .map(|(row, ..)| row)
+            .collect())
     }
 
     /// Plans a recording of a channel from `start` to `stop` (UTC seconds, lead and lag already added); its id.
@@ -3920,7 +4358,8 @@ mod tests {
             // `series_rules` (15), the items' `genre` (16) or `followed` (17).
             let c = rusqlite::Connection::open(dir.join("profiles/pa.db")).unwrap();
             c.execute_batch(
-                "DROP TABLE show_last; DROP TABLE not_interested;
+                "DROP TABLE downloads; DROP TABLE download_rules;
+                 DROP TABLE show_last; DROP TABLE not_interested;
                  DROP INDEX items_work; ALTER TABLE items DROP COLUMN work; ALTER TABLE items DROP COLUMN twin;
                  DROP TABLE removed; DROP TABLE watch_time; DROP TABLE watchlist; DROP TABLE series_rules;
                  DROP TABLE followed;
@@ -4862,6 +5301,100 @@ mod tests {
             ))
             .unwrap();
         assert_eq!(row(&lib), both);
+    }
+
+    /// The downloads' list: one runs at a time and is kept with its size, a watched one is due to go (not one that was
+    /// watched before it was added), and a series' rule keeps the next three unwatched episodes, never one the user
+    /// deleted.
+    #[tokio::test]
+    async fn downloads_run_and_follow_the_series() {
+        let mock = MockXc::start(200, 4).await;
+        let dir = tempdir("downloads");
+        let p = save_profile(&dir, profile(SourceKind::Xtream, &mock.base())).unwrap();
+        let lib = Library::open(&dir, &p.id, vec![USER.into(), PASS.into()]).unwrap();
+        lib.sync().await.unwrap();
+        let first = |kind| {
+            let cats = lib.categories(kind, Sort::Provider).unwrap();
+            lib.items(kind, &cats[0].id, Sort::Provider, 1, 0)
+                .unwrap()
+                .remove(0)
+        };
+
+        // The mock's shows are short: one of six episodes, as an M3U group has them (the provider isn't asked).
+        let eps: Vec<String> = (1..7).map(|n| format!("episode:90{n}")).collect();
+        for (i, key) in eps.iter().enumerate() {
+            lib.conn
+                .lock()
+                .execute(
+                    "INSERT INTO items (key, kind, name, category, season, episode, position, seen)
+                     VALUES (?1, 2, 'Show', 'show', 1, ?2, ?2, 0)",
+                    params![key, i as i64 + 1],
+                )
+                .unwrap();
+        }
+        let auto = || -> Vec<String> {
+            let all = lib.downloads().unwrap();
+            all.into_iter().filter(|d| d.auto).map(|d| d.key).collect()
+        };
+        lib.set_watched(&eps[0], true).unwrap();
+        lib.set_download_rule("show", "Show", true).unwrap();
+        lib.fill_download_rules().await.unwrap();
+        assert_eq!(auto(), eps[1..4]);
+        lib.delete_download(&eps[2], &dir, true).await.unwrap();
+        lib.fill_download_rules().await.unwrap();
+        assert_eq!(
+            auto(),
+            [&eps[1..2], &eps[3..5]].concat(),
+            "not the deleted one"
+        );
+        lib.set_download_rule("show", "Show", false).unwrap();
+        for k in auto() {
+            lib.delete_download(&k, &dir, true).await.unwrap();
+        }
+        assert!(lib.downloads().unwrap().is_empty());
+
+        let movie = first(Kind::Movie);
+        let (_, ending) = {
+            lib.add_download(&DownloadRow {
+                key: movie.key.clone(),
+                title: "Film".into(),
+                ..DownloadRow::default()
+            })
+            .unwrap();
+            lib.download_source(&movie.key).unwrap()
+        };
+        let file = format!("Film.{ending}");
+        lib.start_download(&movie.key, &dir.join(&file), &file)
+            .await
+            .unwrap();
+        let played = lib.play_download(&movie.key).await.unwrap().unwrap();
+        for _ in 0..200 {
+            if lib.check_download(&dir).await.unwrap().is_none() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let row = lib.downloads().unwrap().remove(0);
+        assert_eq!((row.state.as_str(), &row.file), ("done", &file), "{row:?}");
+        assert_eq!(row.bytes, std::fs::metadata(dir.join(&file)).unwrap().len());
+        // Who began to watch while it ran goes on.
+        let rest = gerdtv_testkit::http::get(&played).await.2;
+        assert_eq!(rest.len() as u64, row.bytes);
+        let watched_at = |t: i64| {
+            lib.set_watched(&movie.key, true).unwrap();
+            lib.conn
+                .lock()
+                .execute(
+                    "UPDATE watched SET updated_at = ?1 WHERE key = ?2",
+                    params![t, movie.key],
+                )
+                .unwrap();
+            lib.watched_downloads().unwrap().len()
+        };
+        assert_eq!((watched_at(now() - 60), watched_at(now() + 60)), (0, 1));
+        lib.delete_download(&movie.key, &dir, false).await.unwrap();
+        assert!(!dir.join(&file).exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[tokio::test]

@@ -21,11 +21,62 @@ Future<FilmStream> startFilm({
   maxBytes: maxBytes,
 );
 
+/// Serves the file at `path` on this device's network address (a random port and token).
+Future<SharedFilm> shareFilm({required String path}) =>
+    RustLib.instance.api.crateApiFilmShareFilm(path: path);
+
+/// iOS: what the system's downloader should fetch while gerdTV is suspended (core downloads.rs `gaps`).
+Future<List<FilmRange>> downloadGaps({
+  required String path,
+  required PlatformInt64 most,
+}) => RustLib.instance.api.crateApiFilmDownloadGaps(path: path, most: most);
+
+/// iOS: takes in a range it fetched; the segment's file is deleted either way.
+Future<void> absorbDownload({
+  required String path,
+  required String segment,
+  required PlatformInt64 from,
+}) => RustLib.instance.api.crateApiFilmAbsorbDownload(
+  path: path,
+  segment: segment,
+  from: from,
+);
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<FilmStream>>
 abstract class FilmStream implements RustOpaqueInterface {
+  /// How much of the film (0–1) lies on disk right after what the player read (the seek bar's buffered part).
+  double ahead();
+
+  /// Reading ahead of the player on or off (off while a recording needs the line).
+  void setAhead({required bool on_});
+
   /// Closes the provider connection and the server, and deletes what was kept.
   void stop();
 
   /// The address for mpv (127.0.0.1 with a random port and path token).
   String url();
+}
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SharedFilm>>
+abstract class SharedFilm implements RustOpaqueInterface {
+  String url();
+}
+
+/// A byte range of a download (`from` to before `to`).
+class FilmRange {
+  final PlatformInt64 from;
+  final PlatformInt64 to;
+
+  const FilmRange({required this.from, required this.to});
+
+  @override
+  int get hashCode => from.hashCode ^ to.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FilmRange &&
+          runtimeType == other.runtimeType &&
+          from == other.from &&
+          to == other.to;
 }

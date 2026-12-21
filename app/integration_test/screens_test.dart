@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/main.dart';
 import 'package:gerdtv/screens/browse_screen.dart' show ItemsScreen;
+import 'package:gerdtv/screens/downloads_screen.dart';
 import 'package:gerdtv/screens/guide_screen.dart' show GroupColumn;
 import 'package:gerdtv/screens/guide_settings.dart';
 import 'package:gerdtv/screens/library_screen.dart' show LibraryScreen;
@@ -21,6 +22,7 @@ import 'package:gerdtv/screens/player_panel.dart' show PlayerTab;
 import 'package:gerdtv/screens/player_screen.dart';
 import 'package:gerdtv/screens/title_rows.dart' show LibraryTile;
 import 'package:gerdtv/theme.dart';
+import 'package:gerdtv/services/downloads.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
 import 'package:integration_test/integration_test.dart';
@@ -335,8 +337,9 @@ Future<void> dpadReach(
         break;
       }
     }
+    // Taken out of the focus while still built: the TV hero's buttons while the title before fades out (spotLayout).
     expect(
-      leaves || gone(node),
+      leaves || gone(node) || !node.canRequestFocus,
       isTrue,
       reason: '$where: no arrow leaves ${id(node)}',
     );
@@ -512,6 +515,80 @@ void main() {
     await settle(tester);
   }
 
+  // Downloads: a movie comes over the one connection, the page shows it, and it plays from this device's file.
+  Future<void> downloads(WidgetTester tester, String form, Size size) async {
+    final d = session.downloads;
+    final folder = Directory.systemTemp.createTempSync('gerdtv-downloads');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    d.setFolder(
+      folder.path,
+    ); // the real default is the user's own Movies folder
+    final key = (await tester.runAsync(() async {
+      final lib = session.library!;
+      final group = (await lib.categories(
+        kind: ItemKind.movie,
+        sort: 'provider',
+      )).first;
+      final movies = await lib.items(
+        kind: ItemKind.movie,
+        category: group.id,
+        sort: 'provider',
+        limit: 2,
+        offset: 0,
+      );
+      await d.add([
+        for (final m in movies) Downloads.movie(m, plot: 'A plot.'),
+      ]);
+      await d.keep('series:1', 'A series kept up to date', true);
+      final end = DateTime.now().add(const Duration(seconds: 20));
+      while (!d.isDone(movies.first.key) && DateTime.now().isBefore(end)) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        await d.check();
+      }
+      return movies.first.key;
+    }))!;
+    expect(d.of(key)?.state, 'done', reason: '${d.of(key)?.message}');
+    await tester.runAsync(() async {
+      final kept = File('${folder.path}/kept.srt')
+        ..writeAsStringSync('1\n00:00:00,000 --> 00:00:20,000\nKept\n');
+      await d.keepSubtitles(key, kept.path);
+      kept.deleteSync();
+    });
+    openDownloads(session.navigatorKey.currentContext!, session);
+    await tester.pump();
+    await waitFor(tester, find.byType(DownloadsScreen));
+    await checkScreen(tester, form, 'downloads', size);
+    await tapReady(tester, find.byKey(Key('download.$key')));
+    await waitFor(tester, find.byType(PlayerScreen));
+    final end = DateTime.now().add(const Duration(seconds: 15));
+    while (session.player.state.position == Duration.zero &&
+        DateTime.now().isBefore(end)) {
+      await settle(tester);
+    }
+    expect(session.player.state.position, greaterThan(Duration.zero));
+    expect(session.playsLocally, isTrue);
+    // The subtitles kept beside the file; the live channels played later start without them.
+    expect(
+      session.player.state.tracks.subtitle.any((t) => t.codec == 'subrip'),
+      isTrue,
+      reason: '${session.player.state.tracks.subtitle}',
+    );
+    await tester.runAsync(session.stopPlayback);
+    await waitFor(tester, find.byType(DownloadsScreen).hitTestable());
+    await tester.runAsync(() async {
+      await d.keep('series:1', '', false);
+      for (final x in d.all.toList()) {
+        await d.delete(x.key);
+      }
+    });
+    expect(folder.listSync(), isEmpty);
+    // The empty page, then Home again.
+    await settle(tester);
+    await checkScreen(tester, form, 'downloads-empty', size);
+    session.navigatorKey.currentState!.pop();
+    await settle(tester);
+  }
+
   // Two tests per form factor, each well inside the 5 minutes: TV's D-pad walk over every screen in one test came to
   // about 4.5 minutes locally and passed 5 on CI's slower runner. The second goes on with the account the first
   // signed in (and its guide), so it runs only after it.
@@ -633,6 +710,7 @@ void main() {
         }
       });
       session.forgotWatched();
+      await downloads(tester, form, size);
       await section(tester, form, 'TV');
       await waitFor(tester, find.byType(ListTile));
       await checkScreen(tester, form, 'live', size);

@@ -461,4 +461,23 @@ void main() {
     final s = await start([profile('a')]);
     expect(s.state, SessionState.needsSetup);
   });
+
+  testWidgets('dispose cancels the hourly guide timer and recordings timer', (
+    tester,
+  ) async {
+    final lib = _Library()..due = false;
+    final s = Session(secrets: NoSecrets(), appDir: '/nonexistent')
+      ..library = lib
+      ..profile = profile('a');
+    await s.refreshGuide();
+    s.recordings.startTimer();
+    await tester.pump();
+    final beforeSyncs = lib.syncs;
+    final beforeRecs = lib.recordingsAsked;
+    s.dispose();
+    // Advancing past both timers' intervals must fire neither and leave no pending timers.
+    await tester.pump(const Duration(hours: 2));
+    expect(lib.syncs, beforeSyncs);
+    expect(lib.recordingsAsked, beforeRecs);
+  });
 }

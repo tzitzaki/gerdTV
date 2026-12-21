@@ -11,11 +11,13 @@ import 'dart:math' show min;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../services/downloads.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../src/rust/api/logos.dart';
 import '../theme.dart';
 import 'browse_screen.dart' show PersonScreen;
+import 'downloads_screen.dart';
 import 'item_tile.dart' show WatchedButton;
 import 'list_modes.dart' show kindIcon;
 import 'logo.dart';
@@ -358,6 +360,12 @@ class DetailsInfo extends StatelessWidget {
                   icon: const Icon(Icons.movie_outlined),
                   label: Text(l10n.trailer),
                   onPressed: () => playTrailer(context, trailer),
+                ),
+              if (item.kind == ItemKind.movie)
+                DownloadButton(
+                  session: session,
+                  itemKey: item.key,
+                  info: () => Downloads.movie(item, plot: d?.plot.trim() ?? ''),
                 ),
               WatchlistButton(session: session, item: listed ?? item),
               NotInterestedButton(session: session, item: listed ?? item),

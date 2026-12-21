@@ -12,10 +12,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit_video/media_kit_video.dart' show NoVideoControls;
 
 import '../l10n/gen/app_localizations.dart';
+import '../services/downloads.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'details_screen.dart';
+import 'downloads_screen.dart';
 import 'group_menus.dart';
 import 'home_screen.dart' show RowLabel, spotCard, spotRow;
 import 'guide_screen.dart' show GuideDetails;
@@ -1616,6 +1618,18 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
                         ),
                       ),
                     ),
+                  if (eps != null && eps.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: SeriesDownloads(
+                        session: session,
+                        series: series,
+                        season: season,
+                        episodes: [
+                          for (final e in eps)
+                            if (seasons.length < 2 || e.season == season) e,
+                        ],
+                      ),
+                    ),
                   if (_error != null)
                     SliverFillRemaining(
                       child: EmptyState(
@@ -1640,6 +1654,12 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
                               onTap: () => openItem(context, session, e.item),
                               watched: session.watched.contains(e.item.key),
                               onWatched: () => session.toggleWatched(e.item),
+                              download: DownloadButton(
+                                session: session,
+                                itemKey: e.item.key,
+                                info: () =>
+                                    Downloads.episode(e, series: series.label),
+                              ),
                             ),
                       ],
                     ),

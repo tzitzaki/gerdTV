@@ -495,6 +495,10 @@ void main() {
   });
 
   testWidgets('a series page: Continue, seasons, episodes', (tester) async {
+    // High enough for the season's episodes under the header, chips and buttons.
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final lib = _Library(details())..watchedList = ['episode:11'];
     final session = Session(appDir: 'unused-by-the-fake')..library = lib;
     await tester.pumpWidget(

@@ -113,6 +113,11 @@ class MainActivity : FlutterActivity() {
                         updateService()
                         result.success(null)
                     }
+                    // Downloads: whether the network costs money, and the room left on a folder's drive.
+                    "metered" -> result.success(
+                        (getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered,
+                    )
+                    "freeBytes" -> result.success(java.io.File(call.argument<String>("path") ?: "/").usableSpace)
                     // The recordings folder: the system's folder picker (null: none on this device, e.g. some TVs).
                     "pickFolder" -> pickFolder(result)
                     // A new file in the picked folder: its descriptor (Rust takes it over) and content URI.

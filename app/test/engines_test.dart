@@ -3,16 +3,152 @@
 // player follows only the active engine and sends commands to it; AVPlayer's native state becomes media_kit's state
 // (position, the live edge as the buffer end, tracks, errors) and its commands reach the channel in AVPlayer's units;
 // AVPlayer's picture is one native view (the layer Picture-in-Picture lifts), and a restore is confirmed once it shows.
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/player/av_player.dart';
 import 'package:gerdtv/player/switch_player.dart';
+import 'package:gerdtv/player/watchdog_adapter.dart';
 import 'package:gerdtv/screens/player_screen.dart' show playerVideo;
+import 'package:gerdtv/services/session.dart';
+import 'package:gerdtv/src/rust/api/library.dart';
+import 'package:gerdtv/src/rust/api/playback.dart';
+import 'package:gerdtv/src/rust/api/tracking.dart';
 import 'package:gerdtv_avplayer/gerdtv_avplayer.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+
+import 'support/fake_core.dart';
+import 'support/memory_secrets.dart';
+
+class _RecordingAdapter extends Fake implements WatchdogAdapter {
+  @override
+  final ValueNotifier<int> target = ValueNotifier(8);
+  @override
+  final ValueNotifier<int> reconnecting = ValueNotifier(0);
+  @override
+  final ValueNotifier<String?> failure = ValueNotifier(null);
+  final played = <String>[];
+  int pauses = 0;
+
+  @override
+  Future<void> play(
+    UrlFor urlFor, {
+    required bool live,
+    BufferPreset preset = BufferPreset.balanced,
+    int customSeconds = 0,
+    int? bitrate,
+    bool adaptive = false,
+    bool preferHls = false,
+    int timeshiftSeconds = 0,
+    int freeDiskBytes = 0,
+    List<MpvOption> extraOptions = const [],
+    String userAgent = '',
+    Duration? start,
+  }) async {
+    played.add(urlFor(hls: false));
+  }
+
+  @override
+  Future<void> pause() async => pauses++;
+  @override
+  Future<void> resume() async {}
+  @override
+  Future<void> stop() async {}
+}
+
+class _PlayLibrary extends Fake implements Library {
+  final prepareGate = <String, Completer<void>>{};
+  final saved = <(String, int, int)>[];
+
+  @override
+  Future<void> prepareStream({required String key}) async {
+    await prepareGate[key]?.future;
+  }
+
+  @override
+  String streamUrl({required String key, required bool preferHls}) =>
+      'http://example.invalid/$key';
+
+  @override
+  String? catchupUrl({
+    required String key,
+    required int start,
+    required int stop,
+  }) => 'http://example.invalid/catchup/$key/$start';
+
+  @override
+  BufferChoice bufferFor({required String key}) =>
+      const BufferChoice(preset: BufferPreset.balanced, seconds: 5);
+
+  @override
+  BigInt bitrate({required String key}) => BigInt.zero;
+
+  @override
+  bool preferHls({required String key}) => false;
+
+  @override
+  String? setting({required String key}) => null;
+
+  @override
+  Future<void> touchRecent({required String key}) async {}
+
+  @override
+  int? resumePosition({required String key}) => null;
+
+  @override
+  Future<bool> saveProgress({
+    required String key,
+    required int position,
+    required int duration,
+  }) async {
+    saved.add((key, position, duration));
+    return false;
+  }
+
+  @override
+  Future<List<NowNext>> nowNext({required List<String> keys}) async => [
+    for (final _ in keys) const NowNext(),
+  ];
+
+  @override
+  Future<TrackItem?> trackItem({required String key}) async =>
+      key.startsWith('movie:')
+      ? TrackItem(
+          movie: true,
+          name: key,
+          year: 2024,
+          show_: '',
+          season: 0,
+          number: 0,
+          tmdb: null,
+        )
+      : null;
+
+  @override
+  Future<(String, double)> trackStep({
+    required String key,
+    required String action,
+    required int position,
+    required int duration,
+  }) async => (action, 0.0);
+}
+
+class _PlaySession extends Session {
+  _PlaySession(_PlayLibrary lib)
+    : super(secrets: MemorySecrets(), appDir: '/nonexistent') {
+    library = lib;
+  }
+  final engine = _Engine();
+  @override
+  late final Player player = Player(platformPlayer: engine);
+  final fakeAdapter = _RecordingAdapter();
+  @override
+  WatchdogAdapter get adapter => fakeAdapter;
+}
 
 /// An engine that records commands and emits positions on demand.
 class _Engine extends PlatformPlayer {
@@ -259,6 +395,92 @@ void main() {
         reason: 'only the first view after the restore confirms it',
       );
       expect(av.restoring, isFalse);
+    },
+  );
+
+  test('switching titles quickly drops overtaken starts without opening or tracking them', () async {
+    final core = useFakeCore();
+    core.scrobbles.clear();
+    final lib = _PlayLibrary();
+    final session = _PlaySession(lib);
+    addTearDown(session.dispose);
+
+    // Link Simkl so _track('start') records into core.scrobbles when a start finishes.
+    final simkl = session.tracking.services.firstWhere((s) => s.id == 'simkl');
+    session.tracking.load('p1', await session.tracking.read('p1'));
+    await session.tracking.setApp(simkl, ('cid', ''));
+    await session.tracking.link(simkl, '{"access":"tok"}');
+
+    ItemInfo movie(String key) => ItemInfo(
+      key: key,
+      kind: ItemKind.movie,
+      name: key,
+      category: 'g',
+      logo: '',
+      archiveDays: 0,
+      group: '',
+    );
+
+    final gateA = lib.prepareGate['movie:a'] = Completer<void>();
+    final playA = session.play(movie('movie:a'));
+    // While movie:a is still awaiting prepareStream, switch to movie:b.
+    await session.play(movie('movie:b'));
+    expect(session.fakeAdapter.played, ['http://example.invalid/movie:b']);
+    await pumpEventQueue();
+    expect(core.scrobbles.where((s) => s.contains('start')), hasLength(1));
+
+    // Now movie:a's prepareStream finishes: it must NOT open over movie:b or track 'start'.
+    gateA.complete();
+    await playA;
+    await pumpEventQueue();
+    expect(session.nowPlaying.value?.key, 'movie:b');
+    expect(session.fakeAdapter.played, ['http://example.invalid/movie:b']);
+    expect(core.scrobbles.where((s) => s.contains('start')), hasLength(1));
+
+    // A start overtaken by stopPlayback also does not open or track 'start'.
+    final gateC = lib.prepareGate['movie:c'] = Completer<void>();
+    final playC = session.play(movie('movie:c'));
+    await session.stopPlayback();
+    gateC.complete();
+    await playC;
+    await pumpEventQueue();
+    expect(session.nowPlaying.value, isNull);
+    expect(session.fakeAdapter.played, ['http://example.invalid/movie:b']);
+    expect(core.scrobbles.where((s) => s.contains('start')), hasLength(1));
+  });
+
+  test(
+    'userPause(true) saves the running movie position immediately',
+    () async {
+      useFakeCore();
+      final lib = _PlayLibrary();
+      final session = _PlaySession(lib);
+      addTearDown(session.dispose);
+      session.playerOpen.value = true;
+      await session.play(
+        const ItemInfo(
+          key: 'movie:save',
+          kind: ItemKind.movie,
+          name: 'Movie',
+          category: 'g',
+          logo: '',
+          archiveDays: 0,
+          group: '',
+        ),
+      );
+      session.engine.state = session.engine.state.copyWith(
+        position: const Duration(seconds: 320),
+        duration: const Duration(seconds: 3600),
+      );
+      lib.saved.clear();
+      await session.userPause(true);
+      await pumpEventQueue();
+      expect(lib.saved, [('movie:save', 320, 3600)]);
+      // Resuming does not save again.
+      lib.saved.clear();
+      await session.userPause(false);
+      await pumpEventQueue();
+      expect(lib.saved, isEmpty);
     },
   );
 }

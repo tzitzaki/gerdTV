@@ -158,8 +158,8 @@ class RemoteTarget {
 
   /// Runs a remote's command (JSON; an unknown or unreadable one is ignored, e.g. from a newer gerdTV):
   /// toggle, stop, next, prev, back10, fwd10, volUp, volDown, mute, key (up, down, left, right, ok, back),
-  /// play (item: key, pos: seconds), sync (item, pos, playing: watch together, together.dart), search (q: the text typed on the remote; opens the search page), status (only
-  /// asks).
+  /// play (item: key, pos: seconds), sync (item, pos, playing: watch together, together.dart), search (q: the text typed on the remote; opens the search page), take
+  /// (url, item: a download this device fetches from the other one, downloads.dart), status (only asks).
   Future<void> handle(String raw) async {
     Map<String, Object?> m;
     try {
@@ -171,7 +171,8 @@ class RemoteTarget {
     // Any real user command from a phone remote counts as activity (passive status polls, watch-together heartbeats
     // and stop itself do not).
     final cmd = m['c'];
-    if (cmd is String && cmd != 'status' && cmd != 'sync' && cmd != 'stop') {
+    if (cmd is String &&
+        !const {'status', 'sync', 'stop', 'take'}.contains(cmd)) {
       s.stillWatching.active();
     }
     switch (cmd) {
@@ -206,6 +207,8 @@ class RemoteTarget {
         if (key is String) await _play(key, m['pos']);
       case 'sync':
         await s.together.follow(m, _play);
+      case 'take':
+        await s.downloads.take(m);
       case 'search':
         final q = m['q'];
         if (q is! String) return;

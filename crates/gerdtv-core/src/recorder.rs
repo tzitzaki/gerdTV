@@ -166,7 +166,7 @@ async fn read_once(
 
 /// Why a recording stopped writing, for the user. A USB drive or SD card formatted FAT32 (common on TV boxes) can't
 /// hold a file above 4 GiB, which a few hours of HD reach; the system's own text ("File too large") doesn't say so.
-fn write_failure(e: &std::io::Error) -> String {
+pub(crate) fn write_failure(e: &std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::FileTooLarge {
         "the drive can't hold a larger file (FAT32 stops at 4 GiB): format it as exFAT".to_string()
     } else {

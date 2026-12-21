@@ -242,6 +242,19 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE items ADD COLUMN work TEXT NOT NULL DEFAULT '';
      ALTER TABLE items ADD COLUMN twin INTEGER NOT NULL DEFAULT 0;
      CREATE INDEX items_work ON items (work) WHERE work != '';",
+    // 19 → 20: downloads for watching offline (downloads.rs) and the series whose next unwatched episodes are kept
+    // downloaded. Both stay on this device: the files are here. `key` is the item's, so where it was left, its mark
+    // and Trakt go on as when streamed; the rest is a copy of what the list and the title's page show, since the
+    // provider may drop the title. `source`: '' the provider, 'until:<unix seconds>' a catch-up programme's end, else
+    // the address another device offers it at. `auto` = 1 came by a series' rule; state 'removed' is one of those the
+    // user deleted, so the rule doesn't bring it back.
+    "CREATE TABLE downloads (key TEXT PRIMARY KEY, kind INTEGER NOT NULL, title TEXT NOT NULL,
+        series_key TEXT NOT NULL DEFAULT '', series TEXT NOT NULL DEFAULT '', season INTEGER NOT NULL DEFAULT 0,
+        episode INTEGER NOT NULL DEFAULT 0, logo TEXT NOT NULL DEFAULT '', plot TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'queued', file TEXT NOT NULL DEFAULT '',
+        message TEXT NOT NULL DEFAULT '', bytes INTEGER NOT NULL DEFAULT 0, size INTEGER NOT NULL DEFAULT 0,
+        auto INTEGER NOT NULL DEFAULT 0, added_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+     CREATE TABLE download_rules (series_key TEXT PRIMARY KEY, series TEXT NOT NULL, updated_at INTEGER NOT NULL);",
 ];
 const SCHEMA_VERSION: i64 = 1 + MIGRATIONS.len() as i64;
 

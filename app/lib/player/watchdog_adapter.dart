@@ -37,8 +37,12 @@ class WatchdogAdapter {
     this.onBitrate,
     this.cacheDir,
     this.filmCacheBytes,
+    this.mayReadAhead,
     this.userPaused,
   });
+
+  /// Whether the film cache may read ahead of mpv now (not while a recording shares the line).
+  final bool Function()? mayReadAhead;
 
   /// Whether the user paused. A stream opens paused then: a pause pressed while a channel was still opening (or before
   /// a reload) was lost, and it played on under a "paused" player.
@@ -93,6 +97,9 @@ class WatchdogAdapter {
 
   /// The film cache of what plays, null for a live channel or a film that plays from its own address.
   FilmStream? _film;
+
+  /// How much of the film (0–1) lies on disk right after what mpv holds itself.
+  double get ahead => _film?.ahead() ?? 0;
 
   /// Counts every start and stop, so a start that waited for the provider knows it was overtaken.
   int _starts = 0;
@@ -244,6 +251,7 @@ class WatchdogAdapter {
       _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
         _lastTick = DateTime.now();
         _run(_watchdog?.onTick());
+        _film?.setAhead(on_: mayReadAhead?.call() ?? true);
         if (++ticks % 60 == 0) unawaited(_diagnosticsLine());
       });
       // Back from sleep or the background: the core reloads live only if the app was frozen (seconds since the
@@ -270,8 +278,8 @@ class WatchdogAdapter {
   }
 
   /// The film's address on this device (core filmcache.rs: a switched track or a short skip is then read from disk),
-  /// or its own when it can't be cached: a recording, a playlist, a server without ranges, a refusal (which mpv then
-  /// runs into itself, so the watchdog shows why).
+  /// or its own when it can't be cached: a recording, a running download (which serves itself from this device), a
+  /// playlist, a server without ranges, a refusal (which mpv then runs into itself, so the watchdog shows why).
   Future<String> _throughCache(String url, String userAgent, int run) async {
     final bytes = await filmCacheBytes?.call();
     final path = Uri.tryParse(url);
@@ -279,6 +287,7 @@ class WatchdogAdapter {
         run != _starts ||
         path == null ||
         !path.scheme.startsWith('http') ||
+        path.host == '127.0.0.1' ||
         path.path.endsWith('.m3u8')) {
       return url;
     }

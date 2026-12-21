@@ -54,6 +54,22 @@ void main() {
     expect(mode.value, isFalse);
   });
 
+  test(
+    "free space from df: also a name with spaces, and the system's reserve",
+    () {
+      const head =
+          'Filesystem 1024-blocks Used Available Capacity Mounted on\n';
+      for (final (line, want) in [
+        ('/dev/a 100 40 60 40% /', 60 * 1024),
+        ('my disk 100 40 60 40% /media/my disk', 60 * 1024),
+        ('/dev/a 100 104 -4 104% /', 0),
+        ('', null),
+      ]) {
+        expect(PlatformBridge.parseDf('$head$line'), want);
+      }
+    },
+  );
+
   test('the multicast lock is shared: off only after its last user', () {
     expect(PlatformBridge.countMulticast(true), isTrue); // the listener: on
     expect(PlatformBridge.countMulticast(true), isFalse); // a cast discovery

@@ -30,6 +30,7 @@ import '../src/rust/api/library.dart';
 import '../theme.dart';
 import 'app_logo.dart';
 import 'browse_screen.dart' show openItem, surpriseMe, tmdbLanguage;
+import 'downloads_screen.dart';
 import 'pick_sheet.dart' show showPickSheet;
 import 'discover_screen.dart';
 import 'mediathek_screen.dart' show MediathekScreen;
@@ -365,6 +366,7 @@ class _HomeScreenState extends State<HomeScreen> {
       (_) => unawaited(_onMinute()),
     );
     _changes.addListener(_reload);
+    session.online.offline.addListener(_onOffline);
     session.notInterestedChanged.addListener(_onNotInterested);
     session.nowPlaying.addListener(_onNowPlaying);
     _played.addListener(_reloadPlayback);
@@ -374,6 +376,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _changes.removeListener(_reload);
+    session.online.offline.removeListener(_onOffline);
     session.notInterestedChanged.removeListener(_onNotInterested);
     session.nowPlaying.removeListener(_onNowPlaying);
     _played.removeListener(_reloadPlayback);
@@ -487,7 +490,19 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// The Downloads tile changes its place.
+  void _onOffline() => setState(() {});
+
   Future<void> _surprise() => showPickSheet(context, session);
+
+  Widget _downloadsTile(BuildContext context, AppLocalizations l10n) =>
+      _JumpTile((
+        icon: Icons.download_outlined,
+        label: l10n.downloads,
+        key: const Key('home.downloads'),
+        section: Section.home,
+        onTap: () => openDownloads(context, session),
+      ));
 
   /// Jump in: big tiles to the sections and Home's pages. Smaller off the TV: a phone shows two tiles and a half, so
   /// the row reads as swipeable; on the TV slimmer than a poster row, so the hero and a row of posters still show.
@@ -502,6 +517,8 @@ class _HomeScreenState extends State<HomeScreen> {
       scrollDirection: Axis.horizontal,
       padding: spotRowPadding,
       children: [
+        // Offline: what still plays comes first.
+        if (session.online.offline.value) _downloadsTile(context, l10n),
         // The running stream first: OK goes back to it (rebuilt on nowPlaying, _changes).
         if (session.nowPlaying.value case final playing?)
           _JumpTile((
@@ -524,6 +541,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         )),
         for (final j in widget.jumps) _JumpTile(j),
+        if (!session.online.offline.value) _downloadsTile(context, l10n),
         // Pick a movie or series by mood and time.
         _JumpTile((
           icon: Icons.casino_outlined,

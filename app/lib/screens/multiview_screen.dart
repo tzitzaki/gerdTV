@@ -40,6 +40,7 @@ class _MultiviewScreenState extends State<MultiviewScreen> {
 
   /// Every free channel (favourites first), and the four shown.
   List<ItemInfo>? _all;
+  Object? _error;
   List<ItemInfo> _cells = const [];
   Map<String, NowNext> _now = const {};
   Timer? _tick;
@@ -58,28 +59,36 @@ class _MultiviewScreenState extends State<MultiviewScreen> {
   }
 
   Future<void> _load() async {
+    if (_error != null) setState(() => _error = null);
     final lib = session.library!;
-    final groups = await Future.wait([
-      for (final g in freeGroups)
-        lib.items(
-          kind: ItemKind.live,
-          category: g,
-          sort: ListSort.provider.value,
-          limit: 500,
-          offset: 0,
-        ),
-    ]);
-    final all = [...groups.expand((g) => g)];
-    // Favourites first, otherwise in the groups' order (stable sort).
-    final fav = session.favourites;
-    all.sort(
-      (a, b) => (fav.contains(b.key) ? 1 : 0) - (fav.contains(a.key) ? 1 : 0),
-    );
-    if (!mounted) return;
-    setState(() {
-      _all = all;
-      _cells = all.take(MultiviewScreen.cells).toList();
-    });
+    try {
+      final groups = await Future.wait([
+        for (final g in freeGroups)
+          lib.items(
+            kind: ItemKind.live,
+            category: g,
+            sort: ListSort.provider.value,
+            limit: 500,
+            offset: 0,
+          ),
+      ]);
+      final all = [...groups.expand((g) => g)];
+      // Favourites first, otherwise in the groups' order (stable sort).
+      final fav = session.favourites;
+      all.sort(
+        (a, b) => (fav.contains(b.key) ? 1 : 0) - (fav.contains(a.key) ? 1 : 0),
+      );
+      if (!mounted) return;
+      setState(() {
+        _all = all;
+        _cells = all.take(MultiviewScreen.cells).toList();
+      });
+    } catch (e) {
+      // End the spinner and offer Retry instead of leaving a dead progress indicator.
+      if (!mounted) return;
+      setState(() => _error = e);
+      return;
+    }
     // Nothing starts by itself: a stream playing elsewhere keeps going until a cell is tapped.
     await _refresh();
   }
@@ -136,7 +145,13 @@ class _MultiviewScreenState extends State<MultiviewScreen> {
     final all = _all;
     return Scaffold(
       appBar: AppBar(title: Text(l10n.multiview)),
-      body: all == null
+      body: _error != null
+          ? EmptyState(
+              l10n.syncFailed('$_error'),
+              icon: Icons.cloud_off,
+              action: (l10n.retry, _load),
+            )
+          : all == null
           ? const Center(child: CircularProgressIndicator())
           : all.isEmpty
           ? EmptyState(l10n.multiviewEmpty, icon: Icons.grid_view)

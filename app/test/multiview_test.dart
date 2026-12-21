@@ -25,6 +25,8 @@ ItemInfo channel(String key) => ItemInfo(
 );
 
 class _Library extends Fake implements Library {
+  bool failItems = false;
+
   @override
   Future<List<ItemInfo>> items({
     required ItemKind kind,
@@ -32,16 +34,19 @@ class _Library extends Fake implements Library {
     required String sort,
     required int limit,
     required int offset,
-  }) async => [
-    for (final k in [
-      'free:1',
-      'free:2',
-      'free:3',
-      'free:pluto:4',
-      'free:pluto:5',
-    ])
-      if (channel(k).category == category) channel(k),
-  ];
+  }) async {
+    if (failItems) throw 'database locked';
+    return [
+      for (final k in [
+        'free:1',
+        'free:2',
+        'free:3',
+        'free:pluto:4',
+        'free:pluto:5',
+      ])
+        if (channel(k).category == category) channel(k),
+    ];
+  }
 
   @override
   Future<List<NowNext>> nowNext({required List<String> keys}) async => [
@@ -167,5 +172,27 @@ void main() {
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a load error ends the spinner and Retry recovers', (
+    tester,
+  ) async {
+    useFakeCore();
+    final lib = _Library()..failItems = true;
+    final session = Session(appDir: 'unused-by-the-fake')..library = lib;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: MultiviewScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(EmptyState), findsOneWidget);
+    expect(find.textContaining('database locked'), findsOneWidget);
+    lib.failItems = false;
+    await tester.tap(find.byKey(const Key('empty.action')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('multiview.grid')), findsOneWidget);
   });
 }

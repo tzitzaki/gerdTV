@@ -293,6 +293,60 @@ pub struct RecordingInfo {
     pub bytes: u64,
 }
 
+/// One download; `state`: queued, running, paused (by the user), done, refused or failed.
+#[flutter_rust_bridge::frb(non_opaque)]
+pub struct DownloadInfo {
+    pub key: String,
+    /// An episode (then its series' key, '' for M3U groups without one, name and numbers), else a movie or a catch-up
+    /// programme.
+    pub episode: bool,
+    #[frb(default = "")]
+    pub series_key: String,
+    #[frb(default = "")]
+    pub series: String,
+    #[frb(default = 0)]
+    pub season: u32,
+    #[frb(default = 0)]
+    pub number: u32,
+    pub title: String,
+    pub logo: String,
+    #[frb(default = "")]
+    pub plot: String,
+    /// '' the provider; `until:<unix seconds>` a catch-up programme's end; else another device's address.
+    #[frb(default = "")]
+    pub source: String,
+    #[frb(default = "queued")]
+    pub state: String,
+    /// A name in the app's own folder, or a path (desktop).
+    #[frb(default = "")]
+    pub file: String,
+    #[frb(default = "")]
+    pub message: String,
+    #[frb(default = 0)]
+    pub bytes: i64,
+    /// 0 while unknown.
+    #[frb(default = 0)]
+    pub size: i64,
+    /// Running, but the line is down.
+    #[frb(default = false)]
+    pub waiting: bool,
+    /// Added by the series' rule.
+    #[frb(default = false)]
+    pub auto_: bool,
+}
+
+/// A series whose next unwatched episodes are kept downloaded.
+pub struct DownloadRule {
+    pub series_key: String,
+    pub series: String,
+}
+
+/// Where a download comes from (it holds the login: never log it) and its file's ending.
+pub struct DownloadSource {
+    pub url: String,
+    pub ending: String,
+}
+
 /// What a Simkl or Trakt import took; `token` is set when it had to be refreshed (store it).
 pub struct WatchImport {
     pub watched: u32,
@@ -948,6 +1002,164 @@ impl Library {
         languages: &str,
     ) -> Result<Option<gerdtv_core::opensubtitles::Search>, String> {
         self.0.subtitle_search(key, languages).map_err(err)
+    }
+
+    /// Every download, the running one as it is now.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn downloads(&self) -> Result<Vec<DownloadInfo>, String> {
+        let all = self.0.downloads().map_err(err)?;
+        Ok(all
+            .into_iter()
+            .map(|d| {
+                let e = d.episode_of;
+                let episode = e.is_some();
+                let e = e.unwrap_or_default();
+                DownloadInfo {
+                    key: d.key,
+                    episode,
+                    series_key: e.series_key,
+                    series: e.series,
+                    season: e.season,
+                    number: e.episode,
+                    title: d.title,
+                    logo: d.logo,
+                    plot: d.plot,
+                    source: d.source,
+                    state: d.state,
+                    file: d.file,
+                    message: d.message,
+                    bytes: d.bytes as i64,
+                    size: d.size as i64,
+                    waiting: d.waiting,
+                    auto_: d.auto,
+                }
+            })
+            .collect())
+    }
+
+    /// Puts a title on the list (state, file and sizes are the core's); an unfinished one is tried again.
+    pub fn add_download(&self, d: DownloadInfo) -> Result<(), String> {
+        let episode_of = d.episode.then_some(gerdtv_core::library::EpisodeOf {
+            series_key: d.series_key,
+            series: d.series,
+            season: d.season,
+            episode: d.number,
+        });
+        self.0
+            .add_download(&gerdtv_core::library::DownloadRow {
+                key: d.key,
+                episode_of,
+                title: d.title,
+                logo: d.logo,
+                plot: d.plot,
+                source: d.source,
+                auto: d.auto_,
+                ..Default::default()
+            })
+            .map_err(err)
+    }
+
+    /// For the file's name, and for a downloader outside the core (iOS).
+    pub fn download_source(&self, key: String) -> Result<DownloadSource, String> {
+        let (url, ending) = self.0.download_source(&key).map_err(err)?;
+        Ok(DownloadSource { url, ending })
+    }
+
+    /// Starts or goes on with a download into `path`, noted as `file`; another running one pauses.
+    pub async fn start_download(
+        &self,
+        key: String,
+        path: String,
+        file: String,
+    ) -> Result<(), String> {
+        self.0
+            .start_download(&key, std::path::Path::new(&path), &file)
+            .await
+            .map_err(err)
+    }
+
+    /// Lets go of the provider connection at once; the download stays queued. Async: ending the task needs the
+    /// bridge's runtime.
+    pub async fn pause_download(&self) -> Result<(), String> {
+        self.0.pause_download().await.map_err(err)
+    }
+
+    /// Notes a download that ended; the key of the one still running. `folder`: the app's own downloads folder.
+    pub async fn check_download(&self, folder: String) -> Result<Option<String>, String> {
+        self.0
+            .check_download(std::path::Path::new(&folder))
+            .await
+            .map_err(err)
+    }
+
+    /// The address that plays the running download of `key` (one connection for both), else None.
+    pub async fn play_download(&self, key: String) -> Result<Option<String>, String> {
+        self.0.play_download(&key).await.map_err(err)
+    }
+
+    /// As FilmStream.ahead, for the download being played.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn download_ahead(&self) -> f64 {
+        self.0.download_ahead()
+    }
+
+    /// Paused by the user, queued again, or what a downloader outside the core reports (done, failed).
+    pub async fn set_download(
+        &self,
+        key: String,
+        state: String,
+        message: String,
+        bytes: i64,
+    ) -> Result<(), String> {
+        self.0
+            .set_download(&key, &state, &message, bytes as u64)
+            .await
+            .map_err(err)
+    }
+
+    /// Deletes a download with its file.
+    pub async fn delete_download(
+        &self,
+        key: String,
+        folder: String,
+        by_user: bool,
+    ) -> Result<(), String> {
+        self.0
+            .delete_download(&key, std::path::Path::new(&folder), by_user)
+            .await
+            .map_err(err)
+    }
+
+    /// Finished downloads watched since they were added: they go.
+    pub fn watched_downloads(&self) -> Result<Vec<String>, String> {
+        self.0.watched_downloads().map_err(err)
+    }
+
+    /// Keeps a series' next unwatched episodes downloaded, or no longer.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn set_download_rule(
+        &self,
+        series_key: String,
+        series: String,
+        on: bool,
+    ) -> Result<(), String> {
+        self.0
+            .set_download_rule(&series_key, &series, on)
+            .map_err(err)
+    }
+
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn download_rules(&self) -> Result<Vec<DownloadRule>, String> {
+        let rules = self.0.download_rules().map_err(err)?;
+        Ok(rules
+            .into_iter()
+            .map(|(series_key, series)| DownloadRule { series_key, series })
+            .collect())
+    }
+
+    /// Adds the episodes the rules ask for (asks the provider for the series' episodes).
+    pub async fn fill_download_rules(&self) -> Result<(), String> {
+        self.0.fill_download_rules().await.map_err(err)
     }
 
     /// Plans a recording of a channel (UTC seconds, lead and lag included); its id.
