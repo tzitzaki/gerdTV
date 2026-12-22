@@ -22,7 +22,10 @@ class _RecLibrary extends Fake implements Library {
   List<SeriesRuleRow> seriesRules() => List.of(rules);
 
   @override
-  void setSeriesRule({required SeriesRuleInfo rule, required bool on_}) {
+  Future<void> setSeriesRule({
+    required SeriesRuleInfo rule,
+    required bool on_,
+  }) async {
     rules.removeWhere((r) => r.rule == rule);
   }
 

@@ -236,7 +236,7 @@ abstract class Library implements RustOpaqueInterface {
   bool follows({required FollowKind kind, required String name});
 
   /// Takes an item (a series with its episodes) out of Your week, Continue watching and the recent channels.
-  void forgetWatched({required String key});
+  Future<void> forgetWatched({required String key});
 
   /// A section's genres: clean group names that several of its groups share, each as one group across them
   /// (`items` lists it); above Movies' and Series' rows.
@@ -410,7 +410,7 @@ abstract class Library implements RustOpaqueInterface {
   });
 
   /// Remembers a search whose result the user opened; `section` is "live", "movies", "series" or "guide".
-  void recordSearch({required String section, required String query});
+  Future<void> recordSearch({required String section, required String query});
 
   /// Every recording, newest first, a running one with its size so far.
   List<RecordingInfo> recordings();
@@ -456,7 +456,7 @@ abstract class Library implements RustOpaqueInterface {
   });
 
   /// Plans a recording of a channel (UTC seconds, lead and lag included); its id.
-  PlatformInt64 scheduleRecording({
+  Future<PlatformInt64> scheduleRecording({
     required String itemKey,
     required String title,
     required PlatformInt64 start,
@@ -507,17 +507,20 @@ abstract class Library implements RustOpaqueInterface {
     required List<String> groups,
   });
 
-  void setBitrate({required String key, required BigInt bps});
+  Future<void> setBitrate({required String key, required BigInt bps});
 
   /// Sets the item's own buffer; `preset` None clears it (back to the profile's preset).
-  void setChannelBuffer({
+  Future<void> setChannelBuffer({
     required String key,
     BufferPreset? preset,
     required int customSeconds,
   });
 
   /// Switches a country's groups off everywhere (also the ones later syncs bring) or on again.
-  void setCountryHidden({required String country, required bool hidden});
+  Future<void> setCountryHidden({
+    required String country,
+    required bool hidden,
+  });
 
   /// Paused by the user, queued again, or what a downloader outside the core reports (done, failed).
   Future<void> setDownload({
@@ -528,24 +531,25 @@ abstract class Library implements RustOpaqueInterface {
   });
 
   /// Keeps a series' next unwatched episodes downloaded, or no longer.
-  void setDownloadRule({
+  Future<void> setDownloadRule({
     required String seriesKey,
     required String series,
     required bool on_,
   });
 
-  /// Marks or unmarks a favourite (the star, a long press, a long OK).
-  void setFavourite({required String key, required bool favourite});
+  /// Marks or unmarks a favourite (the star, a long press, a long OK). Not sync, like every write here but
+  /// [Library::set_setting]: the UI thread would wait for a sync's or a guide's write in progress.
+  Future<void> setFavourite({required String key, required bool favourite});
 
   /// Follows (`on`) or unfollows a team, competition or word on the Sport page.
-  void setFollowed({
+  Future<void> setFollowed({
     required FollowKind kind,
     required String name,
     required bool on_,
   });
 
   /// Hides a group everywhere (lists, search, the guide, favourites, continue watching) or shows it again.
-  void setGroupHidden({
+  Future<void> setGroupHidden({
     required ItemKind kind,
     required String category,
     required bool hidden,
@@ -574,7 +578,7 @@ abstract class Library implements RustOpaqueInterface {
   });
 
   /// "Not interested": the suggestions (spotlight, dice, picks, trending, similar) leave the title out.
-  void setNotInterested({required String key, required bool on_});
+  Future<void> setNotInterested({required String key, required bool on_});
 
   Future<void> setPreferHls({required String key, required bool hls});
 
@@ -585,15 +589,15 @@ abstract class Library implements RustOpaqueInterface {
   Future<void> setReminder({required ReminderInfo reminder, required bool on_});
 
   /// Adds or removes a series rule (what it already set stays).
-  void setSeriesRule({required SeriesRuleInfo rule, required bool on_});
+  Future<void> setSeriesRule({required SeriesRuleInfo rule, required bool on_});
 
   void setSetting({required String key, required String value});
 
   /// Marks a movie or episode as watched or not.
-  void setWatched({required String key, required bool watched});
+  Future<void> setWatched({required String key, required bool watched});
 
   /// Puts a movie or series on My list or takes it off (a page's My list button, an item's menu).
-  void setWatchlist({required String key, required bool listed});
+  Future<void> setWatchlist({required String key, required bool listed});
 
   /// A profile setting (None = never set). Keys: "buffer_preset", "adaptive_buffer", "timeshift_secs".
   String? setting({required String key});

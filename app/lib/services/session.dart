@@ -162,7 +162,7 @@ class Session extends ChangeNotifier {
   );
   ValueNotifier<int> get notInterestedChanged => _notInterested.changed;
   Set<String> get notInterested => _notInterested.keys(library);
-  void toggleNotInterested(ItemInfo item) =>
+  Future<void> toggleNotInterested(ItemInfo item) =>
       _notInterested.toggle(library, item.key);
 
   /// Bumped when a Sport follow is added or removed (the Sport page's menu, Settings): Home's Your matches row
@@ -170,7 +170,8 @@ class Session extends ChangeNotifier {
   final followedChanged = ValueNotifier<int>(0);
 
   /// A page's My list button, an item's menu: on or off My list.
-  void toggleWatchlist(ItemInfo item) => _watchlist.toggle(library, item.key);
+  Future<void> toggleWatchlist(ItemInfo item) =>
+      _watchlist.toggle(library, item.key);
 
   /// Bumped by [groupsChanged] only: an open group reloads its items (a sync leaves it as it is).
   final orderChanged = ValueNotifier<int>(0);
@@ -185,11 +186,13 @@ class Session extends ChangeNotifier {
   }
 
   /// The star, a long press or a long OK: in or out of the favourites.
-  void toggleFavourite(ItemInfo item) => _favourites.toggle(library, item.key);
+  Future<void> toggleFavourite(ItemInfo item) =>
+      _favourites.toggle(library, item.key);
 
   /// Bumped when an item is marked as watched or unmarked: the check marks rebuild.
   final watchedChanged = ValueNotifier<int>(0);
   Set<String> _watched = const {};
+  final _watchedWrites = _InOrder();
   Library? _watchedOf;
 
   /// The open profile's watched movies and episodes (read once per profile, then kept here).
@@ -216,12 +219,21 @@ class Session extends ChangeNotifier {
     return _resumes;
   }
 
-  void toggleWatched(ItemInfo item) {
+  /// The mark shows at once; the write follows without the UI thread waiting for it (a sync may be writing), and what
+  /// else it changes (resume times, Finished marks) is read after it.
+  Future<void> toggleWatched(ItemInfo item) async {
     final lib = library;
     if (lib == null) return;
     final on = !watched.contains(item.key);
-    lib.setWatched(key: item.key, watched: on);
-    reloadWatched();
+    _watched = _with(_watched, item.key, on);
+    watchedChanged.value++;
+    try {
+      await _watchedWrites.run(
+        () => lib.setWatched(key: item.key, watched: on),
+      );
+    } finally {
+      reloadWatched(); // after a failed write: the old mark again
+    }
     unawaited(tracking.history(lib, item.key, on));
   }
 
@@ -2662,13 +2674,17 @@ bool get isDesktop =>
 
 /// A user list's keys (the favourites, My list; core db.rs UserList): read once per profile, then kept here, so
 /// stars and buttons don't ask the core per row. [changed] bumps on every toggle.
+///
+/// A toggle shows in [keys] at once and is written without the UI thread waiting (a sync may be writing). [changed]
+/// tells of both: the stars and buttons follow the first, the rows that read the list from the core the second.
 class UserListKeys {
   UserListKeys({required this.read, required this.write});
   final List<String> Function(Library lib) read;
-  final void Function(Library lib, String key, bool on) write;
+  final Future<void> Function(Library lib, String key, bool on) write;
   final changed = ValueNotifier<int>(0);
   Set<String> _keys = const {};
   Library? _of;
+  final _writes = _InOrder();
 
   Set<String> keys(Library? lib) {
     if (lib != null && !identical(lib, _of)) {
@@ -2678,13 +2694,36 @@ class UserListKeys {
     return _keys;
   }
 
-  void toggle(Library? lib, String key) {
+  Future<void> toggle(Library? lib, String key) async {
     if (lib == null) return;
     final on = !keys(lib).contains(key);
-    write(lib, key, on);
     // A light tick on phones, from every place that toggles one (rows, tiles, menus, pages); a no-op elsewhere.
     HapticFeedback.selectionClick();
-    _keys = on ? {..._keys, key} : ({..._keys}..remove(key));
+    _keys = _with(_keys, key, on);
     changed.value++;
+    try {
+      await _writes.run(() => write(lib, key, on));
+    } catch (_) {
+      _of = null; // not saved: what the database has shows again
+      rethrow;
+    } finally {
+      changed.value++;
+    }
+  }
+}
+
+/// [keys] with [key] in or out, as a new set.
+Set<String> _with(Set<String> keys, String key, bool on) =>
+    on ? {...keys, key} : ({...keys}..remove(key));
+
+/// Runs writes one after the other: the core's calls each take a thread of a pool, so of two quick toggles of one item
+/// the first could otherwise be written last.
+class _InOrder {
+  Future<void> _last = Future.value();
+
+  Future<void> run(Future<void> Function() write) {
+    final next = _last.then((_) => write());
+    _last = next.then((_) {}, onError: (_) {}); // a failed one stops nobody
+    return next;
   }
 }

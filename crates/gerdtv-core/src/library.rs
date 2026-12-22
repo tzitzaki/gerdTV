@@ -3525,21 +3525,12 @@ impl Library {
 
     /// A profile setting, or None when never set.
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
-        let conn = self.conn.read();
-        Ok(conn
-            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
-                r.get(0)
-            })
-            .optional()?)
+        Ok(self.conn.setting(key)?)
     }
 
+    /// Never waits for a write in progress ([db::Db::set_setting]).
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
-        self.conn.lock().execute(
-            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT (key) DO UPDATE SET value = ?2, updated_at = ?3",
-            params![key, value, now()],
-        )?;
-        Ok(())
+        Ok(self.conn.set_setting(key, value)?)
     }
 
     /// The buffer preset for an item: its own override, else the profile's preset, else Balanced.
@@ -3781,10 +3772,10 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Reading goes on while something writes: a screen opened during a sync or a guide import must not wait for the
+    /// Reading and changing a setting go on while something writes: a screen opened during a sync or a guide import must not wait for the
     /// write in progress. On one shared connection the read below only comes back once the writer lets go.
     #[test]
-    fn reads_do_not_wait_for_a_write_in_progress() {
+    fn reads_and_settings_do_not_wait_for_a_write_in_progress() {
         let dir = tempdir("readers");
         let p = save_profile(&dir, profile(SourceKind::None, "")).unwrap();
         let lib = Library::open(&dir, &p.id, vec![]).unwrap();
@@ -3797,11 +3788,21 @@ mod tests {
                 .unwrap();
             s.spawn(|| tx.send(lib.setting("a").unwrap()).unwrap());
             let seen = rx.recv_timeout(std::time::Duration::from_secs(5));
+            assert_eq!(seen.unwrap().as_deref(), Some("1")); // what was committed, not the half-done change
+            // A tap in the settings doesn't wait either (this thread holds the writer: waiting would never end), and
+            // reads back what it set.
+            lib.set_setting("b", "x").unwrap();
+            lib.set_setting("b", "y").unwrap();
+            assert_eq!(lib.setting("b").unwrap().as_deref(), Some("y"));
             writer.execute_batch("COMMIT").unwrap();
             drop(writer);
-            assert_eq!(seen.unwrap().as_deref(), Some("1")); // what was committed, not the half-done change
         });
         assert_eq!(lib.setting("a").unwrap().as_deref(), Some("2")); // and the change right after its commit
+        // The waiting setting reaches the file: gone from memory, still read. Its thread takes the writer in its turn.
+        while !lib.conn.settled() {
+            std::thread::yield_now();
+        }
+        assert_eq!(lib.setting("b").unwrap().as_deref(), Some("y"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

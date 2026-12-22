@@ -79,8 +79,10 @@ class _Library implements Library {
   final out = <String>{};
 
   @override
-  void setNotInterested({required String key, required bool on_}) =>
-      on_ ? out.add(key) : out.remove(key);
+  Future<void> setNotInterested({
+    required String key,
+    required bool on_,
+  }) async => on_ ? out.add(key) : out.remove(key);
 
   /// Started titles (the version left part-way).
   List<PmResume> started = const [];
@@ -92,11 +94,16 @@ class _Library implements Library {
   final listed = <String>{};
 
   @override
-  void setWatchlist({required String key, required bool listed}) =>
-      listed ? this.listed.add(key) : this.listed.remove(key);
+  Future<void> setWatchlist({
+    required String key,
+    required bool listed,
+  }) async => listed ? this.listed.add(key) : this.listed.remove(key);
 
   @override
-  void setFavourite({required String key, required bool favourite}) {}
+  Future<void> setFavourite({
+    required String key,
+    required bool favourite,
+  }) async {}
 
   @override
   List<String> watchedKeys() => watchedList;

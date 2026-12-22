@@ -212,7 +212,7 @@ class Downloads extends ChangeNotifier {
 
   /// Keeps the next unwatched episodes of a series here, or no longer (what is there stays).
   Future<void> keep(String seriesKey, String series, bool on) async {
-    _session.library?.setDownloadRule(
+    await _session.library?.setDownloadRule(
       seriesKey: seriesKey,
       series: series,
       on_: on,

@@ -86,8 +86,9 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
                       key: Key(ruleKey(r)),
                       icon: const Icon(Icons.delete_outline),
                       tooltip: l10n.remove,
-                      onPressed: () {
-                        lib!.setSeriesRule(rule: r, on_: false);
+                      onPressed: () async {
+                        await lib!.setSeriesRule(rule: r, on_: false);
+                        if (!context.mounted) return;
                         setState(() {});
                         focusAfterRemove(
                           context,

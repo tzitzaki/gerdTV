@@ -69,8 +69,10 @@ class _Library implements Library {
   }) async => const [];
 
   @override
-  void setFavourite({required String key, required bool favourite}) =>
-      favourite ? favs.add(key) : favs.remove(key);
+  Future<void> setFavourite({
+    required String key,
+    required bool favourite,
+  }) async => favourite ? favs.add(key) : favs.remove(key);
 
   @override
   String? setting({required String key}) => settings[key];

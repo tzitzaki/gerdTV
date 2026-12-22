@@ -24,7 +24,7 @@ class _Library extends Fake implements Library {
   @override
   List<String> watchedKeys() => seen.toList();
   @override
-  void setWatched({required String key, required bool watched}) =>
+  Future<void> setWatched({required String key, required bool watched}) async =>
       watched ? seen.add(key) : seen.remove(key);
 
   @override
@@ -34,7 +34,7 @@ class _Library extends Fake implements Library {
   List<PmResume> resumes() => List.of(resumeList);
 
   @override
-  void forgetWatched({required String key}) {
+  Future<void> forgetWatched({required String key}) async {
     forgotten.add(key);
     resumeList.removeWhere((r) => r.key == key);
   }
@@ -109,6 +109,9 @@ void main() {
         final entry = watchedOf(unstarted)!;
         expect(entry.label, label);
         entry.run();
+        // The mark shows at once, the write follows.
+        expect(session.watched, after);
+        await tester.pump();
         expect(lib.seen, after);
       }
 
@@ -122,6 +125,7 @@ void main() {
 
       final before = session.favouritesChanged.value;
       forgetOf(started)!.run();
+      await tester.pump();
       expect(lib.forgotten, ['movie:1']);
       expect(session.favouritesChanged.value, before + 1);
       // Cached resumes were cleared so the item no longer offers Remove from history.

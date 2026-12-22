@@ -1578,8 +1578,9 @@ class _YourWeekState extends State<YourWeek> {
             itemBuilder: (_) => [
               PopupMenuItem(
                 key: Key('week.forget.${c.item.key}'),
-                onTap: () {
-                  widget.library.forgetWatched(key: c.item.key);
+                onTap: () async {
+                  await widget.library.forgetWatched(key: c.item.key);
+                  if (!mounted) return;
                   widget.onForgot?.call();
                   setState(() {
                     _week = _load();
@@ -2127,14 +2128,14 @@ class _HiddenGroupsScreenState extends State<HiddenGroupsScreen> {
                           title: Text(g.group.name),
                           subtitle: Text('${g.group.count}'),
                           value: g.hidden,
-                          onChanged: (on) {
-                            lib.setGroupHidden(
+                          onChanged: (on) async {
+                            await lib.setGroupHidden(
                               kind: kind,
                               category: g.group.id,
                               hidden: on ?? false,
                             );
                             widget.session.groupsChanged();
-                            setState(() {});
+                            if (mounted) setState(() {});
                           },
                         ),
                     ],
@@ -2178,10 +2179,10 @@ class _ContentCountriesScreenState extends State<ContentCountriesScreen> {
                     secondary: Pill(c.code),
                     title: Text('${c.groups}'),
                     value: !c.hidden,
-                    onChanged: (on) {
-                      lib.setCountryHidden(country: c.code, hidden: !on);
+                    onChanged: (on) async {
+                      await lib.setCountryHidden(country: c.code, hidden: !on);
                       widget.session.groupsChanged();
-                      setState(() {});
+                      if (mounted) setState(() {});
                     },
                   ),
               ],
@@ -2232,13 +2233,14 @@ class _SportFollowingState extends State<SportFollowing> {
                 key: Key(removeKey(f)),
                 tooltip: l10n.followRemove,
                 icon: const Icon(Icons.delete_outline),
-                onPressed: () {
-                  widget.library.setFollowed(
+                onPressed: () async {
+                  await widget.library.setFollowed(
                     kind: f.kind,
                     name: f.name,
                     on_: false,
                   );
                   widget.onChanged?.call();
+                  if (!context.mounted) return;
                   setState(() {});
                   focusAfterRemove(
                     context,

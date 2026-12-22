@@ -53,17 +53,17 @@ class _WeekLibrary extends Fake implements Library {
   List<Followed> followed() => List.of(list);
 
   @override
-  void setFollowed({
+  Future<void> setFollowed({
     required FollowKind kind,
     required String name,
     required bool on_,
-  }) {
+  }) async {
     list.removeWhere((f) => f.kind == kind && f.name == name);
     if (on_) list.add(Followed(kind: kind, name: name));
   }
 
   @override
-  void forgetWatched({required String key}) => forgotten.add(key);
+  Future<void> forgetWatched({required String key}) async => forgotten.add(key);
 
   @override
   Future<WatchYear> watchYear({

@@ -78,10 +78,11 @@ class _SportScreenState extends State<SportScreen> {
     days: sportDays,
   );
 
-  void _toggleFollow(FollowKind kind, String name, bool on) {
+  Future<void> _toggleFollow(FollowKind kind, String name, bool on) async {
     final lib = widget.session.library!;
-    lib.setFollowed(kind: kind, name: name, on_: on);
+    await lib.setFollowed(kind: kind, name: name, on_: on);
     widget.session.followedChanged.value++; // Home's Your matches row
+    if (!mounted) return;
 
     // A block, not an arrow: setState must not get the Future back.
     setState(() {

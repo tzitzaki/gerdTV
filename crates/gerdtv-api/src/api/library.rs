@@ -1136,7 +1136,6 @@ impl Library {
     }
 
     /// Keeps a series' next unwatched episodes downloaded, or no longer.
-    #[flutter_rust_bridge::frb(sync)]
     pub fn set_download_rule(
         &self,
         series_key: String,
@@ -1163,7 +1162,6 @@ impl Library {
     }
 
     /// Plans a recording of a channel (UTC seconds, lead and lag included); its id.
-    #[flutter_rust_bridge::frb(sync)]
     pub fn schedule_recording(
         &self,
         item_key: String,
@@ -1533,13 +1531,12 @@ impl Library {
     }
 
     /// Remembers a search whose result the user opened; `section` is "live", "movies", "series" or "guide".
-    #[flutter_rust_bridge::frb(sync)]
     pub fn record_search(&self, section: String, query: String) -> Result<(), String> {
         self.0.record_search(&section, &query).map_err(err)
     }
 
-    /// Marks or unmarks a favourite (the star, a long press, a long OK).
-    #[flutter_rust_bridge::frb(sync)]
+    /// Marks or unmarks a favourite (the star, a long press, a long OK). Not sync, like every write here but
+    /// [Library::set_setting]: the UI thread would wait for a sync's or a guide's write in progress.
     pub fn set_favourite(&self, key: String, favourite: bool) -> Result<(), String> {
         self.0
             .set_listed(UserList::Favourites, &key, favourite)
@@ -1552,7 +1549,6 @@ impl Library {
     }
 
     /// Puts a movie or series on My list or takes it off (a page's My list button, an item's menu).
-    #[flutter_rust_bridge::frb(sync)]
     pub fn set_watchlist(&self, key: String, listed: bool) -> Result<(), String> {
         self.0
             .set_listed(UserList::Watchlist, &key, listed)
@@ -1637,7 +1633,6 @@ impl Library {
     }
 
     /// Marks a movie or episode as watched or not.
-    #[flutter_rust_bridge::frb(sync)]
     pub fn set_watched(&self, key: String, watched: bool) -> Result<(), String> {
         self.0.set_watched(&key, watched).map_err(err)
     }
@@ -1731,7 +1726,6 @@ impl Library {
     }
 
     /// Takes an item (a series with its episodes) out of Your week, Continue watching and the recent channels.
-    #[flutter_rust_bridge::frb(sync)]
     pub fn forget_watched(&self, key: String) -> Result<(), String> {
         self.0.forget_watched(&key).map_err(err)
     }
@@ -1835,7 +1829,6 @@ impl Library {
     }
 
     /// Hides a group everywhere (lists, search, the guide, favourites, continue watching) or shows it again.
-    #[flutter_rust_bridge::frb(sync)]
     pub fn set_group_hidden(
         &self,
         kind: ItemKind,
@@ -1949,7 +1942,6 @@ impl Library {
     }
 
     /// Switches a country's groups off everywhere (also the ones later syncs bring) or on again.
-    #[flutter_rust_bridge::frb(sync)]
     pub fn set_country_hidden(&self, country: String, hidden: bool) -> Result<(), String> {
         self.0.set_country_hidden(&country, hidden).map_err(err)
     }
@@ -1967,7 +1959,6 @@ impl Library {
     }
 
     /// "Not interested": the suggestions (spotlight, dice, picks, trending, similar) leave the title out.
-    #[flutter_rust_bridge::frb(sync)]
     pub fn set_not_interested(&self, key: String, on: bool) -> Result<(), String> {
         self.0
             .set_listed(UserList::NotInterested, &key, on)
@@ -2080,7 +2071,6 @@ impl Library {
     }
 
     /// Sets the item's own buffer; `preset` None clears it (back to the profile's preset).
-    #[flutter_rust_bridge::frb(sync)]
     pub fn set_channel_buffer(
         &self,
         key: String,
@@ -2110,7 +2100,6 @@ impl Library {
         self.0.bitrate(&key).map_err(err)
     }
 
-    #[flutter_rust_bridge::frb(sync)]
     pub fn set_bitrate(&self, key: String, bps: u64) -> Result<(), String> {
         self.0.set_bitrate(&key, bps).map_err(err)
     }
@@ -2312,7 +2301,6 @@ impl Library {
     }
 
     /// Follows (`on`) or unfollows a team, competition or word on the Sport page.
-    #[flutter_rust_bridge::frb(sync)]
     pub fn set_followed(&self, kind: FollowKind, name: String, on: bool) -> Result<(), String> {
         self.0.set_followed(kind.into(), &name, on).map_err(err)
     }
@@ -2626,7 +2614,6 @@ impl Library {
     }
 
     /// Adds or removes a series rule (what it already set stays).
-    #[flutter_rust_bridge::frb(sync)]
     pub fn set_series_rule(&self, rule: SeriesRuleInfo, on: bool) -> Result<(), String> {
         let r = core::SeriesRule {
             item_key: rule.item_key,

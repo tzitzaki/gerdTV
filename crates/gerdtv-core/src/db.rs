@@ -634,10 +634,14 @@ impl Steps for &Db {
 /// for the writer freezes the whole app, so this is the first place to look at a hang (the log's "UI stalled …
 /// database lock held by <file:line>").
 pub struct Db {
-    writer: std::sync::Mutex<Connection>,
+    writer: std::sync::Arc<std::sync::Mutex<Connection>>,
     /// Empty for an in-memory database (tests): its reads share the writer.
     readers: Vec<std::sync::Mutex<Connection>>,
+    /// Settings changed while something else wrote, with their time ([Db::set_setting]).
+    waiting: std::sync::Arc<std::sync::Mutex<WaitingSettings>>,
 }
+
+type WaitingSettings = std::collections::BTreeMap<String, (String, i64)>;
 
 /// Three: Home and a search in the background may keep two busy, and the UI thread's small reads still find one free.
 const READERS: usize = 3;
@@ -669,8 +673,9 @@ impl Db {
             }
         }
         Ok(Db {
-            writer: std::sync::Mutex::new(conn),
+            writer: std::sync::Arc::new(std::sync::Mutex::new(conn)),
             readers,
+            waiting: Default::default(),
         })
     }
 
@@ -699,6 +704,55 @@ impl Db {
             since,
             writes: true,
         }
+    }
+
+    /// Whether every changed setting is in the file (tests).
+    #[cfg(test)]
+    pub fn settled(&self) -> bool {
+        self.waiting.lock().unwrap().is_empty()
+    }
+
+    /// A profile setting, or None when never set.
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        if let Some((value, _)) = self.waiting.lock().unwrap().get(key) {
+            return Ok(Some(value.clone()));
+        }
+        self.read()
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()
+    }
+
+    /// Changes a setting without ever waiting: the UI thread calls this on a tap, and a sync's or a guide's write in
+    /// progress would freeze the app until its step is done. Then the value waits in memory, where [Db::setting]
+    /// finds it at once, and a thread writes it as soon as the writer is free.
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        let mut waiting = self.waiting.lock().unwrap();
+        if waiting.is_empty()
+            && let Ok(conn) = self.writer.try_lock()
+        {
+            return write_setting(&conn, key, value, unix_now());
+        }
+        let first = waiting.is_empty();
+        waiting.insert(key.to_string(), (value.to_string(), unix_now()));
+        drop(waiting);
+        if first {
+            let (writer, waiting) = (self.writer.clone(), self.waiting.clone());
+            std::thread::spawn(move || {
+                // A panic elsewhere poisoned it: every other write fails loudly then, this one has nobody to tell.
+                let Ok(conn) = writer.lock() else { return };
+                // Emptied only once written, so a reader finds each value in one place or the other.
+                let mut waiting = waiting.lock().unwrap();
+                for (key, (value, at)) in waiting.iter() {
+                    if let Err(e) = write_setting(&conn, key, value, *at) {
+                        crate::diag::append(&format!("database: setting {key} not saved: {e}"));
+                    }
+                }
+                waiting.clear();
+            });
+        }
+        Ok(())
     }
 
     /// A connection that only reads: whichever is free first.
@@ -756,6 +810,15 @@ impl Drop for DbGuard<'_> {
             ));
         }
     }
+}
+
+fn write_setting(conn: &Connection, key: &str, value: &str, at: i64) -> Result<()> {
+    conn.prepare_cached(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (key) DO UPDATE SET value = ?2, updated_at = ?3",
+    )?
+    .execute(params![key, value, at])?;
+    Ok(())
 }
 
 /// One sync of a profile's catalogue, written in steps of [crate::epg::IMPORT_CHUNK] rows (owner decision): each
