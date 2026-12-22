@@ -474,7 +474,7 @@ void main() {
       );
       if (like.isEmpty) return;
       // Favourited (held OK, its menu): the tile's star shows at once.
-      session.toggleFavourite(movie2);
+      await session.toggleFavourite(movie2);
       await tester.pump();
       expect(tester.widget<ItemCard>(find.byType(ItemCard)).favourite, isTrue);
     });

@@ -192,7 +192,7 @@ class Session extends ChangeNotifier {
   /// Bumped when an item is marked as watched or unmarked: the check marks rebuild.
   final watchedChanged = ValueNotifier<int>(0);
   Set<String> _watched = const {};
-  final _watchedWrites = _InOrder();
+  late final _watchedWrites = _MarkWrites(watchedChanged);
   Library? _watchedOf;
 
   /// The open profile's watched movies and episodes (read once per profile, then kept here).
@@ -226,7 +226,6 @@ class Session extends ChangeNotifier {
     if (lib == null) return;
     final on = !watched.contains(item.key);
     _watched = _with(_watched, item.key, on);
-    watchedChanged.value++;
     try {
       await _watchedWrites.run(
         () => lib.setWatched(key: item.key, watched: on),
@@ -2675,8 +2674,9 @@ bool get isDesktop =>
 /// A user list's keys (the favourites, My list; core db.rs UserList): read once per profile, then kept here, so
 /// stars and buttons don't ask the core per row. [changed] bumps on every toggle.
 ///
-/// A toggle shows in [keys] at once and is written without the UI thread waiting (a sync may be writing). [changed]
-/// tells of both: the stars and buttons follow the first, the rows that read the list from the core the second.
+/// A toggle is in [keys] at once and is written without the UI thread waiting (a sync may be writing). [changed] follows
+/// the write, so the rows that read the list from the core find it there; a slow write is told of before too
+/// ([_MarkWrites]).
 class UserListKeys {
   UserListKeys({required this.read, required this.write});
   final List<String> Function(Library lib) read;
@@ -2684,7 +2684,7 @@ class UserListKeys {
   final changed = ValueNotifier<int>(0);
   Set<String> _keys = const {};
   Library? _of;
-  final _writes = _InOrder();
+  late final _writes = _MarkWrites(changed);
 
   Set<String> keys(Library? lib) {
     if (lib != null && !identical(lib, _of)) {
@@ -2700,7 +2700,6 @@ class UserListKeys {
     // A light tick on phones, from every place that toggles one (rows, tiles, menus, pages); a no-op elsewhere.
     HapticFeedback.selectionClick();
     _keys = _with(_keys, key, on);
-    changed.value++;
     try {
       await _writes.run(() => write(lib, key, on));
     } catch (_) {
@@ -2716,13 +2715,22 @@ class UserListKeys {
 Set<String> _with(Set<String> keys, String key, bool on) =>
     on ? {...keys, key} : ({...keys}..remove(key));
 
-/// Runs writes one after the other: the core's calls each take a thread of a pool, so of two quick toggles of one item
-/// the first could otherwise be written last.
-class _InOrder {
+/// Writes a list's marks one after the other: the core's calls each take a thread of a pool, so of two quick toggles of
+/// one item the first could otherwise be written last.
+class _MarkWrites {
+  _MarkWrites(this.changed);
+
+  /// Bumped early when a write takes longer than a moment (a sync is writing), so the star doesn't wait for it. Whoever
+  /// asked bumps it after the write: mostly that is the only time, and rows load once.
+  final ValueNotifier<int> changed;
   Future<void> _last = Future.value();
 
   Future<void> run(Future<void> Function() write) {
-    final next = _last.then((_) => write());
+    final early = Timer(
+      const Duration(milliseconds: 50),
+      () => changed.value++,
+    );
+    final next = _last.then((_) => write()).whenComplete(early.cancel);
     _last = next.then((_) {}, onError: (_) {}); // a failed one stops nobody
     return next;
   }

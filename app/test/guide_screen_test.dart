@@ -322,7 +322,19 @@ void main() {
   ) async {
     // Begun 3 h ago and scrolled further right than where the grid opens: the programme's start is left of the view
     // at any hour (just after midnight the grid opens at its start).
-    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final today = DateTime.now();
+    final now = today.millisecondsSinceEpoch ~/ 1000;
+    // Another at the far end of the day: its last half hour in the morning, its first later on.
+    final morning = today.hour < 12;
+    final far =
+        DateTime(
+          today.year,
+          today.month,
+          today.day,
+          morning ? 23 : 0,
+          morning ? 30 : 0,
+        ).millisecondsSinceEpoch ~/
+        1000;
     final lib = _Library()
       ..channels = const [
         ItemInfo(
@@ -338,6 +350,18 @@ void main() {
       ..rows = [
         GuideRow(
           programmes: [
+            ProgrammeInfo(
+              id: 2,
+              channel: 'c',
+              start: far,
+              stop: far + 1800,
+              title: 'Far away',
+              subTitle: '',
+              desc: '',
+              category: '',
+              episode: '',
+              icon: '',
+            ),
             ProgrammeInfo(
               id: 1,
               channel: 'c',
@@ -378,7 +402,7 @@ void main() {
         )
         .first;
     final cellBeforeScroll = tester.widget<InkWell>(cell);
-    await tester.drag(view, const Offset(-300, 0));
+    await tester.drag(view, const Offset(-200, 0));
     await tester.pumpAndSettle();
     // Horizontal scrolling only updates the title's padding, without rebuilding the cell itself.
     expect(identical(cellBeforeScroll, tester.widget<InkWell>(cell)), isTrue);
@@ -389,6 +413,19 @@ void main() {
       reason: 'the programme begins left of the view',
     );
     expect(tester.getRect(title).left, greaterThanOrEqualTo(viewLeft));
+    // Only what is near the view is built: the far programme comes with the scroll to it, the focused one stays.
+    final away = find.byKey(const Key('guide.cell.2'), skipOffstage: false);
+    expect(away, findsNothing);
+    Focus.of(tester.element(title)).requestFocus();
+    await tester.pump();
+    final h = tester.state<ScrollableState>(view).position;
+    final at = h.pixels;
+    h.jumpTo(morning ? h.maxScrollExtent : 0);
+    await tester.pump();
+    expect(away, findsOneWidget);
+    expect(Focus.of(tester.element(title)).hasFocus, isTrue);
+    h.jumpTo(at);
+    await tester.pumpAndSettle();
     // A film: its stripe; only sport: the film dims; all again: it doesn't.
     expect(find.byKey(const Key('guide.stripe.1')), findsOneWidget);
     double opacity() => tester
