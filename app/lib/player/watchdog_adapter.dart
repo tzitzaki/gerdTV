@@ -214,10 +214,13 @@ class WatchdogAdapter {
       for (final p in _diagProperties) {
         await native.observeProperty(p, (v) async => _diag[p] = v);
       }
+      // Until the stream is open, positions are the last channel's, which plays on while this one is set up: taken as
+      // this one playing, its first loading looked like a stutter and waited for the whole target.
+      var opened = false;
       _subs.addAll([
         // Position moving forward is the only reliable sign that playback really advances.
         player.stream.position.listen((p) {
-          if (p > _lastPosition) {
+          if (opened && p > _lastPosition) {
             _run(
               _watchdog?.onPosition(positionMs: BigInt.from(p.inMilliseconds)),
             );
@@ -264,6 +267,7 @@ class WatchdogAdapter {
         Media(urlFor(hls: preferHls), start: start), // start: continue watching
         play: !_paused,
       );
+      opened = true;
     });
   }
 
