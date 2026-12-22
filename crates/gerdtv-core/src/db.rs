@@ -2817,7 +2817,8 @@ pub fn recently_added(
     ))?;
     newest(conn, kind, limit, first, "AND i.added IS NOT NULL")?
         .iter()
-        .map(|n| st.query_row([n.rowid], hit))
+        // A sync may have removed one since.
+        .filter_map(|n| st.query_row([n.rowid], hit).optional().transpose())
         .collect()
 }
 

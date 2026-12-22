@@ -1579,9 +1579,11 @@ class _YourWeekState extends State<YourWeek> {
               PopupMenuItem(
                 key: Key('week.forget.${c.item.key}'),
                 onTap: () async {
+                  final forgot = widget
+                      .onForgot; // told even when Settings is left meanwhile
                   await widget.library.forgetWatched(key: c.item.key);
+                  forgot?.call();
                   if (!mounted) return;
-                  widget.onForgot?.call();
                   setState(() {
                     _week = _load();
                   });
@@ -2267,15 +2269,15 @@ class _SportFollowingState extends State<SportFollowing> {
               helperText: l10n.followWordHint,
               helperMaxLines: 4,
             ),
-            onSave: (v) {
+            onSave: (v) async {
               if (v.isEmpty) return null;
-              widget.library.setFollowed(
+              await widget.library.setFollowed(
                 kind: FollowKind.word,
                 name: v,
                 on_: true,
               );
               widget.onChanged?.call();
-              setState(() => _fieldKey++);
+              if (mounted) setState(() => _fieldKey++);
               return null;
             },
           ),

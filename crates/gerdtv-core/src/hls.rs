@@ -223,11 +223,13 @@ impl Segmenter {
         let start = self.start_pts?;
         let secs = (end_pts.wrapping_sub(start) & PTS_MASK) as f64 / PTS_HZ;
         let data = std::mem::take(&mut self.current);
-        self.cut += 1;
-        (secs > 0.0 && !data.is_empty()).then(|| Segment {
-            data,
-            secs,
-            discontinuity: std::mem::take(&mut self.discontinuity),
+        (secs > 0.0 && !data.is_empty()).then(|| {
+            self.cut += 1;
+            Segment {
+                data,
+                secs,
+                discontinuity: std::mem::take(&mut self.discontinuity),
+            }
         })
     }
 }

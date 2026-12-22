@@ -245,9 +245,9 @@ class _BlurredPictureState extends State<BlurredPicture> {
     final url = widget.url;
     _picture?.dispose();
     _picture = null;
-    if (!url.startsWith('http')) return;
-    final path = await Logo._file(url);
-    if (path == null || !mounted || url != widget.url) return;
+    final path = url.startsWith('http') ? await Logo._file(url) : null;
+    if (!mounted || url != widget.url) return;
+    if (path == null) return _none();
     // Decoded small: no detail survives the blur.
     final stream = ResizeImage(
       FileImage(File(path)),
@@ -258,16 +258,24 @@ class _BlurredPictureState extends State<BlurredPicture> {
       (picture, _) {
         stream.removeListener(listener);
         if (!mounted || url != widget.url) return picture.dispose();
+        _picture?.dispose();
         _picture = picture;
         setState(() => _size = null);
       },
       onError: (_, _) {
         stream.removeListener(listener);
         Logo._forget(url); // the file went: the next page fetches it again
+        if (mounted && url == widget.url) _none();
       },
     );
     stream.addListener(listener);
   }
+
+  /// No picture for this address: the last one's doesn't stay.
+  void _none() => setState(() {
+    _blurred?.dispose();
+    _blurred = null;
+  });
 
   Future<void> _blur(Size size) async {
     final picture = _picture;

@@ -231,7 +231,8 @@ class Session extends ChangeNotifier {
         () => lib.setWatched(key: item.key, watched: on),
       );
     } finally {
-      reloadWatched(); // after a failed write: the old mark again
+      // After a failed write: the old mark again. Not while another toggle is on its way: its mark isn't there yet.
+      if (_watchedWrites.idle) reloadWatched();
     }
     unawaited(tracking.history(lib, item.key, on));
   }
@@ -2336,6 +2337,7 @@ class Session extends ChangeNotifier {
     final resumeSecs = live ? null : await _resumeAt(lib, item);
     if (seq != _playSeq) return;
     final extraOptions = await _startOptions(lib, subtitles: local?.subtitles);
+    final freeBytes = await free;
     if (seq != _playSeq) return;
     await adapter.play(
       ({required hls}) => url ?? lib.streamUrl(key: item.key, preferHls: hls),
@@ -2351,7 +2353,7 @@ class Session extends ChangeNotifier {
         null => null,
       },
       timeshiftSeconds: timeshiftWindow.value,
-      freeDiskBytes: await free,
+      freeDiskBytes: freeBytes,
       extraOptions: extraOptions,
     );
   }
@@ -2712,6 +2714,7 @@ class UserListKeys {
   Set<String> _keys = const {};
   Library? _of;
   late final _writes = _MarkWrites(changed);
+  bool _failed = false;
 
   Set<String> keys(Library? lib) {
     if (lib != null && !identical(lib, _of)) {
@@ -2730,9 +2733,14 @@ class UserListKeys {
     try {
       await _writes.run(() => write(lib, key, on));
     } catch (_) {
-      _of = null; // not saved: what the database has shows again
+      _failed = true;
       rethrow;
     } finally {
+      // Not saved: what the database has shows again, once no other toggle is on its way to it.
+      if (_failed && _writes.idle) {
+        _failed = false;
+        _of = null;
+      }
       changed.value++;
     }
   }
@@ -2751,13 +2759,19 @@ class _MarkWrites {
   /// asked bumps it after the write: mostly that is the only time, and rows load once.
   final ValueNotifier<int> changed;
   Future<void> _last = Future.value();
+  int _pending = 0;
+  bool get idle => _pending == 0;
 
   Future<void> run(Future<void> Function() write) {
     final early = Timer(
       const Duration(milliseconds: 50),
       () => changed.value++,
     );
-    final next = _last.then((_) => write()).whenComplete(early.cancel);
+    _pending++;
+    final next = _last.then((_) => write()).whenComplete(() {
+      early.cancel();
+      _pending--;
+    });
     _last = next.then((_) {}, onError: (_) {}); // a failed one stops nobody
     return next;
   }

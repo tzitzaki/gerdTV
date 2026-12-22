@@ -884,9 +884,13 @@ pub fn missed(
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for (_, _, id, item) in films {
-        let (p, hit) = whole.query_row([id, item], |r| {
+        let found = whole.query_row([id, item], |r| {
             Ok((row(r)?, crate::db::hit_at(r, COLS_LEN)?))
-        })?;
+        });
+        // An import or a sync may have removed one since.
+        let Some((p, hit)) = found.optional()? else {
+            continue;
+        };
         if !seen.insert(p.title.to_lowercase()) {
             continue;
         }
