@@ -97,8 +97,67 @@ fn guide(c: &mut Criterion) {
     g.bench_function("window_50ch_3h", |b| {
         b.iter(|| epg::window(&conn, &keys[..50], now, now + 3 * 3600).unwrap())
     });
+    // One letter: in nearly every title and channel name, the search's worst case.
+    g.bench_function("search_s", |b| {
+        b.iter(|| epg::search(&conn, "s", now, 50, epg::When::Upcoming, None).unwrap())
+    });
     g.finish();
 }
 
-criterion_group!(benches, budgets, guide);
+/// What opening the app asks of a whole library (50k entries, as the app opens it): a sync that brings nothing new,
+/// Home's rows and banner, the groups and a genre's list.
+fn home(c: &mut Criterion) {
+    use gerdtv_core::db::{Kind, Sort};
+    use gerdtv_core::library::{Library, Profile, SourceKind, save_profile};
+    let dir = std::env::temp_dir().join(format!("gerdtv-bench-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let list = dir.join("p.m3u");
+    std::fs::write(&list, playlist(50_000)).unwrap();
+    let profile = Profile {
+        id: "p".into(),
+        name: "p".into(),
+        source: SourceKind::M3uFile,
+        server: list.to_string_lossy().into(),
+        user_agent: String::new(),
+        max_connections: None,
+        updated_at: 0,
+        account: String::new(),
+        removed_at: 0,
+    };
+    save_profile(&dir, profile).unwrap();
+    let lib = Library::open(&dir, "p", vec![]).unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(lib.sync()).unwrap();
+    // What only Xtream Codes lists bring: dates and ratings (spread evenly, the same in every run).
+    let conn = db::open(&dir.join("profiles/p.db")).unwrap();
+    conn.execute_batch(
+        "UPDATE items SET added = 1700000000 + position * 7919 % 9000000, rating = position % 100 / 10.0 WHERE kind = 1",
+    )
+    .unwrap();
+    lib.set_preferred_languages(vec!["de".into(), "en".into()]);
+    let mut g = c.benchmark_group("home");
+    g.sample_size(10).measurement_time(Duration::from_secs(4));
+    g.bench_function("recently_added", |b| {
+        b.iter(|| lib.recently_added(Kind::Movie, 20).unwrap())
+    });
+    g.bench_function("spotlight", |b| b.iter(|| lib.spotlight(1).unwrap()));
+    g.bench_function("groups", |b| {
+        b.iter(|| lib.categories(Kind::Movie, Sort::Provider).unwrap())
+    });
+    let genres = lib.genres(Kind::Movie).unwrap();
+    let genre = &genres.iter().max_by_key(|g| g.count).unwrap().id;
+    g.bench_function("genre_page", |b| {
+        b.iter(|| {
+            lib.items(Kind::Movie, genre, Sort::Provider, 200, 0)
+                .unwrap()
+        })
+    });
+    g.bench_function("resync_50k", |b| {
+        b.iter(|| rt.block_on(lib.sync()).unwrap())
+    });
+    g.finish();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+criterion_group!(benches, budgets, guide, home);
 criterion_main!(benches);
