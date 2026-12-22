@@ -54,7 +54,7 @@ class _PickSheetState extends State<_PickSheet> {
         kind: _kind,
         mood: _mood,
         maxMinutes: _kind == ItemKind.movie ? _maxMinutes : null,
-        tmdbKey: widget.session.tmdbKey,
+        tmdbKey: await widget.session.tmdbKeyRead(),
         count: _count,
       );
     } catch (_) {

@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261222.122: performance: channels start after 1 s, Home and guide read indexes, no tap waits for a sync, the guide builds what is seen.
+- Version 1.261222.123: the first screen no longer waits for the services' keys; the log's "start:" lines say what database and keychain took.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README), its fullscreen now one page (AppFullscreen); CI builds GerdMpv when its script changes.
 
@@ -51,7 +51,7 @@
 
 ## Ideas not chosen
 - Search across accounts, viewers and kids mode (dropped); a 32-bit Android build for older TV boxes; M3U catch-up.
-- A choice of drive for downloads on Android TV; the first screen without waiting for the keychain (the log's "start:" lines say what it costs).
+- A choice of drive for downloads on Android TV.
 - Samsung TV Plus (only through a third-party redirector); reordering channels inside the provider's groups.
 - Web player: an HTTPS relay for Firefox and .ts-only channels; a real offline PWA (needs HTTPS for the player page).
 - Apple Developer ID (99 USD a year): Keychain tied to the team ID, notarized; possible later step (docs/RELEASING.md).

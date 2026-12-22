@@ -418,7 +418,7 @@ class Session extends ChangeNotifier {
       final s = await lib.segments(
         key: it.key,
         durationMs: length.inMilliseconds,
-        tmdbKey: tmdbKey,
+        tmdbKey: await tmdbKeyRead(),
       );
       if (nowPlaying.value?.key == it.key) segments = s;
     } catch (e) {
@@ -1187,10 +1187,10 @@ class Session extends ChangeNotifier {
 
   Future<bool> _open(ProfileInfo p, List<String> s) async {
     try {
-      // Everything here runs before the first screen shows; the diagnostics log gets how long each part took
-      // (Settings → About → Diagnostics), so a slow start on a device says whether the database or the keychain waits.
+      // The first screen waits for the database, and only a moment for the keys ([_keysSoon]); the diagnostics log gets
+      // how long each took (Settings → About → Diagnostics).
       final clock = Stopwatch()..start();
-      final keys = _readKeys(p)..ignore(); // a failed read shows in _adopt, also when the database fails first
+      final keys = _readKeys(p)..ignore(); // [_loadKeys] logs a failed read; nobody hears it when the database fails
       final lib = await Library.open(
         dir: await _dir(),
         profileId: p.id,
@@ -1198,10 +1198,15 @@ class Session extends ChangeNotifier {
       );
       lib.setPreferredLanguages(languages: preferredLanguages());
       final dbMs = clock.elapsedMilliseconds;
-      await _adopt(lib, p, keys: keys);
-      Diagnostics.log(
-        'start: database $dbMs ms, keys ${clock.elapsedMilliseconds - dbMs} ms more',
+      _adopt(lib, p, keys: keys);
+      unawaited(
+        keysRead.then(
+          (_) => Diagnostics.log(
+            'start: database $dbMs ms, keys ${clock.elapsedMilliseconds - dbMs} ms more',
+          ),
+        ),
       );
+      await _keysSoon();
       state = SessionState.ready;
       notifyListeners();
       _startServices(lib);
@@ -1214,23 +1219,67 @@ class Session extends ChangeNotifier {
 
   /// Makes [p] the open profile (opened or just added): its library, its linked services' keys (the last profile's
   /// must not stay: they'd scrobble to the wrong account) and no channels to zap back to.
-  Future<void> _adopt(
-    Library lib,
-    ProfileInfo p, {
-    Future<List<List<String?>>>? keys,
-  }) async {
+  void _adopt(Library lib, ProfileInfo p, {Future<List<List<String?>>>? keys}) {
     library = lib;
     profile = p;
     zapList = const [];
     lastChannel = _channel = null;
-    final [read, services] = await (keys ?? _readKeys(p));
+    premiumizeToken = premiumizeApp = null;
+    final read = keys ?? _readKeys(p);
+    tracking.load(p.id, read.then((k) => k[1]));
+    _keys = _loadKeys(lib, read);
+  }
+
+  /// Done once the open profile's and the app's keys are known (null then means none is stored). The first screen
+  /// doesn't wait for the keychain, which is slow on some devices: whoever needs a key right at the start, or stores
+  /// one, waits here first (for the newest read, when another profile opens meanwhile). Never fails.
+  Future<void> get keysRead async {
+    Future<void> read;
+    do {
+      await (read = _keys);
+    } while (!identical(read, _keys));
+  }
+
+  Future<void> _keys = Future.value();
+
+  /// [tmdbKey], once it is known.
+  Future<String?> tmdbKeyRead() async {
+    await keysRead;
+    return tmdbKey;
+  }
+
+  Future<void> _loadKeys(Library lib, Future<List<List<String?>>> keys) async {
+    final List<String?> read;
+    try {
+      read = (await keys).first;
+    } catch (e) {
+      Diagnostics.log('start: keys not read: $e');
+      return;
+    }
+    if (!identical(lib, library)) return; // another profile opened meanwhile
     premiumizeToken = read[0];
     premiumizeApp = read[1];
     tmdbKey = read[2];
     subtitlesKey = read[3];
     _subtitlesLogin = read[4];
     footballDataToken = read[5];
-    tracking.load(p.id, services);
+  }
+
+  /// Waits for the keys as long as nobody notices (mostly they are there with the database), so that what needs one
+  /// doesn't join the first screen a moment later; slower ones show when they come.
+  Future<void> _keysSoon() async {
+    final keys = _keys;
+    var late = false;
+    await keys.timeout(
+      const Duration(milliseconds: 100),
+      onTimeout: () => late = true,
+    );
+    if (!late) return;
+    unawaited(
+      keys.then((_) {
+        if (identical(keys, _keys)) notifyListeners();
+      }),
+    );
   }
 
   /// [p]'s and the app's keys, and its tracking services'; only read, so a profile that then can't open changes
@@ -1286,7 +1335,8 @@ class Session extends ChangeNotifier {
       return '$e';
     }
     if (library != null) await stopPlayback(); // added from Settings: the old profile's stream ends
-    await _adopt(lib, saved);
+    _adopt(lib, saved);
+    await _keysSoon();
     profiles = [...profiles, saved];
     setAppSetting(dir: dir, key: settingLastProfile, value: saved.id);
     syncError = null;
@@ -1385,6 +1435,8 @@ class Session extends ChangeNotifier {
     final p = profile;
     if (p == null) return;
     if (library != null) await stopPlayback();
+    await keysRead; // what is stored decides what is deleted
+    if (profile?.id != p.id) return; // another one opened meanwhile
     final (hadPremiumize, hadApp) = (
       premiumizeToken != null,
       premiumizeApp != null,
@@ -1515,6 +1567,7 @@ class Session extends ChangeNotifier {
   String? tmdbKey;
 
   Future<void> setTmdbKey(String? key) async {
+    await keysRead; // or the old one, still being read, came back over it (the other setters too)
     final k = key?.trim();
     await secrets.writeService(
       _appSecrets,
@@ -1531,6 +1584,7 @@ class Session extends ChangeNotifier {
   String? footballDataToken;
 
   Future<void> setFootballDataToken(String? token) async {
+    await keysRead;
     final t = token?.trim();
     final value = t == null || t.isEmpty ? null : t;
     // Nothing saved and nothing to save: no delete (libsecret crashes deleting a key never written, see removeProfile).
@@ -1551,6 +1605,7 @@ class Session extends ChangeNotifier {
   bool get hasSubtitlesLogin => _subtitlesLogin != null;
 
   Future<void> setSubtitlesKey(String? key) async {
+    await keysRead;
     final k = key?.trim();
     subtitlesKey = k == null || k.isEmpty ? null : k;
     await secrets.writeService(_appSecrets, 'opensubtitles', subtitlesKey);
@@ -1560,6 +1615,7 @@ class Session extends ChangeNotifier {
 
   /// Checks the login with OpenSubtitles first (throws its reason); null removes it.
   Future<void> setSubtitlesLogin(String? user, String? password) async {
+    await keysRead;
     _subtitlesSession = null;
     if (user == null || user.trim().isEmpty) {
       _subtitlesLogin = null;
@@ -1608,6 +1664,7 @@ class Session extends ChangeNotifier {
       notifyListeners();
     }
     if (keysChanged) {
+      await keysRead;
       tmdbKey = await secrets.readService(_appSecrets, 'tmdb');
       subtitlesKey = await secrets.readService(_appSecrets, 'opensubtitles');
       _subtitlesLogin = await secrets.readService(
@@ -1793,8 +1850,11 @@ class Session extends ChangeNotifier {
   /// Stores the own client id ('' or null forgets it; only a stored one is deleted, see removeProfile).
   Future<void> setPremiumizeApp(String? id) async {
     final p = profile;
+    await keysRead;
     final v = id?.trim() ?? '';
-    if (p == null || (v.isEmpty && premiumizeApp == null)) return;
+    // Another one opened meanwhile: nothing of the first's reaches it.
+    if (p == null || profile?.id != p.id) return;
+    if (v.isEmpty && premiumizeApp == null) return;
     await secrets.writeService(p.id, 'premiumize-app', v.isEmpty ? null : v);
     premiumizeApp = v.isEmpty ? null : v;
     notifyListeners();
@@ -1803,7 +1863,9 @@ class Session extends ChangeNotifier {
   /// Links Premiumize with an API key or a device-login token, after Premiumize accepted it (throws its reason).
   Future<void> linkPremiumize(String? token) async {
     final p = profile;
-    if (p == null) return;
+    await keysRead;
+    // Another one opened meanwhile: nothing of the first's reaches it.
+    if (p == null || profile?.id != p.id) return;
     if (token != null) await pmCheck(token: token.trim());
     await secrets.writeService(p.id, 'premiumize', token?.trim());
     premiumizeToken = token?.trim();

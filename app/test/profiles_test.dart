@@ -5,6 +5,8 @@
 // reopens, a fresh device opens the one that came, and a profile that came without its login says so instead of
 // leaving the welcome screen up without a word), one account under two ids (folded at start or by a sync) and
 // removals (one of two removed here or on another device: the other opens).
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/screens/shell.dart';
 import 'package:gerdtv/services/devices.dart';
@@ -75,8 +77,14 @@ class NoSecrets extends Secrets {
   }
 
   @override
-  Future<String?> readService(String profileId, String service) async =>
-      services['$service.$profileId'];
+  Future<String?> readService(String profileId, String service) async {
+    final stored = services['$service.$profileId'];
+    await slow?.future;
+    return stored;
+  }
+
+  /// Holds back every linked service's token until completed (a slow keychain).
+  Completer<void>? slow;
 
   @override
   Future<void> writeService(
@@ -212,6 +220,52 @@ void main() {
       expect(s.zapList, isEmpty);
       // The recordings' timer looks at once; without it a planned one never started until the next app start.
       expect((s.library! as _Library).recordingsAsked, isPositive);
+    },
+  );
+
+  test(
+    'a slow keychain holds up neither the start nor what needs a key',
+    () async {
+      final s = await start([]);
+      final secrets = s.secrets as NoSecrets;
+      core.openLibrary = _Library.new;
+      addTearDown(() => core.openLibrary = null);
+      secrets.written['a'] = secrets.written['b'] = ['u', 'p'];
+      secrets.services.addAll({
+        'tmdb.app': 'old',
+        'premiumize.a': 'of a',
+        'premiumize.b': 'of b',
+        'trakt.a': 'of a',
+        'trakt.b': 'of b',
+      });
+      final keychain = secrets.slow = Completer<void>();
+      expect(await s.openProfile(profile('a')), isTrue);
+      expect(s.state, SessionState.ready, reason: 'open before the keys came');
+      expect(s.tmdbKey, isNull);
+      // Asked and changed meanwhile: a page waits for the stored key, and a new one isn't lost to the old one.
+      final asked = s.tmdbKeyRead();
+      final changed = s.setTmdbKey('new');
+      final trakt = s.tracking.services.first;
+      final linked = s.tracking.link(trakt, 'late'); // for a, which closes
+      // Another profile opens before the first one's keys came: those are dropped.
+      s.library = null; // nothing plays, so no mpv is started to stop it
+      expect(await s.openProfile(profile('b')), isTrue);
+      var told = 0;
+      s.addListener(() => told++);
+      keychain.complete();
+      expect(await asked, 'old');
+      await changed;
+      await s.keysRead;
+      expect(s.tmdbKey, 'new');
+      expect(s.premiumizeToken, 'of b');
+      await linked;
+      expect(s.tracking.tokens[trakt.id], 'of b');
+      expect(secrets.services['trakt.b'], 'of b');
+      expect(
+        told,
+        isPositive,
+        reason: 'the menu and Home show what they unlock',
+      );
     },
   );
 

@@ -129,14 +129,14 @@ class _HomeScreenState extends State<HomeScreen> {
   /// answers are cached a day). Each failure only empties its own row.
   late Future<_TmdbRows> _tmdb = _loadTmdb();
   Future<_TmdbRows> _loadTmdb() async {
-    final key = session.tmdbKey;
+    final (lib, language) = (session.library!, tmdbLanguage(context));
+    final key = await session.tmdbKeyRead();
     if (key == null) {
       return (trending: <ItemInfo>[], because: null, coming: <ComingUp>[]);
     }
-    final lib = session.library!;
     final (trending, because, coming) = await (
       lib
-          .trending(tmdbKey: key, language: tmdbLanguage(context), limit: 20)
+          .trending(tmdbKey: key, language: language, limit: 20)
           .catchError((Object _) => <ItemInfo>[]),
       lib.because(tmdbKey: key, limit: 20).catchError((Object _) => null),
       lib.comingUp(tmdbKey: key).catchError((Object _) => <ComingUp>[]),
@@ -453,6 +453,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// row.
   Future<List<OnNow>> _followedSport(Library lib, int nowSecs) async {
     if (lib.followed().isEmpty) return const [];
+    await session.keysRead;
     try {
       // At most 5 s: the fixture lists come from the network (cached 6 h). A slow answer still fills the cache, so the
       // next reload shows the row.
@@ -477,6 +478,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// was started (one listall, shared with the Premiumize page); a cloud that can't answer within 5 s is left out,
   /// so it never holds up Home's other rows.
   Future<List<CloudEntry>> _cloudResume(Library lib) async {
+    await session.keysRead;
     if (session.premiumizeToken == null || lib.pmResume().isEmpty) {
       return const [];
     }
@@ -1341,8 +1343,9 @@ class _SpotlightState extends State<Spotlight> {
     final lib = session.library!;
     final item = await lib.spotlight(day: localDay(DateTime.now()));
     if (item == null) return null;
+    final tmdb = await session.tmdbKeyRead();
     final details = await lib
-        .details(key: item.key, tmdbKey: session.tmdbKey)
+        .details(key: item.key, tmdbKey: tmdb)
         .then<ItemDetails?>((d) => d)
         .catchError(
           (Object _) => null,
@@ -1502,7 +1505,8 @@ class _SpotlightState extends State<Spotlight> {
 /// A big, colourful tile for a section, in its gradient (white text reads on every section colour, theme_test.dart);
 /// focused it grows and gets a white edge.
 class _JumpTile extends StatefulWidget {
-  const _JumpTile(this.jump);
+  // Keyed: a tile coming or going before it (Discover, once the TMDB key is read) leaves the focus where it was.
+  _JumpTile(this.jump) : super(key: ValueKey(jump.key));
   final HomeJump jump;
 
   @override

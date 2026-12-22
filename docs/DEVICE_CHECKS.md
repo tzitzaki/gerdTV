@@ -19,7 +19,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Spotlight hero, movie page: trailer, sound, Replay; Where to watch logos; a series: seasons, stills; Continue watching: time left, next after the credits.
 - Back: Settings → Streaming → the provider's ⋮ → Edit the provider closes with its back arrow, Esc and the mouse's side button; an open dialog closes first.
 - Keep playing: Esc keeps it in the bottom bar; closing keeps it in the menu bar, its menu lists favourite and recent channels with what's on, a click plays.
-- Start (all devices): a channel plays after about 1 s, zapping too; after a stutter it waits once for the whole buffer, then runs without more.
+- Start (all devices): Home at once, TMDB's rows may join; a channel plays after about 1 s, zapping too; after a stutter it waits once, then runs on.
 - Window: the player has no black bars and keeps the ratio while resizing, P floats it, back returns to the list size; lists stop shrinking at 960 × 540.
 - Catch-up: a past programme starts at its first minute and seeks. A live channel's title in the player (also on phones) opens the programme and the next.
 - Guide: Settings → Guide shows matched channels and suggestions; in the grid names align, film and sport stripes show, ⋮ Only films dims the rest.

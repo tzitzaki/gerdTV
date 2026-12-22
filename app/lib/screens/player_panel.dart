@@ -638,7 +638,7 @@ class _PlayerEpisodesState extends State<PlayerEpisodes> {
     try {
       final eps = await widget.session.library!.episodeGuide(
         seriesKey: series,
-        tmdbKey: widget.session.tmdbKey,
+        tmdbKey: await widget.session.tmdbKeyRead(),
       );
       if (mounted && series == widget.item.category) {
         setState(() => _episodes = eps);
