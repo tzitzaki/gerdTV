@@ -21,6 +21,9 @@ use tokio::net::{TcpListener, TcpStream};
 /// A segment is cut at the first keyframe this long after its start. Short segments start AVPlayer sooner (it
 /// begins about three segments before the live edge); IPTV keyframes come every 1–2 s, some every 5 s.
 pub const SEGMENT_SECS: f64 = 2.0;
+/// The first [MIN_SEGMENTS] after a start may be this short (where the channel's keyframes allow it): AVPlayer waits
+/// for that many, so the picture comes up to 3 s sooner.
+const FIRST_SECS: f64 = 1.0;
 /// No upstream bytes for this long: the connection is dead, reconnect.
 pub const STALL_SECS: u64 = 10;
 /// How long [LocalHls::ready] waits for the first segments.
@@ -57,6 +60,8 @@ pub struct Segmenter {
     pub unsupported: Option<&'static str>,
     current: Vec<u8>,
     start_pts: Option<u64>,
+    /// Segments cut since the start or the last reconnect.
+    cut: usize,
     last_pts: Option<u64>,
     discontinuity: bool,
 }
@@ -186,12 +191,21 @@ impl Segmenter {
                 self.begin(pts);
                 None
             }
-            Some(s) if (pts.wrapping_sub(s) & PTS_MASK) as f64 / PTS_HZ >= SEGMENT_SECS => {
+            Some(s) if (pts.wrapping_sub(s) & PTS_MASK) as f64 / PTS_HZ >= self.least() => {
                 let seg = self.finish(pts);
                 self.begin(pts);
                 seg
             }
             Some(_) => None,
+        }
+    }
+
+    /// How long the running segment lasts at least.
+    fn least(&self) -> f64 {
+        if self.cut < MIN_SEGMENTS {
+            FIRST_SECS
+        } else {
+            SEGMENT_SECS
         }
     }
 
@@ -209,6 +223,7 @@ impl Segmenter {
         let start = self.start_pts?;
         let secs = (end_pts.wrapping_sub(start) & PTS_MASK) as f64 / PTS_HZ;
         let data = std::mem::take(&mut self.current);
+        self.cut += 1;
         (secs > 0.0 && !data.is_empty()).then(|| Segment {
             data,
             secs,
@@ -483,8 +498,10 @@ impl Window {
             .entries
             .iter()
             .map(|e| e.secs.ceil() as u64)
+            // Never the short first ones' length: the target of a playlist must not grow while it is played.
+            .chain([SEGMENT_SECS as u64])
             .max()
-            .unwrap_or(SEGMENT_SECS as u64);
+            .unwrap();
         let first = self.entries.front().map_or(self.next_seq, |e| e.seq);
         let mut m = format!(
             "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{target}\n#EXT-X-MEDIA-SEQUENCE:{first}\n\
@@ -595,7 +612,7 @@ impl LocalHls {
     }
 
     /// Waits until the playlist has [MIN_SEGMENTS] (AVPlayer gives up on a live playlist without segments, as
-    /// "Playback Stopped"): at real-time pace about 3 × [SEGMENT_SECS]. Fails with the message to show when the
+    /// "Playback Stopped"): at real-time pace about 3 × [FIRST_SECS] to 3 × [SEGMENT_SECS]. Fails with the message to show when the
     /// provider refused the stream, or after [READY_SECS] without enough data.
     pub async fn ready(&self) -> io::Result<()> {
         for _ in 0..READY_SECS * 10 {
@@ -847,6 +864,24 @@ mod tests {
         }
     }
 
+    /// The first three segments may be 1 s long, so AVPlayer starts sooner; then 2 s, also after a reconnect.
+    #[test]
+    fn first_segments_are_short() {
+        let mut s = Segmenter::new();
+        for _ in 0..2 {
+            // A keyframe (here: the clock stream's PES) every half second.
+            let secs: Vec<f64> = (0..20)
+                .filter_map(|i| {
+                    s.current.push(0);
+                    s.on_pes(i * PTS_HZ as u64 / 2, 0x0f, true, &[])
+                })
+                .map(|g| g.secs)
+                .collect();
+            assert_eq!(secs, [1.0, 1.0, 1.0, 2.0, 2.0, 2.0]);
+            s.reset();
+        }
+    }
+
     /// After a reconnect the next segment is a discontinuity, and so is one after a timestamp jump.
     #[test]
     fn reconnects_and_jumps_mark_discontinuities() {
@@ -875,6 +910,14 @@ mod tests {
         for _ in 0..5 {
             w.add(&seg(false)).unwrap();
         }
+        // The short first ones don't lower the target, which must not change while the playlist is played.
+        let short = Segment {
+            secs: 1.0,
+            ..seg(false)
+        };
+        let mut first = Window::new(dir.join("a"), 6.0, u64::MAX).unwrap();
+        first.add(&short).unwrap();
+        assert!(first.playlist().contains("#EXT-X-TARGETDURATION:2\n"));
         let p = w.playlist();
         assert!(p.contains("#EXT-X-MEDIA-SEQUENCE:3\n"), "{p}");
         assert!(p.contains("#EXT-X-DISCONTINUITY-SEQUENCE:1\n"), "{p}");

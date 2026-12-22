@@ -1427,6 +1427,7 @@ class Session extends ChangeNotifier {
       return; // reopening the player for the running stream: keep it going
     }
     final seq = ++_playSeq;
+    final clock = Stopwatch()..start();
     if (!auto) _startStillWatching(lib);
     _endRunning(finished: finished);
     _startProgressTimer();
@@ -1442,8 +1443,24 @@ class Session extends ChangeNotifier {
     _loadPicture();
     await _start(item, lib, seq);
     if (seq != _playSeq) return;
+    unawaited(_logStart(item.kind, clock, seq));
     _track('start', item: item);
     unawaited(_matchFrameRate(item));
+  }
+
+  /// How long the start took until the position moved, for the diagnostics log: a slow zap on a device then says so.
+  Future<void> _logStart(ItemKind kind, Stopwatch clock, int seq) async {
+    final from = player.state.position;
+    try {
+      await player.stream.position.firstWhere((p) => p != from);
+    } on StateError {
+      return; // the player went first
+    }
+    if (seq != _playSeq) return;
+    Diagnostics.log(
+      'start: ${kind.name} moves after ${clock.elapsedMilliseconds} ms '
+      'in ${onAvPlayer.value ? 'AVPlayer' : 'mpv'}',
+    );
   }
 
   /// What ends with the title playing until now, at every start of another one and at Stop: its place is saved, the
@@ -2134,6 +2151,7 @@ class Session extends ChangeNotifier {
     final seq = ++_playSeq;
     _startStillWatching(lib);
     _endRunning();
+    _startProgressTimer();
     await _useMpv();
     if (seq != _playSeq) return false;
     _mpvPip(true);
@@ -2313,6 +2331,8 @@ class Session extends ChangeNotifier {
         defaultTimeshiftSeconds(desktop: isDesktop);
     bufferRaisedTo.value = null;
     timeshiftWindow.value = live && shift > 0 ? shift : 0;
+    // Asked while the rest is prepared. Films have no back buffer.
+    final free = live ? _timeshiftRoom() : Future.value(0);
     final resumeSecs = live ? null : await _resumeAt(lib, item);
     if (seq != _playSeq) return;
     final extraOptions = await _startOptions(lib, subtitles: local?.subtitles);
@@ -2331,8 +2351,7 @@ class Session extends ChangeNotifier {
         null => null,
       },
       timeshiftSeconds: timeshiftWindow.value,
-      // The back buffer's disk budget: a quarter of this. A free-space query per platform is a follow-up.
-      freeDiskBytes: isDesktop ? 16000000000 : 4000000000,
+      freeDiskBytes: await free,
       extraOptions: extraOptions,
     );
   }
@@ -2369,7 +2388,7 @@ class Session extends ChangeNotifier {
           cacheDir: cacheDir,
           windowSecs: shift,
           // The same disk budget as mpv's back buffer: a quarter of it.
-          maxBytes: BigInt.from((isDesktop ? 16000000000 : 4000000000) ~/ 4),
+          maxBytes: BigInt.from(await _timeshiftRoom() ~/ 4),
         );
         if (seq != _playSeq) {
           hls.stop(); // zapped or stopped meanwhile
@@ -2470,6 +2489,12 @@ class Session extends ChangeNotifier {
     await dir.create(recursive: true);
     return dir.path;
   }
+
+  /// Free bytes where timeshift keeps the past, which may take a quarter of them; where nothing tells, what a device
+  /// can be expected to have.
+  Future<int> _timeshiftRoom() async =>
+      await PlatformBridge.freeBytes(await _mpvCacheDir()) ??
+      (isDesktop ? 16000000000 : 4000000000);
 
   Timer? _progressTimer;
 
@@ -2583,6 +2608,8 @@ class Session extends ChangeNotifier {
   Future<void> stopPlayback() async {
     _playSeq++;
     _endRunning();
+    _progressTimer?.cancel();
+    _progressTimer = null;
     sleepTimer.cancel();
     stillWatching.cancel();
     _playingKey = null;
