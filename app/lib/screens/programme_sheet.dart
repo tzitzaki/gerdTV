@@ -243,7 +243,7 @@ Future<void> showProgrammeSheet(
                           label: Text(label),
                           selected: rules.contains(record),
                           onSelected: (on) async {
-                            session.library!.setSeriesRule(
+                            await session.library!.setSeriesRule(
                               rule: SeriesRuleInfo(
                                 itemKey: channel.key,
                                 title: p.title,

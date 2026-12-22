@@ -19,7 +19,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Spotlight hero, movie page: trailer, sound, Replay; Where to watch logos; a series: seasons, stills; Continue watching: time left, next after the credits.
 - Back: Settings → Streaming → the provider's ⋮ → Edit the provider closes with its back arrow, Esc and the mouse's side button; an open dialog closes first.
 - Keep playing: Esc keeps it in the bottom bar; closing keeps it in the menu bar, its menu lists favourite and recent channels with what's on, a click plays.
-- Start: a channel plays after about 2 s with the Balanced preset; after a stutter it waits once for the whole buffer, then runs without more.
+- Start (all devices): a channel plays after about 1 s, zapping too; after a stutter it waits once for the whole buffer, then runs without more.
 - Window: the player has no black bars and keeps the ratio while resizing, P floats it, back returns to the list size; lists stop shrinking at 960 × 540.
 - Catch-up: a past programme starts at its first minute and seeks. A live channel's title in the player (also on phones) opens the programme and the next.
 - Guide: Settings → Guide shows matched channels and suggestions; in the grid names align, film and sport stripes show, ⋮ Only films dims the rest.
@@ -42,6 +42,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Setup: login and catalogue survive a restart. Another logo in Appearance changes the home icon; a long press there offers three items that play.
 - Updates and data: the bar's Download the IPA opens the file in Safari; Export saves to Files, Import reads it back.
 - Live TV (also Das Erste HD: MP2 + AC-3 sound) and a movie play with sound; Back keeps the channel running in the bottom bar; Stop ends it.
+- Apple's player starts a channel in about 3 s (was 6) and doesn't halt right after; so does a Cast device with gerdTV's own stream.
 - Apple's player: Home floats the picture; restore returns to the same moving picture (also paused, also after audio-only background); X ends playback.
 - Lock: sound plays on 5 min, picture at once after; the lock screen card shows title, programme, logo; its and a headset's pause work.
 - iPad: the floating window works over split view; live rewinds 20 min (timeshift 30 min in Settings → Playback) and Live returns.
@@ -75,7 +76,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Plain HTTP: with a provider on http://, sync, logos, the guide and playback all still work (the cleartext config is gone).
 - Live TV panes: groups, channels, details with the running picture; a focused group shows its channels, Right goes in on the playing one, Left back.
 - Search: Up reaches the search field; typed or spoken words find channels of every group. Multiview: a tapped cell plays, D-pad reaches all.
-- Guide: cells move in all four directions with a clear ring and the details above; the player's Guide button opens it over a small picture.
+- Guide: scrolls smoothly; cells move in all four directions with a clear ring and the details above; the player's Guide button opens it over a small picture.
 - Player: OK or Up opens the list with the groups beside it; Down: the recent channels above the big buttons, a clock; digits jump; Back twice: last channel.
 - Updates: the bar's Install opens the installer; another logo changes the launcher's banner. Your data: Export to Downloads, Import reads it back.
 - Recordings: one keeps running with the screen off; a planned one notifies at its start; Record every episode plans the next; the folder can be USB.

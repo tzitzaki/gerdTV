@@ -327,6 +327,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
   StreamSubscription<bool>? _bufferingSub;
   StreamSubscription<Tracks>? _tracksSub;
 
+  /// The position, once per second shown (mpv tells several times a second): the remote's seek bar and its numbers.
+  late final _seconds = widget.session.player.stream.position.distinct(
+    (a, b) => a.inSeconds == b.inSeconds,
+  );
+
   /// Desktop: the picture's size, which the window's ratio follows (VideoWindow).
   StreamSubscription<int?>? _widthSub;
   StreamSubscription<int?>? _heightSub;
@@ -2389,7 +2394,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         : ListenableBuilder(
             listenable: _scrub,
             builder: (context, _) => StreamBuilder<Duration>(
-              stream: p.stream.position,
+              stream: _seconds,
               initialData: p.state.position,
               builder: (context, snap) => Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

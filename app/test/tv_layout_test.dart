@@ -65,8 +65,10 @@ class _Library extends Fake implements Library {
   List<String> favouriteKeys() => favs.toList();
 
   @override
-  void setFavourite({required String key, required bool favourite}) =>
-      favourite ? favs.add(key) : favs.remove(key);
+  Future<void> setFavourite({
+    required String key,
+    required bool favourite,
+  }) async => favourite ? favs.add(key) : favs.remove(key);
 
   @override
   List<String> watchedKeys() => const [];
@@ -174,8 +176,10 @@ class _Library extends Fake implements Library {
   Future<List<ItemInfo>> versions({required String key}) async => const [];
 
   @override
-  void setWatchlist({required String key, required bool listed}) =>
-      listed ? this.listed.add(key) : this.listed.remove(key);
+  Future<void> setWatchlist({
+    required String key,
+    required bool listed,
+  }) async => listed ? this.listed.add(key) : this.listed.remove(key);
 
   @override
   Future<List<ItemInfo>> watchlist({
@@ -193,7 +197,7 @@ class _Library extends Fake implements Library {
   final forgotten = <String>[];
 
   @override
-  void forgetWatched({required String key}) {
+  Future<void> forgetWatched({required String key}) async {
     forgotten.add(key);
     resume = [
       for (final r in resume)

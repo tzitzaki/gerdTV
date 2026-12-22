@@ -68,11 +68,29 @@ class Logo extends StatelessWidget {
   /// picture: a big icon in the middle of the screen reads as broken).
   final Widget? placeholder;
 
-  /// The decode width for a picture shown blurred (Home's and a series' backdrop): no detail survives the blur.
-  static const blurred = 160.0;
-
   /// One lookup per URL per run: rebuilding a row never asks the core again.
+  /// The newest [_kept] of them: a long evening of scrolling and searching passes ten thousands.
   static final Map<String, Future<String?>> _files = {};
+  static const _kept = 1000;
+
+  /// The found ones' paths, so a picture scrolled back into view shows in its first frame, without the fallback
+  /// flashing before it.
+  static final Map<String, String> _paths = {};
+
+  static Future<String?> _file(String url) {
+    final known = _files[url];
+    if (known != null) return known;
+    if (_files.length >= _kept) _forget(_files.keys.first);
+    return _files[url] = logoFile(url: url).then((path) {
+      if (path != null && _files.containsKey(url)) _paths[url] = path;
+      return path;
+    });
+  }
+
+  static void _forget(String url) {
+    _files.remove(url);
+    _paths.remove(url);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -88,7 +106,8 @@ class Logo extends StatelessWidget {
     final still = MediaQuery.disableAnimationsOf(context);
     return box(
       FutureBuilder<String?>(
-        future: _files.putIfAbsent(url, () => logoFile(url: url)),
+        future: _file(url),
+        initialData: _paths[url],
         builder: (context, snap) {
           final path = snap.data;
           if (path == null) return fallback;
@@ -99,7 +118,7 @@ class Logo extends StatelessWidget {
             cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
             // The file went (the cache's size limit, the OS clearing it): the next build fetches it again.
             errorBuilder: (_, _, _) {
-              _files.remove(url);
+              _forget(url);
               return fallback;
             },
             frameBuilder: (context, child, frame, sync) => sync || still
@@ -153,21 +172,163 @@ class Logo extends StatelessWidget {
 }
 
 /// A picture blurred into a soft field of its colours: Home's and the TV hero's backdrop, a series' header and, on the
-/// TV, a movie's page without a backdrop. Decoded small ([Logo.blurred]): no detail survives the blur. Nothing shows
-/// while it loads or without one (a blurred icon or monogram reads as a smudge).
-class BlurredPicture extends StatelessWidget {
+/// TV, a movie's page without a backdrop. Nothing shows while it loads or without one (a blurred icon or monogram
+/// reads as a smudge).
+///
+/// Blurred once, at an eighth of its size, and then only stretched over the box: a live blur filter had the GPU blur
+/// up to a whole screen again in every frame anything on it moved, a scrolled row or a trailer. At that size nothing
+/// of the difference is left to see. Debugging: [scale] 1 paints it at full size.
+class BlurredPicture extends StatefulWidget {
   const BlurredPicture({super.key, required this.url});
   final String url;
 
+  static const _sigma = 24.0;
+  static const scale = 1 / 8;
+
+  /// How far the blur runs out over the box's edges.
+  static const edge = 3 * _sigma;
+
+  /// [picture] covering a box of [size], blurred, with [edge] around it.
+  static Future<ui.Image> blur(ui.Image picture, Size size) {
+    final recorder = ui.PictureRecorder();
+    final box = Offset.zero & size;
+    final canvas = Canvas(recorder)
+      ..scale(scale)
+      ..translate(edge, edge)
+      ..saveLayer(
+        null,
+        Paint()
+          ..imageFilter = ui.ImageFilter.blur(sigmaX: _sigma, sigmaY: _sigma),
+      )
+      ..clipRect(box);
+    paintImage(canvas: canvas, rect: box, image: picture, fit: BoxFit.cover);
+    canvas.restore();
+    final drawn = recorder.endRecording();
+    final full = _BlurPainter.stretched(size);
+    return drawn
+        .toImage((full.width * scale).round(), (full.height * scale).round())
+        .whenComplete(drawn.dispose);
+  }
+
   @override
-  Widget build(BuildContext context) => ImageFiltered(
-    imageFilter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-    child: Logo(
-      url: url,
-      size: Logo.blurred,
-      icon: Icons.image,
-      fill: true,
-      placeholder: const SizedBox.expand(),
-    ),
+  State<BlurredPicture> createState() => _BlurredPictureState();
+}
+
+class _BlurredPictureState extends State<BlurredPicture> {
+  /// The decoded file, kept for another size of the box (a turned phone, a resized window).
+  ImageInfo? _picture;
+  ui.Image? _blurred;
+
+  /// The box [_blurred] is made for, or is being made for.
+  Size? _size;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(BlurredPicture old) {
+    super.didUpdateWidget(old);
+    if (old.url != widget.url) _load();
+  }
+
+  @override
+  void dispose() {
+    _picture?.dispose();
+    _blurred?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final url = widget.url;
+    _picture?.dispose();
+    _picture = null;
+    final path = url.startsWith('http') ? await Logo._file(url) : null;
+    if (!mounted || url != widget.url) return;
+    if (path == null) return _none();
+    // Decoded small: no detail survives the blur.
+    final stream = ResizeImage(
+      FileImage(File(path)),
+      width: 160,
+    ).resolve(ImageConfiguration.empty);
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener(
+      (picture, _) {
+        stream.removeListener(listener);
+        if (!mounted || url != widget.url) return picture.dispose();
+        _picture?.dispose();
+        _picture = picture;
+        setState(() => _size = null);
+      },
+      onError: (_, _) {
+        stream.removeListener(listener);
+        Logo._forget(url); // the file went: the next page fetches it again
+        if (mounted && url == widget.url) _none();
+      },
+    );
+    stream.addListener(listener);
+  }
+
+  /// No picture for this address: the last one's doesn't stay.
+  void _none() => setState(() {
+    _blurred?.dispose();
+    _blurred = null;
+  });
+
+  Future<void> _blur(Size size) async {
+    final picture = _picture;
+    if (picture == null || size == _size || size.isEmpty) return;
+    _size = size;
+    final blurred = await BlurredPicture.blur(picture.image, size);
+    if (!mounted || size != _size || picture != _picture) {
+      return blurred.dispose();
+    }
+    setState(() {
+      _blurred?.dispose();
+      _blurred = blurred;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final size = box.biggest;
+      _blur(size);
+      return AnimatedOpacity(
+        opacity: _blurred == null ? 0 : 1,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : Tokens.motion,
+        child: CustomPaint(painter: _BlurPainter(_blurred), size: size),
+      );
+    },
   );
+}
+
+class _BlurPainter extends CustomPainter {
+  const _BlurPainter(this.blurred);
+  final ui.Image? blurred;
+
+  static Size stretched(Size box) => Size(
+    box.width + 2 * BlurredPicture.edge,
+    box.height + 2 * BlurredPicture.edge,
+  );
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final blurred = this.blurred;
+    if (blurred == null) return;
+    canvas.drawImageRect(
+      blurred,
+      Offset.zero & Size(blurred.width + 0.0, blurred.height + 0.0),
+      const Offset(-BlurredPicture.edge, -BlurredPicture.edge) &
+          stretched(size),
+      Paint()..filterQuality = FilterQuality.low,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BlurPainter old) => old.blurred != blurred;
 }

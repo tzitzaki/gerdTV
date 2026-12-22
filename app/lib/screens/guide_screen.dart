@@ -230,6 +230,14 @@ class _GuideScreenState extends State<GuideScreen> {
   final _h = ScrollController(), _ruler = ScrollController();
   final _v = ScrollController(), _column = ScrollController();
   bool _syncing = false;
+
+  /// The horizontal offsets the rows' cells are built around ([_GuideRowView.shown]): each follows [_h] in steps, so
+  /// scrolling builds a row now and then, not on every frame. Several, a part of a step apart (row i follows number
+  /// i modulo their count): the rows take turns, else all of them were built in one frame, which stuttered.
+  final _shown = [for (var i = 0; i < 8; i++) ValueNotifier<double>(0)];
+
+  /// The programme cell that last had the focus: its row keeps it when it is scrolled far away.
+  int? _held;
   Timer? _tick;
   int _guideSeen = 0;
 
@@ -284,6 +292,7 @@ class _GuideScreenState extends State<GuideScreen> {
     _link(_ruler, _h);
     _link(_v, _column);
     _link(_column, _v);
+    _h.addListener(_follow);
     _guideSeen = widget.session.guideGeneration;
     widget.session.addListener(_onSession);
     widget.session.favouritesChanged.addListener(_onFavourites);
@@ -302,6 +311,9 @@ class _GuideScreenState extends State<GuideScreen> {
     }
     _startNode.dispose();
     _focused.dispose();
+    for (final s in _shown) {
+      s.dispose();
+    }
     super.dispose();
   }
 
@@ -312,6 +324,16 @@ class _GuideScreenState extends State<GuideScreen> {
       to.jumpTo(from.offset.clamp(0, to.position.maxScrollExtent));
       _syncing = false;
     });
+  }
+
+  void _follow() {
+    if (!_h.hasClients) return;
+    for (final (i, s) in _shown.indexed) {
+      final part = i / _shown.length;
+      s.value =
+          ((_h.offset / _GuideRowView.step + part).floor() - part) *
+          _GuideRowView.step;
+    }
   }
 
   void _clearPages() {
@@ -465,6 +487,7 @@ class _GuideScreenState extends State<GuideScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _h.hasClients && _ruler.hasClients) {
           _h.jumpTo(_ruler.offset.clamp(0, _h.position.maxScrollExtent));
+          _follow(); // a new grid already there tells no listener
         }
       });
       return;
@@ -485,6 +508,7 @@ class _GuideScreenState extends State<GuideScreen> {
     if (!_h.hasClients) return;
     final x = (floorToHalfHour(t) - _from) / 60 * _pxPerMin(context);
     _h.jumpTo(x.clamp(0, _h.position.maxScrollExtent));
+    _follow(); // a new grid already there tells no listener
   }
 
   void _setDay(DateTime d, {DateTime? at}) {
@@ -819,6 +843,9 @@ class _GuideScreenState extends State<GuideScreen> {
                     if (start) _focusStart();
                     return _GuideRowView(
                       scroll: _h,
+                      shown: _shown[i % _shown.length],
+                      view: constraints.maxWidth,
+                      held: () => _held,
                       maxScroll: maxScroll,
                       programmes: row?.programmes ?? const [],
                       from: _from,
@@ -828,9 +855,10 @@ class _GuideScreenState extends State<GuideScreen> {
                       onOpen: (p) => _openProgramme(p, _channels[i]),
                       genre: _genre,
                       runningNode: start ? _startNode : null,
-                      onFocus: tv
-                          ? (p) => _focused.value = (p, _channels[i])
-                          : null,
+                      onFocus: (p) {
+                        _held = p.id;
+                        if (tv) _focused.value = (p, _channels[i]);
+                      },
                     );
                   },
                 ),
@@ -947,9 +975,12 @@ class _GuideScreenState extends State<GuideScreen> {
 
 /// One channel's programmes as cells; running programmes are tinted. A title sticks to the visible left edge, so a
 /// programme that began before the scrolled-to time still shows its title (the usual case at "Now").
-class _GuideRowView extends StatelessWidget {
+class _GuideRowView extends StatefulWidget {
   const _GuideRowView({
     required this.scroll,
+    required this.shown,
+    required this.view,
+    required this.held,
     required this.maxScroll,
     required this.programmes,
     required this.from,
@@ -957,14 +988,22 @@ class _GuideRowView extends StatelessWidget {
     required this.pxPerMin,
     required this.now,
     required this.onOpen,
+    required this.onFocus,
     this.genre,
     this.runningNode,
-    this.onFocus,
   });
 
   /// The genre filter: other programmes dim.
   final ProgrammeGenre? genre;
   final ScrollController scroll;
+
+  /// A day is 4 to 11 views wide: only the cells around [shown] (at most a [step] left of the real offset) are built,
+  /// half a [view] more than can be seen on each side and one cell beyond, so a remote's next cell is always there.
+  /// [held] is the last focused cell's id: it stays, or the focus would be lost.
+  final ValueNotifier<double> shown;
+  static const step = 320.0;
+  final double view;
+  final int? Function() held;
 
   /// Largest horizontal scroll offset for this day/viewport: cells starting at or past it can never shift.
   final double maxScroll;
@@ -973,12 +1012,34 @@ class _GuideRowView extends StatelessWidget {
   final double pxPerMin;
   final void Function(ProgrammeInfo) onOpen;
 
-  /// The running programme's node (the overlay's start), and who hears which cell has the focus (TV's details).
+  /// The running programme's node (the overlay's start), and who hears which cell has the focus.
   final FocusNode? runningNode;
-  final void Function(ProgrammeInfo)? onFocus;
+  final void Function(ProgrammeInfo) onFocus;
+
+  @override
+  State<_GuideRowView> createState() => _GuideRowViewState();
+}
+
+class _GuideRowViewState extends State<_GuideRowView> {
+  /// The cells built so far by programme: a step sideways builds only the ones that came. All anew when the row or
+  /// the theme changes.
+  final _cells = <int, Widget>{};
+
+  @override
+  void didUpdateWidget(_GuideRowView old) {
+    super.didUpdateWidget(old);
+    _cells.clear();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _cells.clear();
+  }
 
   /// On air now: drawn on the section's colour (the guide's own, or Home's in the player's overlay).
-  bool _running(ProgrammeInfo p) => p.start <= now && now < p.stop;
+  bool _running(ProgrammeInfo p) =>
+      p.start <= widget.now && widget.now < p.stop;
 
   /// The title's colour, also its focus ring's: the "on" colour of the cell's fill.
   Color _ink(ColorScheme scheme, ProgrammeInfo p) =>
@@ -994,14 +1055,16 @@ class _GuideRowView extends StatelessWidget {
     // Only cells wide enough for a shift (> 32 px) that can start left of the viewport listen to the scroll, and
     // only around the title's padding so scrolling doesn't rebuild the cell's chrome.
     final maxShift = g.width - 32;
-    final canMove = maxShift > 0 && g.left < maxScroll;
+    final canMove = maxShift > 0 && g.left < widget.maxScroll;
     return Positioned(
+      // The cells before it come and go: its focus and its ink stay its own.
+      key: ValueKey(p.id),
       left: g.left,
       width: g.width,
       top: 2, // the 2 px margins in _rowHeight
       bottom: 2,
       child: Opacity(
-        opacity: genre == null || p.genre == genre ? 1 : 0.35,
+        opacity: widget.genre == null || p.genre == widget.genre ? 1 : 0.35,
         child: Padding(
           padding: const EdgeInsets.only(right: 2),
           // Focus and hover: a ring in the title's colour, no tint over the fill (FocusRing).
@@ -1019,14 +1082,14 @@ class _GuideRowView extends StatelessWidget {
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 key: Key('guide.cell.${p.id}'),
-                focusNode: _running(p) ? runningNode : null,
+                focusNode: _running(p) ? widget.runningNode : null,
                 onFocusChange: (f) {
-                  if (f) onFocus?.call(p);
+                  if (f) widget.onFocus(p);
                 },
                 borderRadius: BorderRadius.circular(Tokens.radius / 2),
                 focusColor: Colors.transparent,
                 hoverColor: Colors.transparent,
-                onTap: () => onOpen(p),
+                onTap: () => widget.onOpen(p),
                 // The genre's stripe along the left edge, over the cell: the text keeps its contrast.
                 child: Stack(
                   fit: StackFit
@@ -1034,13 +1097,15 @@ class _GuideRowView extends StatelessWidget {
                   children: [
                     if (canMove)
                       AnimatedBuilder(
-                        animation: scroll,
+                        animation: widget.scroll,
                         builder: (context, child) => Padding(
                           padding: EdgeInsets.only(
                             // The part left of the view; 32 px stay for the text.
                             left:
                                 _cellPadding +
-                                ((scroll.hasClients ? scroll.offset : 0) -
+                                ((widget.scroll.hasClients
+                                            ? widget.scroll.offset
+                                            : 0) -
                                         g.left)
                                     .clamp(0.0, maxShift),
                             right: _cellPadding,
@@ -1078,12 +1143,40 @@ class _GuideRowView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Stack(
-      children: [
-        for (final p in programmes)
-          if (cellGeometry(p.start, p.stop, from, to, pxPerMin) case final g?)
-            _cell(context, scheme, p, g),
-      ],
+    return ValueListenableBuilder<double>(
+      valueListenable: widget.shown,
+      builder: (_, at, _) {
+        final first = at - widget.view / 2,
+            last = at + _GuideRowView.step + widget.view * 1.5;
+        final cells = [
+          for (final p in widget.programmes)
+            if (cellGeometry(
+                  p.start,
+                  p.stop,
+                  widget.from,
+                  widget.to,
+                  widget.pxPerMin,
+                )
+                case final g?)
+              (p, g),
+        ];
+        bool near(int i) =>
+            i >= 0 &&
+            i < cells.length &&
+            cells[i].$2.left < last &&
+            cells[i].$2.left + cells[i].$2.width > first;
+        return Stack(
+          children: [
+            for (final (i, (p, g)) in cells.indexed)
+              if (near(i) ||
+                  near(i - 1) ||
+                  near(i + 1) ||
+                  p.id == widget.held() ||
+                  (widget.runningNode != null && _running(p)))
+                _cells[p.id] ??= _cell(context, scheme, p, g),
+          ],
+        );
+      },
     );
   }
 }

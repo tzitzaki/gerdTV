@@ -115,7 +115,7 @@ class Recordings extends ChangeNotifier {
     final lib = _session.library;
     if (lib == null) return;
     final start = p.start - recordingLead.inSeconds;
-    lib.scheduleRecording(
+    await lib.scheduleRecording(
       itemKey: channel.key,
       title: p.title,
       start: start,
@@ -135,7 +135,7 @@ class Recordings extends ChangeNotifier {
     if (lib == null) return;
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final running = (await lib.nowNext(keys: [channel.key])).firstOrNull?.now;
-    lib.scheduleRecording(
+    await lib.scheduleRecording(
       itemKey: channel.key,
       title: running?.title ?? channel.name,
       start: now,

@@ -162,7 +162,7 @@ class Session extends ChangeNotifier {
   );
   ValueNotifier<int> get notInterestedChanged => _notInterested.changed;
   Set<String> get notInterested => _notInterested.keys(library);
-  void toggleNotInterested(ItemInfo item) =>
+  Future<void> toggleNotInterested(ItemInfo item) =>
       _notInterested.toggle(library, item.key);
 
   /// Bumped when a Sport follow is added or removed (the Sport page's menu, Settings): Home's Your matches row
@@ -170,7 +170,8 @@ class Session extends ChangeNotifier {
   final followedChanged = ValueNotifier<int>(0);
 
   /// A page's My list button, an item's menu: on or off My list.
-  void toggleWatchlist(ItemInfo item) => _watchlist.toggle(library, item.key);
+  Future<void> toggleWatchlist(ItemInfo item) =>
+      _watchlist.toggle(library, item.key);
 
   /// Bumped by [groupsChanged] only: an open group reloads its items (a sync leaves it as it is).
   final orderChanged = ValueNotifier<int>(0);
@@ -185,11 +186,13 @@ class Session extends ChangeNotifier {
   }
 
   /// The star, a long press or a long OK: in or out of the favourites.
-  void toggleFavourite(ItemInfo item) => _favourites.toggle(library, item.key);
+  Future<void> toggleFavourite(ItemInfo item) =>
+      _favourites.toggle(library, item.key);
 
   /// Bumped when an item is marked as watched or unmarked: the check marks rebuild.
   final watchedChanged = ValueNotifier<int>(0);
   Set<String> _watched = const {};
+  late final _watchedWrites = _MarkWrites(watchedChanged);
   Library? _watchedOf;
 
   /// The open profile's watched movies and episodes (read once per profile, then kept here).
@@ -216,12 +219,21 @@ class Session extends ChangeNotifier {
     return _resumes;
   }
 
-  void toggleWatched(ItemInfo item) {
+  /// The mark shows at once; the write follows without the UI thread waiting for it (a sync may be writing), and what
+  /// else it changes (resume times, Finished marks) is read after it.
+  Future<void> toggleWatched(ItemInfo item) async {
     final lib = library;
     if (lib == null) return;
     final on = !watched.contains(item.key);
-    lib.setWatched(key: item.key, watched: on);
-    reloadWatched();
+    _watched = _with(_watched, item.key, on);
+    try {
+      await _watchedWrites.run(
+        () => lib.setWatched(key: item.key, watched: on),
+      );
+    } finally {
+      // After a failed write: the old mark again. Not while another toggle is on its way: its mark isn't there yet.
+      if (_watchedWrites.idle) reloadWatched();
+    }
     unawaited(tracking.history(lib, item.key, on));
   }
 
@@ -1416,6 +1428,7 @@ class Session extends ChangeNotifier {
       return; // reopening the player for the running stream: keep it going
     }
     final seq = ++_playSeq;
+    final clock = Stopwatch()..start();
     if (!auto) _startStillWatching(lib);
     _endRunning(finished: finished);
     _startProgressTimer();
@@ -1431,8 +1444,24 @@ class Session extends ChangeNotifier {
     _loadPicture();
     await _start(item, lib, seq);
     if (seq != _playSeq) return;
+    unawaited(_logStart(item.kind, clock, seq));
     _track('start', item: item);
     unawaited(_matchFrameRate(item));
+  }
+
+  /// How long the start took until the position moved, for the diagnostics log: a slow zap on a device then says so.
+  Future<void> _logStart(ItemKind kind, Stopwatch clock, int seq) async {
+    final from = player.state.position;
+    try {
+      await player.stream.position.firstWhere((p) => p != from);
+    } on StateError {
+      return; // the player went first
+    }
+    if (seq != _playSeq) return;
+    Diagnostics.log(
+      'start: ${kind.name} moves after ${clock.elapsedMilliseconds} ms '
+      'in ${onAvPlayer.value ? 'AVPlayer' : 'mpv'}',
+    );
   }
 
   /// What ends with the title playing until now, at every start of another one and at Stop: its place is saved, the
@@ -2123,6 +2152,7 @@ class Session extends ChangeNotifier {
     final seq = ++_playSeq;
     _startStillWatching(lib);
     _endRunning();
+    _startProgressTimer();
     await _useMpv();
     if (seq != _playSeq) return false;
     _mpvPip(true);
@@ -2302,9 +2332,12 @@ class Session extends ChangeNotifier {
         defaultTimeshiftSeconds(desktop: isDesktop);
     bufferRaisedTo.value = null;
     timeshiftWindow.value = live && shift > 0 ? shift : 0;
+    // Asked while the rest is prepared. Films have no back buffer.
+    final free = live ? _timeshiftRoom() : Future.value(0);
     final resumeSecs = live ? null : await _resumeAt(lib, item);
     if (seq != _playSeq) return;
     final extraOptions = await _startOptions(lib, subtitles: local?.subtitles);
+    final freeBytes = await free;
     if (seq != _playSeq) return;
     await adapter.play(
       ({required hls}) => url ?? lib.streamUrl(key: item.key, preferHls: hls),
@@ -2320,8 +2353,7 @@ class Session extends ChangeNotifier {
         null => null,
       },
       timeshiftSeconds: timeshiftWindow.value,
-      // The back buffer's disk budget: a quarter of this. A free-space query per platform is a follow-up.
-      freeDiskBytes: isDesktop ? 16000000000 : 4000000000,
+      freeDiskBytes: freeBytes,
       extraOptions: extraOptions,
     );
   }
@@ -2358,7 +2390,7 @@ class Session extends ChangeNotifier {
           cacheDir: cacheDir,
           windowSecs: shift,
           // The same disk budget as mpv's back buffer: a quarter of it.
-          maxBytes: BigInt.from((isDesktop ? 16000000000 : 4000000000) ~/ 4),
+          maxBytes: BigInt.from(await _timeshiftRoom() ~/ 4),
         );
         if (seq != _playSeq) {
           hls.stop(); // zapped or stopped meanwhile
@@ -2459,6 +2491,12 @@ class Session extends ChangeNotifier {
     await dir.create(recursive: true);
     return dir.path;
   }
+
+  /// Free bytes where timeshift keeps the past, which may take a quarter of them; where nothing tells, what a device
+  /// can be expected to have.
+  Future<int> _timeshiftRoom() async =>
+      await PlatformBridge.freeBytes(await _mpvCacheDir()) ??
+      (isDesktop ? 16000000000 : 4000000000);
 
   Timer? _progressTimer;
 
@@ -2572,6 +2610,8 @@ class Session extends ChangeNotifier {
   Future<void> stopPlayback() async {
     _playSeq++;
     _endRunning();
+    _progressTimer?.cancel();
+    _progressTimer = null;
     sleepTimer.cancel();
     stillWatching.cancel();
     _playingKey = null;
@@ -2662,13 +2702,19 @@ bool get isDesktop =>
 
 /// A user list's keys (the favourites, My list; core db.rs UserList): read once per profile, then kept here, so
 /// stars and buttons don't ask the core per row. [changed] bumps on every toggle.
+///
+/// A toggle is in [keys] at once and is written without the UI thread waiting (a sync may be writing). [changed] follows
+/// the write, so the rows that read the list from the core find it there; a slow write is told of before too
+/// ([_MarkWrites]).
 class UserListKeys {
   UserListKeys({required this.read, required this.write});
   final List<String> Function(Library lib) read;
-  final void Function(Library lib, String key, bool on) write;
+  final Future<void> Function(Library lib, String key, bool on) write;
   final changed = ValueNotifier<int>(0);
   Set<String> _keys = const {};
   Library? _of;
+  late final _writes = _MarkWrites(changed);
+  bool _failed = false;
 
   Set<String> keys(Library? lib) {
     if (lib != null && !identical(lib, _of)) {
@@ -2678,13 +2724,55 @@ class UserListKeys {
     return _keys;
   }
 
-  void toggle(Library? lib, String key) {
+  Future<void> toggle(Library? lib, String key) async {
     if (lib == null) return;
     final on = !keys(lib).contains(key);
-    write(lib, key, on);
     // A light tick on phones, from every place that toggles one (rows, tiles, menus, pages); a no-op elsewhere.
     HapticFeedback.selectionClick();
-    _keys = on ? {..._keys, key} : ({..._keys}..remove(key));
-    changed.value++;
+    _keys = _with(_keys, key, on);
+    try {
+      await _writes.run(() => write(lib, key, on));
+    } catch (_) {
+      _failed = true;
+      rethrow;
+    } finally {
+      // Not saved: what the database has shows again, once no other toggle is on its way to it.
+      if (_failed && _writes.idle) {
+        _failed = false;
+        _of = null;
+      }
+      changed.value++;
+    }
+  }
+}
+
+/// [keys] with [key] in or out, as a new set.
+Set<String> _with(Set<String> keys, String key, bool on) =>
+    on ? {...keys, key} : ({...keys}..remove(key));
+
+/// Writes a list's marks one after the other: the core's calls each take a thread of a pool, so of two quick toggles of
+/// one item the first could otherwise be written last.
+class _MarkWrites {
+  _MarkWrites(this.changed);
+
+  /// Bumped early when a write takes longer than a moment (a sync is writing), so the star doesn't wait for it. Whoever
+  /// asked bumps it after the write: mostly that is the only time, and rows load once.
+  final ValueNotifier<int> changed;
+  Future<void> _last = Future.value();
+  int _pending = 0;
+  bool get idle => _pending == 0;
+
+  Future<void> run(Future<void> Function() write) {
+    final early = Timer(
+      const Duration(milliseconds: 50),
+      () => changed.value++,
+    );
+    _pending++;
+    final next = _last.then((_) => write()).whenComplete(() {
+      early.cancel();
+      _pending--;
+    });
+    _last = next.then((_) {}, onError: (_) {}); // a failed one stops nobody
+    return next;
   }
 }

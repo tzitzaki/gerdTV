@@ -69,8 +69,10 @@ class _Library implements Library {
   }) async => const [];
 
   @override
-  void setFavourite({required String key, required bool favourite}) =>
-      favourite ? favs.add(key) : favs.remove(key);
+  Future<void> setFavourite({
+    required String key,
+    required bool favourite,
+  }) async => favourite ? favs.add(key) : favs.remove(key);
 
   @override
   String? setting({required String key}) => settings[key];
@@ -320,7 +322,25 @@ void main() {
   ) async {
     // Begun 3 h ago and scrolled further right than where the grid opens: the programme's start is left of the view
     // at any hour (just after midnight the grid opens at its start).
-    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final today = DateTime.now();
+    final now = today.millisecondsSinceEpoch ~/ 1000;
+    // Around it a half hour each; the far one at the other end of the day: its last in the morning, its first later on.
+    final morning = today.hour < 12;
+    final midnight =
+        DateTime(today.year, today.month, today.day).millisecondsSinceEpoch ~/
+        1000;
+    ProgrammeInfo halfHour(int i) => ProgrammeInfo(
+      id: i == (morning ? 47 : 0) ? 2 : 100 + i,
+      channel: 'c',
+      start: midnight + i * 1800,
+      stop: midnight + (i + 1) * 1800,
+      title: 'Half hour $i',
+      subTitle: '',
+      desc: '',
+      category: '',
+      episode: '',
+      icon: '',
+    );
     final lib = _Library()
       ..channels = const [
         ItemInfo(
@@ -336,6 +356,8 @@ void main() {
       ..rows = [
         GuideRow(
           programmes: [
+            for (var i = 0; i < 48; i++)
+              if (midnight + (i + 1) * 1800 <= now - 3 * 3600) halfHour(i),
             ProgrammeInfo(
               id: 1,
               channel: 'c',
@@ -349,6 +371,8 @@ void main() {
               icon: '',
               genre: ProgrammeGenre.film,
             ),
+            for (var i = 0; i < 48; i++)
+              if (midnight + i * 1800 >= now + 3 * 3600) halfHour(i),
           ],
         ),
       ];
@@ -376,7 +400,7 @@ void main() {
         )
         .first;
     final cellBeforeScroll = tester.widget<InkWell>(cell);
-    await tester.drag(view, const Offset(-300, 0));
+    await tester.drag(view, const Offset(-200, 0));
     await tester.pumpAndSettle();
     // Horizontal scrolling only updates the title's padding, without rebuilding the cell itself.
     expect(identical(cellBeforeScroll, tester.widget<InkWell>(cell)), isTrue);
@@ -387,6 +411,19 @@ void main() {
       reason: 'the programme begins left of the view',
     );
     expect(tester.getRect(title).left, greaterThanOrEqualTo(viewLeft));
+    // Only what is near the view is built: the far programme comes with the scroll to it, the focused one stays.
+    final away = find.byKey(const Key('guide.cell.2'), skipOffstage: false);
+    expect(away, findsNothing);
+    Focus.of(tester.element(title)).requestFocus();
+    await tester.pump();
+    final h = tester.state<ScrollableState>(view).position;
+    final at = h.pixels;
+    h.jumpTo(morning ? h.maxScrollExtent : 0);
+    await tester.pump();
+    expect(away, findsOneWidget);
+    expect(Focus.of(tester.element(title)).hasFocus, isTrue);
+    h.jumpTo(at);
+    await tester.pumpAndSettle();
     // A film: its stripe; only sport: the film dims; all again: it doesn't.
     expect(find.byKey(const Key('guide.stripe.1')), findsOneWidget);
     double opacity() => tester

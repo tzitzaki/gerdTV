@@ -115,16 +115,30 @@ void main() {
           'the last channel to open',
         );
         expect(await native.getProperty('user-agent'), 'Zap/1');
-        // Balanced: it starts with 2 s; mpv waits for the whole 8 s only after a stutter (FullBuffer).
-        final wait = await (player.platform as NativePlayer).getProperty(
-          'cache-pause-wait',
-        );
-        expect(double.parse(wait), 2.0);
+        // Balanced: it starts with 1 s; mpv waits for the whole 8 s only after a stutter (FullBuffer).
+        Future<double> wait() async =>
+            double.parse(await native.getProperty('cache-pause-wait'));
+        expect(await wait(), 1);
         await waitFor(
           () => player.state.position > const Duration(seconds: 1),
           const Duration(seconds: 30),
           'first playback',
         );
+        // Zapped while it plays: a last position of the old channel, here right before the new one opens, is none of
+        // the new one's. It counted as playing, so the new one's first loading was a stutter: 8 s to a picture.
+        await adapter.play(({required hls}) {
+          // ignore: invalid_use_of_protected_member
+          native.positionController.add(
+            player.state.position + const Duration(seconds: 1),
+          );
+          return '$faultServer/live/ch2.${hls ? 'm3u8' : 'ts'}';
+        }, live: true);
+        await waitFor(
+          () => player.state.position > const Duration(milliseconds: 100),
+          const Duration(seconds: 30),
+          'the next channel',
+        );
+        expect(await wait(), 1);
 
         // The stream is cut and the server answers 503 for a while: FFmpeg's own reconnect fails, the watchdog
         // takes over (Reconnecting 1, 2 …) and plays again once the server is healthy.

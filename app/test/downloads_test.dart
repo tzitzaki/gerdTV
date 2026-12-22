@@ -144,11 +144,11 @@ class _Library extends Fake implements Library {
   Future<String?> playDownload({required String key}) async =>
       'http://127.0.0.1:1/$key';
   @override
-  void setDownloadRule({
+  Future<void> setDownloadRule({
     required String seriesKey,
     required String series,
     required bool on_,
-  }) {
+  }) async {
     rules.removeWhere((r) => r.seriesKey == seriesKey);
     if (on_) rules.add(DownloadRule(seriesKey: seriesKey, series: series));
   }

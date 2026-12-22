@@ -255,6 +255,13 @@ const MIGRATIONS: &[&str] = &[
         message TEXT NOT NULL DEFAULT '', bytes INTEGER NOT NULL DEFAULT 0, size INTEGER NOT NULL DEFAULT 0,
         auto INTEGER NOT NULL DEFAULT 0, added_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
      CREATE TABLE download_rules (series_key TEXT PRIMARY KEY, series TEXT NOT NULL, updated_at INTEGER NOT NULL);",
+    // 20 → 21: speed only, no data changes. Newest first is read off an index ([newest]) instead of sorting every movie
+    // at each visit of Home; the groups' index also carries `twin`, so counting a kind's groups never opens a row; the
+    // few channels with catch-up have their own (Home's missed films, epg.rs missed).
+    "CREATE INDEX items_archive ON items (archive_days) WHERE archive_days > 0;
+     CREATE INDEX items_newest ON items (kind, added DESC, position) WHERE twin = 0;
+     DROP INDEX items_by_category;
+     CREATE INDEX items_by_category ON items (kind, category, position, twin);",
 ];
 const SCHEMA_VERSION: i64 = 1 + MIGRATIONS.len() as i64;
 
@@ -296,6 +303,8 @@ pub fn open(path: &Path) -> Result<Connection> {
     let conn = Connection::open(path)?;
     conn.pragma_update(None, "journal_mode", "WAL")?; // readers keep browsing while a sync writes
     conn.pragma_update(None, "synchronous", "NORMAL")?;
+    // 8 MB of pages kept instead of 2: a first import of 100k entries no longer reads its own index pages back.
+    conn.pragma_update(None, "cache_size", -8000)?;
     conn.execute_batch(SCHEMA)?;
     let version: Option<String> = conn
         .query_row("SELECT value FROM meta WHERE key = 'schema'", [], |r| {
@@ -625,13 +634,21 @@ impl Steps for &Db {
 /// for the writer freezes the whole app, so this is the first place to look at a hang (the log's "UI stalled …
 /// database lock held by <file:line>").
 pub struct Db {
-    writer: std::sync::Mutex<Connection>,
+    writer: std::sync::Arc<std::sync::Mutex<Connection>>,
     /// Empty for an in-memory database (tests): its reads share the writer.
     readers: Vec<std::sync::Mutex<Connection>>,
+    /// Settings changed while something else wrote, with their time ([Db::set_setting]).
+    waiting: std::sync::Arc<std::sync::Mutex<WaitingSettings>>,
 }
 
-/// Two, so a slow search or guide read in the background doesn't hold up the UI thread's small reads.
-const READERS: usize = 2;
+type WaitingSettings = std::collections::BTreeMap<String, (String, i64)>;
+
+/// Three: Home and a search in the background may keep two busy, and the UI thread's small reads still find one free.
+const READERS: usize = 3;
+
+/// Prepared statements kept per connection (rusqlite's own default is 16): Home alone asks more different ones than
+/// that, so each visit prepared them all again.
+const STATEMENTS: usize = 64;
 
 /// A locked connection of [Db]: derefs to it; logs a slow hold when dropped.
 pub struct DbGuard<'a> {
@@ -645,17 +662,20 @@ pub struct DbGuard<'a> {
 impl Db {
     pub fn new(conn: Connection) -> Result<Db> {
         let path = conn.path().unwrap_or_default().to_string();
+        conn.set_prepared_statement_cache_capacity(STATEMENTS);
         let mut readers = Vec::new();
         if !path.is_empty() {
             for _ in 0..READERS {
                 let reader = Connection::open(&path)?;
                 reader.pragma_update(None, "query_only", true)?;
+                reader.set_prepared_statement_cache_capacity(STATEMENTS);
                 readers.push(std::sync::Mutex::new(reader));
             }
         }
         Ok(Db {
-            writer: std::sync::Mutex::new(conn),
+            writer: std::sync::Arc::new(std::sync::Mutex::new(conn)),
             readers,
+            waiting: Default::default(),
         })
     }
 
@@ -684,6 +704,55 @@ impl Db {
             since,
             writes: true,
         }
+    }
+
+    /// Whether every changed setting is in the file (tests).
+    #[cfg(test)]
+    pub fn settled(&self) -> bool {
+        self.waiting.lock().unwrap().is_empty()
+    }
+
+    /// A profile setting, or None when never set.
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        if let Some((value, _)) = self.waiting.lock().unwrap().get(key) {
+            return Ok(Some(value.clone()));
+        }
+        self.read()
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()
+    }
+
+    /// Changes a setting without ever waiting: the UI thread calls this on a tap, and a sync's or a guide's write in
+    /// progress would freeze the app until its step is done. Then the value waits in memory, where [Db::setting]
+    /// finds it at once, and a thread writes it as soon as the writer is free.
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        let mut waiting = self.waiting.lock().unwrap();
+        if waiting.is_empty()
+            && let Ok(conn) = self.writer.try_lock()
+        {
+            return write_setting(&conn, key, value, unix_now());
+        }
+        let first = waiting.is_empty();
+        waiting.insert(key.to_string(), (value.to_string(), unix_now()));
+        drop(waiting);
+        if first {
+            let (writer, waiting) = (self.writer.clone(), self.waiting.clone());
+            std::thread::spawn(move || {
+                // A panic elsewhere poisoned it: every other write fails loudly then, this one has nobody to tell.
+                let Ok(conn) = writer.lock() else { return };
+                // Emptied only once written, so a reader finds each value in one place or the other.
+                let mut waiting = waiting.lock().unwrap();
+                for (key, (value, at)) in waiting.iter() {
+                    if let Err(e) = write_setting(&conn, key, value, *at) {
+                        crate::diag::append(&format!("database: setting {key} not saved: {e}"));
+                    }
+                }
+                waiting.clear();
+            });
+        }
+        Ok(())
     }
 
     /// A connection that only reads: whichever is free first.
@@ -743,6 +812,15 @@ impl Drop for DbGuard<'_> {
     }
 }
 
+fn write_setting(conn: &Connection, key: &str, value: &str, at: i64) -> Result<()> {
+    conn.prepare_cached(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (key) DO UPDATE SET value = ?2, updated_at = ?3",
+    )?
+    .execute(params![key, value, at])?;
+    Ok(())
+}
+
 /// One sync of a profile's catalogue, written in steps of [crate::epg::IMPORT_CHUNK] rows (owner decision): each
 /// step upserts its rows by key in one short transaction, and only [Sync::finish] removes what the source no longer
 /// has and replaces the categories. Between the steps readers see the catalogue half-updated (new rows already, the
@@ -750,6 +828,8 @@ impl Drop for DbGuard<'_> {
 /// heals the rest. Debugging a slow sync: time the parse/fetch apart from the steps.
 pub struct Sync {
     generation: i64,
+    /// The first import: no row to compare with.
+    empty: bool,
     position: i64,
     categories: Vec<(Kind, String, String)>,
     /// The (kind, id) pairs in `categories`: an M3U names its group on every entry.
@@ -759,12 +839,14 @@ pub struct Sync {
 
 impl Sync {
     pub fn begin(conn: &Connection) -> Result<Sync> {
-        let generation =
-            conn.query_row("SELECT coalesce(max(seen), 0) + 1 FROM items", [], |r| {
-                r.get(0)
-            })?;
+        let (generation, empty) = conn.query_row(
+            "SELECT coalesce(max(seen), 0) + 1, count(*) = 0 FROM items",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         Ok(Sync {
             generation,
+            empty,
             position: 0,
             categories: Vec::new(),
             known: Default::default(),
@@ -795,9 +877,47 @@ impl Sync {
 
     fn write_queue(&mut self, tx: &Connection) -> Result<()> {
         for (kind, it) in std::mem::take(&mut self.queue) {
+            let alt = format!("{} {}", clean_name(&it.name), clean_name(&it.alt));
+            let folded = fold(&alt);
+            let work = if kind == Kind::Movie {
+                work_of(&it.name)
+            } else {
+                String::new()
+            };
+            // Most rows of a sync are the ones already here: those only get the new generation (and place). Writing
+            // them whole, indexes and search index included, was most of a sync's work.
+            let known: Option<(i64, bool)> = if self.empty {
+                None
+            } else {
+                tx.prepare_cached(
+                    "SELECT rowid, position = ?19 FROM items WHERE key = ?1 AND kind = ?2 AND name = ?3 AND category = ?4
+                       AND logo = ?5 AND epg_id = ?6 AND number IS ?7 AND url = ?8 AND season IS ?9 AND episode IS ?10
+                       AND year IS ?11 AND ext = ?12 AND archive_days = ?13 AND folded = ?14 AND added IS ?15
+                       AND rating IS ?16 AND genre = ?17 AND work = ?18",
+                )?
+                .query_row(
+                    params![it.key, kind as i64, it.name, it.category, it.logo, it.epg_id, it.number, it.url, it.season,
+                            it.episode, it.year, it.ext, it.archive_days, folded, it.added, it.rating, it.genre, work,
+                            self.position],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?
+            };
+            if let Some((rowid, in_place)) = known {
+                if in_place {
+                    tx.prepare_cached("UPDATE items SET seen = ?2 WHERE rowid = ?1")?
+                        .execute([rowid, self.generation])?;
+                } else {
+                    tx.prepare_cached(
+                        "UPDATE items SET seen = ?2, position = ?3 WHERE rowid = ?1",
+                    )?
+                    .execute([rowid, self.generation, self.position])?;
+                }
+                self.position += 1;
+                continue;
+            }
             // An upsert that inserts moves last_insert_rowid to the new row; one that updates leaves it alone.
             let before = tx.last_insert_rowid();
-            let alt = format!("{} {}", clean_name(&it.name), clean_name(&it.alt));
             let rowid: i64 = tx.prepare_cached(
                 "INSERT INTO items (key, kind, name, category, logo, epg_id, number, url, season, episode, year, position, seen, ext,
                    archive_days, folded, added, rating, genre, work)
@@ -808,8 +928,8 @@ impl Sync {
                  RETURNING rowid",
             )?.query_row(
                 params![it.key, kind as i64, it.name, it.category, it.logo, it.epg_id, it.number, it.url, it.season,
-                        it.episode, it.year, self.position, self.generation, it.ext, it.archive_days, fold(&alt),
-                        it.added, it.rating, it.genre, if kind == Kind::Movie { work_of(&it.name) } else { String::new() }],
+                        it.episode, it.year, self.position, self.generation, it.ext, it.archive_days, folded,
+                        it.added, it.rating, it.genre, work],
                 |r| r.get(0),
             )?;
             let fresh = tx.last_insert_rowid() != before && tx.last_insert_rowid() == rowid;
@@ -1023,10 +1143,12 @@ pub fn same_channel(conn: &Connection, key: &str, limit: usize) -> Result<Vec<Hi
     }
     let mut st = conn.prepare_cached(&format!(
         "SELECT {HIT_COLS}, coalesce(c.name, '') FROM items i LEFT JOIN categories c ON c.kind = i.kind AND c.id = i.category
-         WHERE i.kind = 0 AND i.key != ?1 {} ORDER BY i.position",
+         WHERE i.kind = 0 AND i.key != ?1
+           AND i.rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?2) {} ORDER BY i.position",
         visible_and(conn, "i")?
     ))?;
-    let mut rows = st.query([key])?;
+    // The word index finds the few candidates; the cleaned name decides below.
+    let mut rows = st.query([Some(key.to_string()), fts_query(&title)])?;
     let mut out = Vec::new();
     while out.len() < limit
         && let Some(r) = rows.next()?
@@ -1480,7 +1602,8 @@ fn kind_mask(kinds: &[Kind]) -> i64 {
 
 /// SQL for a search: one version per movie, the best one ([mark_versions]) of those that match (`set`, [Arm]), since
 /// the one that stands for all may lack the words ("4K"). In one group (`grouped`) only its own versions compare.
-/// `visible`: [visible_and] for "d".
+/// `visible`: [visible_and] for "d". The `+` keeps SQLite on items_work: it looked every found row up again for each
+/// movie with versions otherwise (0.2 s for "s" on 25k entries).
 fn once_sql(set: &str, grouped: bool, visible: &str) -> String {
     let (first, same) = if grouped {
         ("i.twin < 2", "AND d.category = i.category")
@@ -1489,7 +1612,7 @@ fn once_sql(set: &str, grouped: bool, visible: &str) -> String {
     };
     format!(
         "({first} OR NOT EXISTS (SELECT 1 FROM items d WHERE d.work = i.work AND d.work != '' {same}
-            AND (d.twin, d.position) < (i.twin, i.position) AND d.rowid IN ({set}) {visible}))"
+            AND (d.twin, d.position) < (i.twin, i.position) AND +d.rowid IN ({set}) {visible}))"
     )
 }
 
@@ -1788,10 +1911,13 @@ pub fn set_listed(conn: &Connection, list: UserList, key: &str, on: bool) -> Res
 /// A list's items of `kinds` (empty = all) in the section's item order (provider order by default, so channel numbers
 /// stay in order; zapping follows the favourites), with their group's name; ones the catalogue doesn't have right now
 /// are left out.
+///
+/// CROSS JOIN here and in the user's other short lists (recents, continue watching, followed series): SQLite then reads
+/// the list and looks its few items up. Free to choose, it walked the whole catalogue looking for them.
 pub fn listed(conn: &Connection, list: UserList, kinds: &[Kind], sort: Sort) -> Result<Vec<Hit>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days, i.added, i.rating, coalesce(c.name, '')
-         FROM {} f JOIN items i ON i.key = f.key
+         FROM {} f CROSS JOIN items i ON i.key = f.key
          LEFT JOIN categories c ON c.kind = i.kind AND c.id = i.category
          WHERE (?1 >> i.kind) & 1 {} ORDER BY i.kind, {}",
         list.table(),
@@ -2205,7 +2331,7 @@ pub fn continue_watching(
          FROM (SELECT key, position, duration, updated_at at, rowid n FROM resume
                UNION ALL SELECT w.key, NULL, NULL, w.updated_at, 0 FROM watched w
                  WHERE w.watched = 1 AND w.updated_at > ?2 AND w.key NOT IN (SELECT key FROM resume)) p
-         JOIN items i ON i.key = p.key AND (p.position IS NOT NULL OR i.kind = 2)
+         CROSS JOIN items i ON i.key = p.key AND (p.position IS NOT NULL OR i.kind = 2)
          LEFT JOIN categories c ON c.kind = i.kind AND c.id = i.category
          WHERE (?1 >> i.kind) & 1 {}
          ORDER BY p.at DESC, p.n DESC, i.season DESC, i.episode DESC",
@@ -2345,7 +2471,7 @@ pub fn touch_recent(conn: &Connection, key: &str) -> Result<()> {
 pub fn recent_channels(conn: &Connection, limit: usize) -> Result<Vec<Hit>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days, i.added, i.rating
-         FROM recents r JOIN items i ON i.key = r.key
+         FROM recents r CROSS JOIN items i ON i.key = r.key
          WHERE i.kind = 0 {} ORDER BY r.updated_at DESC, r.rowid DESC LIMIT ?1",
         visible_and(conn, "i")?
     ))?;
@@ -2448,7 +2574,7 @@ fn unseen_sql(kind: Kind) -> String {
     let unseen = "i.twin = 0 AND NOT EXISTS (SELECT 1 FROM not_interested n WHERE n.key = i.key)
                   AND NOT EXISTS (SELECT 1 FROM watched w WHERE w.key = i.key AND w.watched = 1)
                   AND NOT EXISTS (SELECT 1 FROM resume r WHERE r.key = i.key)
-                  AND i.work NOT IN (SELECT v.work FROM resume r JOIN items v ON v.key = r.key WHERE v.work != '')";
+                  AND i.work NOT IN (SELECT v.work FROM resume r CROSS JOIN items v ON v.key = r.key WHERE v.work != '')";
     match kind {
         Kind::Series => format!(
             "NOT EXISTS (SELECT 1 FROM items e WHERE e.kind = 2 AND e.category = i.key AND
@@ -2465,19 +2591,23 @@ fn unseen_sql(kind: Kind) -> String {
 /// left (hidden groups left out).
 /// `first` is an ORDER BY term that sinks titles before the 40 newest are counted (lang::Foreign::order_sql).
 pub fn spotlight(conn: &Connection, day: i64, first: &str) -> Result<Option<Hit>> {
-    let mut st = conn.prepare(&format!(
-        "SELECT {HIT_COLS} FROM (SELECT * FROM items i WHERE i.kind IN (1, 3) AND i.twin = 0
-            AND i.key NOT IN (SELECT key FROM not_interested) {}
-            ORDER BY {first}i.added IS NULL, i.added DESC, i.position LIMIT 40) i
-         WHERE (i.kind = 1 AND {}) OR (i.kind = 3 AND {})
+    // Hidden groups, other versions and Not interested leave before the 40 are counted, so they can't empty the banner.
+    let wanted = "AND i.key NOT IN (SELECT key FROM not_interested)";
+    let mut new = newest(conn, Kind::Movie, 40, first, wanted)?;
+    new.extend(newest(conn, Kind::Series, 40, first, wanted)?);
+    // Both newest first (undated last, then the provider's order), titles that sink after all others.
+    new.sort_by_key(|n| (n.sunk, std::cmp::Reverse(n.added), n.position));
+    let new: Vec<i64> = new.iter().take(40).map(|n| n.rowid).collect();
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {HIT_COLS} FROM json_each(?1) n CROSS JOIN items i ON i.rowid = n.value
+         WHERE ((i.kind = 1 AND {}) OR (i.kind = 3 AND {}))
          ORDER BY {first}coalesce(i.rating, 0) DESC, i.position LIMIT 5",
-        // Hidden groups, other versions and Not interested leave before the 40 are counted, so they can't empty the
-        // banner.
-        visible_and(conn, "i")?,
         unseen_sql(Kind::Movie),
         unseen_sql(Kind::Series),
     ))?;
-    let mut picks: Vec<Hit> = st.query_map([], hit)?.collect::<Result<_>>()?;
+    let mut picks: Vec<Hit> = st
+        .query_map([format!("{new:?}")], hit)?
+        .collect::<Result<_>>()?;
     if picks.is_empty() {
         return Ok(None);
     }
@@ -2683,13 +2813,68 @@ pub fn recently_added(
     first: &str,
 ) -> Result<Vec<Hit>> {
     let mut st = conn.prepare_cached(&format!(
-        "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days, i.added, i.rating
-         FROM items i WHERE i.kind = ?1 AND i.added IS NOT NULL AND i.twin = 0 {}
-         ORDER BY {first}i.added DESC, i.position LIMIT ?2",
-        visible_and(conn, "i")?
+        "SELECT {HIT_COLS} FROM items i WHERE i.rowid = ?1"
     ))?;
-    let rows = st.query_map(params![kind as i64, limit as i64], hit)?;
-    rows.collect()
+    newest(conn, kind, limit, first, "AND i.added IS NOT NULL")?
+        .iter()
+        // A sync may have removed one since.
+        .filter_map(|n| st.query_row([n.rowid], hit).optional().transpose())
+        .collect()
+}
+
+/// A row of [newest], with what its order is made of (`added` None: undated).
+struct Newest {
+    rowid: i64,
+    sunk: bool,
+    added: Option<i64>,
+    position: i64,
+}
+
+/// The `limit` newest shown titles of `kind` (hidden groups and other versions left out), undated ones last, those
+/// `first` sinks after all others; `also` narrows further. Read off the index items_newest, which is in this order
+/// already: the titles that don't sink first, and the others only when those don't fill the list. Sorting by `first`
+/// instead read every movie of the catalogue at each visit of Home.
+fn newest(
+    conn: &Connection,
+    kind: Kind,
+    limit: usize,
+    first: &str,
+    also: &str,
+) -> Result<Vec<Newest>> {
+    let visible = visible_and(conn, "i")?;
+    // `first` is "(<condition>), " (lang::Foreign::order_sql), or "" when nothing sinks.
+    let sinks = first.trim_end_matches(", ");
+    let passes = if sinks.is_empty() {
+        vec![(false, String::new())]
+    } else {
+        vec![
+            (false, format!("AND NOT {sinks}")),
+            (true, format!("AND {sinks}")),
+        ]
+    };
+    let mut out = Vec::new();
+    for (sunk, sink) in passes {
+        let mut st = conn.prepare_cached(&format!(
+            "SELECT i.rowid, i.added, i.position FROM items i INDEXED BY items_newest
+             WHERE i.kind = ?1 AND i.twin = 0 {also} {sink} {visible}
+             ORDER BY i.added DESC, i.position LIMIT ?2"
+        ))?;
+        let rows = st.query_map(params![kind as i64, (limit - out.len()) as i64], |r| {
+            Ok(Newest {
+                rowid: r.get(0)?,
+                sunk,
+                added: r.get(1)?,
+                position: r.get(2)?,
+            })
+        })?;
+        for row in rows {
+            out.push(row?);
+        }
+        if out.len() == limit {
+            break;
+        }
+    }
+    Ok(out)
 }
 
 /// Every key on a list (the stars, the pages' My list buttons).
@@ -2794,6 +2979,20 @@ http://other.example.invalid/stream?token=s3cret
             )
             .unwrap();
         assert_eq!(fav, 1);
+        // Rows that only moved are not written again, but take their new place (the provider sorted its list anew).
+        let (head, rows) = changed.split_once('\n').unwrap();
+        let (first, rest) = rows.split_at(rows.find("#EXTINF:-1 tvg-chno=\"7\"").unwrap());
+        let moved = format!("{head}\n{rest}{first}");
+        let stats = import_m3u(&mut c, moved.as_bytes(), &["alice", "s3cret"]).unwrap();
+        assert_eq!((stats.entries, stats.removed), (4, 0));
+        let order: Vec<String> = c
+            .prepare("SELECT key FROM items WHERE kind = 0 ORDER BY position")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(order, ["live:102", "live:101"]);
         // Written in steps (Library's way): between the steps the stale rows are still listed and a renamed channel
         // keeps the user's name; only finish removes what the source no longer has.
         c.execute(

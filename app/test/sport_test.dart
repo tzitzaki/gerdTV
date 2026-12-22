@@ -90,11 +90,11 @@ class _Library extends Fake implements Library {
   );
 
   @override
-  void setFollowed({
+  Future<void> setFollowed({
     required FollowKind kind,
     required String name,
     required bool on_,
-  }) {
+  }) async {
     toggled.add((kind, name, on_));
     list.removeWhere((f) => f.kind == kind && f.name == name);
     if (on_) list.add(Followed(kind: kind, name: name));

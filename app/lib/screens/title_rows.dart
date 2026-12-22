@@ -548,25 +548,27 @@ class _LibrariesState extends State<_Libraries> {
       final logos = snap.data ?? const [];
       return SizedBox(
         height: 160,
-        child: ListView(
+        // Built as they scroll in: each tile asks the core for its posters, and a provider has hundreds of groups.
+        child: ListView.builder(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(
             horizontal: Tokens.space * 2,
             vertical: Tokens.space,
           ),
-          children: [
-            for (final (i, g) in widget.groups.indexed)
-              Padding(
-                padding: const EdgeInsets.only(right: Tokens.space * 1.5),
-                child: LibraryTile(
-                  key: ValueKey(g.id),
-                  session: widget.session,
-                  kind: widget.kind,
-                  group: g,
-                  logo: i < logos.length ? logos[i] : '',
-                ),
+          itemCount: widget.groups.length,
+          itemBuilder: (context, i) {
+            final g = widget.groups[i];
+            return Padding(
+              padding: const EdgeInsets.only(right: Tokens.space * 1.5),
+              child: LibraryTile(
+                key: ValueKey(g.id),
+                session: widget.session,
+                kind: widget.kind,
+                group: g,
+                logo: i < logos.length ? logos[i] : '',
               ),
-          ],
+            );
+          },
         ),
       );
     },

@@ -996,11 +996,13 @@ impl Library {
     pub fn all_categories(&self, kind: Kind, sort: Sort) -> Result<Vec<(Category, bool)>> {
         let conn = self.conn.read();
         let mut stmt = conn.prepare_cached(&format!(
-            "SELECT c.id, c.name, count(i.key),
+            // Counted on the index items_by_category alone, no row is opened.
+            "SELECT c.id, c.name, n.count,
                     EXISTS (SELECT 1 FROM hidden_groups h WHERE h.kind = c.kind AND h.category = c.id)
-             FROM categories c
-             JOIN items i ON i.kind = c.kind AND i.category = c.id AND i.twin < 2
-             WHERE c.kind = ?1 GROUP BY c.id ORDER BY {}",
+             FROM (SELECT category, count(*) AS count FROM items INDEXED BY items_by_category
+                   WHERE kind = ?1 AND twin < 2 GROUP BY category) n
+             CROSS JOIN categories c ON c.kind = ?1 AND c.id = n.category
+             ORDER BY {}",
             sort.groups_sql()
         ))?;
         let rows = stmt.query_map([kind as i64], |r| {
@@ -1168,11 +1170,19 @@ impl Library {
 
     /// The shown provider groups of `kind` a genre ([Library::genres]) spans.
     fn genre_groups(&self, kind: Kind, genre: &str) -> Result<Vec<String>> {
-        Ok(self
-            .all_categories(kind, Sort::Provider)?
+        // Not [Library::all_categories]: every page of a genre's list asks this, and needs no counts.
+        let conn = self.conn.read();
+        let mut st = conn.prepare_cached(
+            "SELECT id, name FROM categories c WHERE kind = ?1
+               AND NOT EXISTS (SELECT 1 FROM hidden_groups h WHERE h.kind = c.kind AND h.category = c.id)",
+        )?;
+        let groups: Vec<(String, String)> = st
+            .query_map([kind as i64], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(groups
             .into_iter()
-            .filter(|(c, hidden)| !hidden && crate::tracking::group_parts(&c.name).0 == genre)
-            .map(|(c, _)| c.id)
+            .filter(|(_, name)| crate::tracking::group_parts(name).0 == genre)
+            .map(|(id, _)| id)
             .collect())
     }
 
@@ -2403,9 +2413,9 @@ impl Library {
         let mut st = conn.prepare_cached(&format!(
             "SELECT s.key FROM (SELECT i.category series, w.t FROM (SELECT key, updated_at t FROM watched WHERE watched = 1
                                                                    UNION ALL SELECT key, updated_at FROM resume) w
-                                JOIN items i ON i.key = w.key AND i.kind = 2
+                                CROSS JOIN items i ON i.key = w.key AND i.kind = 2
                                 UNION ALL SELECT series, updated_at FROM show_last) l
-             JOIN items s ON s.key = l.series AND s.kind = 3 {}
+             CROSS JOIN items s ON s.key = l.series AND s.kind = 3 {}
              GROUP BY s.key ORDER BY max(l.t) DESC LIMIT ?1",
             db::visible_and(&conn, "s")?
         ))?;
@@ -3515,21 +3525,12 @@ impl Library {
 
     /// A profile setting, or None when never set.
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
-        let conn = self.conn.read();
-        Ok(conn
-            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
-                r.get(0)
-            })
-            .optional()?)
+        Ok(self.conn.setting(key)?)
     }
 
+    /// Never waits for a write in progress ([db::Db::set_setting]).
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
-        self.conn.lock().execute(
-            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT (key) DO UPDATE SET value = ?2, updated_at = ?3",
-            params![key, value, now()],
-        )?;
-        Ok(())
+        Ok(self.conn.set_setting(key, value)?)
     }
 
     /// The buffer preset for an item: its own override, else the profile's preset, else Balanced.
@@ -3771,10 +3772,10 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Reading goes on while something writes: a screen opened during a sync or a guide import must not wait for the
+    /// Reading and changing a setting go on while something writes: a screen opened during a sync or a guide import must not wait for the
     /// write in progress. On one shared connection the read below only comes back once the writer lets go.
     #[test]
-    fn reads_do_not_wait_for_a_write_in_progress() {
+    fn reads_and_settings_do_not_wait_for_a_write_in_progress() {
         let dir = tempdir("readers");
         let p = save_profile(&dir, profile(SourceKind::None, "")).unwrap();
         let lib = Library::open(&dir, &p.id, vec![]).unwrap();
@@ -3787,11 +3788,21 @@ mod tests {
                 .unwrap();
             s.spawn(|| tx.send(lib.setting("a").unwrap()).unwrap());
             let seen = rx.recv_timeout(std::time::Duration::from_secs(5));
+            assert_eq!(seen.unwrap().as_deref(), Some("1")); // what was committed, not the half-done change
+            // A tap in the settings doesn't wait either (this thread holds the writer: waiting would never end), and
+            // reads back what it set.
+            lib.set_setting("b", "x").unwrap();
+            lib.set_setting("b", "y").unwrap();
+            assert_eq!(lib.setting("b").unwrap().as_deref(), Some("y"));
             writer.execute_batch("COMMIT").unwrap();
             drop(writer);
-            assert_eq!(seen.unwrap().as_deref(), Some("1")); // what was committed, not the half-done change
         });
         assert_eq!(lib.setting("a").unwrap().as_deref(), Some("2")); // and the change right after its commit
+        // The waiting setting reaches the file: gone from memory, still read. Its thread takes the writer in its turn.
+        while !lib.conn.settled() {
+            std::thread::yield_now();
+        }
+        assert_eq!(lib.setting("b").unwrap().as_deref(), Some("y"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -4358,8 +4369,10 @@ mod tests {
             // `series_rules` (15), the items' `genre` (16) or `followed` (17).
             let c = rusqlite::Connection::open(dir.join("profiles/pa.db")).unwrap();
             c.execute_batch(
-                "DROP TABLE downloads; DROP TABLE download_rules;
+                "DROP INDEX items_archive; DROP TABLE downloads; DROP TABLE download_rules;
                  DROP TABLE show_last; DROP TABLE not_interested;
+                 DROP INDEX items_newest; DROP INDEX items_by_category;
+                 CREATE INDEX items_by_category ON items (kind, category, position);
                  DROP INDEX items_work; ALTER TABLE items DROP COLUMN work; ALTER TABLE items DROP COLUMN twin;
                  DROP TABLE removed; DROP TABLE watch_time; DROP TABLE watchlist; DROP TABLE series_rules;
                  DROP TABLE followed;

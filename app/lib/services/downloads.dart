@@ -128,11 +128,8 @@ class Downloads extends ChangeNotifier {
 
   /// Starts with the open profile (its database holds the list).
   void start() {
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 3), (_) {
-      // Every 3 s only while a download moves; else about every 20 s, like the recordings.
-      if (running || _handed || (_ticks = (_ticks + 1) % 7) == 0) check();
-    });
+    _every = null;
+    _pace();
     if (!kIsWeb && Platform.isIOS) {
       _lifecycle ??= AppLifecycleListener(
         onHide: () => unawaited(_handOver()),
@@ -143,7 +140,16 @@ class Downloads extends ChangeNotifier {
     unawaited(check());
   }
 
-  int _ticks = 0;
+  /// Looks every 3 s only while a download moves; else every 20 s, like the recordings, so an idle app sleeps.
+  void _pace() {
+    final every = Duration(seconds: running || _handed ? 3 : 20);
+    if (every == _every) return;
+    _every = every;
+    _timer?.cancel();
+    _timer = Timer.periodic(every, (_) => check());
+  }
+
+  Duration? _every;
 
   void _read() {
     try {
@@ -212,7 +218,7 @@ class Downloads extends ChangeNotifier {
 
   /// Keeps the next unwatched episodes of a series here, or no longer (what is there stays).
   Future<void> keep(String seriesKey, String series, bool on) async {
-    _session.library?.setDownloadRule(
+    await _session.library?.setDownloadRule(
       seriesKey: seriesKey,
       series: series,
       on_: on,
@@ -404,6 +410,7 @@ class Downloads extends ChangeNotifier {
       }
     }
     _checking = null; // at once: a call right after this begins a new round
+    if (_every != null) _pace(); // started, and not ended meanwhile
   }
 
   /// Everything that takes or frees the provider's connection for a download, one after the other: a start asks the
@@ -719,6 +726,7 @@ class Downloads extends ChangeNotifier {
 
   @override
   void dispose() {
+    _every = null; // a check still running must not start it again
     _timer?.cancel();
     _lifecycle?.dispose();
     for (final s in _shared.values) {

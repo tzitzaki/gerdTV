@@ -217,6 +217,27 @@ class _BrowseScreenState extends State<BrowseScreen> {
     return _groups;
   }
 
+  /// The pinned lists on top likewise: what plays, a saved place or a recording rebuilds the rows, but asks nothing.
+  (Library, int, String, int, int)? _pinnedOf;
+  late Future<List<List<ItemInfo>>> _pinned;
+  Future<List<List<ItemInfo>>> _loadPinned(
+    List<PinnedList> lists,
+    String sort,
+  ) {
+    final of = (
+      session.library!,
+      session.generation,
+      sort,
+      session.favouritesChanged.value,
+      session.watchlistChanged.value,
+    );
+    if (of != _pinnedOf) {
+      _pinnedOf = of;
+      _pinned = Future.wait([for (final p in lists) p.load(of.$1, kind, sort)]);
+    }
+    return _pinned;
+  }
+
   /// TV, Live TV: three panes (owner decision), groups | the shown group's channels | the focused channel's details
   /// with the running stream above them. Focus on a group shows it after a short pause (scrolling past groups
   /// loads none); OK or Right goes into its channels, onto the playing one when it is there; Left comes back.
@@ -327,9 +348,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
                     lib.setting(key: sortSetting(kind, groups: false)) ??
                     ListSort.provider.value;
                 return FutureBuilder<List<List<ItemInfo>>>(
-                  future: Future.wait([
-                    for (final p in lists) p.load(lib, kind, itemSort),
-                  ]),
+                  future: _loadPinned(lists, itemSort),
                   builder: (context, loaded) {
                     final phone = phoneLayout(context);
                     final theme = Theme.of(context);
@@ -1021,6 +1040,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
     _tick?.cancel();
     _search.dispose();
     _searchFocus.dispose();
+    _focused.dispose();
     super.dispose();
   }
 
@@ -1201,9 +1221,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
               key: ValueKey(_base),
               // Embedded, the focus stays on the groups until OK or Right.
               autofocusFirst: TvScope.of(context) && !widget.embedded,
-              onFocusItem: _details
-                  ? (it) => setState(() => _focused = it)
-                  : null,
+              onFocusItem: _details ? (it) => _focused.value = it : null,
               watched: widget.session.watched,
               resumes: widget.session.resumes,
               mode: _mode,
@@ -1346,83 +1364,88 @@ class _ItemsScreenState extends State<ItemsScreen> {
 
   /// TV, channels (TiviMate): the focused channel's programme beside the list, now in full and what's next.
   bool get _details => widget.kind == ItemKind.live && TvScope.of(context);
-  ItemInfo? _focused;
+
+  /// A notifier, so a step in the list rebuilds the pane beside it and not the list.
+  final _focused = ValueNotifier<ItemInfo?>(null);
 
   Widget _withDetails(BuildContext context, Widget list) {
     if (!_details) return list;
-    final channel = _focused;
-    final nn = channel == null ? null : _nowNext[channel.key];
-    final next = nn?.next;
-    final l10n = AppLocalizations.of(context);
-    final locale = Localizations.localeOf(context).toLanguageTag();
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(child: list),
         SizedBox(
           width: 260,
-          child: Padding(
-            padding: const EdgeInsets.all(Tokens.space * 2),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // The three panes: the running stream above the details, the same controller as the player and
-                // the now-playing bar (one stream, several views; no second player), shown when the bar is.
-                if (widget.embedded)
-                  ListenableBuilder(
-                    listenable: NowPlayingBar.watch(widget.session),
-                    builder: (context, _) =>
-                        !NowPlayingBar.shows(widget.session)
-                        ? const SizedBox.shrink()
-                        : Padding(
-                            key: const Key('channels.picture'),
-                            padding: const EdgeInsets.only(
-                              bottom: Tokens.space * 2,
-                            ),
-                            child: AspectRatio(
-                              aspectRatio: 16 / 9,
-                              child: playerVideo(
-                                widget.session.video,
-                                controls: NoVideoControls,
-                              ),
-                            ),
-                          ),
-                  ),
-                if (channel != null)
-                  Expanded(
-                    child: Column(
-                      key: const Key('channels.details'),
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Flexible(
-                          child: GuideDetails(
-                            focused: (nn?.now, channel),
-                            locale: locale,
-                            now: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-                            tags: widget.session.qualityTags,
-                          ),
-                        ),
-                        if (next != null) ...[
-                          const SizedBox(height: Tokens.space * 2),
-                          Text(
-                            '${l10n.programmeNext} · ${programmeWhen(l10n, locale, next)}',
-                            style: Theme.of(context).textTheme.labelLarge,
-                          ),
-                          Text(
-                            next.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-              ],
-            ),
+          child: ValueListenableBuilder(
+            valueListenable: _focused,
+            builder: (context, channel, _) => _channelDetails(context, channel),
           ),
         ),
       ],
+    );
+  }
+
+  Widget _channelDetails(BuildContext context, ItemInfo? channel) {
+    final nn = channel == null ? null : _nowNext[channel.key];
+    final next = nn?.next;
+    final l10n = AppLocalizations.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    return Padding(
+      padding: const EdgeInsets.all(Tokens.space * 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // The three panes: the running stream above the details, the same controller as the player and
+          // the now-playing bar (one stream, several views; no second player), shown when the bar is.
+          if (widget.embedded)
+            ListenableBuilder(
+              listenable: NowPlayingBar.watch(widget.session),
+              builder: (context, _) => !NowPlayingBar.shows(widget.session)
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      key: const Key('channels.picture'),
+                      padding: const EdgeInsets.only(bottom: Tokens.space * 2),
+                      child: AspectRatio(
+                        aspectRatio: 16 / 9,
+                        child: playerVideo(
+                          widget.session.video,
+                          controls: NoVideoControls,
+                        ),
+                      ),
+                    ),
+            ),
+          if (channel != null)
+            Expanded(
+              child: Column(
+                key: const Key('channels.details'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Flexible(
+                    child: GuideDetails(
+                      focused: (nn?.now, channel),
+                      locale: locale,
+                      now: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+                      tags: widget.session.qualityTags,
+                    ),
+                  ),
+                  if (next != null) ...[
+                    const SizedBox(height: Tokens.space * 2),
+                    Text(
+                      '${l10n.programmeNext} · ${programmeWhen(l10n, locale, next)}',
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                    Text(
+                      next.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

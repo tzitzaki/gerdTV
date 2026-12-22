@@ -87,7 +87,7 @@ const READAHEAD_EXTRA_SECS: u32 = 5;
 /// A stream starts once this much is buffered, whatever the preset (owner decision: a channel whose provider sends in
 /// real time took the full 8 s of Balanced to show a picture). The preset's own seconds count from the first stutter
 /// on ([Command::FullBuffer]).
-pub const START_SECS: u32 = 2;
+pub const START_SECS: u32 = 1;
 /// Films read this far ahead at least, and keep [FILM_BACK_BYTES] behind: a skip of a few seconds either way then
 /// stays inside mpv's own buffer instead of asking the provider (3 s of waiting each).
 const FILM_AHEAD_SECS: u32 = 30;
@@ -616,8 +616,11 @@ mod tests {
         for (preset, secs, bytes, disk) in table {
             let live = Content::Live(None);
             let o = mpv_options(preset, DEFAULT_BITRATE_BPS, "/cache", live, false);
-            // Starting waits for 2 s at most; after a stutter it is the preset's target.
-            assert_eq!(opt(&o, "cache-pause-wait"), secs.min(2).to_string());
+            // Starting waits for a moment only; after a stutter it is the preset's target.
+            assert_eq!(
+                opt(&o, "cache-pause-wait"),
+                secs.min(START_SECS).to_string()
+            );
             let full = mpv_options(preset, DEFAULT_BITRATE_BPS, "/cache", live, true);
             assert_eq!(opt(&full, "cache-pause-wait"), secs.to_string());
             // A film reads 30 s ahead at least and keeps a little behind for short skips, never a live window.

@@ -41,23 +41,51 @@ class SeekPreviews {
   Future<void> add(int secs, Uint8List bgr0, int w, int h) async {
     final title = _title;
     if (w <= 0 || h <= 0 || bgr0.length != w * h * 4) return;
-    // mpv leaves the fourth byte 0, which would read as fully transparent.
-    final pixels = Uint32List.sublistView(bgr0);
-    for (var i = 0; i < pixels.length; i++) {
-      pixels[i] |= 0xFF000000;
-    }
+    final small = shrink(Uint32List.sublistView(bgr0), w, h);
     final done = Completer<ui.Image>();
     ui.decodeImageFromPixels(
-      bgr0,
-      w,
-      h,
+      Uint8List.sublistView(small.pixels),
+      small.width,
+      small.height,
       ui.PixelFormat.bgra8888,
       done.complete,
-      targetWidth: width,
     );
     final image = await done.future;
     if (title != _title) return image.dispose();
     _images[secs ~/ slot] = image;
+  }
+
+  /// The frame [width] wide: each pixel the average of 4 × 4 spread over its patch. Not of all of them, nor made
+  /// opaque and handed to the engine whole: going through a 1080p frame's two million pixels held up the UI thread
+  /// for several frames of the film.
+  static ({Uint32List pixels, int width, int height}) shrink(
+    Uint32List frame,
+    int w,
+    int h,
+  ) {
+    final sw = w < width ? w : width;
+    final sh = (h * sw / w).round().clamp(1, h);
+    final out = Uint32List(sw * sh);
+    final xs = [for (var i = 0; i < sw * 4; i++) (2 * i + 1) * w ~/ (sw * 8)];
+    for (var y = 0; y < sh; y++) {
+      final rows = [
+        for (var i = y * 4; i < y * 4 + 4; i++) (2 * i + 1) * h ~/ (sh * 8) * w,
+      ];
+      for (var x = 0; x < sw; x++) {
+        // Two colours in one sum (red and blue 16 bits apart): 16 samples of 8 bits stay clear of each other.
+        var rb = 0, g = 0;
+        for (final row in rows) {
+          for (var i = x * 4; i < x * 4 + 4; i++) {
+            final p = frame[row + xs[i]];
+            rb += p & 0xFF00FF;
+            g += p & 0xFF00;
+          }
+        }
+        // mpv leaves the fourth byte 0, which would read as fully transparent.
+        out[y * sw + x] = 0xFF000000 | (rb >> 4 & 0xFF00FF) | (g >> 4 & 0xFF00);
+      }
+    }
+    return (pixels: out, width: sw, height: sh);
   }
 
   /// The picture at (or just before) the moment; null where nothing played yet.

@@ -529,14 +529,14 @@ class _PlayerPanelState extends State<PlayerPanel> {
       _heading(l10n.bufferThisChannel),
       BufferPicker(
         value: lib.bufferFor(key: key),
-        onChanged: (c) {
-          lib.setChannelBuffer(
+        onChanged: (c) async {
+          await lib.setChannelBuffer(
             key: key,
             preset: c.preset,
             customSeconds: c.seconds,
           );
           session.applyBuffer(c.preset, c.seconds);
-          setState(() {});
+          if (mounted) setState(() {});
         },
       ),
       if (lib.hasChannelBuffer(key: key))
@@ -547,15 +547,15 @@ class _PlayerPanelState extends State<PlayerPanel> {
             children: [
               TextButton(
                 key: const Key('buffer.default'),
-                onPressed: () {
-                  lib.setChannelBuffer(
+                onPressed: () async {
+                  await lib.setChannelBuffer(
                     key: key,
                     preset: null,
                     customSeconds: 0,
                   );
                   final d = lib.bufferFor(key: key);
                   session.applyBuffer(d.preset, d.seconds);
-                  setState(() {});
+                  if (mounted) setState(() {});
                 },
                 child: Text(l10n.bufferUseDefault),
               ),

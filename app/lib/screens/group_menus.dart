@@ -267,8 +267,8 @@ List<MenuEntry> itemMenu(
         key: 'forgetWatched',
         icon: Icons.history_toggle_off,
         label: l10n.weekForget,
-        run: () {
-          lib.forgetWatched(key: item.key);
+        run: () async {
+          await lib.forgetWatched(key: item.key);
           session.forgotWatched();
         },
       ),
