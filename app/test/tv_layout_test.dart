@@ -572,6 +572,32 @@ void main() {
     );
   });
 
+  testWidgets('a tile whose key arrives late leaves the focus where it is', (
+    tester,
+  ) async {
+    final session = await pump(tester);
+    final after = find.byKey(const Key('home.multiview'));
+    final discover = find.byKey(const Key('home.discover'));
+    await tester.dragUntilVisible(
+      after,
+      find.byKey(const Key('home.jumps')),
+      const Offset(-150, 0),
+    );
+    Focus.of(
+      tester.element(
+        find.descendant(of: after, matching: find.byType(Icon)).first,
+      ),
+    ).requestFocus();
+    await tester.pumpAndSettle();
+    expect(focusIn(after), isTrue);
+    expect(discover, findsNothing);
+    session.tmdbKey = 'k';
+    tester.element(find.byType(HomeScreen)).markNeedsBuild();
+    await tester.pumpAndSettle();
+    expect(discover, findsOneWidget);
+    expect(focusIn(after), isTrue);
+  });
+
   testWidgets('Home first, the menu widens in focus, Right in, Back out', (
     tester,
   ) async {

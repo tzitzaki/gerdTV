@@ -134,8 +134,14 @@ class _Plot extends StatefulWidget {
 }
 
 class _PlotState extends State<_Plot> {
-  late final Future<String> _plot = widget.session.library!
-      .details(key: widget.item.key, tmdbKey: widget.session.tmdbKey)
+  late final Future<String> _plot = widget.session
+      .tmdbKeyRead()
+      .then(
+        (tmdb) => widget.session.library!.details(
+          key: widget.item.key,
+          tmdbKey: tmdb,
+        ),
+      )
       .then((d) => d.plot)
       .catchError((Object _) => '');
 

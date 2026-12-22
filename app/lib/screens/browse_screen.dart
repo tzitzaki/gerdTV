@@ -1480,9 +1480,11 @@ class EpisodesScreen extends StatefulWidget {
 class _EpisodesScreenState extends State<EpisodesScreen> {
   Session get session => widget.session;
   ItemInfo get series => widget.series;
-  late final Future<ItemDetails?> _details = session.library!
-      .details(key: series.key, tmdbKey: session.tmdbKey)
-      .then<ItemDetails?>((d) => d)
+  late final Future<ItemDetails?> _details = session
+      .tmdbKeyRead()
+      .then<ItemDetails?>(
+        (tmdb) => session.library!.details(key: series.key, tmdbKey: tmdb),
+      )
       .catchError((Object _) => null);
 
   /// The episodes: first without TMDB (at once), then again once the page's details matched the series on TMDB

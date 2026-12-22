@@ -529,7 +529,7 @@ class _Libraries extends StatefulWidget {
 class _LibrariesState extends State<_Libraries> {
   late final Future<List<String>> _logos =
       () async {
-        final key = widget.session.tmdbKey;
+        final key = await widget.session.tmdbKeyRead();
         final region = deviceRegion();
         if (key == null || region == null) return <String>[];
         return widget.session.library!.serviceLogos(

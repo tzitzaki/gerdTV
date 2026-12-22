@@ -794,10 +794,14 @@ class _MovieScreenState extends State<MovieScreen> {
 
   // TMDB (with the user's key) fills what the panel leaves empty.
   late Future<ItemDetails?> _details = _load();
-  Future<ItemDetails?> _load() => session.library!
-      .details(key: _movie.key, tmdbKey: session.tmdbKey)
-      .then<ItemDetails?>((d) => d)
-      .catchError((Object _) => null); // no details: title and Play still work
+  Future<ItemDetails?> _load() async {
+    final (lib, key) = (session.library!, _movie.key);
+    try {
+      return await lib.details(key: key, tmdbKey: await session.tmdbKeyRead());
+    } catch (_) {
+      return null; // no details: title and Play still work
+    }
+  }
 
   @override
   void initState() {

@@ -50,6 +50,15 @@ class _SaveTextFieldState extends State<SaveTextField> {
 
   bool get _changed => _text.text.trim() != _saved;
 
+  /// The stored value came after the field was built (the keychain is slow at a start): shown unless something was
+  /// typed meanwhile.
+  @override
+  void didUpdateWidget(SaveTextField old) {
+    super.didUpdateWidget(old);
+    if (old.saved == widget.saved || widget.saved == _saved || _changed) return;
+    _saved = _text.text = widget.saved;
+  }
+
   @override
   void dispose() {
     _text.dispose();

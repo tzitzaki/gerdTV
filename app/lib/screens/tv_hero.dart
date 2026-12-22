@@ -157,8 +157,9 @@ class _TvHeroState extends State<TvHero> {
             .catchError((Object _) => <NowNext>[]);
         _now[item.key] = rows.firstOrNull?.now;
       } else {
+        final tmdb = await session.tmdbKeyRead();
         _details[item.key] = await lib
-            .details(key: item.key, tmdbKey: session.tmdbKey)
+            .details(key: item.key, tmdbKey: tmdb)
             .then<ItemDetails?>((d) => d)
             .catchError((Object _) => null);
       }

@@ -407,7 +407,7 @@ void main() {
 
     // Link Simkl so _track('start') records into core.scrobbles when a start finishes.
     final simkl = session.tracking.services.firstWhere((s) => s.id == 'simkl');
-    session.tracking.load('p1', await session.tracking.read('p1'));
+    await session.tracking.load('p1', session.tracking.read('p1'));
     await session.tracking.setApp(simkl, ('cid', ''));
     await session.tracking.link(simkl, '{"access":"tok"}');
 

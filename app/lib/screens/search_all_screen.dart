@@ -164,7 +164,7 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
   /// TMDB's people, the Premiumize cloud and the Mediathek: 3 letters at least, each on its own (one failing keeps
   /// the others).
   Future<void> _remote(int seq, String q) async {
-    final tmdb = session.tmdbKey;
+    final tmdb = await session.tmdbKeyRead();
     final pm = session.premiumizeToken;
     try {
       final results = await Future.wait([

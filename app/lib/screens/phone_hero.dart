@@ -314,8 +314,9 @@ class _PhoneTitleHeroState extends State<PhoneTitleHero> {
     _loadedKey = key;
     final lib = widget.session.library;
     if (lib == null) return;
+    final tmdb = await widget.session.tmdbKeyRead();
     final details = await lib
-        .details(key: key, tmdbKey: widget.session.tmdbKey)
+        .details(key: key, tmdbKey: tmdb)
         .then<ItemDetails?>((d) => d)
         .catchError((Object _) => null);
     if (!mounted || _loadedKey != key) return;
