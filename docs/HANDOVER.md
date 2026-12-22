@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261221.121: downloads for offline watching, films read ahead on disk, a click beside a player menu closes it, an offline bar.
+- Version 1.261222.122: performance: channels start after 1 s, Home and guide read indexes, no tap waits for a sync, the guide builds what is seen.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README), its fullscreen now one page (AppFullscreen); CI builds GerdMpv when its script changes.
 
@@ -34,14 +34,14 @@
 - Deinterlacing switches mpv to copy-back decoding while on: more power use; 1080i smoothness is a device check.
 - TMDB: 18 of 20 movies matched by the panel's id; answers, people and collections cached 30 days; trailers embed with gerdTV's origin (else error 153).
 - Tracking matches by cleaned title and year unless TMDB's id is known (tracking.rs); skip times need that id and the provider's episode numbers (segments.rs).
-- Servers without byte ranges: films play without the cache, downloads can't resume (film.rs, downloads.rs); live starts after 2 s, a stutter raises the wait.
+- Servers without byte ranges: films play without the cache, downloads can't resume (film.rs, downloads.rs); live starts after 1 s, a stutter raises the wait.
 - Watch together takes two provider connections and both devices on this release; it ends after three unanswered messages (together.dart).
 - Player gestures use media_kit's own: no seek swipe on live channels (timeshift keeps its bar); the volume swipe sets mpv's volume, not the system's.
 - Guide import and catalogue sync: ~5,000-row steps outside the lock; lists may show a half-updated catalogue for seconds, a failed sync keeps its rows.
 - CI: main's libmpv-apple job saves the macOS cache when a dependency changes. Mac menu bar: channel subtitles need macOS 14.4.
 - Remote: Play on… needs the same account open on both; iPads/iPhones as target move gerdTV's volume; a host before 1.261207 fills up in ~6 min of relayed use.
 - Guide names are judged by country code; a provider without codes in its names falls back to the sources' order.
-- Apple's player: a channel starts after three local HLS segments (~6 s, slower zapping); German public channels' segments start on recovery points (open GOP).
+- Apple's player: a channel starts after three short local HLS segments (~3 s); German public channels' segments start on recovery points (open GOP).
 - Background PiP switches mpv to software rendering and decoding: a short freeze on leaving and returning; 4K HEVC may stutter there.
 - Android renders with Skia (Impeller garbled the Shield), TV video via a SurfaceTexture; Linux's Impeller cuts long colour fades: recheck on Flutter updates.
 - Apple's player's native view (GerdtvAvPlayerPlugin.swift) is only built by CI; a freeze on device: send the console lines starting with GerdtvAvPlayer.
@@ -51,7 +51,7 @@
 
 ## Ideas not chosen
 - Search across accounts, viewers and kids mode (dropped); a 32-bit Android build for older TV boxes; M3U catch-up.
-- Timeshift's disk budget from the real free space (PlatformBridge.freeBytes); a choice of drive for downloads on Android TV.
+- A choice of drive for downloads on Android TV; the first screen without waiting for the keychain (the log's "start:" lines say what it costs).
 - Samsung TV Plus (only through a third-party redirector); reordering channels inside the provider's groups.
 - Web player: an HTTPS relay for Firefox and .ts-only channels; a real offline PWA (needs HTTPS for the player page).
 - Apple Developer ID (99 USD a year): Keychain tied to the team ID, notarized; possible later step (docs/RELEASING.md).
