@@ -324,17 +324,23 @@ void main() {
     // at any hour (just after midnight the grid opens at its start).
     final today = DateTime.now();
     final now = today.millisecondsSinceEpoch ~/ 1000;
-    // Another at the far end of the day: its last half hour in the morning, its first later on.
+    // Around it a half hour each; the far one at the other end of the day: its last in the morning, its first later on.
     final morning = today.hour < 12;
-    final far =
-        DateTime(
-          today.year,
-          today.month,
-          today.day,
-          morning ? 23 : 0,
-          morning ? 30 : 0,
-        ).millisecondsSinceEpoch ~/
+    final midnight =
+        DateTime(today.year, today.month, today.day).millisecondsSinceEpoch ~/
         1000;
+    ProgrammeInfo halfHour(int i) => ProgrammeInfo(
+      id: i == (morning ? 47 : 0) ? 2 : 100 + i,
+      channel: 'c',
+      start: midnight + i * 1800,
+      stop: midnight + (i + 1) * 1800,
+      title: 'Half hour $i',
+      subTitle: '',
+      desc: '',
+      category: '',
+      episode: '',
+      icon: '',
+    );
     final lib = _Library()
       ..channels = const [
         ItemInfo(
@@ -350,18 +356,8 @@ void main() {
       ..rows = [
         GuideRow(
           programmes: [
-            ProgrammeInfo(
-              id: 2,
-              channel: 'c',
-              start: far,
-              stop: far + 1800,
-              title: 'Far away',
-              subTitle: '',
-              desc: '',
-              category: '',
-              episode: '',
-              icon: '',
-            ),
+            for (var i = 0; i < 48; i++)
+              if (midnight + (i + 1) * 1800 <= now - 3 * 3600) halfHour(i),
             ProgrammeInfo(
               id: 1,
               channel: 'c',
@@ -375,6 +371,8 @@ void main() {
               icon: '',
               genre: ProgrammeGenre.film,
             ),
+            for (var i = 0; i < 48; i++)
+              if (midnight + i * 1800 >= now + 3 * 3600) halfHour(i),
           ],
         ),
       ];
