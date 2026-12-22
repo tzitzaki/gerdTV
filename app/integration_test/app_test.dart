@@ -217,7 +217,8 @@ void main() {
     expect(await bufferSecs(), 2);
     await tester.tap(find.byKey(const Key('player.sheet.close')));
     await tester.pump();
-    expect(session.adapter.target.value, 2);
+    // The start's 1 s, or Fast zap's own 2 s after a stutter (and in AVPlayer): no longer Smooth's.
+    expect(session.adapter.target.value, inInclusiveRange(1, 2));
 
     // Fullscreen stays on while a menu is open and used (its page once lay over the player's, so every menu left it):
     // Escape closes the menu first, then fullscreen, and the player stays.
