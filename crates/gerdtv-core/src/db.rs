@@ -255,6 +255,13 @@ const MIGRATIONS: &[&str] = &[
         message TEXT NOT NULL DEFAULT '', bytes INTEGER NOT NULL DEFAULT 0, size INTEGER NOT NULL DEFAULT 0,
         auto INTEGER NOT NULL DEFAULT 0, added_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
      CREATE TABLE download_rules (series_key TEXT PRIMARY KEY, series TEXT NOT NULL, updated_at INTEGER NOT NULL);",
+    // 20 → 21: speed only, no data changes. Newest first is read off an index ([newest]) instead of sorting every movie
+    // at each visit of Home; the groups' index also carries `twin`, so counting a kind's groups never opens a row; the
+    // few channels with catch-up have their own (Home's missed films, epg.rs missed).
+    "CREATE INDEX items_archive ON items (archive_days) WHERE archive_days > 0;
+     CREATE INDEX items_newest ON items (kind, added DESC, position) WHERE twin = 0;
+     DROP INDEX items_by_category;
+     CREATE INDEX items_by_category ON items (kind, category, position, twin);",
 ];
 const SCHEMA_VERSION: i64 = 1 + MIGRATIONS.len() as i64;
 
@@ -808,8 +815,8 @@ impl Sync {
                  RETURNING rowid",
             )?.query_row(
                 params![it.key, kind as i64, it.name, it.category, it.logo, it.epg_id, it.number, it.url, it.season,
-                        it.episode, it.year, self.position, self.generation, it.ext, it.archive_days, fold(&alt),
-                        it.added, it.rating, it.genre, if kind == Kind::Movie { work_of(&it.name) } else { String::new() }],
+                        it.episode, it.year, self.position, self.generation, it.ext, it.archive_days, folded,
+                        it.added, it.rating, it.genre, work],
                 |r| r.get(0),
             )?;
             let fresh = tx.last_insert_rowid() != before && tx.last_insert_rowid() == rowid;
@@ -1023,10 +1030,12 @@ pub fn same_channel(conn: &Connection, key: &str, limit: usize) -> Result<Vec<Hi
     }
     let mut st = conn.prepare_cached(&format!(
         "SELECT {HIT_COLS}, coalesce(c.name, '') FROM items i LEFT JOIN categories c ON c.kind = i.kind AND c.id = i.category
-         WHERE i.kind = 0 AND i.key != ?1 {} ORDER BY i.position",
+         WHERE i.kind = 0 AND i.key != ?1
+           AND i.rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?2) {} ORDER BY i.position",
         visible_and(conn, "i")?
     ))?;
-    let mut rows = st.query([key])?;
+    // The word index finds the few candidates; the cleaned name decides below.
+    let mut rows = st.query([Some(key.to_string()), fts_query(&title)])?;
     let mut out = Vec::new();
     while out.len() < limit
         && let Some(r) = rows.next()?
@@ -1480,7 +1489,8 @@ fn kind_mask(kinds: &[Kind]) -> i64 {
 
 /// SQL for a search: one version per movie, the best one ([mark_versions]) of those that match (`set`, [Arm]), since
 /// the one that stands for all may lack the words ("4K"). In one group (`grouped`) only its own versions compare.
-/// `visible`: [visible_and] for "d".
+/// `visible`: [visible_and] for "d". The `+` keeps SQLite on items_work: it looked every found row up again for each
+/// movie with versions otherwise (0.2 s for "s" on 25k entries).
 fn once_sql(set: &str, grouped: bool, visible: &str) -> String {
     let (first, same) = if grouped {
         ("i.twin < 2", "AND d.category = i.category")
@@ -1489,7 +1499,7 @@ fn once_sql(set: &str, grouped: bool, visible: &str) -> String {
     };
     format!(
         "({first} OR NOT EXISTS (SELECT 1 FROM items d WHERE d.work = i.work AND d.work != '' {same}
-            AND (d.twin, d.position) < (i.twin, i.position) AND d.rowid IN ({set}) {visible}))"
+            AND (d.twin, d.position) < (i.twin, i.position) AND +d.rowid IN ({set}) {visible}))"
     )
 }
 
@@ -1788,10 +1798,13 @@ pub fn set_listed(conn: &Connection, list: UserList, key: &str, on: bool) -> Res
 /// A list's items of `kinds` (empty = all) in the section's item order (provider order by default, so channel numbers
 /// stay in order; zapping follows the favourites), with their group's name; ones the catalogue doesn't have right now
 /// are left out.
+///
+/// CROSS JOIN here and in the user's other short lists (recents, continue watching, followed series): SQLite then reads
+/// the list and looks its few items up. Free to choose, it walked the whole catalogue looking for them.
 pub fn listed(conn: &Connection, list: UserList, kinds: &[Kind], sort: Sort) -> Result<Vec<Hit>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days, i.added, i.rating, coalesce(c.name, '')
-         FROM {} f JOIN items i ON i.key = f.key
+         FROM {} f CROSS JOIN items i ON i.key = f.key
          LEFT JOIN categories c ON c.kind = i.kind AND c.id = i.category
          WHERE (?1 >> i.kind) & 1 {} ORDER BY i.kind, {}",
         list.table(),
@@ -2205,7 +2218,7 @@ pub fn continue_watching(
          FROM (SELECT key, position, duration, updated_at at, rowid n FROM resume
                UNION ALL SELECT w.key, NULL, NULL, w.updated_at, 0 FROM watched w
                  WHERE w.watched = 1 AND w.updated_at > ?2 AND w.key NOT IN (SELECT key FROM resume)) p
-         JOIN items i ON i.key = p.key AND (p.position IS NOT NULL OR i.kind = 2)
+         CROSS JOIN items i ON i.key = p.key AND (p.position IS NOT NULL OR i.kind = 2)
          LEFT JOIN categories c ON c.kind = i.kind AND c.id = i.category
          WHERE (?1 >> i.kind) & 1 {}
          ORDER BY p.at DESC, p.n DESC, i.season DESC, i.episode DESC",
@@ -2345,7 +2358,7 @@ pub fn touch_recent(conn: &Connection, key: &str) -> Result<()> {
 pub fn recent_channels(conn: &Connection, limit: usize) -> Result<Vec<Hit>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT i.key, i.kind, i.name, i.category, i.logo, i.number, i.archive_days, i.added, i.rating
-         FROM recents r JOIN items i ON i.key = r.key
+         FROM recents r CROSS JOIN items i ON i.key = r.key
          WHERE i.kind = 0 {} ORDER BY r.updated_at DESC, r.rowid DESC LIMIT ?1",
         visible_and(conn, "i")?
     ))?;
@@ -2448,7 +2461,7 @@ fn unseen_sql(kind: Kind) -> String {
     let unseen = "i.twin = 0 AND NOT EXISTS (SELECT 1 FROM not_interested n WHERE n.key = i.key)
                   AND NOT EXISTS (SELECT 1 FROM watched w WHERE w.key = i.key AND w.watched = 1)
                   AND NOT EXISTS (SELECT 1 FROM resume r WHERE r.key = i.key)
-                  AND i.work NOT IN (SELECT v.work FROM resume r JOIN items v ON v.key = r.key WHERE v.work != '')";
+                  AND i.work NOT IN (SELECT v.work FROM resume r CROSS JOIN items v ON v.key = r.key WHERE v.work != '')";
     match kind {
         Kind::Series => format!(
             "NOT EXISTS (SELECT 1 FROM items e WHERE e.kind = 2 AND e.category = i.key AND

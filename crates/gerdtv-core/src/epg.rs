@@ -857,23 +857,40 @@ pub fn missed(
     now: i64,
     limit: usize,
 ) -> Result<Vec<(Programme, crate::db::Hit)>> {
+    // Three days of every archived channel are tens of thousands of programmes: only what decides is read of them (the
+    // channel's range by start; none runs for two days), sorted here, and just the shown ones are read whole.
     let mut st = conn.prepare_cached(&format!(
-        "SELECT {COLS}, {} FROM items i JOIN item_epg e ON e.item_key = i.key
-         JOIN programmes p ON p.channel = e.channel AND p.stop <= ?1 AND p.stop > ?1 - ?2
-         WHERE i.kind = 0 AND i.archive_days > 0 AND p.start >= ?1 - i.archive_days * 86400 {}
-         ORDER BY p.stop DESC, i.position",
-        crate::db::HIT_COLS,
+        "SELECT p.id, i.rowid, p.stop, i.position, p.category
+         FROM items i INDEXED BY items_archive CROSS JOIN item_epg e ON e.item_key = i.key
+         CROSS JOIN programmes p ON p.channel = e.channel AND p.start > ?1 - ?2 - 172800 AND p.start < ?1
+           AND p.stop <= ?1 AND p.stop > ?1 - ?2
+         WHERE i.kind = 0 AND i.archive_days > 0 AND p.start >= ?1 - i.archive_days * 86400 {}",
         crate::db::visible_and(conn, "i")?
+    ))?;
+    let mut films = Vec::new();
+    let mut genres = HashMap::new();
+    let mut rows = st.query(params![now, MISSED_DAYS * 86_400])?;
+    while let Some(r) = rows.next()? {
+        if category_genre(r.get_ref(4)?.as_str()?, &mut genres) == Some(Genre::Film) {
+            let (id, item, stop): (i64, i64, i64) = (r.get(0)?, r.get(1)?, r.get(2)?);
+            films.push((std::cmp::Reverse(stop), r.get::<_, i64>(3)?, id, item));
+        }
+    }
+    films.sort_unstable();
+    let mut whole = conn.prepare_cached(&format!(
+        "SELECT {COLS}, {} FROM programmes p, items i WHERE p.id = ?1 AND i.rowid = ?2",
+        crate::db::HIT_COLS
     ))?;
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
-    let mut rows = st.query(params![now, MISSED_DAYS * 86_400])?;
-    while let Some(r) = rows.next()? {
-        let p = row(r)?;
-        if genre_of(&p.category) != Some(Genre::Film) || !seen.insert(p.title.to_lowercase()) {
+    for (_, _, id, item) in films {
+        let (p, hit) = whole.query_row([id, item], |r| {
+            Ok((row(r)?, crate::db::hit_at(r, COLS_LEN)?))
+        })?;
+        if !seen.insert(p.title.to_lowercase()) {
             continue;
         }
-        out.push((p, crate::db::hit_at(r, COLS_LEN)?));
+        out.push((p, hit));
         if out.len() == limit {
             break;
         }
@@ -1045,13 +1062,19 @@ pub fn programme_genre(
     if p.category.is_empty() {
         (sport_channel() && !crate::sport::not_an_event(&format!("{} {}", p.title, p.sub_title)))
             .then_some(Genre::Sport)
-    } else if let Some(&g) = memo.get(&p.category) {
-        g // no copy of the category for a lookup: the guide window asks for every programme (bench window_50ch_3h)
     } else {
-        let g = genre_of(&p.category);
-        memo.insert(p.category.clone(), g);
-        g
+        category_genre(&p.category, memo)
     }
+}
+
+/// [genre_of] with each category's answer kept in `memo`.
+fn category_genre(category: &str, memo: &mut HashMap<String, Option<Genre>>) -> Option<Genre> {
+    if let Some(&g) = memo.get(category) {
+        return g; // no copy of the category for a lookup: the guide window asks for every programme (bench window_50ch_3h)
+    }
+    let g = genre_of(category);
+    memo.insert(category.to_string(), g);
+    g
 }
 
 /// The kinds of programme the "on now" rows pick (Home: Films on now, Sport on now).
@@ -1090,32 +1113,59 @@ pub fn on_at(
     genre: Option<Genre>,
     limit: usize,
 ) -> Result<Vec<(Programme, crate::db::Hit)>> {
-    // The channel index finds the running programme by its start (no programme is longer than 6 h here).
-    let mut st = conn.prepare_cached(&format!(
-        "SELECT {COLS}, {} FROM items i JOIN item_epg e ON e.item_key = i.key
-         JOIN programmes p ON p.channel = e.channel AND p.start <= ?1 AND p.start > ?1 - 21600 AND p.stop > ?1
+    // The channels in order first, then each one's programme until the row is full: joined in one statement, SQLite
+    // read and sorted the whole texts of everything on air for 20 tiles.
+    let mut channels = conn.prepare_cached(&format!(
+        "SELECT i.rowid, e.channel FROM item_epg e CROSS JOIN items i ON i.key = e.item_key
          WHERE i.kind = 0 {}
          ORDER BY (i.key IN (SELECT key FROM favourites)) DESC, i.position",
-        crate::db::HIT_COLS,
         crate::db::visible_and(conn, "i")?
+    ))?;
+    // The channel index finds the running programme by its start (no programme is longer than 6 h here).
+    let mut running = conn.prepare_cached(
+        "SELECT id, category FROM programmes WHERE channel = ?1 AND start <= ?2 AND start > ?2 - 21600 AND stop > ?2",
+    )?;
+    let mut whole = conn.prepare_cached(&format!(
+        "SELECT {COLS}, {} FROM programmes p, items i WHERE p.id = ?1 AND i.rowid = ?2",
+        crate::db::HIT_COLS
     ))?;
     let mut seen = std::collections::HashSet::new();
     let mut genres = Default::default();
     let mut out = Vec::new();
-    let mut rows = st.query([at])?;
-    while let Some(r) = rows.next()? {
-        let p = row(r)?;
-        let hit = crate::db::hit_at(r, COLS_LEN)?;
-        let wanted = genre.is_none_or(|g| {
-            programme_genre(&p, || crate::sport::sport_channel(&hit.name), &mut genres) == Some(g)
-        });
-        if !wanted || !seen.insert(p.channel.clone()) {
+    let mut rows = channels.query([])?;
+    while out.len() < limit
+        && let Some(r) = rows.next()?
+    {
+        let (item, channel): (i64, String) = (r.get(0)?, r.get(1)?);
+        if seen.contains(&channel) {
             continue;
         }
-        out.push((p, hit));
-        if out.len() == limit {
-            break;
+        // Without a category the item's own name has a say (programme_genre), so the channel's next item is asked too.
+        let mut by_name = false;
+        let mut found = None;
+        let mut on = running.query(params![channel, at])?;
+        while let Some(p) = on.next()? {
+            let category = p.get_ref(1)?.as_str()?;
+            by_name |= category.is_empty();
+            if let Some(g) = genre
+                && !category.is_empty()
+                && category_genre(category, &mut genres) != Some(g)
+            {
+                continue; // most of what runs ends here, its texts unread
+            }
+            let (p, hit) = whole.query_row([p.get(0)?, item], |r| {
+                Ok((row(r)?, crate::db::hit_at(r, COLS_LEN)?))
+            })?;
+            let sport = || crate::sport::sport_channel(&hit.name);
+            if genre.is_none_or(|g| programme_genre(&p, sport, &mut genres) == Some(g)) {
+                found = Some((p, hit));
+                break;
+            }
         }
+        if found.is_some() || !by_name {
+            seen.insert(channel);
+        }
+        out.extend(found);
     }
     Ok(out)
 }
@@ -1151,7 +1201,7 @@ pub fn now_next(
 pub fn window(conn: &Connection, keys: &[String], from: i64, to: i64) -> Result<Vec<GuideRow>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT {COLS} FROM item_epg e JOIN programmes p ON p.channel = e.channel
-         WHERE e.item_key = ?1 AND p.stop > ?2 AND p.start < ?3 ORDER BY p.start"
+         WHERE e.item_key = ?1 AND p.start > ?2 - 172800 AND p.start < ?3 AND p.stop > ?2 ORDER BY p.start"
     ))?;
     let mut name = conn.prepare_cached("SELECT name FROM items WHERE key = ?1")?;
     let mut genres = Default::default();
@@ -1240,6 +1290,27 @@ pub fn search(
     // Guide channels whose item name matches (items_fts shares its rowid with items).
     let channels = "SELECT e.channel FROM item_epg e JOIN items c ON c.key = e.item_key
                     WHERE c.rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?1)";
+    // The title hits come first, and mostly fill the list alone: found by the word index, without going through every
+    // programme whose description or channel matches (a common word is in a hundred thousand of them).
+    let item = "JOIN items i ON i.key = (SELECT e.item_key FROM item_epg e JOIN items g ON g.key = e.item_key
+                                  WHERE e.channel = p.channel AND (?3 IS NULL OR g.category = ?3) LIMIT 1)";
+    let visible = crate::db::visible_and(conn, "i")?;
+    let mut st = conn.prepare_cached(&format!(
+        "WITH found AS MATERIALIZED (
+             SELECT p.id, i.rowid item, p.start FROM programmes_fts f CROSS JOIN programmes p ON p.id = f.rowid {item}
+             WHERE programmes_fts MATCH ?4 AND {window} {visible} ORDER BY p.start {order} LIMIT ?1)
+         SELECT {COLS}, {} FROM found f CROSS JOIN programmes p ON p.id = f.id CROSS JOIN items i ON i.rowid = f.item
+         ORDER BY f.start {order}",
+        crate::db::HIT_COLS,
+    ))?;
+    let titles = st
+        .query_map(params![limit as i64, now, category, titled], |r| {
+            Ok((row(r)?, crate::db::hit_at(r, COLS_LEN)?))
+        })?
+        .collect::<Result<Vec<_>>>()?;
+    if titles.len() == limit {
+        return Ok(titles);
+    }
     let mut st = conn.prepare_cached(&format!(
         "SELECT {COLS}, {}, CASE WHEN p.id IN (SELECT rowid FROM programmes_fts WHERE programmes_fts MATCH ?4) THEN 0
                      WHEN p.channel IN ({channels}) THEN 1 ELSE 2 END AS tier
