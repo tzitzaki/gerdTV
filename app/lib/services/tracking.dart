@@ -55,8 +55,7 @@ class Tracking extends ChangeNotifier {
 
   /// Stores the user's own app for [s] (or forgets it with null).
   Future<void> setApp(TrackService s, (String, String)? app) async {
-    await _loaded;
-    final p = _profile;
+    final p = await _ready();
     if (p == null) return;
     await _secrets.writeService(
       p,
@@ -78,25 +77,40 @@ class Tracking extends ChangeNotifier {
     ],
   ]);
 
-  /// Done once the open profile's links are known: everything below waits for it.
+  /// The newest [load]; done once its links are known.
   Future<void> _loaded = Future.value();
+
+  /// The open profile, once its links are known; null when there is none or another one opened meanwhile (what was
+  /// asked for the first must not reach the second's account). Everything that uses or stores a link waits here.
+  Future<String?> _ready() async {
+    final p = _profile;
+    Future<void> read;
+    do {
+      await (read = _loaded);
+    } while (!identical(read, _loaded));
+    return p == _profile ? p : null;
+  }
 
   /// Takes on the links of the profile that opened, as they arrive ([read]); the last one's go at once.
   Future<void> load(String profileId, Future<List<String?>> read) {
+    _reading = read;
     _profile = profileId;
     tokens.clear();
     apps.clear();
-    return _loaded = _take(profileId, read);
+    return _loaded = _take(read);
   }
 
-  Future<void> _take(String profileId, Future<List<String?>> stored) async {
+  Future<List<String?>>? _reading;
+
+  Future<void> _take(Future<List<String?>> stored) async {
     final List<String?> read;
     try {
       read = await stored;
     } catch (_) {
       return; // Session logs it
     }
-    if (_profile != profileId) return; // another one opened meanwhile
+    // Another profile opened meanwhile, or this one again.
+    if (!identical(stored, _reading)) return;
     for (final (i, s) in services.indexed) {
       final t = read[i * 2];
       if (t != null) tokens[s.id] = t;
@@ -110,8 +124,7 @@ class Tracking extends ChangeNotifier {
 
   /// Stores [token] (JSON from the device login) or unlinks with null.
   Future<void> link(TrackService s, String? token) async {
-    await _loaded;
-    final p = _profile;
+    final p = await _ready();
     if (p == null) return;
     await _secrets.writeService(p, s.id, token);
     token == null ? tokens.remove(s.id) : tokens[s.id] = token;
@@ -120,7 +133,7 @@ class Tracking extends ChangeNotifier {
 
   /// Deletes the open profile's links and own apps (its removal); only keys that exist (see Session.removeProfile).
   Future<void> forget() async {
-    await _loaded;
+    if (await _ready() == null) return;
     for (final s in services) {
       if (tokens.containsKey(s.id)) await link(s, null);
       if (apps.containsKey(s.id)) await setApp(s, null);
@@ -136,7 +149,7 @@ class Tracking extends ChangeNotifier {
     TrackService s, {
     bool force = false,
   }) async {
-    await _loaded;
+    if (await _ready() == null) return null;
     final token = tokens[s.id];
     final c = client(s);
     if (token == null || c == null) return null;
@@ -158,7 +171,7 @@ class Tracking extends ChangeNotifier {
 
   /// A movie or episode marked as watched by hand, or unmarked, goes to Simkl's history. Never throws.
   Future<void> history(Library lib, String key, bool watched) async {
-    await _loaded;
+    if (await _ready() == null) return;
     final s = services.firstWhere((s) => s.id == 'simkl');
     final token = tokens[s.id];
     final c = client(s);
@@ -188,7 +201,7 @@ class Tracking extends ChangeNotifier {
     int position,
     int duration,
   ) async {
-    await _loaded;
+    if (await _ready() == null) return;
     if (tokens.isEmpty) return;
     final TrackItem? item;
     final String told;

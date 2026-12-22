@@ -75,11 +75,9 @@ class _SportScreenState extends State<SportScreen> {
 
   Future<List<SportEvent>> _load() async {
     final session = widget.session;
+    final lib = session.library!;
     await session.keysRead;
-    return session.library!.sport(
-      footballData: session.footballDataToken,
-      days: sportDays,
-    );
+    return lib.sport(footballData: session.footballDataToken, days: sportDays);
   }
 
   Future<void> _toggleFollow(FollowKind kind, String name, bool on) async {

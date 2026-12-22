@@ -235,6 +235,8 @@ void main() {
         'tmdb.app': 'old',
         'premiumize.a': 'of a',
         'premiumize.b': 'of b',
+        'trakt.a': 'of a',
+        'trakt.b': 'of b',
       });
       final keychain = secrets.slow = Completer<void>();
       expect(await s.openProfile(profile('a')), isTrue);
@@ -243,6 +245,8 @@ void main() {
       // Asked and changed meanwhile: a page waits for the stored key, and a new one isn't lost to the old one.
       final asked = s.tmdbKeyRead();
       final changed = s.setTmdbKey('new');
+      final trakt = s.tracking.services.first;
+      final linked = s.tracking.link(trakt, 'late'); // for a, which closes
       // Another profile opens before the first one's keys came: those are dropped.
       s.library = null; // nothing plays, so no mpv is started to stop it
       expect(await s.openProfile(profile('b')), isTrue);
@@ -254,6 +258,9 @@ void main() {
       await s.keysRead;
       expect(s.tmdbKey, 'new');
       expect(s.premiumizeToken, 'of b');
+      await linked;
+      expect(s.tracking.tokens[trakt.id], 'of b');
+      expect(secrets.services['trakt.b'], 'of b');
       expect(
         told,
         isPositive,

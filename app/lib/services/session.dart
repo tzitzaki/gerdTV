@@ -1436,6 +1436,7 @@ class Session extends ChangeNotifier {
     if (p == null) return;
     if (library != null) await stopPlayback();
     await keysRead; // what is stored decides what is deleted
+    if (profile?.id != p.id) return; // another one opened meanwhile
     final (hadPremiumize, hadApp) = (
       premiumizeToken != null,
       premiumizeApp != null,
@@ -1848,10 +1849,12 @@ class Session extends ChangeNotifier {
 
   /// Stores the own client id ('' or null forgets it; only a stored one is deleted, see removeProfile).
   Future<void> setPremiumizeApp(String? id) async {
-    await keysRead;
     final p = profile;
+    await keysRead;
     final v = id?.trim() ?? '';
-    if (p == null || (v.isEmpty && premiumizeApp == null)) return;
+    // Another one opened meanwhile: nothing of the first's reaches it.
+    if (p == null || profile?.id != p.id) return;
+    if (v.isEmpty && premiumizeApp == null) return;
     await secrets.writeService(p.id, 'premiumize-app', v.isEmpty ? null : v);
     premiumizeApp = v.isEmpty ? null : v;
     notifyListeners();
@@ -1859,9 +1862,10 @@ class Session extends ChangeNotifier {
 
   /// Links Premiumize with an API key or a device-login token, after Premiumize accepted it (throws its reason).
   Future<void> linkPremiumize(String? token) async {
-    await keysRead;
     final p = profile;
-    if (p == null) return;
+    await keysRead;
+    // Another one opened meanwhile: nothing of the first's reaches it.
+    if (p == null || profile?.id != p.id) return;
     if (token != null) await pmCheck(token: token.trim());
     await secrets.writeService(p.id, 'premiumize', token?.trim());
     premiumizeToken = token?.trim();
