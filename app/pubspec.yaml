@@ -60,6 +60,9 @@ flutter:
     - assets/tmdb/
     # The font's licence text, for the Licences screen (lib/licences.dart).
     - assets/fonts/OFL.txt
+  # The glass's lens on iPhone and iPad (lib/glass_lens.dart).
+  shaders:
+    - shaders/lens.frag
   # Nunito (SIL OFL 1.1, github.com/googlefonts/nunito), one variable file for every weight: the app's only font
   # (owner decision). FontWeight moves its weight axis (measured: w800 is as wide as an explicit wght 800).
   fonts:

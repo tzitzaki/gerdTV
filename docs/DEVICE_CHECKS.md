@@ -40,7 +40,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Web player and welcome: the host's code opens TV, Movies and Series at once in the app and in Safari away from home; channels play.
 - Own engine (also Mac, Android, Shield): Player engine gerdTV, restart; a channel and a movie play smoothly with sound, also in PiP; the D-pad works.
 - Setup survives a restart; a new logo changes the home icon, a long press there offers three items; Download the IPA opens Safari; Export and Import via Files.
-- Glass (also Android): the bottom capsule, sheets and player buttons blur what's behind; lists scroll smoothly under it; Reduce Transparency makes all solid.
+- Glass (also Android): blurs what's behind, scrolls smoothly; iPhone, iPad: capsule and player buttons bend it at the rim; Reduce Transparency: solid.
 - Live TV (also Das Erste HD: MP2 + AC-3 sound) and a movie play with sound; Back keeps the channel running in the bottom bar; Stop ends it.
 - Apple's player starts a channel in about 3 s (was 6) and doesn't halt right after; so does a Cast device with gerdTV's own stream.
 - Apple's player: Home floats the picture; restore returns to the same moving picture (also paused, also after audio-only background); X ends playback.

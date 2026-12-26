@@ -19,6 +19,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'glass_lens.dart';
 import 'theme.dart';
 
 enum GlassMode { blur, still, solid }
@@ -138,6 +139,7 @@ class Glass extends StatelessWidget {
     this.tint,
     this.blur = true,
     this.shadow = true,
+    this.lens = false,
     required this.child,
   });
 
@@ -153,6 +155,9 @@ class Glass extends StatelessWidget {
   /// False where only the backdrop lies behind (the desktop's rail): the blur would show nothing.
   final bool blur;
   final bool shadow;
+
+  /// Bends the picture at its rim on iPhone and iPad (glass_lens.dart): small panes over pictures.
+  final bool lens;
   final Widget child;
 
   @override
@@ -160,8 +165,10 @@ class Glass extends StatelessWidget {
     final look = GlassLook.from(context);
     final mode = glassMode(context);
     final fill = tint ?? (mode == GlassMode.still ? look.stillPane : look.pane);
+    final bends =
+        lens && mode == GlassMode.blur && lensOn(Theme.of(context).platform);
     Widget pane = CustomPaint(
-      painter: _FillPainter(fill, look.sheen),
+      painter: _FillPainter(fill, look.sheen, bends ? borderRadius : null),
       foregroundPainter: _EdgePainter(borderRadius, look),
       // Ink and the theme's text style, as a Card gives them.
       child: Material(type: MaterialType.transparency, child: child),
@@ -169,11 +176,19 @@ class Glass extends StatelessWidget {
     // The filter and the shadow's box stay in the tree when off: the mode changes while a panel is open (Apple's
     // player to mpv on a zap), and the panel must keep its state and focus.
     if (blur) {
-      pane = BackdropFilter(
-        enabled: mode == GlassMode.blur,
-        filter: ImageFilter.blur(sigmaX: glassBlur, sigmaY: glassBlur),
-        child: pane,
-      );
+      final filter = ImageFilter.blur(sigmaX: glassBlur, sigmaY: glassBlur);
+      pane = lens && lensOn(Theme.of(context).platform)
+          ? GlassLens(
+              enabled: mode == GlassMode.blur,
+              radius: borderRadius.topLeft.x,
+              blur: filter,
+              child: pane,
+            )
+          : BackdropFilter(
+              enabled: mode == GlassMode.blur,
+              filter: filter,
+              child: pane,
+            );
     }
     pane = ClipRRect(borderRadius: borderRadius, child: pane);
     if (shadow) {
@@ -201,14 +216,32 @@ class Glass extends StatelessWidget {
 /// The pane's colour with light falling on its upper part. The light is a short band, not a share of the pane: Linux
 /// (Impeller on OpenGL) cuts a gradient off after some 100 px, which showed as a step across tall panes.
 class _FillPainter extends CustomPainter {
-  const _FillPainter(this.fill, this.sheen);
+  const _FillPainter(this.fill, this.sheen, this.clearRim);
   final Color fill, sheen;
+
+  /// A lens's corners: its rim carries less colour, so the bent picture shows there. The middle, where the text is,
+  /// has all of it. Null: the colour is even.
+  final BorderRadius? clearRim;
 
   static const _band = 64.0;
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = fill);
+    final all = Offset.zero & size;
+    final rim = clearRim;
+    if (rim == null) {
+      canvas.drawRect(all, Paint()..color = fill);
+    } else {
+      // Two layers that together cover as much as [fill]: a thin one everywhere, the rest softly inside the rim.
+      final thin = fill.a * 0.4;
+      canvas.drawRect(all, Paint()..color = fill.withValues(alpha: thin));
+      canvas.drawRRect(
+        rim.toRRect(all).deflate(5),
+        Paint()
+          ..color = fill.withValues(alpha: 1 - (1 - fill.a) / (1 - thin))
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5),
+      );
+    }
     if (sheen.a == 0) return;
     final band = Offset.zero & Size(size.width, min(_band, size.height * 0.6));
     canvas.drawRect(
@@ -227,7 +260,7 @@ class _FillPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_FillPainter old) =>
-      (fill, sheen) != (old.fill, old.sheen);
+      (fill, sheen, clearRim) != (old.fill, old.sheen, old.clearRim);
 }
 
 /// The pane's edge: light catches it at the top left and, weaker, at the bottom right.
@@ -276,6 +309,7 @@ final glassButtonStyle =
           alpha: glassMode(context) == GlassMode.blur ? 0.36 : 0.54,
         ),
         shadow: false,
+        lens: true,
         child: child ?? const SizedBox.shrink(),
       ),
     );

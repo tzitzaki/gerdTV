@@ -990,6 +990,7 @@ class _ShellState extends State<Shell> {
                           child: Builder(
                             builder: (context) => Glass(
                               key: const Key('nav.glass'),
+                              lens: true,
                               borderRadius: Glass.pill,
                               margin: EdgeInsets.fromLTRB(
                                 Tokens.space * 1.5,
