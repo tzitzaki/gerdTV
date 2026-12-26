@@ -10,6 +10,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../glass.dart';
 import '../theme.dart';
 
 /// One entry: its icon, name and key (the tests and the screen check find entries by it).
@@ -42,7 +43,6 @@ class TvMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final still = MediaQuery.disableAnimationsOf(context);
     return ListenableBuilder(
       listenable: focusNode,
@@ -54,9 +54,11 @@ class TvMenu extends StatelessWidget {
           curve: Curves.easeOutCubic,
           width: open ? wide : narrow,
           decoration: BoxDecoration(
-            // Open, it lies over the section: a solid surface with a soft edge; closed, it is see-through, so a
+            // Open, it lies over the section: still glass with a soft edge; closed, it is see-through, so a
             // section's picture (Home's hero) runs under the icons to the screen's edge.
-            color: open ? scheme.surfaceContainer : Colors.transparent,
+            color: open
+                ? GlassLook.from(context).stillPane
+                : Colors.transparent,
             borderRadius: const BorderRadius.horizontal(
               right: Radius.circular(Tokens.radius * 2),
             ),

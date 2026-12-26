@@ -71,6 +71,11 @@ class _Library implements Library {
   List<String> favouriteKeys() => const [];
 
   @override
+  List<String> seriesFollows() => told.toList();
+
+  final told = <String>{};
+
+  @override
   List<String> watchlistKeys() => listed.toList();
 
   @override

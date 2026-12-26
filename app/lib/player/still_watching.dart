@@ -13,6 +13,7 @@ import 'package:flutter/services.dart'
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../glass.dart';
 import '../theme.dart';
 
 class StillWatching {
@@ -106,7 +107,7 @@ Future<void> showStillWatchingDialog(
   if (context == null || !context.mounted) return;
   _openDialogs.add(timer);
   try {
-    await showDialog<void>(
+    await showGlassDialog<void>(
       context: context,
       builder: (_) => StillWatchingDialog(timer: timer, onStop: onStop),
     );

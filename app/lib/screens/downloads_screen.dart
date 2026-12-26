@@ -9,6 +9,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../glass.dart';
 import '../services/downloads.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
@@ -149,7 +150,7 @@ class DownloadRow extends StatelessWidget {
     final i = order.indexOf(d.key);
     // Only what took time to fetch is asked for (the design's one modal: a destructive action).
     if (d.state == 'done') {
-      final ok = await showDialog<bool>(
+      final ok = await showGlassDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           content: Text(l10n.downloadDeleteConfirm(downloadTitle(d))),
@@ -373,8 +374,29 @@ class DownloadButton extends StatelessWidget {
   final Session session;
   final String itemKey;
 
-  /// Built when pressed: the plot may have arrived meanwhile.
-  final DownloadInfo Function() info;
+  /// Built when pressed: the plot may have arrived meanwhile, and a Mediathek episode's address is asked then. Null: it
+  /// can't be downloaded.
+  final FutureOr<DownloadInfo?> Function() info;
+
+  Future<void> _start(BuildContext context) async {
+    DownloadInfo? wanted;
+    String? problem;
+    try {
+      wanted = await info();
+    } catch (e) {
+      problem = '$e';
+    }
+    if (!context.mounted) return;
+    if (wanted != null) return startDownload(context, session, [wanted]);
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          problem == null ? l10n.downloadNot : l10n.syncFailed(problem),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -386,9 +408,8 @@ class DownloadButton extends StatelessWidget {
         key: Key('download.button.$itemKey'),
         tooltip: look.label,
         icon: Icon(look.icon),
-        onPressed: () => d == null
-            ? startDownload(context, session, [info()])
-            : openDownloads(context, session),
+        onPressed: () =>
+            d == null ? _start(context) : openDownloads(context, session),
       );
     },
   );

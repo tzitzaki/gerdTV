@@ -5,6 +5,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import '../glass.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../services/session.dart';
 import '../theme.dart';
@@ -44,9 +45,8 @@ class NowPlayingBar extends StatelessWidget {
         if (!shows(session)) return const SizedBox.shrink();
         final item = session.nowPlaying.value!;
         final adapter = session.adapter;
-        return Material(
+        return BarPane(
           key: const Key('nowPlaying.bar'),
-          color: Theme.of(context).colorScheme.surfaceContainerHigh,
           // At the bottom the bar takes the home indicator's inset (AppFrame removes it from the pages); at the top
           // the frame takes the status bar's and hands the bar no insets.
           child: SafeArea(

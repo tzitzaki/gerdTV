@@ -33,6 +33,7 @@ import 'package:gerdtv/screens/tv_hero.dart' show TvHero;
 import 'package:gerdtv/screens/tv_menu.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
+import 'package:gerdtv/src/rust/api/mediathek.dart';
 import 'package:gerdtv/src/rust/api/premiumize.dart' show PmResume;
 import 'package:gerdtv/theme.dart';
 import 'package:material_ui/material_ui.dart';
@@ -165,6 +166,15 @@ class _Library extends Fake implements Library {
 
   /// My list (Home's row, the section's group): empty unless a test puts something on it.
   final listed = <String>{};
+
+  /// The Mediathek's kept titles, by list.
+  var kept = <MtList, List<MtKept>>{};
+  @override
+  Future<List<MtKept>> mtKept({required MtList list}) async =>
+      kept[list] ?? const [];
+
+  @override
+  List<String> seriesFollows() => const [];
 
   @override
   List<String> watchlistKeys() => listed.toList();

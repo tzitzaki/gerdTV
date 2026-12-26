@@ -1495,8 +1495,9 @@ impl Library {
             |r| r.get(0),
         )?;
         let url = self.download_url(key, &source)?;
-        // The item's own container also for a copy from another device, whose address has no ending.
-        let named = if source.starts_with("http") {
+        // The item's own container also for a copy from another device, whose address has no ending (a Mediathek film's
+        // own address has one).
+        let named = if source.starts_with("http") && !key.starts_with(crate::kept_shows::PREFIX) {
             self.stream_url(key, "ts").unwrap_or_default()
         } else {
             url.clone()
@@ -1510,6 +1511,8 @@ impl Library {
             .unwrap_or_else(|| {
                 if key.starts_with("catchup:") {
                     "ts"
+                } else if key.starts_with(crate::kept_shows::PREFIX) {
+                    "mp4"
                 } else {
                     "mkv"
                 }
@@ -3277,7 +3280,10 @@ impl Library {
 
     /// What the user follows on the Sport page, by kind and name (db::followed).
     pub fn followed(&self) -> Result<Vec<(db::Follow, String)>> {
-        Ok(db::followed(&self.conn.read())?)
+        Ok(db::followed(&self.conn.read())?
+            .into_iter()
+            .filter(|(k, _)| !matches!(k, db::Follow::Series | db::Follow::Search))
+            .collect())
     }
 
     /// A random unwatched pick of `kind` leaning to the better rated (db::surprise): "Surprise me".
@@ -4375,7 +4381,7 @@ mod tests {
                  CREATE INDEX items_by_category ON items (kind, category, position);
                  DROP INDEX items_work; ALTER TABLE items DROP COLUMN work; ALTER TABLE items DROP COLUMN twin;
                  DROP TABLE removed; DROP TABLE watch_time; DROP TABLE watchlist; DROP TABLE series_rules;
-                 DROP TABLE followed;
+                 DROP TABLE followed; DROP TABLE kept_shows; DROP TABLE known_episodes;
                  ALTER TABLE items DROP COLUMN genre;
                  UPDATE meta SET value = '11' WHERE key = 'schema'",
             )

@@ -10,6 +10,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../glass.dart';
 import '../platform/platform_bridge.dart';
 import '../services/recordings.dart' show canRecord;
 import '../services/session.dart';
@@ -148,7 +149,7 @@ class _Row extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final origin = FocusManager.instance.primaryFocus?.rect;
     // The one modal the design allows: confirming a destructive action.
-    final ok = await showDialog<bool>(
+    final ok = await showGlassDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         content: Text(l10n.recordingDeleteConfirm(r.title)),

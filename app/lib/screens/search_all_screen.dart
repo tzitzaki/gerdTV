@@ -22,7 +22,8 @@ import '../theme.dart';
 import 'browse_screen.dart' show PersonScreen, openItem;
 import 'home_screen.dart' show RowLabel;
 import 'item_tile.dart';
-import 'mediathek_screen.dart' show FilmTile, playFilm;
+import 'mediathek_search.dart' show FilmTile, filmShow;
+import 'mediathek_show.dart' show ShowTile, openShow;
 import 'names.dart';
 import 'programme_sheet.dart';
 import 'premiumize_screen.dart' show playPremiumize;
@@ -56,6 +57,7 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
   List<PersonInfo> _people = const [];
   List<PmEntry> _cloud = const [];
   List<MediathekFilm> _films = const [];
+  List<MtShow> _shows = const [];
 
   @override
   void initState() {
@@ -101,6 +103,7 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
         _people = const [];
         _cloud = const [];
         _films = const [];
+        _shows = const [];
       });
       return;
     }
@@ -113,6 +116,7 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
         _people = const [];
         _cloud = const [];
         _films = const [];
+        _shows = const [];
       }
     });
     if (hasLib) unawaited(_load(seq, q));
@@ -183,6 +187,8 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
             size: SearchAllScreen.perKind,
           ),
         ).catchError((Object _) => <MediathekFilm>[]),
+        Future.sync(() => mtSearch(query: q))
+            .catchError((Object _) => <MtShow>[]),
       ]);
       if (!mounted || seq != _seq) return;
       setState(() {
@@ -192,6 +198,9 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
             if (e.playable) e,
         ];
         _films = results[2] as List<MediathekFilm>;
+        _shows = (results[3] as List<MtShow>)
+            .take(SearchAllScreen.perKind)
+            .toList();
         _loadingRemote = false;
       });
     } catch (_) {
@@ -215,7 +224,8 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
         _programmes.isNotEmpty ||
         _people.isNotEmpty ||
         _cloud.isNotEmpty ||
-        _films.isNotEmpty;
+        _films.isNotEmpty ||
+        _shows.isNotEmpty;
     // Wait until both local and debounced remote searches have settled before saying nothing was found.
     final empty = _field.text.trim().isNotEmpty && !hasResults && !_loading;
     return Scaffold(
@@ -316,12 +326,15 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
                             ),
                           ),
                       ],
-                      if (_films.isNotEmpty) ...[
+                      if (_films.isNotEmpty || _shows.isNotEmpty) ...[
                         RowLabel(l10n.mediathek),
+                        for (final s in _shows)
+                          ShowTile(session: session, show: s),
                         for (final f in _films)
                           FilmTile(
                             film: f,
-                            onTap: () => playFilm(context, session, f),
+                            onTap: () =>
+                                openShow(context, session, filmShow(f)),
                           ),
                       ],
                     ],

@@ -18,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
+import '../glass.dart';
 import '../theme.dart';
 import 'details_screen.dart'
     show DetailsBackdrop, PosterTint, detailsFacts, releaseYear;
@@ -373,7 +374,6 @@ class _HeroScaffoldState extends State<HeroScaffold> {
 
   @override
   Widget build(BuildContext context) {
-    final surface = Theme.of(context).colorScheme.surface;
     final mq = MediaQuery.of(context);
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
@@ -401,10 +401,9 @@ class _HeroScaffoldState extends State<HeroScaffold> {
               height: widget.barHeight,
               child: ValueListenableBuilder<double>(
                 valueListenable: _alpha,
-                builder: (context, alpha, bar) => ColoredBox(
-                  color: surface.withValues(alpha: widget.solid ? 1 : alpha),
-                  child: bar,
-                ),
+                // Frosts over as the rows slide under it (solid: at once), so the picture's top stays clear.
+                builder: (context, alpha, bar) =>
+                    GlassFade(amount: widget.solid ? 1 : alpha, child: bar!),
                 child: widget.bar,
               ),
             ),

@@ -4,6 +4,7 @@
 // inside the window; on TV the arrows alone reach every control Tab reaches, and none traps them (dpadReach). A screenshot of each screen goes to GERDTV_SCREENS_DIR (`just test-integration` sets
 // ~/gerdTV-screens/<branch>/) for a look by eye.
 // Debugging: a failure names the form factor and the screen; the screenshot shows the state it saw.
+import 'dart:async' show unawaited;
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -19,12 +20,15 @@ import 'package:gerdtv/screens/guide_settings.dart';
 import 'package:gerdtv/screens/library_screen.dart' show LibraryScreen;
 import 'package:gerdtv/screens/list_modes.dart';
 import 'package:gerdtv/screens/player_panel.dart' show PlayerTab;
+import 'package:gerdtv/screens/mediathek_screen.dart';
+import 'package:gerdtv/screens/mediathek_show.dart';
 import 'package:gerdtv/screens/player_screen.dart';
 import 'package:gerdtv/screens/title_rows.dart' show LibraryTile;
 import 'package:gerdtv/theme.dart';
 import 'package:gerdtv/services/downloads.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
+import 'package:gerdtv/src/rust/api/mediathek.dart' show mtSeries;
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
@@ -137,8 +141,17 @@ Future<void> checkScreen(
     }
   }
   // Two texts drawn over each other: a layout that doesn't fit (rects shrunk by 1 px against touching neighbours).
+  // The phone's page scrolls under the floating menu, whose glass blurs it: what lies under it is no second text.
+  final capsule = find.byKey(const Key('nav.glass')).evaluate().firstOrNull;
+  final glass = switch (capsule?.renderObject) {
+    final RenderBox b => b.localToGlobal(Offset.zero) & b.size,
+    _ => Rect.zero,
+  };
+  bool onMenu(Rect r) =>
+      glass.contains(r.topLeft) && glass.contains(r.bottomRight);
   for (var i = 0; i < texts.length; i++) {
     for (var j = i + 1; j < texts.length; j++) {
+      if (onMenu(texts[i].$1) != onMenu(texts[j].$1)) continue;
       final a = texts[i].$1.deflate(1), b = texts[j].$1.deflate(1);
       expect(
         a.overlaps(b),
@@ -589,6 +602,48 @@ void main() {
     await settle(tester);
   }
 
+  /// The Mediathek with the mock's catalogue: its page with a title on My list, a series' page and a video's.
+  Future<void> mediathek(WidgetTester tester, String form, Size size) async {
+    final nav = session.navigatorKey;
+    unawaited(
+      nav.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => MediathekScreen(session: session),
+        ),
+      ),
+    );
+    await waitFor(tester, find.byType(ShowCard));
+    await checkScreen(tester, form, 'mediathek', size);
+    // The mock's series by its key: which cards are built depends on the window and where the check left the page.
+    final page = await tester.runAsync(
+      () => mtSeries(key: 'ard:series:ard-ser-1'),
+    );
+    final series = page!.tile;
+    unawaited(openShow(nav.currentContext!, session, series));
+    await waitFor(tester, find.byKey(const Key('series.continue')));
+    await tapReady(tester, find.byKey(const Key('details.watchlist')));
+    await settle(tester);
+    await checkScreen(tester, form, 'mediathek-series', size);
+    nav.currentState!.pop();
+    await settle(tester);
+    // The own row came with it, on top (the TV's walk left the list further down).
+    tester
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byKey(const Key('mediathek')),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
+        .position
+        .jumpTo(0);
+    await waitFor(tester, find.byKey(const Key('mediathek.row.listed')));
+    await tester.runAsync(() => session.toggleWatchlist(showItem(series)));
+    nav.currentState!.pop();
+    await settle(tester);
+  }
+
   // Two tests per form factor, each well inside the 5 minutes: TV's D-pad walk over every screen in one test came to
   // about 4.5 minutes locally and passed 5 on CI's slower runner. The second goes on with the account the first
   // signed in (and its guide), so it runs only after it.
@@ -711,6 +766,7 @@ void main() {
       });
       session.forgotWatched();
       await downloads(tester, form, size);
+      await mediathek(tester, form, size);
       await section(tester, form, 'TV');
       await waitFor(tester, find.byType(ListTile));
       await checkScreen(tester, form, 'live', size);
@@ -785,13 +841,19 @@ void main() {
       expect(find.byType(PlayerScreen), findsOneWidget);
       // The title opens what's on (on TV the guide overlay has it), which leads on to the next programme.
       if (form != 'tv') {
-        // Some mock channels have no guide: zap on to one that has.
+        // Some mock channels have no guide, and on some the next programme starts while this looks at it (it could no
+        // longer be reminded of): zap on to one with a guide and minutes left.
         final zap = session.zapList;
         final on = await tester.runAsync(
           () => session.library!.nowNext(keys: [for (final c in zap) c.key]),
         );
         var at = zap.indexWhere((c) => c.key == session.nowPlaying.value!.key);
-        while (on![at].now == null || on[at].next == null) {
+        final soon =
+            DateTime.now()
+                .add(const Duration(minutes: 5))
+                .millisecondsSinceEpoch ~/
+            1000;
+        while (on![at].now == null || (on[at].next?.start ?? 0) < soon) {
           at = (at + 1) % zap.length;
           await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
           await waitFor(

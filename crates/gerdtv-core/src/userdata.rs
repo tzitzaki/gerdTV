@@ -66,6 +66,9 @@ struct File {
     /// Sport page follows (db::Follow); missing in files from before it existed.
     #[serde(default)]
     followed: Vec<Followed>,
+    /// Mediathek titles the lists name (kept_shows.rs); missing in files from before they existed.
+    #[serde(default)]
+    kept_shows: Vec<KeptShow>,
     #[serde(default)]
     search_history: Vec<Search>,
     #[serde(default)]
@@ -163,6 +166,14 @@ struct HiddenGroup {
     updated_at: i64,
 }
 
+/// What a Mediathek title's tile shows, as the core wrote it.
+#[derive(Debug, Serialize, Deserialize)]
+struct KeptShow {
+    key: String,
+    data: String,
+    updated_at: i64,
+}
+
 /// A team, competition or word followed on the Sport page (kind as stored: 0 team, 1 competition, 2 word).
 #[derive(Debug, Serialize, Deserialize)]
 struct Followed {
@@ -240,6 +251,7 @@ pub struct ImportCounts {
     pub resume: usize,
     pub hidden_groups: usize,
     pub followed: usize,
+    pub kept_shows: usize,
     pub search_history: usize,
     pub watched: usize,
     pub own_groups: usize,
@@ -389,6 +401,17 @@ pub fn export(conn: &Connection) -> rusqlite::Result<String> {
                 Ok(HiddenGroup {
                     kind: r.get(0)?,
                     category: r.get(1)?,
+                    updated_at: r.get(2)?,
+                })
+            },
+        )?,
+        kept_shows: rows(
+            conn,
+            "SELECT key, data, updated_at FROM kept_shows ORDER BY key",
+            |r| {
+                Ok(KeptShow {
+                    key: r.get(0)?,
+                    data: r.get(1)?,
                     updated_at: r.get(2)?,
                 })
             },
@@ -706,6 +729,13 @@ pub fn import(conn: &mut Connection, json: &str) -> Result<ImportCounts, UserDat
             params![f.kind, key, name, f.updated_at],
         )?;
     }
+    for k in &file.kept_shows {
+        n.kept_shows += tx.execute(
+            "INSERT INTO kept_shows (key, data, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (key) DO UPDATE SET data = ?2, updated_at = ?3 WHERE ?3 > updated_at",
+            params![k.key, k.data, k.updated_at],
+        )?;
+    }
     for h in &file.search_history {
         n.search_history += tx.execute(
             "INSERT INTO search_history (section, query, updated_at) VALUES (?1, ?2, ?3)
@@ -803,6 +833,7 @@ mod tests {
              INSERT INTO resume VALUES ('movie:7', 1200, 5400, 170);
              INSERT INTO hidden_groups VALUES (0, '12', 180);
              INSERT INTO followed VALUES (0, 'fc beispielstadt', 'FC Beispielstadt', 185);
+             INSERT INTO kept_shows VALUES ('mediathek:ard:video:A', '{}', 187);
              INSERT INTO search_history VALUES ('live', 'sport', 190);
              INSERT INTO watched VALUES ('movie:7', 1, 200), ('movie:8', 0, 210);
              INSERT INTO custom_groups VALUES ('ab', 0, 'Mine', 0, 0, 220);
@@ -843,6 +874,7 @@ mod tests {
             resume: 1,
             hidden_groups: 1,
             followed: 1,
+            kept_shows: 1,
             search_history: 1,
             watched: 2,
             own_groups: 3,

@@ -6,6 +6,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../glass.dart';
 import '../theme.dart';
 import 'update_settings.dart' show openOrShow;
 
@@ -25,7 +26,7 @@ Future<String?> deviceCodeLogin(
 }) async {
   var open = true;
   final l10n = AppLocalizations.of(context);
-  final dialog = showDialog<void>(
+  final dialog = showGlassDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
       title: Text(title),

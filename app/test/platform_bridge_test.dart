@@ -329,6 +329,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final bridge = PlatformBridge(pictureMode: ValueNotifier(false))..attach();
+    calls.clear(); // attach asks for Reduce Transparency
     final got = <(String, double)>[];
     bridge.onPipCommand = (a, s) => got.add((a, s));
     for (final c in [

@@ -359,13 +359,6 @@ class _BrowseScreenState extends State<BrowseScreen> {
                         horizontal: Tokens.space * 2,
                         vertical: Tokens.space / 2,
                       ),
-                      color: scheme.surfaceContainerLow,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(
-                          Tokens.radius * 1.5,
-                        ),
-                      ),
                       clipBehavior: Clip.antiAlias,
                       child: child,
                     );
@@ -1538,6 +1531,8 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
     final onTop = ModalRoute.of(context)?.isCurrent ?? true;
     final eps = _eps;
     return Scaffold(
+      // The picture's colour washes the page instead of the backdrop's (PosterTint).
+      backgroundColor: Theme.of(context).colorScheme.surface,
       body: FutureBuilder<ItemDetails?>(
         future: _details,
         builder: (context, details) => ValueListenableBuilder<int>(

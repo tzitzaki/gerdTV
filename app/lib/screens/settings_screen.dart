@@ -14,6 +14,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../glass.dart';
 import '../platform/engine.dart';
 import '../player/frame_rate.dart';
 import '../player/picture.dart';
@@ -113,7 +114,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _confirmRemove(BuildContext context) async {
     final l10n = AppLocalizations.of(context);
     // The one modal the design allows: confirming a destructive action.
-    final ok = await showDialog<bool>(
+    final ok = await showGlassDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         content: Text(l10n.settingsRemoveConfirm),
@@ -1382,12 +1383,8 @@ class _SettingsCard extends StatelessWidget {
       ),
       child: Card(
         margin: EdgeInsets.zero,
-        elevation: 0,
         clipBehavior: Clip.antiAlias,
-        color: open ? scheme.surfaceContainerHigh : scheme.surfaceContainerLow,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(Tokens.radius),
-        ),
+        color: open ? GlassLook.from(context).raisedCard : null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -2220,6 +2217,8 @@ class _SportFollowingState extends State<SportFollowing> {
       FollowKind.team => l10n.followTeam,
       FollowKind.competition => l10n.followCompetition,
       FollowKind.word => l10n.followWord,
+      // Not among sport's follows (Library.followed).
+      FollowKind.series || FollowKind.search => '',
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

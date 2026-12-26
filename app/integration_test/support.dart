@@ -4,6 +4,7 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/src/rust/api/library.dart' show setPlutoBootUrl;
+import 'package:gerdtv/src/rust/api/mediathek.dart' show setMediathekBase;
 import 'package:gerdtv/src/rust/frb_generated.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit_video/media_kit_video.dart' show Video;
@@ -14,10 +15,12 @@ export '../test/support/memory_secrets.dart';
 const mockXc = String.fromEnvironment('GERDTV_MOCK_XC');
 
 /// Loads the core for a test file. Pluto TV (free TV, gerdtv_core::free) is pointed at the mock panel, which refuses
-/// it: the tests' catalogue and guide sources stay the mock's, and no test reaches Pluto over the network.
+/// it: the tests' catalogue and guide sources stay the mock's, and no test reaches Pluto over the network. The Mediathek's
+/// broadcasters are the panel's too (testkit mock_catalogue.rs).
 Future<void> initCore() async {
   await RustLib.init();
   setPlutoBootUrl(url: '$mockXc/no-pluto');
+  setMediathekBase(url: mockXc);
 }
 
 /// The testkit's fault server (the mock panel's streams come from it): [control] sets its faults

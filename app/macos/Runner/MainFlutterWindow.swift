@@ -39,8 +39,19 @@ class MainFlutterWindow: NSWindow {
     MenuBar.shared.channel = channel
     NowPlaying.shared.channel = channel
     Links.shared.channel = channel
+    // System Settings → Accessibility → Display → Reduce transparency turns the app's glass solid (glass.dart).
+    let sendTransparency: () -> Void = { [weak self] in
+      self?.channel?.invokeMethod(
+        "reduceTransparency", arguments: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
+    }
+    NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
+    ) { _ in sendTransparency() }
     channel?.setMethodCallHandler { call, result in
-      if call.method == "setMenuBar", let args = call.arguments as? [String: Any] {
+      if call.method == "askTransparency" {
+        sendTransparency()
+        result(nil)
+      } else if call.method == "setMenuBar", let args = call.arguments as? [String: Any] {
         MenuBar.shared.configure(
           enabled: args["enabled"] as? Bool ?? false, labels: args["labels"] as? [String: String] ?? [:],
           channels: args["channels"] as? [[String: String]] ?? [])

@@ -289,6 +289,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
       ),
     );
     return Scaffold(
+      // Under a hero, which fades into it; elsewhere the page's backdrop.
+      backgroundColor: phone ? Theme.of(context).colorScheme.surface : null,
       appBar: phone ? null : AppBar(title: Text(group.label)),
       body: phone
           ? HeroScaffold(

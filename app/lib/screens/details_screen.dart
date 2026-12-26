@@ -367,6 +367,8 @@ class DetailsInfo extends StatelessWidget {
                   itemKey: item.key,
                   info: () => Downloads.movie(item, plot: d?.plot.trim() ?? ''),
                 ),
+              if (item.kind == ItemKind.series)
+                FollowButton(session: session, item: item),
               WatchlistButton(session: session, item: listed ?? item),
               NotInterestedButton(session: session, item: listed ?? item),
               if (onWatched != null)
@@ -435,9 +437,17 @@ class DetailsInfo extends StatelessWidget {
 
 /// My list's button (Session.watchlist) on a page and Home's spotlight: a bookmark, filled while on the list.
 class WatchlistButton extends StatelessWidget {
-  const WatchlistButton({super.key, required this.session, required this.item});
+  const WatchlistButton({
+    super.key,
+    required this.session,
+    required this.item,
+    this.before,
+  });
   final Session session;
   final ItemInfo item;
+
+  /// Runs first (a Mediathek title notes what its tile shows).
+  final Future<void> Function()? before;
 
   @override
   Widget build(BuildContext context) {
@@ -452,7 +462,44 @@ class WatchlistButton extends StatelessWidget {
           isSelected: listed,
           icon: const Icon(Icons.bookmark_add_outlined),
           selectedIcon: const Icon(Icons.bookmark_added),
-          onPressed: () => session.toggleWatchlist(item),
+          onPressed: () async {
+            await before?.call();
+            await session.toggleWatchlist(item);
+          },
+        );
+      },
+    );
+  }
+}
+
+/// Follows a series (Session.following): its new episodes are told (services/follows.dart).
+class FollowButton extends StatelessWidget {
+  const FollowButton({
+    super.key,
+    required this.session,
+    required this.item,
+    this.onPressed,
+  });
+  final Session session;
+  final ItemInfo item;
+
+  /// Instead of following [item] alone (a Mediathek series notes what its tile shows).
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return ValueListenableBuilder(
+      valueListenable: session.followingChanged,
+      builder: (context, _, _) {
+        final on = session.following.contains(item.key);
+        return IconButton(
+          key: const Key('details.follow'),
+          tooltip: on ? l10n.followRemove : l10n.followSeries,
+          isSelected: on,
+          icon: const Icon(Icons.notification_add_outlined),
+          selectedIcon: const Icon(Icons.notifications_active),
+          onPressed: onPressed ?? () => session.follows.toggle(item),
         );
       },
     );
@@ -640,6 +687,8 @@ class TitlePage extends StatelessWidget {
         slivers: [
           SliverAppBar(
             pinned: true,
+            // Solid once the picture has gone: the page scrolls under it.
+            backgroundColor: Theme.of(context).colorScheme.surface,
             expandedHeight: PhoneHero.height(context) - top,
             flexibleSpace: FlexibleSpaceBar(
               expandedTitleScale: 1,
@@ -694,6 +743,8 @@ class TitlePage extends StatelessWidget {
         slivers: [
           SliverAppBar(
             pinned: true,
+            // Solid once the picture has gone: the page scrolls under it.
+            backgroundColor: Theme.of(context).colorScheme.surface,
             expandedHeight: expandedHeight,
             title: title,
             flexibleSpace: FlexibleSpaceBar(background: backdrop),
@@ -830,6 +881,8 @@ class _MovieScreenState extends State<MovieScreen> {
     // The preview runs only while this page is on top, not under the player; ModalRoute.of rebuilds on change.
     final onTop = ModalRoute.of(context)?.isCurrent ?? true;
     return Scaffold(
+      // The picture's colour washes the page instead of the backdrop's (PosterTint).
+      backgroundColor: Theme.of(context).colorScheme.surface,
       body: FutureBuilder<ItemDetails?>(
         future: _details,
         builder: (context, snap) => PosterTint(

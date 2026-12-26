@@ -7,6 +7,7 @@
 pub mod fault;
 pub mod generate;
 pub mod http;
+pub mod mock_catalogue;
 pub mod mock_fixtures;
 pub mod mock_mediathek;
 pub mod mock_opensubtitles;

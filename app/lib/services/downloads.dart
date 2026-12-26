@@ -63,6 +63,15 @@ DownloadWait downloadWait({
   return DownloadWait.nothing;
 }
 
+/// Has an address of its own, so it takes nothing of the provider's: a copy from a paired device, or a Mediathek film.
+bool _notProviders(DownloadInfo d) => d.source.startsWith('http');
+
+/// Goes on while the provider's connection is taken; on mobile data ([wifiOnly]) only a copy from a paired device,
+/// which comes over the local network (a Mediathek film comes from the internet).
+bool runsAnyway(DownloadInfo d, {required bool wifiOnly}) => wifiOnly
+    ? d.source.startsWith('http://') && !d.key.startsWith('mediathek:')
+    : _notProviders(d);
+
 /// "Show S01E02.mkv", "Film (2024).mp4": the file's name; [taken] ones get a number.
 String downloadFileName(
   DownloadInfo d,
@@ -315,7 +324,7 @@ class Downloads extends ChangeNotifier {
     await _inTurn(() async {
       _read(); // as it is in the core now
       final now = _running;
-      if (now == null || _fromDevice(now)) return;
+      if (now == null || _notProviders(now)) return;
       try {
         await _session.library?.pauseDownload();
       } catch (e) {
@@ -464,9 +473,6 @@ class Downloads extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Copied from a paired device: over the local network, nothing of the provider's.
-  static bool _fromDevice(DownloadInfo d) => d.source.startsWith('http://');
-
   /// Something else has the provider's connection, or is about to take it.
   bool get _busy =>
       _session.providerBusy || _session.recordings.running > 0 || _handed;
@@ -474,12 +480,15 @@ class Downloads extends ChangeNotifier {
   Future<void> _run(Library lib, String? active, String dir) async {
     // A title that plays from its own download takes no connection of its own.
     final playing = _session.nowPlaying.value?.key;
+    final metered = await PlatformBridge.metered();
     waitingFor = downloadWait(
       busy: _busy,
-      metered: await PlatformBridge.metered(),
+      metered: metered,
       mobileAllowed: mobileAllowed,
       freeBytes: freeBytes,
     );
+    bool exempt(DownloadInfo d) =>
+        runsAnyway(d, wifiOnly: metered && !mobileAllowed);
     if (active != null) {
       final d = _all[active];
       // Known only now: more than the disk holds.
@@ -489,7 +498,7 @@ class Downloads extends ChangeNotifier {
         // Its own playback ends with it, so that goes on, too, until the disk is really full.
         _ when playing == active => true,
         DownloadWait.space => false,
-        _ => d != null && _fromDevice(d), // nothing of the provider's
+        _ => d != null && exempt(d),
       };
       if (goesOn) return;
       await _inTurn(() async {
@@ -506,7 +515,7 @@ class Downloads extends ChangeNotifier {
     var tooBig = false;
     for (final d in _all.values) {
       if (d.state != 'queued') continue;
-      if (waitingFor != DownloadWait.nothing && !_fromDevice(d)) continue;
+      if (waitingFor != DownloadWait.nothing && !exempt(d)) continue;
       if (_tooBig(d)) {
         tooBig = true; // a smaller one may fit
         continue;
@@ -539,7 +548,7 @@ class Downloads extends ChangeNotifier {
         // Playback, a recording or its own download's playback may have begun meanwhile, or the user paused it.
         _read();
         if (_running != null || _all[d.key]?.state != 'queued') return false;
-        if (_busy && !_fromDevice(d)) return false;
+        if (_busy && !_notProviders(d)) return false;
         if (toHandOver == null ? _handingOver || _handed : toHandOver()) {
           return false;
         }

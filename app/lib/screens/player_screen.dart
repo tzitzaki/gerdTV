@@ -26,6 +26,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart' show PlayerState, Tracks;
 import 'package:media_kit_video/media_kit_video.dart';
 
+import '../glass.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../platform/mini_window.dart';
 import '../platform/platform_bridge.dart';
@@ -1411,12 +1412,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// The dark of the scrims behind the top and bottom bars (about 60 % black at the edge, fading to the picture).
   static const _scrim = Color(0x99000000);
 
-  /// The player's round buttons (top row, centre): white on a dark translucent circle, readable on any picture.
-  static final _roundButton = IconButton.styleFrom(
-    backgroundColor: Colors.black38,
-    foregroundColor: Colors.white,
-  );
-
   /// The top bar's title: the logo, the name and, on a live channel, what's on now (smaller, dimmer; nothing where
   /// the guide has no data).
   Widget _title() {
@@ -1492,7 +1487,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       builder: (context, _, _) => canPlayOn(widget.session, _current)
           ? IconButton(
               key: const Key('player.playOn'),
-              style: _roundButton,
+              style: glassButtonStyle,
               tooltip: l10n.playOn,
               icon: const Icon(Icons.devices),
               onPressed: _playOn,
@@ -1504,7 +1499,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (isDesktop && !widget.session.onAvPlayer.value && !_full)
       IconButton(
         key: const Key('player.mini'),
-        style: _roundButton,
+        style: glassButtonStyle,
         tooltip: l10n.miniPlayer,
         icon: const Icon(Icons.picture_in_picture_alt),
         onPressed: _toggleMini,
@@ -1512,7 +1507,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (widget.session.onAvPlayer.value || (isApple && !isDesktop))
       IconButton(
         key: const Key('player.applePip'),
-        style: _roundButton,
+        style: glassButtonStyle,
         tooltip: l10n.miniPlayer,
         icon: const Icon(Icons.picture_in_picture_alt),
         onPressed: _startPip,
@@ -1520,7 +1515,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (castable(_current))
       IconButton(
         key: const Key('player.cast'),
-        style: _roundButton,
+        style: glassButtonStyle,
         tooltip: l10n.castTo,
         icon: const Icon(Icons.cast),
         onPressed: () => showCastSheet(context, widget.session, _current),
@@ -1608,7 +1603,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       key: Key(back ? 'player.back10' : 'player.forward10'),
       style: desktop
           ? IconButton.styleFrom(foregroundColor: Colors.white)
-          : _roundButton,
+          : glassButtonStyle,
       tooltip: back ? l10n.playerBack(n) : l10n.playerForward(n),
       iconSize: desktop ? 28 : 36,
       icon: n == 15
@@ -1897,13 +1892,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ]),
               builder: (context, _) => widget.session.pictureMode.value
                   ? _pictureOnly(l10n)
-                  : Scaffold(
-                      backgroundColor: Colors.black,
-                      // The top bar fades out after 3 s without a touch, mouse movement or key (owner decision: the
-                      // picture comes first); paused, with the channel list open or the focus in it, it stays.
-                      body: ActivityScope(
-                        hideAfter: _controlsTime,
-                        builder: (context, active) => _page(context, active),
+                  // Apple's player is a native view, which Flutter's blur can't read: still glass over it.
+                  : GlassStill(
+                      on: widget.session.onAvPlayer.value,
+                      child: Scaffold(
+                        backgroundColor: Colors.black,
+                        // The top bar fades out after 3 s without a touch, mouse movement or key (owner decision: the
+                        // picture comes first); paused, with the channel list open or the focus in it, it stays.
+                        body: ActivityScope(
+                          hideAfter: _controlsTime,
+                          builder: (context, active) => _page(context, active),
+                        ),
                       ),
                     ),
             ),
@@ -2078,7 +2077,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     children: [
                       IconButton(
                         key: const Key('player.back'),
-                        style: _roundButton,
+                        style: glassButtonStyle,
                         tooltip: l10n.back,
                         icon: const Icon(Icons.arrow_back),
                         onPressed: _back,
@@ -2224,9 +2223,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
           Positioned(
             top: Tokens.space * 3 + MediaQuery.paddingOf(context).top,
             right: Tokens.space * 3 + MediaQuery.paddingOf(context).right,
-            child: Card(
+            child: Glass(
               key: const Key('player.number'),
-              color: Colors.black87,
+              tint: _overVideo(context),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: Tokens.space * 3,
@@ -2307,7 +2306,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     if (text == null) {
                       return const SizedBox.shrink();
                     }
-                    return Card(
+                    return Glass(
                       key: const Key('player.notice'),
                       child: Padding(
                         padding: const EdgeInsets.all(Tokens.space * 2),
@@ -3249,10 +3248,10 @@ class NowNextBanner extends StatelessWidget {
           ),
       ],
     );
-    return Card(
+    return Glass(
       key: const Key('player.banner'),
-      elevation: 0, // a shadow would darken what shows through
-      color: Colors.black.withValues(alpha: 1 - translucency / 100),
+      shadow: false, // it would darken the picture around it
+      tint: Colors.black.withValues(alpha: 1 - translucency / 100),
       child: Padding(
         padding: const EdgeInsets.all(Tokens.space * 2),
         // The running programme's picture from the guide to the left, where it has one.
@@ -3496,9 +3495,8 @@ class _ChannelPanelState extends State<_ChannelPanel> {
       ],
     );
     if (widget.embedded) return list;
-    return Card(
+    return Glass(
       key: const Key('player.panel'),
-      clipBehavior: Clip.antiAlias,
       child: !widget.groups
           ? list
           : Row(
@@ -3591,7 +3589,7 @@ class _NextUpCardState extends State<NextUpCard> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final next = widget.next;
-    return Card(
+    return Glass(
       key: const Key('player.nextUp'),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 320),
@@ -3741,3 +3739,8 @@ class _BufferBuilder extends StatelessWidget {
     ),
   );
 }
+
+/// Dark glass for white text straight on the video, whatever the theme (more covering where nothing is blurred).
+Color _overVideo(BuildContext context) => Colors.black.withValues(
+  alpha: glassMode(context) == GlassMode.blur ? 0.6 : 0.87,
+);

@@ -19,7 +19,7 @@ import '../screens/names.dart';
 class Reminders {
   Reminders({required this.onOpen});
 
-  /// Plays the channel of a tapped reminder (by item key).
+  /// Plays the channel of a tapped reminder, or opens the series with a new episode (by item key).
   final void Function(String itemKey) onOpen;
 
   final _plugin = FlutterLocalNotificationsPlugin();
@@ -83,7 +83,21 @@ class Reminders {
     }
   }
 
-  Future<void> _askPermission() async {
+  /// Tells of new episodes of a followed series (services/follows.dart); a tap opens the series.
+  Future<void> newEpisode(String seriesKey, String series, String text) async {
+    if (!_ready) return;
+    await _plugin.show(
+      id: idFor(seriesKey, 0),
+      title: series,
+      body: text,
+      notificationDetails: _details,
+      payload: seriesKey,
+    );
+  }
+
+  /// Asked when the first reminder is set or series followed, not at the start.
+  Future<void> askPermission() async {
+    if (!_ready) return;
     await _plugin
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
@@ -118,7 +132,7 @@ class Reminders {
       await _plugin.cancel(id: id);
       return;
     }
-    await _askPermission();
+    await askPermission();
     if (!kIsWeb && Platform.isLinux) {
       await watchLinux(lib, {r.itemKey: channelName});
       return;
@@ -149,7 +163,7 @@ class Reminders {
         at.isBefore(DateTime.now())) {
       return;
     }
-    await _askPermission();
+    await askPermission();
     Future<void> schedule(AndroidScheduleMode mode) => _plugin.zonedSchedule(
       id: idFor('recording:$title', at.millisecondsSinceEpoch ~/ 1000),
       scheduledDate: tz.TZDateTime.from(at.toUtc(), tz.UTC),

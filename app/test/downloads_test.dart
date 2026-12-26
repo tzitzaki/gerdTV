@@ -275,6 +275,19 @@ void main() {
       expect(lib.log, ['start movie:2']);
       await session.downloads.makeRoom();
       expect(lib.log, ['start movie:2']);
+      // Nor does a Mediathek film; but it comes from the internet, so mobile data stops it all the same.
+      final film = _d(
+        'mediathek:ard:video:1',
+        source: 'https://cdn.example.invalid/1.mp4',
+      );
+      for (final (d, wifiOnly, want) in [
+        (_d('movie:1'), false, false),
+        (_d('movie:2', source: 'http://192.0.2.1:1/x'), true, true),
+        (film, false, true),
+        (film, true, false),
+      ]) {
+        expect(runsAnyway(d, wifiOnly: wifiOnly), want, reason: d.key);
+      }
     });
 
     test('a finished one plays from its file, the running one from itself, '

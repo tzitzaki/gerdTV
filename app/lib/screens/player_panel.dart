@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../glass.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../player/picture.dart';
 import '../player/player_prefs.dart';
@@ -146,10 +147,8 @@ class _PlayerPanelState extends State<PlayerPanel> {
     final l10n = AppLocalizations.of(context);
     final tabs = PlayerPanel.tabs(session, widget.item);
     final tab = tabs.contains(widget.tab) ? widget.tab : PlayerTab.more;
-    return Card(
+    return Glass(
       key: const Key('player.sheet'),
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
       child: Shortcuts(
         shortcuts: pressKeys,
         child: FocusTraversalGroup(

@@ -115,6 +115,10 @@ async fn serve(
     sw: &Mutex<Switches>,
     stream_base: &str,
 ) {
+    // The Mediathek's broadcasters, for the integration tests (the app gets this panel's address for them).
+    if let Some((status, kind, body)) = crate::mock_catalogue::answer(&req) {
+        return http::respond(stream, status, kind, body.as_bytes()).await;
+    }
     let authed = req.param("username") == Some(USER) && req.param("password") == Some(PASS);
     match req.path.as_str() {
         "/player_api.php" => {

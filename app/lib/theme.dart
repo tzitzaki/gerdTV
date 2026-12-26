@@ -20,6 +20,7 @@ import 'package:flutter/services.dart'
         SystemChannels;
 import 'package:material_ui/material_ui.dart';
 
+import 'glass.dart';
 import 'main.dart' show revealFocus;
 
 class Tokens {
@@ -122,19 +123,8 @@ List<Color> sectionGradient(BuildContext context, Section s) =>
 Color sectionColour(BuildContext context, [Section? s]) =>
     sectionGradient(context, s ?? SectionScope.of(context)).first;
 
-/// How strongly a section's colour washes the top of its page ([sectionWash]).
+/// How strongly a section's colour lights the top of its page (GlassBackdrop) and marks the TV menu's shown section.
 const sectionWashAlpha = 0.28;
-
-/// A section's wash: its [colour] at [sectionWashAlpha] at the top, fading out a third of the way down.
-LinearGradient sectionWash(Color colour) => LinearGradient(
-  begin: Alignment.topCenter,
-  end: Alignment.bottomCenter,
-  stops: const [0, 0.35],
-  colors: [
-    colour.withValues(alpha: sectionWashAlpha),
-    colour.withValues(alpha: 0),
-  ],
-);
 
 /// Which section [child] belongs to (the shell sets it per page): its colour for anything inside that follows the
 /// section (the focus glow, headers). Outside a section (dialogs from the root, tests) it is Home.
@@ -378,11 +368,42 @@ Future<T?> showSheet<T>({
   bool showDragHandle = false,
 }) {
   if (!TvScope.of(context)) {
+    // The sheet itself is see-through; the pane (Glass) lies inside it and brings its own handle, because Material's
+    // sits outside the sheet's child, where the pane wouldn't reach.
+    final still = GlassStill.at(context);
     return showModalBottomSheet<T>(
       context: context,
       isScrollControlled: isScrollControlled,
-      showDragHandle: showDragHandle,
-      builder: builder,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      builder: (route) => GlassStill(
+        on: still,
+        child: Glass(
+          key: const Key('sheet.pane'),
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(Tokens.radius * 2),
+          ),
+          child: showDragHandle
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 32,
+                      height: 4,
+                      margin: const EdgeInsets.symmetric(
+                        vertical: Tokens.space * 1.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Theme.of(route).colorScheme.onSurfaceVariant,
+                        borderRadius: Glass.pill,
+                      ),
+                    ),
+                    Flexible(child: Builder(builder: builder)),
+                  ],
+                )
+              : Builder(builder: builder),
+        ),
+      ),
     );
   }
   final still = MediaQuery.disableAnimationsOf(context);
@@ -397,13 +418,11 @@ Future<T?> showSheet<T>({
       child: SizedBox(
         width: TvScope.panelWidth,
         height: double.infinity,
-        child: Material(
+        child: Glass(
           key: const Key('sheet.panel'),
-          color: Theme.of(context).colorScheme.surfaceContainerHigh,
           borderRadius: const BorderRadius.horizontal(
             left: Radius.circular(Tokens.radius * 2),
           ),
-          clipBehavior: Clip.antiAlias,
           // The panel keeps clear of the screen's edges itself (TvScope.overscan; its left side is far from one), so
           // the SafeAreas inside it add nothing more.
           child: Padding(
@@ -975,17 +994,59 @@ ColorScheme gerdScheme(Brightness brightness, ThemePrefs prefs) {
 /// The app's one font, bundled (pubspec.yaml, assets/fonts/; its licence on the Licences screen).
 const appFont = 'Nunito';
 
+/// [glass] false: solid surfaces (the system's high contrast or Reduce Transparency; glass.dart).
 ThemeData gerdTheme(
   Brightness brightness, [
   ThemePrefs prefs = const ThemePrefs(),
+  bool glass = true,
 ]) {
   final scheme = gerdScheme(brightness, prefs);
+  final look = GlassLook.of(scheme, on: glass);
+  final edge = BorderSide(color: look.edge);
+  // Menus and notices are Material's own surfaces, where no blur fits behind just their shape: the pane that covers
+  // more. Dialogs lie over a blurred screen (showGlassDialog).
+  RoundedRectangleBorder rounded(double radius) => RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(radius),
+    side: edge,
+  );
   return ThemeData(
     colorScheme: scheme,
     brightness: brightness,
     // Nunito everywhere (owner decision: one rounded font, the same on every platform; pubspec.yaml bundles it).
     fontFamily: appFont,
-    extensions: [SectionColours(prefs.sections)],
+    extensions: [SectionColours(prefs.sections), look],
+    // Pages are see-through and lie on a GlassBackdrop (RouteTransitions, the shell), so the glass on them has colour
+    // to catch. A page with a picture of its own that fades into the surface sets the surface itself.
+    scaffoldBackgroundColor: glass ? Colors.transparent : scheme.surface,
+    appBarTheme: const AppBarTheme(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      scrolledUnderElevation: 0,
+    ),
+    cardTheme: CardThemeData(
+      color: look.card,
+      elevation: 0,
+      shape: rounded(Tokens.radius),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: look.stillPane,
+      shape: rounded(Tokens.radius * 2),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: look.stillPane,
+      shape: rounded(Tokens.radius * 1.5),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: scheme.inverseSurface.withValues(
+        alpha: glass ? GlassLook.stillAlpha : 1,
+      ),
+      shape: rounded(Tokens.radius * 1.5),
+    ),
+    chipTheme: ChipThemeData(backgroundColor: look.card, side: edge),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(backgroundColor: look.card, side: edge),
+    ),
     // Compact rows and controls on every platform, phones and the TV too (owner decision: as little vertical
     // scrolling as possible); buttons keep their 48 px tap target on touch screens (materialTapTargetSize).
     visualDensity: VisualDensity.compact,
@@ -1151,6 +1212,9 @@ class RouteTransitions extends PageTransitionsBuilder {
         color: Theme.of(context).colorScheme.surface,
         child: SafeArea(child: child),
       );
+    } else if (route.settings.name != fullScreenRoute) {
+      // Opaque, inside the transition: the page slides in with its own backdrop, never see-through to the last one.
+      child = GlassBackdrop(child: child);
     }
     if (MediaQuery.disableAnimationsOf(context)) return child;
     if (swipeBack(context)) {

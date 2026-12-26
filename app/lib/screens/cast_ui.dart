@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../glass.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../services/casting.dart';
 import '../services/nearby_search.dart';
@@ -165,9 +166,8 @@ class CastBar extends StatelessWidget {
       valueListenable: casting.active,
       builder: (context, a, _) => a == null
           ? const SizedBox.shrink()
-          : Material(
+          : BarPane(
               key: const Key('cast.bar'),
-              color: Theme.of(context).colorScheme.surfaceContainerHigh,
               child: SafeArea(
                 top: false,
                 child: ListTile(
