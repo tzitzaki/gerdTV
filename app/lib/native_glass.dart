@@ -106,6 +106,9 @@ class _NativePaneState extends State<NativePane> {
   /// What the native side was told last.
   bool _shown = false;
   Rect? _box;
+
+  /// Runs while the native glass fades in; going away meanwhile stops it.
+  Timer? _fadeIn;
   (double, bool, Color)? _look;
 
   /// The content was painted since its last capture; one capture at a time.
@@ -119,6 +122,7 @@ class _NativePaneState extends State<NativePane> {
 
   @override
   void dispose() {
+    _fadeIn?.cancel();
     _Panes.remove(_id);
     super.dispose();
   }
@@ -171,15 +175,15 @@ class _NativePaneState extends State<NativePane> {
     if (!mounted) return;
     if (!ok) {
       _shown = false;
-    } else if (first) {
-      Timer(glassFade, () {
-        if (mounted && _shown && !_there) setState(() => _there = true);
-      });
+      if (_there) setState(() => _there = false); // Flutter's own again
+    } else if (first && _shown) {
+      _fadeIn = Timer(glassFade, () => setState(() => _there = true));
     }
   }
 
   void _hide() {
     _shown = false;
+    _fadeIn?.cancel();
     unawaited(_Panes.send(_id, {'shown': false}));
     if (_there) setState(() => _there = false);
   }
@@ -213,6 +217,7 @@ class _NativePaneState extends State<NativePane> {
     if (boundary is! RenderRepaintBoundary || !boundary.hasSize) return;
     _capturing = true;
     _stale = false;
+    var sent = false;
     try {
       final ratio = View.of(context).devicePixelRatio;
       final image = await boundary.toImage(pixelRatio: ratio);
@@ -220,23 +225,23 @@ class _NativePaneState extends State<NativePane> {
       final (w, h) = (image.width, image.height);
       image.dispose();
       if (!mounted || data == null) return;
-      _captured = true;
       final pane = context.findRenderObject()! as RenderBox;
       final box = MatrixUtils.transformRect(
         pane.getTransformTo(null),
         Offset.zero & pane.size,
       );
-      // Covered meanwhile: the picture waits on the hidden pane.
       final picture = {'image': data.buffer.asUint8List(), 'iw': w, 'ih': h};
       if (_free(pane, box) && _opacity(pane) > 0.5) {
+        _captured = sent = true;
         await _send(box, picture);
       } else {
-        _stale = true;
+        _stale =
+            true; // covered meanwhile: [_follow] asks again once it is free
       }
     } finally {
       _capturing = false;
       // Painted again meanwhile (a ripple): the last state must arrive too.
-      if (mounted && _stale && _shown) unawaited(_capture());
+      if (sent && mounted && _stale && _shown) unawaited(_capture());
     }
   }
 

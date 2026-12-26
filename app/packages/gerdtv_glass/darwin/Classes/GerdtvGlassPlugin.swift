@@ -66,6 +66,8 @@ final class GlassPane: GlassBase {
   required init?(coder: NSCoder) { fatalError("made in code only") }
 
   func update(_ p: [String: Any]) {
+    // Going away says nothing else: it fades where it is.
+    guard p["shown"] as? Bool ?? false else { return show(false, tint: self.tint) }
     func number(_ key: String) -> CGFloat { CGFloat((p[key] as? NSNumber)?.doubleValue ?? 0) }
     let size = CGSize(width: number("w"), height: number("h"))
     let box = CGRect(origin: CGPoint(x: number("x"), y: number("y")), size: size)
@@ -96,10 +98,10 @@ final class GlassPane: GlassBase {
         picture.image = NSImage(cgImage: image, size: size)
       #endif
     }
-    show(p["shown"] as? Bool ?? false, tint: tint)
+    show(true, tint: tint)
   }
 
-  private func show(_ on: Bool, tint: NativeColour) {
+  private func show(_ on: Bool, tint: NativeColour?) {
     // Another theme while it is there: the effect takes its colour only when it is set.
     let recoloured = tint != self.tint
     self.tint = tint
@@ -209,6 +211,12 @@ public final class GerdtvGlassPlugin: NSObject, FlutterPlugin {
     #endif
     let view = holder ?? GlassContainer(frame: .zero)
     holder = view
+    // With the window between two messages: panes that keep their place in it send none.
+    #if os(iOS)
+      view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    #else
+      view.autoresizingMask = [.width, .height]
+    #endif
     if view.superview !== parent {
       #if os(iOS)
         // Above Flutter's view and below what iOS presents over it later (the share sheet).

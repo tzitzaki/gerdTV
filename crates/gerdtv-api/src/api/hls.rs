@@ -5,7 +5,8 @@ use crate::frb_generated::StreamSink;
 use gerdtv_core::hls as core;
 use std::sync::Mutex;
 
-/// A running local HLS; stops when Dart calls [LocalHlsStream::stop] or drops it.
+/// A running local HLS; stops when Dart calls [LocalHlsStream::stop] (dropping it isn't enough while its status is
+/// watched).
 pub struct LocalHlsStream(pub(crate) Mutex<core::LocalHls>);
 
 /// What the player shows about it (pushed on every change: [LocalHlsStream::watch_status]).
