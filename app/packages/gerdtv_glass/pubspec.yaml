@@ -1,0 +1,25 @@
+# Apple's own Liquid Glass for gerdTV on iOS and macOS (docs/ARCHITECTURE.md, "Native glass"): the native side only,
+# one Swift file shared by both platforms (darwin/); the Dart side is app/lib/native_glass.dart.
+# A plugin rather than files in the Runner projects, so Flutter registers it and no Xcode project needs editing.
+name: gerdtv_glass
+description: "gerdTV: Apple's Liquid Glass over and under Flutter's picture (iOS, macOS)."
+version: 0.0.1
+publish_to: none
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+  flutter: '>=3.3.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: GerdtvGlassPlugin
+        sharedDarwinSource: true
+      macos:
+        pluginClass: GerdtvGlassPlugin
+        sharedDarwinSource: true

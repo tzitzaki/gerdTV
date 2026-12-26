@@ -21,6 +21,8 @@ dependencies:
     path: rust_builder
   gerdtv_avplayer: # the AVPlayer engine for live channels on iOS and macOS (lib/player/av_player.dart)
     path: packages/gerdtv_avplayer
+  gerdtv_glass: # Apple's own Liquid Glass on iOS and macOS (lib/native_glass.dart)
+    path: packages/gerdtv_glass
   intl: any
   material_ui: ^1.1.0
   media_kit: 1.2.6 # exact: an upstream release must not change playback unnoticed (DECISIONS)
@@ -60,9 +62,6 @@ flutter:
     - assets/tmdb/
     # The font's licence text, for the Licences screen (lib/licences.dart).
     - assets/fonts/OFL.txt
-  # The glass's lens on iPhone and iPad (lib/glass_lens.dart).
-  shaders:
-    - shaders/lens.frag
   # Nunito (SIL OFL 1.1, github.com/googlefonts/nunito), one variable file for every weight: the app's only font
   # (owner decision). FontWeight moves its weight axis (measured: w800 is as wide as an explicit wght 800).
   fonts:
