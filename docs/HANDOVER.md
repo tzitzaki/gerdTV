@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261222.123: the first screen no longer waits for the services' keys; the log's "start:" lines say what database and keychain took.
+- Version 1.261226.124: glass on every screen; the Mediathek is a catalogue of ARD, ZDF and arte with resume, My list, downloads, follows and saved searches.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README), its fullscreen now one page (AppFullscreen); CI builds GerdMpv when its script changes.
 
@@ -22,7 +22,7 @@
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
 - [DEVICE] Shield: a movie's seek bar (hold Left/Right), a group's library page, Libraries tiles' focus, A–Z rail, Finished/Stopped marks, Premiumize, tags.
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
-- [DEVICE] Downloads (iPhone: with the phone locked), player (pointer, skip times, menus, upright phones, Shield panel), Sport, new look: DEVICE_CHECKS.md.
+- [DEVICE] Glass (smooth blur, the TV's still look), Mediathek, follows, downloads, player and Sport: DEVICE_CHECKS.md.
 
 ## Things to watch
 - Movie versions share a tile by cleaned title and year (db.rs work_of): two films of one name and year would share one; their page shows both.
