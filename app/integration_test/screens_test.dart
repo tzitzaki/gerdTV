@@ -626,7 +626,18 @@ void main() {
     await checkScreen(tester, form, 'mediathek-series', size);
     nav.currentState!.pop();
     await settle(tester);
-    // The own row came with it, on top.
+    // The own row came with it, on top (the TV's walk left the list further down).
+    tester
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byKey(const Key('mediathek')),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
+        .position
+        .jumpTo(0);
     await waitFor(tester, find.byKey(const Key('mediathek.row.listed')));
     await tester.runAsync(() => session.toggleWatchlist(showItem(series)));
     nav.currentState!.pop();

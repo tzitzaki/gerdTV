@@ -370,14 +370,15 @@ Future<T?> showSheet<T>({
   if (!TvScope.of(context)) {
     // The sheet itself is see-through; the pane (Glass) lies inside it and brings its own handle, because Material's
     // sits outside the sheet's child, where the pane wouldn't reach.
+    final still = GlassStill.at(context);
     return showModalBottomSheet<T>(
       context: context,
       isScrollControlled: isScrollControlled,
       backgroundColor: Colors.transparent,
       elevation: 0,
-      builder: (route) => GlassStill.keep(
-        context,
-        Glass(
+      builder: (route) => GlassStill(
+        on: still,
+        child: Glass(
           key: const Key('sheet.pane'),
           borderRadius: const BorderRadius.vertical(
             top: Radius.circular(Tokens.radius * 2),

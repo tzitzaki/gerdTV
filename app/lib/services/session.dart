@@ -2822,7 +2822,9 @@ class UserListKeys {
   Set<String> _keys = const {};
   Library? _of;
   late final _writes = _MarkWrites(changed);
-  bool _failed = false;
+
+  /// [_keys] no longer match the database (a write failed, a sync came in between).
+  bool _stale = false;
 
   Set<String> keys(Library? lib) {
     if (lib != null && !identical(lib, _of)) {
@@ -2832,10 +2834,13 @@ class UserListKeys {
     return _keys;
   }
 
-  /// A sync wrote to the database: the next [keys] reads it. Not while a toggle is on its way there.
+  /// A sync wrote to the database: the next [keys] reads it, or once the toggles on their way there are written.
   void reread() {
-    if (!_writes.idle) return;
-    _of = null;
+    if (_writes.idle) {
+      _of = null;
+    } else {
+      _stale = true;
+    }
     changed.value++;
   }
 
@@ -2848,12 +2853,12 @@ class UserListKeys {
     try {
       await _writes.run(() => write(lib, key, on));
     } catch (_) {
-      _failed = true;
+      _stale = true;
       rethrow;
     } finally {
-      // Not saved: what the database has shows again, once no other toggle is on its way to it.
-      if (_failed && _writes.idle) {
-        _failed = false;
+      // What the database has shows again, once no other toggle is on its way to it.
+      if (_stale && _writes.idle) {
+        _stale = false;
         _of = null;
       }
       changed.value++;

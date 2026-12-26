@@ -106,12 +106,10 @@ class GlassStill extends InheritedWidget {
   const GlassStill({super.key, this.on = true, required super.child});
   final bool on;
 
-  /// [child] of a new route (a sheet, a dialog) opened from [context]: still where that was still. A route hangs off
-  /// the navigator, not off the page that opened it.
-  static Widget keep(BuildContext context, Widget child) => GlassStill(
-    on: context.getInheritedWidgetOfExactType<GlassStill>()?.on ?? false,
-    child: child,
-  );
+  /// Whether [context] lies under one that is on: read before a route (a sheet, a dialog) opens and set again inside
+  /// it, since a route hangs off the navigator, not off the page that opened it, which may go meanwhile.
+  static bool at(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<GlassStill>()?.on ?? false;
 
   @override
   bool updateShouldNotify(GlassStill old) => on != old.on;
@@ -366,10 +364,14 @@ Future<T?> showGlassDialog<T>({
           child: Builder(builder: builder),
         )
       : builder(context);
+  final still = GlassStill.at(context);
   return showDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
-    builder: (_) => GlassStill.keep(context, Builder(builder: page)),
+    builder: (_) => GlassStill(
+      on: still,
+      child: Builder(builder: page),
+    ),
   );
 }
 
