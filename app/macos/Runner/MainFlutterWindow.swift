@@ -1,5 +1,7 @@
 import AVFoundation
+import AudioToolbox
 import Cocoa
+import CoreAudio
 import FlutterMacOS
 import MediaPlayer
 import Vision
@@ -12,6 +14,7 @@ import Vision
 // Control Center (NowPlaying below), which call back "mediaCommand" with "play" or "pause". scanQr(title) opens the
 // webcam and answers with the first QR code's text, or nil (QrScanner below; Devices & sync on the Mac). takeLink
 // answers with the gerdtv:// link gerdTV was opened with (AppDelegate.swift's Links), later ones come as "link".
+// systemVolume(change) moves the system's output volume for a remote (SystemVolume below).
 class MainFlutterWindow: NSWindow {
   private var channel: FlutterMethodChannel?
 
@@ -72,12 +75,62 @@ class MainFlutterWindow: NSWindow {
       } else if call.method == "scanQr" {
         let title = (call.arguments as? [String: Any])?["title"] as? String ?? ""
         QrScanner.scan(title: title) { text in result(text) }
+      } else if call.method == "systemVolume" {
+        result(SystemVolume.change((call.arguments as? [String: Any])?["change"] as? String ?? ""))
       } else {
         result(FlutterMethodNotImplemented)
       }
     }
 
     super.awakeFromNib()
+  }
+}
+
+/// The system's output volume for a remote's buttons (Dart: PlatformBridge.systemVolume): "volUp", "volDown" or "mute"
+/// (toggles) on the default output device, through CoreAudio in-process (no osascript process per press, no
+/// permission). False when the device has no settable volume or mute (some HDMI and USB outputs): Dart then moves the
+/// player's volume. Debugging: Audio MIDI Setup shows the default output and whether it has a volume control.
+enum SystemVolume {
+  /// One press moves the volume by this much (0...1), as the former AppleScript's 6 of 100.
+  private static let step: Float32 = 0.06
+
+  static func change(_ change: String) -> Bool {
+    var device = AudioObjectID(kAudioObjectUnknown)
+    var size = UInt32(MemoryLayout<AudioObjectID>.size)
+    var address = AudioObjectPropertyAddress(
+      mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal,
+      mElement: kAudioObjectPropertyElementMain)
+    guard
+      AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr,
+      device != kAudioObjectUnknown
+    else { return false }
+    address.mScope = kAudioDevicePropertyScopeOutput
+    if change == "mute" {
+      address.mSelector = kAudioDevicePropertyMute
+      var muted: UInt32 = 0
+      size = UInt32(MemoryLayout<UInt32>.size)
+      guard settable(device, &address),
+        AudioObjectGetPropertyData(device, &address, 0, nil, &size, &muted) == noErr
+      else { return false }
+      muted = muted == 0 ? 1 : 0
+      return AudioObjectSetPropertyData(device, &address, 0, nil, size, &muted) == noErr
+    }
+    // The virtual main volume is what the menu bar's slider moves: it scales all channels of the device together.
+    address.mSelector = kAudioHardwareServiceDeviceProperty_VirtualMainVolume
+    var volume: Float32 = 0
+    size = UInt32(MemoryLayout<Float32>.size)
+    guard settable(device, &address),
+      AudioObjectGetPropertyData(device, &address, 0, nil, &size, &volume) == noErr
+    else { return false }
+    volume = min(max(volume + (change == "volUp" ? step : -step), 0), 1)
+    return AudioObjectSetPropertyData(device, &address, 0, nil, size, &volume) == noErr
+  }
+
+  /// The device has the property and lets it be set.
+  private static func settable(_ device: AudioObjectID, _ address: inout AudioObjectPropertyAddress) -> Bool {
+    var settable: DarwinBoolean = false
+    return AudioObjectHasProperty(device, &address)
+      && AudioObjectIsPropertySettable(device, &address, &settable) == noErr && settable.boolValue
   }
 }
 
