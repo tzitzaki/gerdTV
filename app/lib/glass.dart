@@ -106,6 +106,13 @@ class GlassStill extends InheritedWidget {
   const GlassStill({super.key, this.on = true, required super.child});
   final bool on;
 
+  /// [child] of a new route (a sheet, a dialog) opened from [context]: still where that was still. A route hangs off
+  /// the navigator, not off the page that opened it.
+  static Widget keep(BuildContext context, Widget child) => GlassStill(
+    on: context.getInheritedWidgetOfExactType<GlassStill>()?.on ?? false,
+    child: child,
+  );
+
   @override
   bool updateShouldNotify(GlassStill old) => on != old.on;
 }
@@ -161,25 +168,30 @@ class Glass extends StatelessWidget {
       // Ink and the theme's text style, as a Card gives them.
       child: Material(type: MaterialType.transparency, child: child),
     );
-    if (blur && mode == GlassMode.blur) {
+    // The filter and the shadow's box stay in the tree when off: the mode changes while a panel is open (Apple's
+    // player to mpv on a zap), and the panel must keep its state and focus.
+    if (blur) {
       pane = BackdropFilter(
+        enabled: mode == GlassMode.blur,
         filter: ImageFilter.blur(sigmaX: glassBlur, sigmaY: glassBlur),
         child: pane,
       );
     }
     pane = ClipRRect(borderRadius: borderRadius, child: pane);
-    if (shadow && mode != GlassMode.solid) {
+    if (shadow) {
       pane = DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: borderRadius,
           // Outer: only around the pane; a normal shadow would show through it and dirty the glass.
-          boxShadow: const [
-            BoxShadow(
-              blurRadius: 20,
-              color: Colors.black38,
-              blurStyle: BlurStyle.outer,
-            ),
-          ],
+          boxShadow: mode == GlassMode.solid
+              ? null
+              : const [
+                  BoxShadow(
+                    blurRadius: 20,
+                    color: Colors.black38,
+                    blurStyle: BlurStyle.outer,
+                  ),
+                ],
         ),
         child: pane,
       );
@@ -300,7 +312,11 @@ class GlassBackdrop extends StatelessWidget {
       context,
       section ?? SectionScope.of(context),
     );
-    return CustomPaint(painter: _Lights(surface, first, second), child: child);
+    // The page repaints on its own (scrolling, ink): the lights' large blurs are not computed again each time.
+    return CustomPaint(
+      painter: _Lights(surface, first, second),
+      child: RepaintBoundary(child: child),
+    );
   }
 }
 
@@ -340,10 +356,8 @@ Future<T?> showGlassDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool barrierDismissible = true,
-}) => showDialog<T>(
-  context: context,
-  barrierDismissible: barrierDismissible,
-  builder: (context) => glassMode(context) == GlassMode.blur
+}) {
+  Widget page(BuildContext context) => glassMode(context) == GlassMode.blur
       ? BackdropFilter(
           filter: ImageFilter.blur(
             sigmaX: glassBlur / 2,
@@ -351,8 +365,13 @@ Future<T?> showGlassDialog<T>({
           ),
           child: Builder(builder: builder),
         )
-      : builder(context),
-);
+      : builder(context);
+  return showDialog<T>(
+    context: context,
+    barrierDismissible: barrierDismissible,
+    builder: (_) => GlassStill.keep(context, Builder(builder: page)),
+  );
+}
 
 /// A bar that frosts over by [amount] (0: clear, 1: glass): the phones' top bar as the rows slide under it.
 class GlassFade extends StatelessWidget {

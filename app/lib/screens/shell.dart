@@ -985,7 +985,8 @@ class _ShellState extends State<Shell> {
                   bottomNavigationBar: nav
                       ? Focus(
                           focusNode: _menuFocus,
-                          // Clear of the home indicator, whose inset the capsule takes instead of the bar inside.
+                          // The capsule takes the bottom inset instead of the bar inside. The iPhone's is larger than
+                          // its home indicator, so there the capsule sits a little lower; Android's is its own bar's.
                           child: Builder(
                             builder: (context) => Glass(
                               key: const Key('nav.glass'),
@@ -996,7 +997,11 @@ class _ShellState extends State<Shell> {
                                 Tokens.space * 1.5,
                                 math.max(
                                   Tokens.space,
-                                  MediaQuery.paddingOf(context).bottom - 12,
+                                  MediaQuery.paddingOf(context).bottom -
+                                      (Theme.of(context).platform ==
+                                              TargetPlatform.iOS
+                                          ? 12
+                                          : 0),
                                 ),
                               ),
                               child: MediaQuery.removePadding(

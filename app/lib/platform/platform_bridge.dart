@@ -73,8 +73,8 @@ class PlatformBridge {
         onMenuBar?.call(call.arguments as String);
       }
     });
-    if (!kIsWeb && (Platform.isIOS || Platform.isMacOS)) {
-      unawaited(channel.invokeMethod<void>('askTransparency'));
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      unawaited(_mobile('askTransparency', const {}, mac: true));
     }
   }
 

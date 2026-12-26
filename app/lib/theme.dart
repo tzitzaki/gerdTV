@@ -375,30 +375,33 @@ Future<T?> showSheet<T>({
       isScrollControlled: isScrollControlled,
       backgroundColor: Colors.transparent,
       elevation: 0,
-      builder: (context) => Glass(
-        key: const Key('sheet.pane'),
-        borderRadius: const BorderRadius.vertical(
-          top: Radius.circular(Tokens.radius * 2),
+      builder: (route) => GlassStill.keep(
+        context,
+        Glass(
+          key: const Key('sheet.pane'),
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(Tokens.radius * 2),
+          ),
+          child: showDragHandle
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 32,
+                      height: 4,
+                      margin: const EdgeInsets.symmetric(
+                        vertical: Tokens.space * 1.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Theme.of(route).colorScheme.onSurfaceVariant,
+                        borderRadius: Glass.pill,
+                      ),
+                    ),
+                    Flexible(child: Builder(builder: builder)),
+                  ],
+                )
+              : Builder(builder: builder),
         ),
-        child: showDragHandle
-            ? Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 32,
-                    height: 4,
-                    margin: const EdgeInsets.symmetric(
-                      vertical: Tokens.space * 1.5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      borderRadius: Glass.pill,
-                    ),
-                  ),
-                  Flexible(child: Builder(builder: builder)),
-                ],
-              )
-            : Builder(builder: builder),
       ),
     );
   }

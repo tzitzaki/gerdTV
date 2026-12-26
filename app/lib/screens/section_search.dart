@@ -374,6 +374,33 @@ class _SectionSearchState extends State<SectionSearch> {
       borderRadius: BorderRadius.circular(999),
       borderSide: BorderSide(color: scheme.primary, width: 2),
     );
+    // Enter (hardware keyboard) opens the top result; a key the framework handles never reaches the text input, so
+    // this can't fire twice. onSubmitted covers on-screen keyboards.
+    final input = CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.enter): _openTop},
+      child: TextField(
+        key: Key('search.${widget.section.name}'),
+        controller: widget.controller,
+        focusNode: _focus,
+        decoration: InputDecoration(
+          prefixIcon: const Icon(Icons.search),
+          hintText: _hint(l10n),
+          filled: phone ? true : null,
+          // On a phone the pill is a pane of glass around it (below), over a hero's picture too.
+          fillColor: phone ? Colors.transparent : null,
+          border: phone ? pill : null,
+          enabledBorder: phone ? pill : null,
+          focusedBorder: phone ? focusedPill : null,
+          suffixIcon: SearchFieldSuffix(
+            session: widget.session,
+            controller: widget.controller,
+            prompt: _hint(l10n),
+          ),
+          suffixIconConstraints: const BoxConstraints(),
+        ),
+        onSubmitted: (_) => _openTop(),
+      ),
+    );
     final field = Padding(
       padding: EdgeInsets.fromLTRB(
         Tokens.space,
@@ -381,33 +408,9 @@ class _SectionSearchState extends State<SectionSearch> {
         Tokens.space,
         0,
       ),
-      // Enter (hardware keyboard) opens the top result; a key the framework handles never reaches the text input, so
-      // this can't fire twice. onSubmitted covers on-screen keyboards.
-      child: CallbackShortcuts(
-        bindings: {const SingleActivator(LogicalKeyboardKey.enter): _openTop},
-        child: TextField(
-          key: Key('search.${widget.section.name}'),
-          controller: widget.controller,
-          focusNode: _focus,
-          decoration: InputDecoration(
-            prefixIcon: const Icon(Icons.search),
-            hintText: _hint(l10n),
-            filled: phone ? true : null,
-            // On a phone the pill is glass of its own (below), over a hero's picture too.
-            fillColor: phone ? Colors.transparent : null,
-            border: phone ? pill : null,
-            enabledBorder: phone ? pill : null,
-            focusedBorder: phone ? focusedPill : null,
-            suffixIcon: SearchFieldSuffix(
-              session: widget.session,
-              controller: widget.controller,
-              prompt: _hint(l10n),
-            ),
-            suffixIconConstraints: const BoxConstraints(),
-          ),
-          onSubmitted: (_) => _openTop(),
-        ),
-      ),
+      child: phone
+          ? Glass(borderRadius: Glass.pill, shadow: false, child: input)
+          : input,
     );
     final row = Row(
       children: [

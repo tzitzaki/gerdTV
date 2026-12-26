@@ -1554,6 +1554,8 @@ class _JumpTileState extends State<_JumpTile> {
         duration: still ? Duration.zero : Tokens.motion,
         child: Container(
           width: tv ? 184 : 152,
+          // With the edge always 3 px in all, so the content stays put as the focus comes.
+          padding: EdgeInsets.all(_focused ? 0 : 2),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(Tokens.radius * 1.5),
             gradient: LinearGradient(
