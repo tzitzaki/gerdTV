@@ -128,9 +128,6 @@ GlassMode glassMode(BuildContext context) => !GlassLook.from(context).on
     ? GlassMode.still
     : GlassMode.blur;
 
-/// How much of a pane's colour Apple's glass is tinted with: it frosts and shades what lies behind by itself.
-const nativeTintShare = 0.5;
-
 /// The blur behind a pane, in logical pixels.
 const glassBlur = 20.0;
 
@@ -180,13 +177,12 @@ class Glass extends StatelessWidget {
     final apple = mode != GlassMode.solid;
     final dark =
         tint != null || Theme.of(context).brightness == Brightness.dark;
-    final nativeTint = fill.withValues(alpha: fill.a * nativeTintShare);
     final Widget pane;
     if (apple && native && nativePanes) {
       pane = NativePane(
         radius: borderRadius.topLeft.x,
         dark: dark,
-        tint: nativeTint,
+        tint: fill,
         backdrop: (drawn, content) =>
             _pane(look, mode, fill, content, drawn: drawn),
         content: content,
@@ -198,7 +194,7 @@ class Glass extends StatelessWidget {
             child: NativeSheetGlass(
               radius: borderRadius.topLeft.x,
               dark: dark,
-              tint: nativeTint,
+              tint: fill,
               bottom: false,
             ),
           ),
@@ -328,8 +324,11 @@ final glassButtonStyle =
     ).copyWith(
       backgroundBuilder: (context, states, child) => Glass(
         borderRadius: Glass.pill,
+        // Apple's glass lets a bright picture through nearly as it is (seen on yellow), so it needs the darker tint.
         tint: Colors.black.withValues(
-          alpha: glassMode(context) == GlassMode.blur ? 0.36 : 0.54,
+          alpha: glassMode(context) == GlassMode.blur && !nativePanes
+              ? 0.36
+              : 0.54,
         ),
         shadow: false,
         native: true,
@@ -513,7 +512,7 @@ class _NativeDialogState extends State<_NativeDialog> {
             child: NativeSheetGlass(
               radius: Tokens.radius * 2,
               dark: theme.brightness == Brightness.dark,
-              tint: look.pane.withValues(alpha: look.pane.a * nativeTintShare),
+              tint: look.pane,
             ),
           ),
         Positioned.fill(
