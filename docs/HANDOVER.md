@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261226.125: Apple's own Liquid Glass on iPhone, iPad and Mac, Mediathek episodes go on by themselves, less work while idle or hidden.
+- Version 1.261227.126: Apple's own tab bar on iPhone and iPad, Mediathek a section, Settings a button, one search field, more Premiumize posters.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README), its fullscreen now one page (AppFullscreen); CI builds GerdMpv when its script changes.
 
@@ -22,7 +22,7 @@
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
 - [DEVICE] Shield: a movie's seek bar (hold Left/Right), a group's library page, Libraries tiles' focus, A–Z rail, Finished/Stopped marks, Premiumize, tags.
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
-- [DEVICE] Glass (Apple's on iPhone, iPad, Mac; the TV's still look), Mediathek, follows, downloads, player and Sport: DEVICE_CHECKS.md.
+- [DEVICE] Tab bar on iPhone and iPad first (never seen on a device or simulator), then glass, Mediathek, follows, downloads, Sport: DEVICE_CHECKS.md.
 
 ## Things to watch
 - Movie versions share a tile by cleaned title and year (db.rs work_of): two films of one name and year would share one; their page shows both.
