@@ -2564,6 +2564,12 @@ impl Library {
             .collect())
     }
 
+    /// Moves with every row written to the profile's database (core Library::changes): the same number means the user
+    /// data's export would be the same too.
+    pub fn changes(&self) -> Result<i64, String> {
+        self.0.changes().map_err(err)
+    }
+
     /// Sets or clears a reminder.
     /// The profile's user data as JSON, for a file the user keeps (no secrets).
     pub fn export_user_data(&self) -> Result<String, String> {
@@ -2607,17 +2613,17 @@ impl Library {
     /// The series rules with their channels, by title.
     #[flutter_rust_bridge::frb(sync)]
     pub fn series_rules(&self) -> Result<Vec<SeriesRuleRow>, String> {
-        self.0
-            .series_rules()
+        // One joined query for the whole list (a sync call on the UI thread: no lookup per rule).
+        Ok(self
+            .0
+            .series_rules_with_channels()
             .map_err(err)?
             .into_iter()
-            .map(|r| {
-                Ok(SeriesRuleRow {
-                    channel: self.0.item(&r.item_key).map_err(err)?.map(Into::into),
-                    rule: r.into(),
-                })
+            .map(|(r, channel)| SeriesRuleRow {
+                channel: channel.map(Into::into),
+                rule: r.into(),
             })
-            .collect()
+            .collect())
     }
 
     /// Adds or removes a series rule (what it already set stays).

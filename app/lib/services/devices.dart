@@ -368,10 +368,24 @@ class Devices {
 
   /// What auto-sync sends, as a fingerprint: the user data's export (as Settings → Your data writes it) and the time
   /// of the app settings that travel (any change to them here moves it).
-  Future<int?> _stamp() async => Object.hash(
-    await _session.library?.exportUserData(),
-    appSetting(dir: _session.appDir!, key: settingSettingsUpdatedAt),
-  );
+  /// The export reads and writes out every favourite, mark and place, so it is asked only when the database was
+  /// written to since: an idle check costs one number.
+  Future<int?> _stamp() async {
+    final lib = _session.library;
+    final of = (lib, await lib?.changes());
+    if (of != _dataOf) {
+      _data = (await lib?.exportUserData()).hashCode;
+      _dataOf =
+          of; // the number from before the export: a write meanwhile asks again
+    }
+    return Object.hash(
+      _data,
+      appSetting(dir: _session.appDir!, key: settingSettingsUpdatedAt),
+    );
+  }
+
+  (Library?, int?)? _dataOf;
+  int _data = 0;
 
   /// One check: syncs when something changed here and has settled since the last check, or when the last round is
   /// [autoPullEvery] old and gerdTV is at the front (the others' changes come in then).

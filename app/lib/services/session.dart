@@ -512,7 +512,7 @@ class Session extends ChangeNotifier {
   Player? _avPlayer;
   VideoController? _avVideo;
   LocalHlsStream? _hls;
-  Timer? _hlsPoll;
+  StreamSubscription<LocalHlsStatus>? _hlsStatus;
   Timer? _avProgress;
   StreamSubscription<String>? _avErrors;
 
@@ -2554,9 +2554,8 @@ class Session extends ChangeNotifier {
       }
     });
     // The core's view of the provider connection, shown like the watchdog's (reconnecting n, or why it stopped).
-    _hlsPoll = Timer.periodic(const Duration(seconds: 1), (_) {
-      final s = _hls?.status();
-      if (s == null) return;
+    // Pushed by the core on every change (no polling); the stream ends when the local HLS stops.
+    _hlsStatus = _hls?.watchStatus().listen((s) {
       adapter.reconnecting.value = s.reconnecting ? s.reconnects : 0;
       adapter.failure.value = s.failure;
     });
@@ -2584,8 +2583,8 @@ class Session extends ChangeNotifier {
 
   Future<void> _stopAv() async {
     _avProgress?.cancel();
-    _hlsPoll?.cancel();
-    _hlsPoll = null;
+    unawaited(_hlsStatus?.cancel());
+    _hlsStatus = null;
     _hls?.stop();
     _hls = null;
     await _av?.stop();
@@ -2786,7 +2785,7 @@ class Session extends ChangeNotifier {
       unawaited(s.cancel());
     }
     _avProgress?.cancel();
-    _hlsPoll?.cancel();
+    unawaited(_hlsStatus?.cancel());
     _hls?.stop();
     unawaited(_avErrors?.cancel());
     unawaited(_front?.dispose());

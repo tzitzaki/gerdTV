@@ -132,6 +132,10 @@ abstract class Library implements RustOpaqueInterface {
     required String sort,
   });
 
+  /// Moves with every row written to the profile's database (core Library::changes): the same number means the user
+  /// data's export would be the same too.
+  Future<PlatformInt64> changes();
+
   /// Notes a download that ended; the key of the one still running. `folder`: the app's own downloads folder.
   Future<String?> checkDownload({required String folder});
 

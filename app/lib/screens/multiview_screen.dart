@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit_video/media_kit_video.dart' show NoVideoControls;
 
 import '../l10n/gen/app_localizations.dart';
+import '../refresh.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
@@ -43,13 +44,13 @@ class _MultiviewScreenState extends State<MultiviewScreen> {
   Object? _error;
   List<ItemInfo> _cells = const [];
   Map<String, NowNext> _now = const {};
-  Timer? _tick;
+  VisibleTicker? _tick;
 
   @override
   void initState() {
     super.initState();
     _load();
-    _tick = Timer.periodic(const Duration(minutes: 1), (_) => _refresh());
+    _tick = VisibleTicker(const Duration(minutes: 1), _refresh);
   }
 
   @override
@@ -118,17 +119,26 @@ class _MultiviewScreenState extends State<MultiviewScreen> {
       context: context,
       isScrollControlled: true,
       builder: (sheet) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            for (final c in all)
-              ListTile(
+        // Up to 1000 channels: built lazily as they scroll in, in a bounded sheet (a scroll-controlled sheet may take
+        // the whole screen). The prototype has the rows' shape, so the list knows their height without laying out each.
+        child: SizedBox(
+          height: MediaQuery.sizeOf(sheet).height * 0.7,
+          child: ListView.builder(
+            itemCount: all.length,
+            prototypeItem: const ListTile(
+              leading: SizedBox.square(dimension: 32),
+              title: Text(''),
+            ),
+            itemBuilder: (_, n) {
+              final c = all[n];
+              return ListTile(
                 key: Key('multiview.pick.${c.key}'),
                 leading: Logo.item(c, size: 32),
                 title: Text(c.label),
                 onTap: () => Navigator.of(sheet).pop(c),
-              ),
-          ],
+              );
+            },
+          ),
         ),
       ),
     );

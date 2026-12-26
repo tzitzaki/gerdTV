@@ -69,6 +69,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchdog;
 
   @protected
+  AnyhowException dco_decode_AnyhowException(dynamic raw);
+
+  @protected
   CastHandle
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCastHandle(
     dynamic raw,
@@ -218,6 +221,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   Watchdog
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchdog(
+    dynamic raw,
+  );
+
+  @protected
+  RustStreamSink<LocalHlsStatus> dco_decode_StreamSink_local_hls_status_Sse(
     dynamic raw,
   );
 
@@ -939,6 +947,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WebSessionInfo dco_decode_web_session_info(dynamic raw);
 
   @protected
+  AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
+
+  @protected
   CastHandle
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCastHandle(
     SseDeserializer deserializer,
@@ -1094,6 +1105,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   Watchdog
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchdog(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RustStreamSink<LocalHlsStatus> sse_decode_StreamSink_local_hls_status_Sse(
     SseDeserializer deserializer,
   );
 
@@ -1915,6 +1931,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WebSessionInfo sse_decode_web_session_info(SseDeserializer deserializer);
 
   @protected
+  void sse_encode_AnyhowException(
+    AnyhowException self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCastHandle(
     CastHandle self,
@@ -2097,6 +2119,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchdog(
     Watchdog self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_local_hls_status_Sse(
+    RustStreamSink<LocalHlsStatus> self,
     SseSerializer serializer,
   );
 

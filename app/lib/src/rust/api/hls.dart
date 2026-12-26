@@ -9,16 +9,18 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner< LocalHlsStream>>
 abstract class LocalHlsStream implements RustOpaqueInterface {
-  LocalHlsStatus status();
-
   /// Closes the provider connection and the server, and deletes the segments.
   void stop();
 
   /// The playlist URL for AVPlayer (127.0.0.1 with a random port and path token).
   String url();
+
+  /// The status now and on every change (instead of Dart polling it). Ends when the local HLS stops (the core
+  /// drops its sender) or Dart cancels the stream (the next send fails).
+  Stream<LocalHlsStatus> watchStatus();
 }
 
-/// What the player shows about it (polled once a second).
+/// What the player shows about it (pushed on every change: [LocalHlsStream::watch_status]).
 class LocalHlsStatus {
   /// Seconds AVPlayer can rewind.
   final double windowSecs;

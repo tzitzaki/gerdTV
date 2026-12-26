@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
 
 /// A segment is cut at the first keyframe this long after its start. Short segments start AVPlayer sooner (it
 /// begins about three segments before the live edge); IPTV keyframes come every 1–2 s, some every 5 s.
@@ -520,7 +521,7 @@ impl Window {
     }
 }
 
-/// What the app shows about the local HLS (polled once a second).
+/// What the app shows about the local HLS (pushed on every change: [LocalHls::watch]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Status {
     /// Seconds in the timeshift window.
@@ -545,7 +546,23 @@ pub fn refusal_message(code: u16) -> String {
 
 struct Shared {
     window: Window,
-    status: Status,
+    /// The status, window seconds included; [LocalHls::stop] drops it, which ends the watchers' streams.
+    status: Option<watch::Sender<Status>>,
+}
+
+impl Shared {
+    /// Changes the status and takes the window's seconds; watchers wake only when the value really changed.
+    fn update(&self, change: impl FnOnce(&mut Status)) {
+        let secs = self.window.secs();
+        if let Some(tx) = &self.status {
+            tx.send_if_modified(|s| {
+                let old = s.clone();
+                change(s);
+                s.window_secs = secs;
+                *s != old
+            });
+        }
+    }
 }
 
 /// A running local HLS: the provider connection, the segments and the server. Stops (and deletes its segments) on
@@ -553,6 +570,8 @@ struct Shared {
 pub struct LocalHls {
     url: String,
     shared: Arc<Mutex<Shared>>,
+    /// The last status; still readable after stop (the sender is gone then).
+    status: watch::Receiver<Status>,
     dir: PathBuf,
     tasks: Vec<tokio::task::AbortHandle>,
 }
@@ -596,9 +615,10 @@ impl LocalHls {
             .build()
             .map_err(|e| io::Error::other(crate::net::error_text(e)))?;
         let token = random_token()?;
+        let (tx, status) = watch::channel(Status::default());
         let shared = Arc::new(Mutex::new(Shared {
             window: Window::new(dir.clone(), max_secs, max_bytes)?,
-            status: Status::default(),
+            status: Some(tx),
         }));
         let listener = TcpListener::bind((bind, 0)).await?;
         let url = format!("http://{}/{token}/index.m3u8", listener.local_addr()?);
@@ -608,6 +628,7 @@ impl LocalHls {
         Ok(LocalHls {
             url,
             shared,
+            status,
             dir,
             tasks: vec![serve.abort_handle(), fetch.abort_handle()],
         })
@@ -641,11 +662,12 @@ impl LocalHls {
     }
 
     pub fn status(&self) -> Status {
-        let s = self.shared.lock().unwrap();
-        Status {
-            window_secs: s.window.secs(),
-            ..s.status.clone()
-        }
+        self.status.borrow().clone()
+    }
+
+    /// The status now and on every change, for the app (no polling); `changed()` fails once it stopped.
+    pub fn watch(&self) -> watch::Receiver<Status> {
+        self.status.clone()
     }
 
     /// Segments in the window (tests wait for the first few).
@@ -657,6 +679,8 @@ impl LocalHls {
         for t in self.tasks.drain(..) {
             t.abort();
         }
+        // Dropping the sender ends the watchers' streams; the aborted tasks may hold `shared` a moment longer.
+        self.shared.lock().unwrap().status = None;
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
@@ -682,21 +706,25 @@ async fn fetch(upstream: String, client: reqwest::Client, shared: Arc<Mutex<Shar
     loop {
         let end = read_once(&upstream, &client, &shared, &mut seg, &mut failures).await;
         {
-            let mut s = shared.lock().unwrap();
+            let s = shared.lock().unwrap();
             if let End::Refused(code) = end {
                 tracing::warn!("local HLS: the provider refused the stream (HTTP {code})");
-                s.status.refused = Some(code);
-                s.status.reconnecting = false;
+                s.update(|st| {
+                    st.refused = Some(code);
+                    st.reconnecting = false;
+                });
                 return;
             }
             if let End::Unsupported(what) = end {
                 // Stop reading: the account may allow one connection, and mpv needs it now.
                 tracing::info!("local HLS: no {what} AVPlayer can play");
-                s.status.unsupported = Some(what);
+                s.update(|st| st.unsupported = Some(what));
                 return;
             }
-            s.status.reconnecting = true;
-            s.status.reconnects += 1;
+            s.update(|st| {
+                st.reconnecting = true;
+                st.reconnects += 1;
+            });
         }
         seg.reset();
         let wait = (1u64 << failures.min(4)).min(MAX_BACKOFF_SECS);
@@ -750,8 +778,8 @@ async fn read_once(
                 tracing::warn!("local HLS: can't write a segment: {e}");
             }
         }
-        // Data flows again: the next drop starts the backoff from 1 s.
-        s.status.reconnecting = false;
+        // Data flows again: the next drop starts the backoff from 1 s. Also pushes the window's new length.
+        s.update(|st| st.reconnecting = false);
         *failures = 0;
     }
     End::Retry
