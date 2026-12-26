@@ -24,10 +24,10 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Catch-up: a past programme starts at its first minute and seeks. A live channel's title in the player (also on phones) opens the programme and the next.
 - Guide: Settings → Guide shows matched channels and suggestions; in the grid names align, film and sport stripes show, ⋮ Only films dims the rest.
 - Live (also Apple's player, Settings → Playback): zap, Space then −1:00 and Live, seek bar; Apple's: the top bar's picture-in-picture floats it.
-- Lists: a group shows logos, now with progress and next; the toggle cycles four modes; after a restart logos appear at once, even offline.
+- Lists: a group shows logos, now with progress and next; the toggle cycles four modes, compact scrolls to the end at once; offline the logos stay.
 - Updates: Install and restart takes seconds, data kept; a new logo changes the Dock icon for good; Export's JSON file imported on another Mac adds favourites.
-- Mediathek (also iPhone, Android): follow a running series: its next episode notifies while gerdTV runs; a download plays offline; a saved search is a row.
-- Media keys pause and resume gerdTV, also behind another app. Record on a programme writes a .ts into the Recordings folder; TV → Recordings plays it.
+- Mediathek (also iPhone, Android): a followed series' next episode notifies; episodes go on by themselves; a download plays offline; a saved search is a row.
+- Menu: Cmd+, Settings, Cmd+F search, Playback. Media keys pause gerdTV behind another app. Record on a programme writes a .ts; TV → Recordings plays it.
 - Cast: the player's top bar → Cast to a device lists the Shield every time (within 12 s); a channel and a movie play there; the bar's play/pause and Stop work.
 - Deinterlacing on: no combed edges on an interlaced HD channel. OpenSubtitles: German ones show for a movie; Night mode evens loud films.
 - Host and sync: the card's steps pair the Mac, one account after; a favourite set on the iPhone shows within 2 min and a removed one stays removed.
@@ -40,7 +40,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Web player and welcome: the host's code opens TV, Movies and Series at once in the app and in Safari away from home; channels play.
 - Own engine (also Mac, Android, Shield): Player engine gerdTV, restart; a channel and a movie play smoothly with sound, also in PiP; the D-pad works.
 - Setup survives a restart; a new logo changes the home icon, a long press there offers three items; Download the IPA opens Safari; Export and Import via Files.
-- Glass (also Android): blurs what's behind, scrolls smoothly; iPhone, iPad: capsule and player buttons bend it at the rim; Reduce Transparency: solid.
+- Glass is Apple's own: capsule, sheets, dialogs, round player buttons (Mac: those only) bend what's behind; no jump or flicker; Reduce Transparency: solid.
 - Live TV (also Das Erste HD: MP2 + AC-3 sound) and a movie play with sound; Back keeps the channel running in the bottom bar; Stop ends it.
 - Apple's player starts a channel in about 3 s (was 6) and doesn't halt right after; so does a Cast device with gerdTV's own stream.
 - Apple's player: Home floats the picture; restore returns to the same moving picture (also paused, also after audio-only background); X ends playback.
