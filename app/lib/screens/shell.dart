@@ -127,6 +127,9 @@ class _ShellState extends State<Shell> {
   };
   final _settingsFocus = FocusNode();
 
+  /// Settings opened as a page: the section may show below it once the provider is removed there.
+  final _settingsPageFocus = FocusNode();
+
   /// Around the menu (the rail, or the phone's bottom bar); never focused itself, only its destinations are.
   /// The menu is where a remote starts, where a section switch leaves the focus, and where Back leads (_focusMenu).
   /// Debugging a remote that seems stuck: print FocusManager.instance.primaryFocus; a node covering the whole window
@@ -217,7 +220,7 @@ class _ShellState extends State<Shell> {
         builder: (context) => SectionScope(
           section: Section.settings,
           child: TypeToSearch(
-            focus: _settingsFocus,
+            focus: _settingsPageFocus,
             child: Scaffold(
               appBar: AppBar(
                 title: Text(AppLocalizations.of(context).navSettings),
@@ -226,7 +229,7 @@ class _ShellState extends State<Shell> {
                 top: false,
                 child: SettingsScreen(
                   session: widget.session,
-                  focus: _settingsFocus,
+                  focus: _settingsPageFocus,
                 ),
               ),
             ),
@@ -310,6 +313,7 @@ class _ShellState extends State<Shell> {
       widget.session.showSettings = null;
     }
     _settingsFocus.dispose();
+    _settingsPageFocus.dispose();
     _guideGroup.dispose();
     _menuFocus.dispose();
     _sectionFocus.dispose();

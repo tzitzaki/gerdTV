@@ -269,12 +269,13 @@ class _MediathekScreenState extends State<MediathekScreen> {
       ),
     );
     final phone = phoneLayout(context);
-    final padding = MediaQuery.paddingOf(context);
     Widget rowsOf(MtPage page) => FutureBuilder<List<MtRow>>(
       // A new page starts at its top, without the last one's rows.
       key: ValueKey(page),
       future: _rowsOf(page),
       builder: (context, snap) {
+        // Below SearchLayout, which adds its floating row to the insets.
+        final padding = MediaQuery.paddingOf(context);
         final rows = snap.data;
         final hero = rows?.firstOrNull?.shows.firstOrNull;
         if (hero != null) {
@@ -304,7 +305,7 @@ class _MediathekScreenState extends State<MediathekScreen> {
                     item: showItem(hero, wide: true),
                     buttons: ButtonRow(
                       children: [
-                        FilledButton.icon(
+                        OutlinedButton.icon(
                           icon: const Icon(Icons.info_outline),
                           label: Text(l10n.spotlightMore),
                           onPressed: () =>

@@ -125,6 +125,9 @@ class NativeTabBar extends StatefulWidget {
 class _NativeTabBarState extends State<NativeTabBar> {
   Map<String, ImageProvider> _symbols = const {};
 
+  /// The one that hears the taps: when the bar moves between top and bottom, the new one starts before the old ends.
+  static _NativeTabBarState? _listening;
+
   /// The native bar is there: Flutter's isn't drawn.
   bool _there = false;
 
@@ -134,6 +137,7 @@ class _NativeTabBarState extends State<NativeTabBar> {
   @override
   void initState() {
     super.initState();
+    _listening = this;
     _Panes._channel.setMethodCallHandler((call) async {
       if (call.method == 'tab' && mounted) {
         widget.onSelect(call.arguments as int);
@@ -150,7 +154,10 @@ class _NativeTabBarState extends State<NativeTabBar> {
 
   @override
   void dispose() {
-    _Panes._channel.setMethodCallHandler(null);
+    if (_listening == this) {
+      _listening = null;
+      _Panes._channel.setMethodCallHandler(null);
+    }
     if (_told != null) unawaited(_send(const {'shown': false}));
     super.dispose();
   }

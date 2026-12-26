@@ -332,35 +332,38 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
                       );
               },
             ),
-      child: RefreshIndicator(
-        onRefresh: _refresh,
-        edgeOffset: phoneLayout(context)
-            ? MediaQuery.paddingOf(context).top
-            : 0,
-        child: FutureBuilder<PmLibrary>(
-          future: _cloud,
-          builder: (context, snap) {
-            if (snap.hasError) {
-              return _pullable(
-                EmptyState(
-                  l10n.syncFailed('${snap.error}'),
-                  icon: Icons.cloud_off,
-                ),
-              );
-            }
-            final cloud = snap.data;
-            if (cloud == null) {
-              return ListView(
-                children: [for (var i = 0; i < 6; i++) const SkeletonRow()],
-              );
-            }
-            if (cloud.movies.isEmpty && cloud.shows.isEmpty) {
-              return _pullable(
-                EmptyState(l10n.premiumizeEmpty, icon: Icons.cloud_outlined),
-              );
-            }
-            return _rows(context, cloud);
-          },
+      // Its own context: below SearchLayout, which adds its floating row to the insets.
+      child: Builder(
+        builder: (context) => RefreshIndicator(
+          onRefresh: _refresh,
+          edgeOffset: phoneLayout(context)
+              ? MediaQuery.paddingOf(context).top
+              : 0,
+          child: FutureBuilder<PmLibrary>(
+            future: _cloud,
+            builder: (context, snap) {
+              if (snap.hasError) {
+                return _pullable(
+                  EmptyState(
+                    l10n.syncFailed('${snap.error}'),
+                    icon: Icons.cloud_off,
+                  ),
+                );
+              }
+              final cloud = snap.data;
+              if (cloud == null) {
+                return ListView(
+                  children: [for (var i = 0; i < 6; i++) const SkeletonRow()],
+                );
+              }
+              if (cloud.movies.isEmpty && cloud.shows.isEmpty) {
+                return _pullable(
+                  EmptyState(l10n.premiumizeEmpty, icon: Icons.cloud_outlined),
+                );
+              }
+              return _rows(context, cloud);
+            },
+          ),
         ),
       ),
     );
@@ -386,6 +389,8 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
             : b.added.compareTo(a.added),
       );
     _spot.value ??= newest.first.item('');
+    void open() =>
+        openCloud(context, session, newest.first).then((_) => _reread());
     Widget card(CloudEntry e) => CloudCard(
       key: ValueKey(e.item('').key),
       session: session,
@@ -446,23 +451,19 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
                 item: newest.first.item(art.data?.poster ?? ''),
                 buttons: ButtonRow(
                   children: [
-                    FilledButton.icon(
-                      icon: Icon(
-                        newest.first.opensShow
-                            ? Icons.info_outline
-                            : Icons.play_arrow,
+                    // As on Home: Play is the filled button, More info the outlined one.
+                    if (newest.first.opensShow)
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.info_outline),
+                        label: Text(l10n.spotlightMore),
+                        onPressed: open,
+                      )
+                    else
+                      FilledButton.icon(
+                        icon: const Icon(Icons.play_arrow),
+                        label: Text(l10n.detailsPlay),
+                        onPressed: open,
                       ),
-                      label: Text(
-                        newest.first.opensShow
-                            ? l10n.spotlightMore
-                            : l10n.detailsPlay,
-                      ),
-                      onPressed: () => openCloud(
-                        context,
-                        session,
-                        newest.first,
-                      ).then((_) => _reread()),
-                    ),
                   ],
                 ),
               ),

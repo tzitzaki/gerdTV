@@ -140,6 +140,7 @@ class _MediathekResultsState extends State<MediathekResults> {
     final seq = append ? _seq : ++_seq;
     final before = append ? _films ?? const <MediathekFilm>[] : null;
     if (!append) {
+      _pause?.cancel(); // a chip tapped while typing searches at once
       setState(() {
         _films = null;
         _error = null;

@@ -143,6 +143,7 @@ class _GlassTabBarState extends State<GlassTabBar>
   }
 
   void _letGo() {
+    if (!_dragging) return; // a tap: it cancels the drag that never started
     setState(() => _dragging = false);
     final i = _at.value.round();
     if (i == widget.selected) {

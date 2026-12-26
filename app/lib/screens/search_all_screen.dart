@@ -25,6 +25,7 @@ import 'item_tile.dart';
 import 'mediathek_search.dart' show FilmTile, filmShow;
 import 'mediathek_show.dart' show ShowTile, openShow;
 import 'names.dart';
+import 'phone_hero.dart' show phoneBarHeight;
 import 'programme_sheet.dart';
 import 'premiumize_screen.dart' show playPremiumize;
 import 'search_field.dart';
@@ -231,8 +232,10 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
-        title: SearchRow(
-          field: SearchField(
+        toolbarHeight: phoneBarHeight(context),
+        title: Padding(
+          padding: const EdgeInsets.only(right: Tokens.space),
+          child: SearchField(
             fieldKey: const Key('searchAll.field'),
             session: session,
             controller: _field,
