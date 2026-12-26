@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../glass.dart';
 import '../l10n/gen/app_localizations.dart';
+import '../services/mediathek.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../src/rust/api/mediathek.dart';

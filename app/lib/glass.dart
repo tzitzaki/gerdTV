@@ -10,6 +10,9 @@
 // Cards never blur: behind them is only the backdrop's slow colour fade, and blurring a fade gives the same fade. A
 // blur per tile would cost a pass each while scrolling, for nothing.
 //
+// On iOS and macOS the small panes over a picture, and on iOS sheets and dialogs too, are Apple's own Liquid Glass
+// (native_glass.dart); what is drawn here is their fallback and stands in whenever something covers them.
+//
 // The colours come with the theme ([GlassLook], set by gerdTheme), so a widget needs no plumbing. Without a gerdTheme
 // (a bare test app) everything is solid.
 // Debugging: a pane that looks flat grey is in still or solid mode; a blurred edge that bleeds means a missing clip.
@@ -19,7 +22,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 
-import 'glass_lens.dart';
+import 'native_glass.dart';
 import 'theme.dart';
 
 enum GlassMode { blur, still, solid }
@@ -139,7 +142,8 @@ class Glass extends StatelessWidget {
     this.tint,
     this.blur = true,
     this.shadow = true,
-    this.lens = false,
+    this.native = false,
+    this.sheet = false,
     required this.child,
   });
 
@@ -156,8 +160,11 @@ class Glass extends StatelessWidget {
   final bool blur;
   final bool shadow;
 
-  /// Bends the picture at its rim on iPhone and iPad (glass_lens.dart): small panes over pictures.
-  final bool lens;
+  /// Apple's own glass on iOS and macOS (native_glass.dart): small panes over a picture.
+  final bool native;
+
+  /// A sheet standing on the screen's lower edge: Apple's own glass under it on iOS.
+  final bool sheet;
   final Widget child;
 
   @override
@@ -165,83 +172,95 @@ class Glass extends StatelessWidget {
     final look = GlassLook.from(context);
     final mode = glassMode(context);
     final fill = tint ?? (mode == GlassMode.still ? look.stillPane : look.pane);
-    final bends =
-        lens && mode == GlassMode.blur && lensOn(Theme.of(context).platform);
+    // Ink and the theme's text style, as a Card gives them.
+    final content = Material(type: MaterialType.transparency, child: child);
+    final apple = mode != GlassMode.solid;
+    final dark =
+        tint != null || Theme.of(context).brightness == Brightness.dark;
+    final Widget pane;
+    if (apple && native && nativePanes) {
+      pane = NativePane(
+        radius: borderRadius.topLeft.x,
+        dark: dark,
+        tint: fill,
+        backdrop: (drawn, content) =>
+            _pane(look, mode, fill, content, drawn: drawn),
+        content: content,
+      );
+    } else if (apple && sheet && nativeSheets) {
+      pane = Stack(
+        children: [
+          Positioned.fill(
+            child: NativeSheetGlass(
+              radius: borderRadius.topLeft.x,
+              dark: dark,
+              tint: fill,
+              bottom: false,
+            ),
+          ),
+          ClipRRect(borderRadius: borderRadius, child: content),
+        ],
+      );
+    } else {
+      pane = _pane(look, mode, fill, content);
+    }
+    return Padding(padding: margin, child: pane);
+  }
+
+  /// Flutter's own pane around [content]; [drawn] false leaves only the content, in the same place of the tree.
+  Widget _pane(
+    GlassLook look,
+    GlassMode mode,
+    Color fill,
+    Widget content, {
+    bool drawn = true,
+  }) {
     Widget pane = CustomPaint(
-      painter: _FillPainter(fill, look.sheen, bends ? borderRadius : null),
-      foregroundPainter: _EdgePainter(borderRadius, look),
-      // Ink and the theme's text style, as a Card gives them.
-      child: Material(type: MaterialType.transparency, child: child),
+      painter: drawn ? _FillPainter(fill, look.sheen) : null,
+      foregroundPainter: drawn ? _EdgePainter(borderRadius, look) : null,
+      child: content,
     );
     // The filter and the shadow's box stay in the tree when off: the mode changes while a panel is open (Apple's
     // player to mpv on a zap), and the panel must keep its state and focus.
     if (blur) {
-      final filter = ImageFilter.blur(sigmaX: glassBlur, sigmaY: glassBlur);
-      pane = lens && lensOn(Theme.of(context).platform)
-          ? GlassLens(
-              enabled: mode == GlassMode.blur,
-              radius: borderRadius.topLeft.x,
-              blur: filter,
-              child: pane,
-            )
-          : BackdropFilter(
-              enabled: mode == GlassMode.blur,
-              filter: filter,
-              child: pane,
-            );
-    }
-    pane = ClipRRect(borderRadius: borderRadius, child: pane);
-    if (shadow) {
-      pane = DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: borderRadius,
-          // Outer: only around the pane; a normal shadow would show through it and dirty the glass.
-          boxShadow: mode == GlassMode.solid
-              ? null
-              : const [
-                  BoxShadow(
-                    blurRadius: 20,
-                    color: Colors.black38,
-                    blurStyle: BlurStyle.outer,
-                  ),
-                ],
-        ),
+      pane = BackdropFilter(
+        enabled: drawn && mode == GlassMode.blur,
+        filter: ImageFilter.blur(sigmaX: glassBlur, sigmaY: glassBlur),
         child: pane,
       );
     }
-    return Padding(padding: margin, child: pane);
+    pane = ClipRRect(borderRadius: borderRadius, child: pane);
+    if (!shadow) return pane;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: borderRadius,
+        // Outer: only around the pane; a normal shadow would show through it and dirty the glass.
+        boxShadow: mode == GlassMode.solid || !drawn
+            ? null
+            : const [
+                BoxShadow(
+                  blurRadius: 20,
+                  color: Colors.black38,
+                  blurStyle: BlurStyle.outer,
+                ),
+              ],
+      ),
+      child: pane,
+    );
   }
 }
 
 /// The pane's colour with light falling on its upper part. The light is a short band, not a share of the pane: Linux
 /// (Impeller on OpenGL) cuts a gradient off after some 100 px, which showed as a step across tall panes.
 class _FillPainter extends CustomPainter {
-  const _FillPainter(this.fill, this.sheen, this.clearRim);
+  const _FillPainter(this.fill, this.sheen);
   final Color fill, sheen;
-
-  /// A lens's corners: its rim carries less colour, so the bent picture shows there. The middle, where the text is,
-  /// has all of it. Null: the colour is even.
-  final BorderRadius? clearRim;
 
   static const _band = 64.0;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final all = Offset.zero & size;
-    final rim = clearRim;
-    if (rim == null) {
-      canvas.drawRect(all, Paint()..color = fill);
-    } else {
-      // Two layers that together cover as much as [fill]: a thin one everywhere, the rest softly inside the rim.
-      final thin = fill.a * 0.4;
-      canvas.drawRect(all, Paint()..color = fill.withValues(alpha: thin));
-      canvas.drawRRect(
-        rim.toRRect(all).deflate(5),
-        Paint()
-          ..color = fill.withValues(alpha: 1 - (1 - fill.a) / (1 - thin))
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5),
-      );
-    }
+    canvas.drawRect(Offset.zero & size, Paint()..color = fill);
     if (sheen.a == 0) return;
     final band = Offset.zero & Size(size.width, min(_band, size.height * 0.6));
     canvas.drawRect(
@@ -260,7 +279,7 @@ class _FillPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_FillPainter old) =>
-      (fill, sheen, clearRim) != (old.fill, old.sheen, old.clearRim);
+      (fill, sheen) != (old.fill, old.sheen);
 }
 
 /// The pane's edge: light catches it at the top left and, weaker, at the bottom right.
@@ -305,12 +324,29 @@ final glassButtonStyle =
     ).copyWith(
       backgroundBuilder: (context, states, child) => Glass(
         borderRadius: Glass.pill,
+        // Apple's glass lets a bright picture through nearly as it is (seen on yellow), so it needs the darker tint.
         tint: Colors.black.withValues(
-          alpha: glassMode(context) == GlassMode.blur ? 0.36 : 0.54,
+          alpha: glassMode(context) == GlassMode.blur && !nativePanes
+              ? 0.36
+              : 0.54,
         ),
         shadow: false,
-        lens: true,
-        child: child ?? const SizedBox.shrink(),
+        native: true,
+        // Material's own ink lies under the button, where Apple's glass hides it: focus and press show on the pane.
+        child: ColoredBox(
+          color: Colors.white.withValues(
+            alpha: !nativePanes
+                ? 0
+                : states.contains(WidgetState.pressed)
+                ? 0.3
+                : states.contains(WidgetState.focused)
+                ? 0.25
+                : states.contains(WidgetState.hovered)
+                ? 0.12
+                : 0,
+          ),
+          child: child,
+        ),
       ),
     );
 
@@ -404,9 +440,98 @@ Future<T?> showGlassDialog<T>({
     barrierDismissible: barrierDismissible,
     builder: (_) => GlassStill(
       on: still,
-      child: Builder(builder: page),
+      child: Builder(
+        builder: (context) =>
+            nativeSheets && glassMode(context) != GlassMode.solid
+            ? _NativeDialog(child: Builder(builder: builder))
+            : page(context),
+      ),
     ),
   );
+}
+
+/// A dialog on Apple's own glass (iOS). Material's Dialog sizes and places its surface itself, so the glass follows
+/// it: after each frame it takes that surface's place, under a surface made see-through.
+class _NativeDialog extends StatefulWidget {
+  const _NativeDialog({required this.child});
+  final Widget child;
+
+  @override
+  State<_NativeDialog> createState() => _NativeDialogState();
+}
+
+class _NativeDialogState extends State<_NativeDialog> {
+  final _child = GlobalKey();
+  Rect? _surface;
+
+  @override
+  void initState() {
+    super.initState();
+    _watch();
+  }
+
+  /// After every frame that is drawn anyway: the keyboard moves the dialog, its content resizes it.
+  void _watch() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted) return;
+    final at = _find();
+    if (at != _surface) setState(() => _surface = at);
+    _watch();
+  });
+
+  Rect? _find() {
+    RenderBox? surface;
+    void visit(Element e) {
+      if (surface != null) return;
+      // The first Material in a Dialog is its surface.
+      if (e.widget is Material) {
+        surface = e.renderObject as RenderBox?;
+      } else {
+        e.visitChildren(visit);
+      }
+    }
+
+    _child.currentContext?.visitChildElements(visit);
+    final box = surface;
+    if (box == null || !box.hasSize) return null;
+    return box.localToGlobal(
+          Offset.zero,
+          ancestor: context.findRenderObject(),
+        ) &
+        box.size;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final look = GlassLook.from(context);
+    return Stack(
+      children: [
+        if (_surface case final at?)
+          Positioned.fromRect(
+            rect: at,
+            child: NativeSheetGlass(
+              radius: Tokens.radius * 2,
+              dark: theme.brightness == Brightness.dark,
+              tint: look.pane,
+            ),
+          ),
+        Positioned.fill(
+          child: Theme(
+            data: theme.copyWith(
+              dialogTheme: theme.dialogTheme.copyWith(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(Tokens.radius * 2),
+                ),
+              ),
+            ),
+            child: KeyedSubtree(key: _child, child: widget.child),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// A bar that frosts over by [amount] (0: clear, 1: glass): the phones' top bar as the rows slide under it.

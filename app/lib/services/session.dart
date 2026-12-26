@@ -45,6 +45,7 @@ import 'follows.dart';
 import 'reminders.dart';
 import 'remote.dart';
 import 'media_card.dart';
+import 'mediathek.dart';
 import 'devices.dart';
 import 'diagnostics.dart';
 import 'downloads.dart';
@@ -354,14 +355,20 @@ class Session extends ChangeNotifier {
   /// command opens one). Set while SearchAllScreen is open.
   void Function(String query)? typeSearch;
 
+  /// Goes to Settings from anywhere (the Mac's Settings… in the app menu). Set by the Shell.
+  void Function()? showSettings;
+
   /// New versions: checked by itself, fetched in the background (services/updater.dart).
   final updater = Updater();
 
   /// The countdown to the next episode (the player shows it). Autoplay does not count as user activity for
   /// [stillWatching].
   late final nextUp = NextUp(
-    (item) => unawaited(play(item, finished: _inCredits, auto: true)),
+    (_) => unawaited(playNext(_upNext!, finished: _inCredits, auto: true)),
   );
+
+  /// What [nextUp] shows, with a Mediathek episode's address.
+  UpNext? _upNext;
   static const settingAutoplayNext = 'autoplay_next';
   static const settingStillWatching = 'still_watching';
 
@@ -385,13 +392,16 @@ class Session extends ChangeNotifier {
     // length, so it is marked as watched (the core counts whole seconds; the last frame may be a few ms short).
     final ended = ranToTheEnd(player.state.position, player.state.duration);
     _saveProgress(ended: ended);
-    if (it == null || lib == null || it.kind != ItemKind.episode || !ended) {
+    if (it == null || lib == null || !hasNext(it) || !ended) {
       return;
     }
     if (lib.setting(key: settingAutoplayNext) == '0') return;
     try {
-      final next = await lib.nextEpisode(key: it.key);
-      if (next != null && nowPlaying.value?.key == it.key) nextUp.start(next);
+      final next = await episodeAfter(it);
+      if (next != null && nowPlaying.value?.key == it.key) {
+        _upNext = next;
+        nextUp.start(next.item);
+      }
     } catch (e) {
       debugPrint('next episode: $e');
     }
@@ -452,13 +462,14 @@ class Session extends ChangeNotifier {
     _offered = true;
     if (lib.setting(key: settingAutoplayNext) == '0') return;
     try {
-      final next = await lib.nextEpisode(key: it.key);
+      final next = await episodeAfter(it);
       // Meanwhile the episode may have ended (the countdown runs), been sought back or been left.
       if (next != null &&
           nextUp.value == null &&
           _inCredits &&
           nowPlaying.value?.key == it.key) {
-        nextUp.offer(next);
+        _upNext = next;
+        nextUp.offer(next.item);
       }
     } catch (e) {
       debugPrint('next episode: $e');
@@ -504,7 +515,7 @@ class Session extends ChangeNotifier {
   Player? _avPlayer;
   VideoController? _avVideo;
   LocalHlsStream? _hls;
-  Timer? _hlsPoll;
+  StreamSubscription<LocalHlsStatus>? _hlsStatus;
   Timer? _avProgress;
   StreamSubscription<String>? _avErrors;
 
@@ -950,7 +961,20 @@ class Session extends ChangeNotifier {
     platform.onMenuBar = (action) async {
       if (action == 'stop') return stopPlayback();
       if (action.startsWith('play:')) return openKey?.call(action.substring(5));
-      await userPause(player.state.playing);
+      switch (action) {
+        case 'settings':
+          showSettings?.call();
+        // Search everything, unless it is open already.
+        case 'find' when library != null && typeSearch == null:
+          await remote.handle('{"c":"search","q":""}');
+        case 'find':
+          break;
+        // The Mac's Playback menu does what the remote's buttons do.
+        case 'back10' || 'fwd10' || 'prev' || 'next':
+          await remote.handle('{"c":"$action"}');
+        default:
+          await userPause(player.state.playing);
+      }
     };
     // The launcher icons of Android and iOS stay switched; the Dock and window icons are set again on every start.
     if (Platform.isMacOS || Platform.isLinux) unawaited(platform.setLogo(logo));
@@ -1893,16 +1917,19 @@ class Session extends ChangeNotifier {
   /// Plays a file by its own URL (a recording, a Mediathek film, a Premiumize cloud file): seekable. A cloud file and a
   /// Mediathek film keep where they got to under their keys and resume there (a recording keeps nothing); a
   /// Mediathek film's download plays instead of [url]. [subtitles]: a file's address, offered as one more track.
+  /// [finished], [auto]: as in [play].
   Future<void> playUrl(
     ItemInfo item,
     String url, {
     String subtitles = '',
+    bool finished = false,
+    bool auto = false,
   }) async {
     final lib = library;
     if (lib == null || nowPlaying.value?.key == item.key) return;
     final seq = ++_playSeq;
-    _startStillWatching(lib);
-    _endRunning();
+    if (!auto) _startStillWatching(lib);
+    _endRunning(finished: finished);
     _startProgressTimer(); // a cloud file keeps its place while it plays
     // Before the first wait, as in [play]: the player's page opens meanwhile and would start the item itself.
     nowPlaying.value = item;
@@ -2543,9 +2570,8 @@ class Session extends ChangeNotifier {
       }
     });
     // The core's view of the provider connection, shown like the watchdog's (reconnecting n, or why it stopped).
-    _hlsPoll = Timer.periodic(const Duration(seconds: 1), (_) {
-      final s = _hls?.status();
-      if (s == null) return;
+    // Pushed by the core on every change (no polling); the stream ends when the local HLS stops.
+    _hlsStatus = _hls?.watchStatus().listen((s) {
       adapter.reconnecting.value = s.reconnecting ? s.reconnects : 0;
       adapter.failure.value = s.failure;
     });
@@ -2573,8 +2599,8 @@ class Session extends ChangeNotifier {
 
   Future<void> _stopAv() async {
     _avProgress?.cancel();
-    _hlsPoll?.cancel();
-    _hlsPoll = null;
+    unawaited(_hlsStatus?.cancel());
+    _hlsStatus = null;
     _hls?.stop();
     _hls = null;
     await _av?.stop();
@@ -2775,7 +2801,7 @@ class Session extends ChangeNotifier {
       unawaited(s.cancel());
     }
     _avProgress?.cancel();
-    _hlsPoll?.cancel();
+    unawaited(_hlsStatus?.cancel());
     _hls?.stop();
     unawaited(_avErrors?.cancel());
     unawaited(_front?.dispose());

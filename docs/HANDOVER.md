@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261226.124: glass on every screen, a lens on iPhone and iPad; Mediathek of ARD, ZDF, arte with My list, downloads, follows, saved searches.
+- Version 1.261226.125: Apple's own Liquid Glass on iPhone, iPad and Mac, Mediathek episodes go on by themselves, less work while idle or hidden.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README), its fullscreen now one page (AppFullscreen); CI builds GerdMpv when its script changes.
 
@@ -22,11 +22,11 @@
 - The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
 - [DEVICE] Shield: a movie's seek bar (hold Left/Right), a group's library page, Libraries tiles' focus, A–Z rail, Finished/Stopped marks, Premiumize, tags.
 - [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
-- [DEVICE] Glass (smooth blur, the TV's still look), Mediathek, follows, downloads, player and Sport: DEVICE_CHECKS.md.
+- [DEVICE] Glass (Apple's on iPhone, iPad, Mac; the TV's still look), Mediathek, follows, downloads, player and Sport: DEVICE_CHECKS.md.
 
 ## Things to watch
 - Movie versions share a tile by cleaned title and year (db.rs work_of): two films of one name and year would share one; their page shows both.
-- On a Flutter bump: once it contains flutter PR 192522 (resize crash), remove FLTEnableImpeller from macos/Runner/Info.plist and its repo rule.
+- On a Flutter bump: once stable has flutter PR 192522 (resize crash; 3.50.4 hasn't), remove FLTEnableImpeller from macos/Runner/Info.plist and its rule.
 - Host memory: web sessions and relay mailboxes (256 unread boxes, 96 MiB, 10 min; full = 503) end with a restart; a new link or pairing starts over.
 - The host hands browsers the provider's tokenised redirect; if the provider binds it to the host's IP, the page retries the plain address.
 - oxicast is pre-1.0, pinned exactly; Cast is checked by hand (no fake receiver); its live fallback serves local HLS on the network address (token, CORS).
@@ -38,7 +38,7 @@
 - Watch together takes two provider connections and both devices on this release; it ends after three unanswered messages (together.dart).
 - Player gestures use media_kit's own: no seek swipe on live channels (timeshift keeps its bar); the volume swipe sets mpv's volume, not the system's.
 - Guide import and catalogue sync: ~5,000-row steps outside the lock; lists may show a half-updated catalogue for seconds, a failed sync keeps its rows.
-- CI: main's libmpv-apple job saves the macOS cache when a dependency changes. Mac menu bar: channel subtitles need macOS 14.4.
+- CI: main's libmpv-apple job saves the macOS cache when a dependency changes. CocoaPods plugins (also gerdtv_glass) must move to Swift packages one day.
 - Remote: Play on… needs the same account open on both; iPads/iPhones as target move gerdTV's volume; a host before 1.261207 fills up in ~6 min of relayed use.
 - Guide names are judged by country code; a provider without codes in its names falls back to the sources' order.
 - Apple's player: a channel starts after three short local HLS segments (~3 s); German public channels' segments start on recovery points (open GOP).

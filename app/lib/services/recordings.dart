@@ -91,9 +91,22 @@ class Recordings extends ChangeNotifier {
   /// The planned and running recordings may need more room than is left ([_measure]); the page shows it.
   ({int need, int free})? tooLittleSpace;
 
+  /// From here on the due recordings start by themselves.
   void startTimer() {
-    _timer ??= Timer.periodic(const Duration(seconds: 20), (_) => check());
+    if (_timer != null) return;
+    _lookEvery(_soon);
     unawaited(check());
+  }
+
+  /// Every 20 s while a recording runs or is planned. With none the timer is only the net for one planned past
+  /// [plan] and [recordNow] (both look at once), so it wakes the app every 5 min.
+  static const _soon = Duration(seconds: 20), _seldom = Duration(minutes: 5);
+  Duration? _every;
+  void _lookEvery(Duration every) {
+    if (every == _every) return;
+    _every = every;
+    _timer?.cancel();
+    _timer = Timer.periodic(every, (_) => check());
   }
 
   List<RecordingInfo> list() {
@@ -201,6 +214,12 @@ class Recordings extends ChangeNotifier {
       running = await lib.checkRecordings();
     } catch (_) {}
     final all = list();
+    if (_timer != null) {
+      final due = all.any(
+        (r) => const {'scheduled', 'recording'}.contains(r.state),
+      );
+      _lookEvery(due ? _soon : _seldom);
+    }
     for (final r in all) {
       if (r.state != 'scheduled' || r.stop <= now || _skipped.contains(r.id)) {
         continue;
@@ -306,6 +325,7 @@ class Recordings extends ChangeNotifier {
   @override
   void dispose() {
     _timer?.cancel();
+    _timer = null; // a round still running sets no new one
     super.dispose();
   }
 }

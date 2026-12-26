@@ -380,6 +380,7 @@ Future<T?> showSheet<T>({
         on: still,
         child: Glass(
           key: const Key('sheet.pane'),
+          sheet: true,
           borderRadius: const BorderRadius.vertical(
             top: Radius.circular(Tokens.radius * 2),
           ),

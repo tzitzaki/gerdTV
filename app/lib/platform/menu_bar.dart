@@ -22,12 +22,20 @@ const settingMenuBar = 'menu_bar';
 /// Whether the mode is on for this stored value.
 bool menuBarOn(String? stored) => stored != 'off';
 
-/// The labels of the menu bar's menu, in the system's language (English when gerdTV doesn't have it).
+/// The labels of the menu bar's menu and of gerdTV's entries in the app's main menu (MainMenu in
+/// MainFlutterWindow.swift), in the system's language (English when gerdTV doesn't have it).
 Map<String, String> menuBarLabels(AppLocalizations l10n) => {
   'open': l10n.menuBarOpen,
   'toggle': l10n.menuBarPlayPause,
   'stop': l10n.stop,
   'quit': l10n.menuBarQuit,
+  'settings': '${l10n.navSettings}…',
+  'find': '${l10n.navSearch}…',
+  'playback': l10n.settingsPlayback,
+  'back10': l10n.remoteBack10,
+  'fwd10': l10n.remoteForward10,
+  'prev': l10n.remoteChannelDown,
+  'next': l10n.remoteChannelUp,
 };
 
 /// How many channels the menu lists.

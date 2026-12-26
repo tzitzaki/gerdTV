@@ -392,8 +392,8 @@ class PlatformBridge {
   }
 
   /// The system's output volume for a remote's buttons (services/remote.dart): "volUp", "volDown" or "mute" (toggles).
-  /// Android: the media stream (with the system's volume bar); macOS: the output volume by AppleScript's `set volume`
-  /// (no automation permission needed: it addresses no other app); Linux: PipeWire's default sink (wpctl), else
+  /// Android: the media stream (with the system's volume bar); macOS: the default output device's volume by CoreAudio
+  /// (MainFlutterWindow.swift's SystemVolume, in-process, no permission); Linux: PipeWire's default sink (wpctl), else
   /// PulseAudio's (pactl). False where it can't (iOS has no public API; nothing found): the caller moves the
   /// player's volume instead. Debugging on Linux: run the same wpctl or pactl line in a terminal.
   static Future<bool> systemVolume(String change) async {
@@ -401,18 +401,11 @@ class PlatformBridge {
     try {
       switch (defaultTargetPlatform) {
         case TargetPlatform.android:
+        case TargetPlatform.macOS:
           return await channel.invokeMethod<bool>('systemVolume', {
                 'change': change,
               }) ??
               false;
-        case TargetPlatform.macOS:
-          final script = switch (change) {
-            'mute' => 'set volume output muted not (output muted of (get volume settings))',
-            _ =>
-              'set volume output volume ((output volume of (get volume settings)) '
-                  '${change == 'volUp' ? '+' : '-'} 6)',
-          };
-          return (await Process.run('osascript', ['-e', script])).exitCode == 0;
         case TargetPlatform.linux:
           final up = change == 'volUp';
           final wp = change == 'mute'

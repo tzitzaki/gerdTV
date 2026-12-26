@@ -1,13 +1,15 @@
 //! Bridge surface for the local HLS that feeds AVPlayer on Apple platforms (logic: gerdtv_core::hls). Started from
 //! the library (`Library::start_local_hls`), so the provider URL with its login never crosses into Dart.
 
+use crate::frb_generated::StreamSink;
 use gerdtv_core::hls as core;
 use std::sync::Mutex;
 
-/// A running local HLS; stops when Dart calls [LocalHlsStream::stop] or drops it.
+/// A running local HLS; stops when Dart calls [LocalHlsStream::stop] (dropping it isn't enough while its status is
+/// watched).
 pub struct LocalHlsStream(pub(crate) Mutex<core::LocalHls>);
 
-/// What the player shows about it (polled once a second).
+/// What the player shows about it (pushed on every change: [LocalHlsStream::watch_status]).
 pub struct LocalHlsStatus {
     /// Seconds AVPlayer can rewind.
     pub window_secs: f64,
@@ -25,14 +27,22 @@ impl LocalHlsStream {
         self.0.lock().unwrap().url().to_string()
     }
 
-    #[flutter_rust_bridge::frb(sync)]
-    pub fn status(&self) -> LocalHlsStatus {
-        let s = self.0.lock().unwrap().status();
-        LocalHlsStatus {
-            window_secs: s.window_secs,
-            reconnects: s.reconnects,
-            reconnecting: s.reconnecting,
-            failure: s.refused.map(core::refusal_message),
+    /// The status now and on every change (instead of Dart polling it). Ends when the local HLS stops (the core
+    /// drops its sender) or Dart cancels the stream (the next send fails).
+    pub async fn watch_status(&self, sink: StreamSink<LocalHlsStatus>) {
+        // The guard is a temporary: the lock is not held across the awaits below.
+        let mut rx = self.0.lock().unwrap().watch();
+        loop {
+            let s = rx.borrow_and_update().clone();
+            let info = LocalHlsStatus {
+                window_secs: s.window_secs,
+                reconnects: s.reconnects,
+                reconnecting: s.reconnecting,
+                failure: s.refused.map(core::refusal_message),
+            };
+            if sink.add(info).is_err() || rx.changed().await.is_err() {
+                return;
+            }
         }
     }
 

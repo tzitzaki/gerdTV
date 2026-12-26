@@ -19,6 +19,7 @@ import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../refresh.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
@@ -42,14 +43,15 @@ class NowBuilder extends StatefulWidget {
 
 class _NowBuilderState extends State<NowBuilder> {
   DateTime _now = DateTime.now();
-  late final Timer _tick = Timer.periodic(const Duration(seconds: 20), (_) {
-    if (mounted) setState(() => _now = DateTime.now());
-  });
+  late final VisibleTicker _tick;
 
   @override
   void initState() {
     super.initState();
-    _tick;
+    _tick = VisibleTicker(
+      const Duration(seconds: 20),
+      () => setState(() => _now = DateTime.now()),
+    );
   }
 
   @override

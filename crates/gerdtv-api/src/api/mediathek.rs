@@ -50,6 +50,8 @@ pub struct MtShow {
     pub episode: Option<u32>,
     /// Its video's address when that is known already (a film of MediathekView's list); else `mt_video` finds it.
     pub url: String,
+    /// An episode from its series' page: the series' key; "" for anything else.
+    pub part_of: String,
 }
 
 pub struct MtRow {
@@ -113,6 +115,10 @@ impl From<core::Show> for MtShow {
             season: s.season,
             episode: s.episode,
             url: s.url,
+            part_of: match s.part_of.as_str() {
+                "" => s.part_of,
+                key => format!("{PREFIX}{key}"),
+            },
         }
     }
 }
@@ -133,6 +139,7 @@ impl From<MtShow> for core::Show {
             season: s.season,
             episode: s.episode,
             url: s.url,
+            part_of: bare(&s.part_of).to_string(),
         }
     }
 }
@@ -214,6 +221,15 @@ impl Library {
     /// Keeps what the title's tile shows; before it goes on a list or starts playing.
     pub fn mt_keep(&self, tile: MtShow) -> Result<(), String> {
         self.0.keep_show(&tile.into()).map_err(|e| e.to_string())
+    }
+
+    /// The episode after this one in its series, named and kept like one started there; None after the last.
+    pub async fn mt_next(&self, key: String) -> Result<Option<MtShow>, String> {
+        self.0
+            .next_show(&core::Bases::default(), &key)
+            .await
+            .map(|n| n.map(MtShow::from))
+            .map_err(|e| e.to_string())
     }
 
     /// The user's Mediathek titles on `list`: started ones last watched first, My list newest first, followed series

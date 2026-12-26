@@ -132,6 +132,10 @@ abstract class Library implements RustOpaqueInterface {
     required String sort,
   });
 
+  /// Moves with every row written to the profile's database (core Library::changes): the same number means the user
+  /// data's export would be the same too.
+  Future<PlatformInt64> changes();
+
   /// Notes a download that ended; the key of the one still running. `folder`: the app's own downloads folder.
   Future<String?> checkDownload({required String folder});
 
@@ -318,6 +322,9 @@ abstract class Library implements RustOpaqueInterface {
   /// The user's Mediathek titles on `list`: started ones last watched first, My list newest first, followed series
   /// by name.
   Future<List<MtKept>> mtKept({required MtList list});
+
+  /// The episode after this one in its series, named and kept like one started there; None after the last.
+  Future<MtShow?> mtNext({required String key});
 
   /// The Mediathek searches shown as rows, by name.
   List<String> mtSearches();

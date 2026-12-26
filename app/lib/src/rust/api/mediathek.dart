@@ -208,6 +208,9 @@ class MtShow {
   /// Its video's address when that is known already (a film of MediathekView's list); else `mt_video` finds it.
   final String url;
 
+  /// An episode from its series' page: the series' key; "" for anything else.
+  final String partOf;
+
   const MtShow({
     required this.key,
     required this.series,
@@ -222,6 +225,7 @@ class MtShow {
     this.season,
     this.episode,
     required this.url,
+    required this.partOf,
   });
 
   @override
@@ -238,7 +242,8 @@ class MtShow {
       availableUntil.hashCode ^
       season.hashCode ^
       episode.hashCode ^
-      url.hashCode;
+      url.hashCode ^
+      partOf.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -257,7 +262,8 @@ class MtShow {
           availableUntil == other.availableUntil &&
           season == other.season &&
           episode == other.episode &&
-          url == other.url;
+          url == other.url &&
+          partOf == other.partOf;
 }
 
 /// What plays a video.

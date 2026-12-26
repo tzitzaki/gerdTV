@@ -427,17 +427,18 @@ void main() {
     // A film: its stripe; only sport: the film dims; all again: it doesn't.
     expect(find.byKey(const Key('guide.stripe.1')), findsOneWidget);
     double opacity() => tester
-        .widget<Opacity>(
-          find.ancestor(of: cell, matching: find.byType(Opacity)).first,
+        .widget<Material>(
+          find.ancestor(of: cell, matching: find.byType(Material)).first,
         )
-        .opacity;
+        .color!
+        .a;
     expect(opacity(), 1);
     for (final (genre, want) in [('sport', 0.35), ('all', 1.0)]) {
       await tester.tap(find.byKey(const Key('guide.more')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(Key('guide.genre.$genre')));
       await tester.pumpAndSettle();
-      expect(opacity(), want, reason: genre);
+      expect(opacity(), closeTo(want, 0.01), reason: genre);
     }
     // One line per row (owner decision): the cell and the channel's name are one text line plus padding high, not the
     // old 64 px rows with a mostly empty second line.

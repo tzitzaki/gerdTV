@@ -23,6 +23,7 @@ import 'home_screen.dart' show RowLabel, spotCard, spotRow;
 import 'guide_screen.dart' show GuideDetails;
 import 'recordings_screen.dart';
 import 'remote_sheet.dart';
+import '../refresh.dart';
 import '../services/recordings.dart' show canRecord;
 import 'item_tile.dart';
 import 'list_modes.dart';
@@ -107,7 +108,7 @@ String groupsViewSetting(ItemKind kind) => 'groups_view_${kind.name}';
 
 /// The groups' order of [kind]'s section (provider order or by name), remembered per section.
 ListSort groupSort(Session session, ItemKind kind) =>
-    parseSort(session.library!.setting(key: sortSetting(kind, groups: true)));
+    parseSort(session.library?.setting(key: sortSetting(kind, groups: true)));
 
 /// A genre (the core's `genres`): one group across the provider's groups of the same clean name.
 bool isGenre(String category) => category.startsWith('genre:');
@@ -190,10 +191,11 @@ class GroupSortButton extends StatelessWidget {
   final ItemKind kind;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) => Watch(
     listenable: session,
-    builder: (context, _) => SortButton(
-      value: groupSort(session, kind),
+    value: () => groupSort(session, kind),
+    builder: (context, sort) => SortButton(
+      value: sort,
       options: sortOptions(kind, groups: true, xtream: false),
       onSelected: (s) => setGroupSort(session, kind, s),
     ),
@@ -212,7 +214,9 @@ class _BrowseScreenState extends State<BrowseScreen> {
     final of = (session.library!, session.generation, sort);
     if (of != _groupsOf) {
       _groupsOf = of;
-      _groups = of.$1.categories(kind: kind, sort: sort.value);
+      final groups = of.$1.categories(kind: kind, sort: sort.value);
+      // Under their country headers once here, not at every build (thousands of groups with some providers).
+      _groups = sort == ListSort.provider ? groups.then(byCountry) : groups;
     }
     return _groups;
   }
@@ -290,11 +294,13 @@ class _BrowseScreenState extends State<BrowseScreen> {
       return TitleRows(session: session, kind: kind);
     }
     final l10n = AppLocalizations.of(context);
-    return ListenableBuilder(
+    return Watch(
       listenable: session,
-      builder: (context, _) {
-        final lib = session.library!;
-        final sort = groupSort(session, kind);
+      value: () =>
+          (session.library, session.generation, groupSort(session, kind)),
+      builder: (context, of) {
+        final (lib, _, sort) = of;
+        if (lib == null) return const SizedBox.shrink(); // the account is going
         final groups = _loadGroups(sort);
         return FutureBuilder<List<CategoryInfo>>(
           key: ValueKey((session.generation, sort)),
@@ -310,21 +316,20 @@ class _BrowseScreenState extends State<BrowseScreen> {
             // In provider order the groups stand under country headers (byCountry); sorted by name, each keeps its
             // country as a pill instead.
             final headers = sort == ListSort.provider;
-            final list = switch (snap.data) {
-              final d? when headers => byCountry(d),
-              final d => d,
-            };
+            final list = snap.data;
             if (list == null) {
               return ListView(
                 children: [for (var i = 0; i < 8; i++) const SkeletonRow()],
               );
             }
             if (list.isEmpty) {
-              return EmptyState(
-                session.syncing ? l10n.syncing : l10n.browseEmpty,
-                action: session.syncing
-                    ? null
-                    : (l10n.settingsSyncNow, session.sync),
+              return Watch(
+                listenable: session,
+                value: () => session.syncing,
+                builder: (context, syncing) => EmptyState(
+                  syncing ? l10n.syncing : l10n.browseEmpty,
+                  action: syncing ? null : (l10n.settingsSyncNow, session.sync),
+                ),
               );
             }
             // The favourites of this section come first, as a group of their own (when there are any; owner
@@ -958,7 +963,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
   /// What is on for the loaded live items; refreshed every minute (progress, the next programme) and after each
   /// guide import.
   final Map<String, NowNext> _nowNext = {};
-  Timer? _tick;
+  VisibleTicker? _tick;
   int _guideSeen = 0;
 
   late ListMode _mode = parseListMode(
@@ -1018,10 +1023,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
     _guideSeen = widget.session.guideGeneration;
     widget.session.addListener(_onSession);
     widget.session.orderChanged.addListener(_reload);
-    _tick = Timer.periodic(
-      const Duration(minutes: 1),
-      (_) => _refreshNowNext(),
-    );
+    _tick = VisibleTicker(const Duration(minutes: 1), _refreshNowNext);
     _more();
     _loadLetters();
   }

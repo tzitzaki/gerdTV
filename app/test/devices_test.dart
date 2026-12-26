@@ -172,10 +172,24 @@ class _Connection extends Fake implements PairConnection {
 
 /// A library whose user data is [data] (auto-sync fingerprints the export).
 class _Library extends Fake implements Library {
-  String data = '{}';
+  String get data => _data;
+  String _data = '{}';
+  set data(String v) {
+    _data = v;
+    _changes++;
+  }
+
+  /// The core's counter of written rows, and how often the whole export was asked for.
+  int _changes = 0, exports = 0;
 
   @override
-  Future<String> exportUserData() async => data;
+  Future<int> changes() async => _changes;
+
+  @override
+  Future<String> exportUserData() async {
+    exports++;
+    return data;
+  }
 
   @override
   void setPreferredLanguages({required List<String> languages}) {}
@@ -744,6 +758,7 @@ void main() {
       expect(syncs(), 1);
       await d.checkAutoSync();
       expect(syncs(), 1, reason: 'nothing changed, and what came is no change');
+      expect(lib.exports, 1, reason: 'an idle check exports nothing');
       lib.data = '{"favourites":[1]}';
       await d.checkAutoSync();
       expect(syncs(), 1, reason: 'still changing: wait one check');

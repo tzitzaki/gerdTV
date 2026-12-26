@@ -132,6 +132,8 @@ pub enum LibraryError {
     Free(#[from] crate::free::FreeError),
     #[error(transparent)]
     Tmdb(#[from] tmdb::TmdbError),
+    #[error(transparent)]
+    Catalogue(#[from] crate::catalogue::CatError),
 }
 
 pub type Result<T> = std::result::Result<T, LibraryError>;
@@ -2742,6 +2744,31 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The series rules as [Library::series_rules] lists them, each with its channel as [Library::item] reads it (None
+    /// when gone from the catalogue): one query for the whole list instead of one item lookup per rule.
+    pub fn series_rules_with_channels(&self) -> Result<Vec<(SeriesRule, Option<Hit>)>> {
+        let conn = self.conn.read();
+        let mut st = conn.prepare_cached(&format!(
+            "SELECT r.item_key, r.title, r.record, {} FROM series_rules r LEFT JOIN items i ON i.key = r.item_key
+             ORDER BY r.title COLLATE NOCASE, r.item_key, r.record",
+            db::HIT_COLS
+        ))?;
+        let rows = st.query_map([], |r| {
+            let rule = SeriesRule {
+                item_key: r.get(0)?,
+                title: r.get(1)?,
+                record: r.get(2)?,
+            };
+            // The LEFT JOIN leaves the item's columns NULL when the channel is gone (its key is never NULL otherwise).
+            let channel = match r.get::<_, Option<String>>(3)? {
+                Some(_) => Some(db::hit_at(r, 3)?),
+                None => None,
+            };
+            Ok((rule, channel))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Adds (or with `on` false, removes) a series rule. Removing keeps what it already set (the reminders and
     /// planned recordings stay, each removable by itself).
     pub fn set_series_rule(&self, r: &SeriesRule, on: bool) -> Result<()> {
@@ -3506,6 +3533,18 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// A number that moves with every row written to the profile's database (SQLite's own counters: this connection's
+    /// changes, and the commits of any other, as a second program on the same file). Auto-sync asks it every 20 s and
+    /// exports the user data only when it moved. Only good for comparing while this Library is open.
+    pub fn changes(&self) -> Result<i64> {
+        let conn = self.conn.lock();
+        Ok(conn.query_row(
+            "SELECT total_changes() + (SELECT data_version FROM pragma_data_version)",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
     /// The profile's user data as JSON (Settings → Streaming → Your data; crate::userdata).
     pub fn export_user_data(&self) -> Result<String> {
         Ok(crate::userdata::export(&self.conn.read())?)
@@ -3704,6 +3743,47 @@ mod tests {
             updated_at: 0,
             account: String::new(),
             removed_at: 0,
+        }
+    }
+
+    /// The next Mediathek episode, over a season's end, named with its series and kept; none after the last or for a
+    /// title without a series. The chain works from what the last answer kept, as autoplay goes on.
+    #[tokio::test]
+    async fn mediathek_episodes_follow_each_other() {
+        use crate::catalogue::{Bases, series};
+        let mock = gerdtv_testkit::mock_catalogue::MockCatalogue::start().await;
+        let bases = Bases {
+            ard: mock.ard(),
+            arte: mock.arte(),
+            zdf_site: mock.zdf_site(),
+            zdf_api: mock.zdf_api(),
+        };
+        let dir = tempdir("next-show");
+        let p = save_profile(&dir, profile(SourceKind::None, "")).unwrap();
+        let lib = Library::open(&dir, &p.id, vec![]).unwrap();
+        let page = series(&bases, "ard:series:ard-ser-1").await.unwrap();
+        let all: Vec<_> = page.seasons.iter().flat_map(|s| &s.episodes).collect();
+        lib.keep_show(all[0]).unwrap();
+        let mut at = format!("mediathek:{}", all[0].key);
+        let mut seen = Vec::new();
+        while let Some(next) = lib.next_show(&bases, &at).await.unwrap() {
+            at = format!("mediathek:{}", next.key);
+            seen.push(next.title);
+        }
+        assert_eq!(
+            seen,
+            [
+                "Nordkrimi: Im Nebel".to_string(),
+                "Nordkrimi: Sturmflut".to_string()
+            ]
+        );
+        let film = crate::catalogue::Show {
+            key: "ard:video:ard-vid-1".into(),
+            ..Default::default()
+        };
+        lib.keep_show(&film).unwrap();
+        for key in ["mediathek:ard:video:ard-vid-1", "mediathek:ard:video:no"] {
+            assert_eq!(lib.next_show(&bases, key).await.unwrap(), None);
         }
     }
 
@@ -4711,6 +4791,12 @@ mod tests {
         assert_eq!(kept(SETTING_ACCOUNT_EXPIRES).as_deref(), Some("4102444800"));
         assert_eq!(kept(SETTING_ACCOUNT_LIMIT).as_deref(), Some("2"));
         assert!(!lib.export_user_data().unwrap().contains("account_"));
+        // Auto-sync's cheap question before it exports again: still after reading, moved after a write.
+        let before = lib.changes().unwrap();
+        lib.export_user_data().unwrap();
+        assert_eq!(lib.changes().unwrap(), before);
+        lib.set_setting("sort_live", "name").unwrap();
+        assert!(lib.changes().unwrap() > before);
 
         let cats = lib.categories(Kind::Live, Sort::Provider).unwrap();
         assert!(!cats.is_empty() && cats.iter().all(|c| c.count > 0));
@@ -4908,6 +4994,35 @@ mod tests {
         lib.set_series_rule(&rule(false), true).unwrap();
         lib.set_series_rule(&rule(true), true).unwrap();
         assert_eq!(lib.series_rules().unwrap().len(), 2);
+        // The list with its channels (one query): the same item as `item` reads, and None for a channel that is gone.
+        let gone = SeriesRule {
+            item_key: "gone".into(),
+            title: "Zapped".into(),
+            record: false,
+        };
+        lib.set_series_rule(&gone, true).unwrap();
+        let listed = lib.series_rules_with_channels().unwrap();
+        let keys: Vec<_> = listed
+            .iter()
+            .map(|(r, c)| {
+                (
+                    r.item_key.as_str(),
+                    r.record,
+                    c.as_ref().map(|h| h.key.as_str()),
+                )
+            })
+            .collect();
+        let k = archive.key.as_str();
+        assert_eq!(
+            keys,
+            [
+                (k, false, Some(k)),
+                (k, true, Some(k)),
+                ("gone", false, None)
+            ]
+        );
+        assert_eq!(listed[0].1, lib.item(k).unwrap());
+        lib.set_series_rule(&gone, false).unwrap();
         // t + 3600: the reminder removed above; t + 7200: still set from above.
         lib.schedule_recording(&archive.key, "Krimi", t + 600 - 120, t + 2400)
             .unwrap();

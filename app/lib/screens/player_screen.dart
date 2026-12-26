@@ -33,6 +33,8 @@ import '../platform/platform_bridge.dart';
 import '../platform/video_window.dart';
 import '../services/casting.dart' show castable;
 import '../services/recordings.dart' show canRecord;
+import '../services/mediathek.dart';
+import '../refresh.dart';
 import '../services/session.dart';
 import '../services/together.dart';
 import '../src/rust/api/library.dart';
@@ -411,10 +413,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     unawaited(_onTrouble()); // reopened on a channel that failed already
     session.nowPlaying.addListener(_onStopped);
     session.together.ended.addListener(_onTogetherEnded);
-    _nowTick = Timer.periodic(
-      const Duration(minutes: 1),
-      (_) => _refreshNowNext(),
-    );
+    _nowTick = VisibleTicker(const Duration(minutes: 1), _refreshNowNext);
     PlatformBridge.brightness().then((b) {
       if (b != null && mounted) setState(() => _brightness = b);
     });
@@ -659,7 +658,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   /// Every minute: what's on changes while a channel plays on (the title, the lists that show).
-  Timer? _nowTick;
+  VisibleTicker? _nowTick;
   void _refreshNowNext() {
     if (_current.kind != ItemKind.live) return;
     unawaited(
@@ -1175,7 +1174,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 _skipButton(desktop: true, secs: -_skip),
                 _skipButton(desktop: true, secs: _skip),
               ],
-              if (_current.kind == ItemKind.episode) _nextButton(desktop: true),
+              if (hasNext(_current)) _nextButton(desktop: true),
               const MaterialDesktopVolumeButton(),
             ],
           ],
@@ -1613,6 +1612,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
+  void _say(String text) =>
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(text)));
+
   /// The next episode, without waiting for the end.
   Widget _nextButton({required bool desktop}) => _barButton(
     desktop: desktop,
@@ -1624,16 +1627,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Future<void> _nextEpisode() async {
     final key = _current.key;
-    final next = await widget.session.library?.nextEpisode(key: key);
+    final UpNext? next;
+    try {
+      next = await widget.session.episodeAfter(_current);
+    } catch (e) {
+      // The broadcaster doesn't answer (the provider's episodes come from the database).
+      if (mounted) _say(AppLocalizations.of(context).syncFailed('$e'));
+      return;
+    }
     if (!mounted || _current.key != key) {
       return; // stopped or switched meanwhile
     }
     if (next != null) {
-      await widget.session.play(next);
+      await widget.session.playNext(next);
     } else {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context).lastEpisode)),
-      );
+      _say(AppLocalizations.of(context).lastEpisode);
     }
   }
 
@@ -1739,7 +1747,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           label: l10n.playerTracks,
           onTap: () => _toggleMenu(PlayerTab.subtitles),
         ),
-      if (it.kind == ItemKind.episode)
+      if (hasNext(it))
         (
           key: const Key('player.next'),
           icon: Icons.skip_next,
@@ -2468,20 +2476,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
             label: l10n.playerTracks,
             onPressed: () => _toggleMenu(PlayerTab.subtitles),
           ),
-        if (_current.kind == ItemKind.episode) ...[
+        if (_current.kind == ItemKind.episode)
           (
             key: const Key('player.episodes'),
             icon: Icons.format_list_numbered,
             label: l10n.playerEpisodes,
             onPressed: () => _toggleMenu(PlayerTab.episodes),
           ),
+        if (hasNext(_current))
           (
             key: const Key('player.next'),
             icon: Icons.skip_next,
             label: l10n.nextEpisode,
             onPressed: _nextEpisode,
           ),
-        ],
         if (_tvLive)
           (
             key: const Key('player.remote.guide'),
@@ -3328,9 +3336,9 @@ class _ChannelPanelState extends State<_ChannelPanel> {
   void initState() {
     super.initState();
     if (widget.groups) _loadGroups();
-    _nowTick = Timer.periodic(
+    _nowTick = VisibleTicker(
       const Duration(minutes: 1),
-      (_) => unawaited(_loadNowNext()),
+      () => unawaited(_loadNowNext()),
     );
   }
 
@@ -3394,7 +3402,7 @@ class _ChannelPanelState extends State<_ChannelPanel> {
   }
 
   /// What's on the other group's channels: when it shows, then every minute (the zap list's comes from the player).
-  late final Timer _nowTick;
+  late final VisibleTicker _nowTick;
   Future<void> _loadNowNext() async {
     final items = _list;
     if (items == null) return;

@@ -292,6 +292,34 @@ class ItemsView extends StatelessWidget {
     }
 
     final body = switch (mode) {
+      // Compact rows are all one line high, so one row measured is enough: a jump or a drag of the scrollbar through
+      // thousands of channels goes straight there instead of laying out every row on the way. The other lists can't:
+      // a row's height follows its texts (what's on, a started film's bar, a search result's group).
+      ListMode.compact when highlight == null =>
+        SliverPrototypeExtentList.builder(
+          itemCount: items.length,
+          itemBuilder: cell,
+          // Laid out but never seen: out of reach of the keys and the screen reader too.
+          prototypeItem: ExcludeFocus(
+            child: ExcludeSemantics(
+              child: ItemRow(
+                item: const ItemInfo(
+                  key: 'row.height',
+                  kind: ItemKind.live,
+                  name: 'X',
+                  category: '',
+                  logo: '',
+                  archiveDays: 0,
+                  group: '',
+                ),
+                nowNext: null,
+                compact: true,
+                now: now,
+                onTap: () {},
+              ),
+            ),
+          ),
+        ),
       ListMode.compact ||
       ListMode.list => SliverList.builder(itemCount: count, itemBuilder: cell),
       _ => SliverPadding(
@@ -314,7 +342,16 @@ class ItemsView extends StatelessWidget {
         ),
       ),
     };
-    final view = CustomScrollView(slivers: [...leading, body, ...trailing]);
+    final view = CustomScrollView(
+      slivers: [
+        ...leading,
+        body,
+        // Taller than a compact row, so not one of the list's.
+        if (loading && body is SliverPrototypeExtentList)
+          const SliverToBoxAdapter(child: SkeletonRow()),
+        ...trailing,
+      ],
+    );
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
         if (n.metrics.extentAfter < 600) onNearEnd?.call();

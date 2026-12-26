@@ -8,6 +8,7 @@ import 'package:gerdtv/l10n/gen/app_localizations_en.dart';
 import 'package:gerdtv/screens/mediathek_screen.dart';
 import 'package:gerdtv/screens/mediathek_search.dart';
 import 'package:gerdtv/screens/mediathek_show.dart';
+import 'package:gerdtv/services/mediathek.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
 import 'package:gerdtv/src/rust/api/mediathek.dart';
@@ -24,6 +25,8 @@ MtShow _show(
   int? until,
   int? season,
   int? episode,
+  String partOf = '',
+  String url = '',
 }) => MtShow(
   key: 'mediathek:ard:${series ? 'series' : 'video'}:$id',
   series: series,
@@ -37,7 +40,8 @@ MtShow _show(
   availableUntil: until,
   season: season,
   episode: episode,
-  url: '',
+  url: url,
+  partOf: partOf,
 );
 
 class _Library extends Fake implements Library {
@@ -50,6 +54,9 @@ class _Library extends Fake implements Library {
   @override
   Future<List<MtKept>> mtKept({required MtList list}) async =>
       kept[list] ?? const [];
+  MtShow? next;
+  @override
+  Future<MtShow?> mtNext({required String key}) async => next;
   @override
   Future<void> mtKeep({required MtShow tile}) async => log.add('keep');
   @override
@@ -219,6 +226,26 @@ void main() {
     expect(find.byIcon(Icons.notifications_active), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  test(
+    'an episode is followed by the next one with its address, a film by none',
+    () async {
+      final session = Session(secrets: MemorySecrets(), appDir: '/nonexistent');
+      final lib = _Library();
+      session.library = lib;
+      const url = 'http://vod.example.invalid/2.mp4';
+      final one = showItem(
+        _show('e1', 'Anfang', partOf: 'mediathek:ard:series:s'),
+      );
+      expect(hasNext(one), isTrue);
+      expect(hasNext(showItem(_show('f', 'Film'))), isFalse);
+      expect(await session.episodeAfter(one), isNull, reason: 'the last one');
+      lib.next = _show('e2', 'Weiter', partOf: one.category, url: url);
+      final next = (await session.episodeAfter(one))!;
+      expect((next.item.name, next.address?.url), ('Weiter', url));
+      expect(hasNext(next.item), isTrue, reason: 'and so on');
+    },
+  );
 
   test('how long a title is there', () {
     final now = DateTime(2030, 1, 10, 12);
