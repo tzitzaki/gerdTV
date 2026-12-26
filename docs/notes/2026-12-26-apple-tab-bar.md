@@ -14,3 +14,4 @@ Started 22:10.
 3. Android bar → verify: widget test, Linux picture in phone size
 4. TV and desktop menus → verify: screen check
 5. Docs, just ready, PR, release
+- 22:18 owner: search fields look different in Settings, none in Premiumize, Mediathek must use the same bar: one shared search bar everywhere, streamline the looks.

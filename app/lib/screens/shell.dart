@@ -30,7 +30,6 @@ import 'home_screen.dart';
 import 'list_modes.dart' show ListSort, sortLabel, sortOptions, sortSetting;
 import 'now_playing_bar.dart';
 import 'mediathek_screen.dart';
-import 'mediathek_search.dart' show MediathekSearchScreen;
 import 'offline_bar.dart';
 import 'premiumize_library.dart';
 import 'search_all_screen.dart';
@@ -106,7 +105,7 @@ class _ShellState extends State<Shell> {
   /// The section shown, for its colours (theme.dart Section): the TV page in guide view is the guide's.
   Section get _colours => sectionOf(_page, guide: _showsGuide);
 
-  /// The search of the section shown (Settings and the Mediathek have their own, Home and Premiumize none).
+  /// The catalogue search of the section shown (Settings, Mediathek and Premiumize have their own, Home none).
   SearchSection? get _section => switch (_page) {
     ShellPage.tv => _showsGuide ? SearchSection.guide : SearchSection.live,
     ShellPage.movies => SearchSection.movies,
@@ -120,6 +119,12 @@ class _ShellState extends State<Shell> {
     for (final s in SearchSection.values) s: TextEditingController(),
   };
   final _focus = {for (final s in SearchSection.values) s: FocusNode()};
+
+  /// The fields of the sections that search by themselves, not in the catalogue.
+  final _ownSearch = {
+    for (final p in [ShellPage.mediathek, ShellPage.premiumize])
+      p: (text: TextEditingController(), focus: FocusNode()),
+  };
   final _settingsFocus = FocusNode();
 
   /// Around the menu (the rail, or the phone's bottom bar); never focused itself, only its destinations are.
@@ -296,6 +301,10 @@ class _ShellState extends State<Shell> {
     }
     for (final f in _focus.values) {
       f.dispose();
+    }
+    for (final s in _ownSearch.values) {
+      s.text.dispose();
+      s.focus.dispose();
     }
     if (widget.session.showSettings == _showSettings) {
       widget.session.showSettings = null;
@@ -789,6 +798,7 @@ class _ShellState extends State<Shell> {
         entry: _tv ? _entry : null,
       ),
     );
+    final own = _ownSearch[_page];
     final page = switch (_page) {
       ShellPage.home => HomeScreen(
         session: s,
@@ -823,8 +833,18 @@ class _ShellState extends State<Shell> {
         _showsGuide ? guide : browse(SearchSection.live, ItemKind.live),
       ShellPage.movies => browse(SearchSection.movies, ItemKind.movie),
       ShellPage.series => browse(SearchSection.series, ItemKind.series),
-      ShellPage.mediathek => MediathekScreen(session: s),
-      ShellPage.premiumize => PremiumizeLibraryScreen(session: s),
+      ShellPage.mediathek => MediathekScreen(
+        session: s,
+        query: own!.text,
+        focus: own.focus,
+        bodyFocus: _contentFocus,
+      ),
+      ShellPage.premiumize => PremiumizeLibraryScreen(
+        session: s,
+        query: own!.text,
+        focus: own.focus,
+        bodyFocus: _contentFocus,
+      ),
       ShellPage.settings => SettingsScreen(session: s, focus: _settingsFocus),
     };
     final section = _section;
@@ -837,12 +857,12 @@ class _ShellState extends State<Shell> {
     final isGroupsList =
         (_page == ShellPage.tv && !_showsGuide) ||
         (currentKind != null && _groupsView(currentKind));
-    final behindTop = phone && (_page == ShellPage.home || isRows);
+    // The page's picture runs behind the status bar and the search row.
+    final behindTop =
+        phone && (_page == ShellPage.home || isRows || own != null);
     final behindBottom =
         phone &&
-        (_page == ShellPage.home ||
-            isRows ||
-            (isGroupsList && !Reach.searchAtBottom(context)));
+        (behindTop || (isGroupsList && !Reach.searchAtBottom(context)));
     // Offline has its own bar, which says why the sync failed.
     bool showsSyncError() =>
         !s.syncing && s.syncError != null && !s.online.offline.value;
@@ -935,20 +955,10 @@ class _ShellState extends State<Shell> {
               Expanded(child: fadedPage),
             ],
           );
-    // Typing in a section searches it; `/` and Ctrl/Cmd+F focus its field (in Settings: the settings search; on Home
-    // and Premiumize, which have no field of their own: Search everything; in the Mediathek: its search page).
+    // Typing in a section searches it; `/` and Ctrl/Cmd+F focus its field (in Settings: the settings search; on Home,
+    // which has no field of its own: Search everything).
     // SectionScope: everything in the shell (the menu too) knows the section's colour.
-    final searchPage = switch (_page) {
-      ShellPage.home || ShellPage.premiumize => (String q) => SearchAllScreen(
-        session: s,
-        query: q,
-      ),
-      ShellPage.mediathek => (String q) => MediathekSearchScreen(
-        session: s,
-        query: q,
-      ),
-      _ => null,
-    };
+    final searchAll = _page == ShellPage.home;
     return SectionScope(
       section: _colours,
       child: PopScope(
@@ -957,16 +967,18 @@ class _ShellState extends State<Shell> {
           if (!didPop) _back();
         },
         child: TypeToSearch(
-          focus: searchPage != null
+          focus: searchAll
               ? null
-              : (section == null ? _settingsFocus : _focus[section]!),
-          field: section == null ? null : _queries[section],
-          onSearch: searchPage != null
+              : (own?.focus ?? _focus[section] ?? _settingsFocus),
+          field: own?.text ?? _queries[section],
+          onSearch: searchAll
               ? (q) {
                   // Two keys within a frame open one page.
                   if (ModalRoute.of(context)?.isCurrent == false) return;
                   Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => searchPage(q)),
+                    MaterialPageRoute<void>(
+                      builder: (_) => SearchAllScreen(session: s, query: q),
+                    ),
                   );
                 }
               : null,

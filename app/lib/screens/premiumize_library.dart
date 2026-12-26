@@ -1,7 +1,8 @@
 // The Premiumize section as a library (owner request: "do the same for Premiumize": a media centre, not a file list).
 // The core reads the whole cloud at once (item/listall) and sorts its playable files into films and series by their
 // release names (gerdtv_core::premiumize::library); here they show like Movies' rows: the hero, Continue watching,
-// Recently added, Movies, Series (each with Show all), and the folders and transfers behind the app bar's buttons.
+// Recently added, Movies, Series (each with Show all), the search over their titles, and the folders and transfers
+// behind the button beside it.
 // Posters come from TMDB per title as a tile shows (cloudArt; without a TMDB key the monogram stays). A file's link
 // is asked when it plays (item/details); where it got to is kept under `premiumize:<file id>` like any movie, so it
 // resumes, dims once watched, and stands in Home's Continue watching too (cloudResume).
@@ -22,7 +23,10 @@ import 'home_screen.dart'
     show RowLabel, SpotBackdrop, SpotHeader, spotCard, spotRow;
 import 'list_modes.dart' show ResumeLine, SkeletonRow;
 import 'names.dart' show sizeLabel;
+import 'phone_hero.dart' show PhoneHero;
 import 'premiumize_screen.dart';
+import 'remote_sheet.dart' show RemoteButton;
+import 'search_field.dart';
 import 'tv_hero.dart' show TvHero;
 
 /// Tiles per row before its Show all.
@@ -148,6 +152,19 @@ Future<void> playCloudFile(
   await playPremiumize(context, session, id: file.id, name: name, link: link);
 }
 
+/// Plays a film or episode, or opens a series' episodes.
+Future<void> openCloud(
+  BuildContext context,
+  Session session,
+  CloudEntry entry,
+) => entry.opensShow
+    ? Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => CloudShowScreen(session: session, show: entry.show!),
+        ),
+      )
+    : playCloudFile(context, session, entry.file, entry.item('').name);
+
 /// A cloud tile: the poster once TMDB answered; OK plays a film or episode, or opens a series' episodes. A series
 /// counts its watched episodes under its name ("3 of 10 watched", once one is).
 class CloudCard extends StatelessWidget {
@@ -192,16 +209,7 @@ class CloudCard extends StatelessWidget {
             : null,
         hold: false,
         onTap: () async {
-          if (entry.opensShow) {
-            await Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) =>
-                    CloudShowScreen(session: session, show: entry.show!),
-              ),
-            );
-          } else {
-            await playCloudFile(context, session, entry.file, item.name);
-          }
+          await openCloud(context, session, entry);
           // A tile still shown means its page is too (Home or the library page may have gone meanwhile).
           if (context.mounted) onPlayed?.call();
         },
@@ -212,8 +220,21 @@ class CloudCard extends StatelessWidget {
 
 /// The Premiumize section: the cloud as a library.
 class PremiumizeLibraryScreen extends StatefulWidget {
-  const PremiumizeLibraryScreen({super.key, required this.session});
+  const PremiumizeLibraryScreen({
+    super.key,
+    required this.session,
+    required this.query,
+    this.focus,
+    this.bodyFocus,
+  });
   final Session session;
+
+  /// The search field's text, kept by the shell while another section shows.
+  final TextEditingController query;
+  final FocusNode? focus;
+
+  /// Around what shows under the field (SearchLayout).
+  final FocusNode? bodyFocus;
 
   @override
   State<PremiumizeLibraryScreen> createState() =>
@@ -231,12 +252,14 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
     // A file played here, from Folders or the mini player moves Continue watching and the watched marks.
     session.watchedChanged.addListener(_reread);
     session.progressChanged.addListener(_reread);
+    widget.query.addListener(_reread);
   }
 
   @override
   void dispose() {
     session.watchedChanged.removeListener(_reread);
     session.progressChanged.removeListener(_reread);
+    widget.query.removeListener(_reread);
     _spot.dispose();
     super.dispose();
   }
@@ -253,14 +276,25 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.premiumizeCloud),
-        actions: [
-          TextButton.icon(
+    final words = widget.query.text.toLowerCase().split(' ')
+      ..removeWhere((w) => w.isEmpty);
+    return SearchLayout(
+      over: true,
+      bodyFocus: widget.bodyFocus,
+      field: SearchField(
+        fieldKey: const Key('premiumize.search'),
+        session: session,
+        controller: widget.query,
+        focus: widget.focus,
+        hint: l10n.searchHintPremiumize,
+      ),
+      action: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
             key: const Key('premiumize.folders'),
             icon: const Icon(Icons.folder_outlined),
-            label: Text(l10n.premiumizeFolders),
+            tooltip: l10n.premiumizeFolders,
             onPressed: () => Navigator.of(context)
                 .push(
                   MaterialPageRoute<void>(
@@ -272,10 +306,37 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
                 )
                 .then((_) => _reread()),
           ),
+          if (!TvScope.of(context)) RemoteButton(session: session),
         ],
       ),
-      body: RefreshIndicator(
+      results: words.isEmpty
+          ? null
+          : FutureBuilder<PmLibrary>(
+              future: _cloud,
+              builder: (context, snap) {
+                final found = [
+                  for (final m in snap.data?.movies ?? const <PmMovie>[])
+                    CloudEntry.movie(m),
+                  for (final s in snap.data?.shows ?? const <PmShow>[])
+                    CloudEntry.series(s),
+                ].where((e) => words.every(e.title.toLowerCase().contains));
+                return found.isEmpty && snap.hasData
+                    ? EmptyState(
+                        l10n.searchNoResults(widget.query.text.trim()),
+                        icon: Icons.search_off,
+                      )
+                    : _CloudTiles(
+                        key: const Key('premiumize.results'),
+                        session: session,
+                        entries: found.toList(),
+                      );
+              },
+            ),
+      child: RefreshIndicator(
         onRefresh: _refresh,
+        edgeOffset: phoneLayout(context)
+            ? MediaQuery.paddingOf(context).top
+            : 0,
         child: FutureBuilder<PmLibrary>(
           future: _cloud,
           builder: (context, snap) {
@@ -362,16 +423,52 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
           );
     final resume = cloudResume(session, cloud);
     final tv = TvScope.of(context);
+    final phone = phoneLayout(context);
     // A title stands in several rows (Recently added and Movies), and two poster Heroes with one tag in a route
     // are an error; cloud tiles open no details page to fly to anyway.
     final list = HeroMode(
       enabled: false,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: Tokens.space * 4),
+        // On phones the list runs behind the search row and the bottom bar.
+        padding: EdgeInsets.only(
+          bottom:
+              Tokens.space * 4 +
+              (phone ? MediaQuery.paddingOf(context).bottom : 0),
+        ),
         children: [
-          // The TV's hero sits above the list (TvHero below).
-          if (!tv) SpotHeader(spot: _spot, greet: false),
+          // The TV's hero sits above the list (TvHero below); phones have the newest title large, as Movies.
+          if (phone)
+            FutureBuilder<PmArt?>(
+              future: cloudArt(session, newest.first),
+              builder: (context, art) => PhoneHero(
+                session: session,
+                item: newest.first.item(art.data?.poster ?? ''),
+                buttons: ButtonRow(
+                  children: [
+                    FilledButton.icon(
+                      icon: Icon(
+                        newest.first.opensShow
+                            ? Icons.info_outline
+                            : Icons.play_arrow,
+                      ),
+                      label: Text(
+                        newest.first.opensShow
+                            ? l10n.spotlightMore
+                            : l10n.detailsPlay,
+                      ),
+                      onPressed: () => openCloud(
+                        context,
+                        session,
+                        newest.first,
+                      ).then((_) => _reread()),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (!tv)
+            SpotHeader(spot: _spot, greet: false),
           if (resume.isNotEmpty)
             spotRow(label: RowLabel(l10n.continueWatching), poster: true, [
               for (final e in resume) card(e),
@@ -392,6 +489,7 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
         ],
       );
     }
+    if (phone) return list;
     return Stack(
       children: [
         Positioned.fill(child: SpotBackdrop(spot: _spot)),
@@ -401,8 +499,8 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
   }
 }
 
-/// A whole row as a poster grid (its Show all).
-class _CloudGrid extends StatefulWidget {
+/// A whole row as a page (its Show all).
+class _CloudGrid extends StatelessWidget {
   const _CloudGrid({
     required this.session,
     required this.title,
@@ -413,10 +511,23 @@ class _CloudGrid extends StatefulWidget {
   final List<CloudEntry> entries;
 
   @override
-  State<_CloudGrid> createState() => _CloudGridState();
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(title)),
+    body: _CloudTiles(session: session, entries: entries),
+  );
 }
 
-class _CloudGridState extends State<_CloudGrid> {
+/// A poster grid.
+class _CloudTiles extends StatefulWidget {
+  const _CloudTiles({super.key, required this.session, required this.entries});
+  final Session session;
+  final List<CloudEntry> entries;
+
+  @override
+  State<_CloudTiles> createState() => _CloudTilesState();
+}
+
+class _CloudTilesState extends State<_CloudTiles> {
   final _spot = ValueNotifier<ItemInfo?>(null);
 
   @override
@@ -426,24 +537,22 @@ class _CloudGridState extends State<_CloudGrid> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.title)),
-    body: GridView.extent(
-      maxCrossAxisExtent: 160,
-      childAspectRatio: 140 / 240,
-      padding: const EdgeInsets.all(Tokens.space * 2),
-      mainAxisSpacing: Tokens.space * 1.5,
-      crossAxisSpacing: Tokens.space * 1.5,
-      children: [
-        for (final e in widget.entries)
-          CloudCard(
-            session: widget.session,
-            spot: _spot,
-            entry: e,
-            onPlayed: () => setState(() {}),
-          ),
-      ],
-    ),
+  Widget build(BuildContext context) => GridView.extent(
+    maxCrossAxisExtent: 160,
+    childAspectRatio: 140 / 240,
+    padding: const EdgeInsets.all(Tokens.space * 2),
+    mainAxisSpacing: Tokens.space * 1.5,
+    crossAxisSpacing: Tokens.space * 1.5,
+    children: [
+      for (final e in widget.entries)
+        CloudCard(
+          key: ValueKey(e.item('').key),
+          session: widget.session,
+          spot: _spot,
+          entry: e,
+          onPlayed: () => setState(() {}),
+        ),
+    ],
   );
 }
 

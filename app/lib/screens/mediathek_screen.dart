@@ -1,7 +1,7 @@
 // The Mediathek (owner request, "like Zapp"): the catalogues of ARD, ZDF and arte as one page of rows
 // (gerdtv_core::catalogue joins them), by chips: Home, Series, Films, Documentaries, Kids. Home starts with the user's
-// own rows: Continue watching, My list, followed series and saved searches. The field at the top opens the search
-// (mediathek_search.dart), which also covers the other public broadcasters.
+// own rows: Continue watching, My list, followed series and saved searches. The field at the top searches in place
+// (mediathek_search.dart), the other public broadcasters too, whose newest films the last chip shows.
 //
 // Debugging: a broadcaster missing from the rows didn't answer: "catalogue:" in the core's log says why.
 
@@ -21,11 +21,27 @@ import 'list_modes.dart' show Skeleton;
 import 'logo.dart';
 import 'mediathek_search.dart';
 import 'mediathek_show.dart';
+import 'phone_hero.dart' show PhoneHero;
+import 'remote_sheet.dart' show RemoteButton;
+import 'search_field.dart';
 import 'tv_hero.dart';
 
 class MediathekScreen extends StatefulWidget {
-  const MediathekScreen({super.key, required this.session});
+  const MediathekScreen({
+    super.key,
+    required this.session,
+    required this.query,
+    this.focus,
+    this.bodyFocus,
+  });
   final Session session;
+
+  /// The search field's text, kept by the shell while another section shows.
+  final TextEditingController query;
+  final FocusNode? focus;
+
+  /// Around what shows under the field (SearchLayout).
+  final FocusNode? bodyFocus;
 
   @override
   State<MediathekScreen> createState() => _MediathekScreenState();
@@ -41,7 +57,9 @@ typedef _Own = ({
 class _MediathekScreenState extends State<MediathekScreen> {
   Session get session => widget.session;
   final _spot = ValueNotifier<ItemInfo?>(null);
-  var _page = MtPage.home;
+
+  /// The page of the chosen chip; null: every broadcaster's newest films.
+  MtPage? _page = MtPage.home;
 
   /// Each page's rows, asked once while this screen is open (Retry and pulling ask again).
   final _pages = <MtPage, Future<List<MtRow>>>{};
@@ -64,14 +82,18 @@ class _MediathekScreenState extends State<MediathekScreen> {
   void initState() {
     super.initState();
     _changes.addListener(_reread);
+    widget.query.addListener(_typed);
   }
 
   @override
   void dispose() {
     _changes.removeListener(_reread);
+    widget.query.removeListener(_typed);
     _spot.dispose();
     super.dispose();
   }
+
+  void _typed() => setState(() {});
 
   void _reread() {
     if (!mounted) return;
@@ -106,22 +128,13 @@ class _MediathekScreenState extends State<MediathekScreen> {
         return rows;
       });
 
-  Future<void> _refresh() async {
+  Future<void> _refresh(MtPage page) async {
     setState(() {
-      _pages.remove(_page);
+      _pages.remove(page);
       _searches.clear();
       _own = _loadOwn();
     });
-    await _rowsOf(_page).catchError((Object _) => <MtRow>[]);
-  }
-
-  Future<void> _search([String query = '']) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => MediathekSearchScreen(session: session, query: query),
-      ),
-    );
-    _reread(); // a search may have been saved or taken off
+    await _rowsOf(page).catchError((Object _) => <MtRow>[]);
   }
 
   Widget _row(String label, List<MtShow> shows, {Key? key}) => spotRow(
@@ -203,7 +216,7 @@ class _MediathekScreenState extends State<MediathekScreen> {
                 key: Key('mediathek.search.$query.open'),
                 tooltip: AppLocalizations.of(context).mediathekSearch,
                 icon: const Icon(Icons.search),
-                onPressed: () => _search(query),
+                onPressed: () => widget.query.text = query,
               ),
             ),
           ],
@@ -241,11 +254,12 @@ class _MediathekScreenState extends State<MediathekScreen> {
             (MtPage.films, l10n.mediathekPageFilms),
             (MtPage.documentaries, l10n.mediathekPageDocs),
             (MtPage.kids, l10n.mediathekPageKids),
+            (null, l10n.mediathekFilms),
           ])
             Padding(
               padding: const EdgeInsets.only(right: Tokens.space),
               child: ChoiceChip(
-                key: Key('mediathek.page.${page.name}'),
+                key: Key('mediathek.page.${page?.name ?? 'all'}'),
                 label: Text(label),
                 selected: page == _page,
                 onSelected: (_) => setState(() => _page = page),
@@ -254,10 +268,12 @@ class _MediathekScreenState extends State<MediathekScreen> {
         ],
       ),
     );
-    final list = FutureBuilder<List<MtRow>>(
+    final phone = phoneLayout(context);
+    final padding = MediaQuery.paddingOf(context);
+    Widget rowsOf(MtPage page) => FutureBuilder<List<MtRow>>(
       // A new page starts at its top, without the last one's rows.
-      key: ValueKey(_page),
-      future: _rowsOf(_page),
+      key: ValueKey(page),
+      future: _rowsOf(page),
       builder: (context, snap) {
         final rows = snap.data;
         final hero = rows?.firstOrNull?.shows.firstOrNull;
@@ -268,23 +284,46 @@ class _MediathekScreenState extends State<MediathekScreen> {
           });
         }
         return RefreshIndicator(
-          onRefresh: _refresh,
+          onRefresh: () => _refresh(page),
+          edgeOffset: phone ? padding.top : 0,
           // One title may stand in several rows, and two Heroes with one tag are an error (as on Home).
           child: HeroMode(
             enabled: false,
             child: ListView(
               key: const Key('mediathek'),
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.only(bottom: Tokens.space * 4),
+              // On phones the list runs behind the search row and the bottom bar.
+              padding: EdgeInsets.only(
+                bottom: Tokens.space * 4 + (phone ? padding.bottom : 0),
+              ),
               children: [
+                if (phone && hero != null)
+                  PhoneHero(
+                    key: const Key('mediathek.hero'),
+                    session: session,
+                    item: showItem(hero, wide: true),
+                    buttons: ButtonRow(
+                      children: [
+                        FilledButton.icon(
+                          icon: const Icon(Icons.info_outline),
+                          label: Text(l10n.spotlightMore),
+                          onPressed: () =>
+                              unawaited(openShow(context, session, hero)),
+                        ),
+                      ],
+                    ),
+                  )
+                else if (phone)
+                  SizedBox(height: padding.top),
                 chips,
-                if (hero != null && !tv) _Hero(session: session, show: hero),
-                if (_page == MtPage.home) _ownRows(l10n),
+                if (hero != null && !tv && !phone)
+                  _Hero(session: session, show: hero),
+                if (page == MtPage.home) _ownRows(l10n),
                 if (snap.hasError)
                   EmptyState(
                     l10n.syncFailed('${snap.error}'),
                     icon: Icons.cloud_off,
-                    action: (l10n.retry, _refresh),
+                    action: (l10n.retry, () => _refresh(page)),
                   )
                 else if (rows == null)
                   for (var i = 0; i < 3; i++)
@@ -301,19 +340,47 @@ class _MediathekScreenState extends State<MediathekScreen> {
         );
       },
     );
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.mediathek),
-        actions: [
-          IconButton(
-            key: const Key('mediathek.search'),
-            tooltip: l10n.mediathekSearch,
-            icon: const Icon(Icons.search),
-            onPressed: _search,
+    final page = _page;
+    final list = page != null
+        ? rowsOf(page)
+        : SafeArea(
+            child: Column(
+              children: [
+                chips,
+                Expanded(
+                  child: MediathekResults(
+                    session: session,
+                    query: widget.query,
+                  ),
+                ),
+              ],
+            ),
+          );
+    return SearchLayout(
+      over: true,
+      bodyFocus: widget.bodyFocus,
+      field: SearchField(
+        fieldKey: const Key('mediathek.field'),
+        session: session,
+        controller: widget.query,
+        focus: widget.focus,
+        hint: l10n.mediathekSearch,
+      ),
+      action: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SaveSearchButton(
+            session: session,
+            query: widget.query.text,
+            onChanged: _reread,
           ),
+          if (!tv) RemoteButton(session: session),
         ],
       ),
-      body: tv
+      results: widget.query.text.trim().isEmpty
+          ? null
+          : MediathekResults(session: session, query: widget.query),
+      child: tv
           ? Column(
               children: [
                 TvHero(
@@ -327,6 +394,8 @@ class _MediathekScreenState extends State<MediathekScreen> {
                 Expanded(child: list),
               ],
             )
+          : phone
+          ? list
           : Stack(
               children: [
                 Positioned.fill(child: SpotBackdrop(spot: _spot)),
@@ -346,11 +415,10 @@ class _Hero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final height = phoneLayout(context) ? 220.0 : 320.0;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
       child: SizedBox(
-        height: height,
+        height: 320,
         child: Card(
           margin: EdgeInsets.zero,
           clipBehavior: Clip.antiAlias,

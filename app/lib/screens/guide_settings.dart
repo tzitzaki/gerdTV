@@ -14,6 +14,7 @@ import '../glass.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
+import 'search_field.dart';
 
 /// The profile setting with the guide's time offset in whole hours (gerdtv_core SETTING_GUIDE_OFFSET).
 const settingGuideOffset = 'guide_offset_hours';
@@ -176,12 +177,9 @@ Future<void> pickCommunityGuide(
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
-              child: TextField(
-                key: const Key('guide.community.search'),
-                decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.search),
-                  hintText: l10n.guideCommunitySearch,
-                ),
+              child: SearchField(
+                fieldKey: const Key('guide.community.search'),
+                hint: l10n.guideCommunitySearch,
                 onChanged: (v) => query.value = v.trim().toLowerCase(),
               ),
             ),
@@ -656,15 +654,11 @@ class _UnmatchedChannelsScreenState extends State<UnmatchedChannelsScreen> {
       ),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.all(Tokens.space),
-            child: TextField(
-              key: const Key('guide.unmatchedSearch'),
+          SearchRow(
+            field: SearchField(
+              fieldKey: const Key('guide.unmatchedSearch'),
               controller: _search,
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search),
-                hintText: l10n.searchHintChannels,
-              ),
+              hint: l10n.searchHintChannels,
               onChanged: _searchFor,
             ),
           ),
@@ -836,16 +830,12 @@ class _PickGuideChannelScreenState extends State<PickGuideChannelScreen> {
       appBar: AppBar(title: Text(l10n.guidePickChannel(widget.item.name))),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.all(Tokens.space),
-            child: TextField(
-              key: const Key('guide.find'),
+          SearchRow(
+            field: SearchField(
+              fieldKey: const Key('guide.find'),
               controller: _query,
               autofocus: true,
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search),
-                hintText: l10n.guideFindHint,
-              ),
+              hint: l10n.guideFindHint,
               onChanged: (_) => setState(() {
                 _found = _find();
               }),

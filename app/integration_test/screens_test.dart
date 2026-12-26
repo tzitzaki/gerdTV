@@ -20,10 +20,10 @@ import 'package:gerdtv/screens/guide_settings.dart';
 import 'package:gerdtv/screens/library_screen.dart' show LibraryScreen;
 import 'package:gerdtv/screens/list_modes.dart';
 import 'package:gerdtv/screens/player_panel.dart' show PlayerTab;
-import 'package:gerdtv/screens/mediathek_screen.dart';
 import 'package:gerdtv/screens/mediathek_show.dart';
 import 'package:gerdtv/screens/player_screen.dart';
 import 'package:gerdtv/screens/title_rows.dart' show LibraryTile;
+import 'package:gerdtv/screens/section_bar.dart';
 import 'package:gerdtv/theme.dart';
 import 'package:gerdtv/services/downloads.dart';
 import 'package:gerdtv/services/mediathek.dart';
@@ -519,11 +519,16 @@ void main() {
   }
 
   // A section from the menu: on TV by the menu entry's key (closed, the menu shows only icons).
+  /// Phones open Settings from Home.
   Future<void> section(WidgetTester tester, String form, String label) async {
+    final fromHome = form == 'phone' && label == 'Settings';
+    if (fromHome) await section(tester, form, 'Home');
     await tapReady(
       tester,
       form == 'tv'
           ? find.byKey(Key('tv.menu.${label.toLowerCase()}'))
+          : fromHome
+          ? find.byKey(const Key('home.settings'))
           : find.text(label),
     );
     await settle(tester);
@@ -606,13 +611,7 @@ void main() {
   /// The Mediathek with the mock's catalogue: its page with a title on My list, a series' page and a video's.
   Future<void> mediathek(WidgetTester tester, String form, Size size) async {
     final nav = session.navigatorKey;
-    unawaited(
-      nav.currentState!.push(
-        MaterialPageRoute<void>(
-          builder: (_) => MediathekScreen(session: session),
-        ),
-      ),
-    );
+    await section(tester, form, 'Mediathek');
     await waitFor(tester, find.byType(ShowCard));
     await checkScreen(tester, form, 'mediathek', size);
     // The mock's series by its key: which cards are built depends on the window and where the check left the page.
@@ -641,7 +640,6 @@ void main() {
         .jumpTo(0);
     await waitFor(tester, find.byKey(const Key('mediathek.row.listed')));
     await tester.runAsync(() => session.toggleWatchlist(showItem(series)));
-    nav.currentState!.pop();
     await settle(tester);
   }
 
@@ -684,10 +682,7 @@ void main() {
         await waitFor(tester, find.byKey(const Key('tv.menu')));
         await waitFor(tester, find.byKey(const Key('home.jump.tv')));
       } else {
-        await waitFor(
-          tester,
-          find.byType(rail ? NavigationRail : NavigationBar),
-        );
+        await waitFor(tester, find.byType(rail ? NavigationRail : GlassTabBar));
         await waitFor(tester, find.byKey(const Key('home.greeting')));
       }
       // The logo: at the rail's top, or where there is no rail, beside Home's greeting.

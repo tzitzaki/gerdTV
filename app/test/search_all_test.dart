@@ -190,14 +190,19 @@ void main() {
   ) async {
     final core = useFakeCore()
       ..films = [
-        for (var i = 0; i < MediathekSearchScreen.page; i++) film(i, 'ARD'),
+        for (var i = 0; i < MediathekResults.page; i++) film(i, 'ARD'),
         film(99, 'ZDF'),
       ];
+    final query = TextEditingController();
+    addTearDown(query.dispose);
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
-        home: MediathekSearchScreen(
-          session: Session(appDir: 'unused-by-the-fake'),
+        home: Scaffold(
+          body: MediathekResults(
+            session: Session(appDir: 'unused-by-the-fake'),
+            query: query,
+          ),
         ),
       ),
     );
@@ -217,14 +222,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('mediathek.more')));
     await tester.pumpAndSettle();
-    expect(core.mediathekCalls.last, ('', null, MediathekSearchScreen.page));
+    expect(core.mediathekCalls.last, ('', null, MediathekResults.page));
     expect(find.byKey(const Key('mediathek.more')), findsNothing);
     // A broadcaster narrows it; typing searches after a pause, within it.
     await tester.tap(find.byKey(const Key('mediathek.channel.ZDF')));
     await tester.pumpAndSettle();
     expect(find.text('Tatort film 99'), findsOneWidget);
     expect(find.text('Tatort film 0'), findsNothing);
-    await tester.enterText(find.byKey(const Key('mediathek.field')), 'krimi');
+    query.text = 'krimi';
     await tester.pump(const Duration(milliseconds: 500));
     expect(core.mediathekCalls.last, ('krimi', 'ZDF', 0));
     // Down: the error and Retry, which asks again.
