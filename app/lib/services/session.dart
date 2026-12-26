@@ -41,6 +41,7 @@ import '../src/rust/api/premiumize.dart';
 import '../theme.dart';
 import 'casting.dart';
 import 'recordings.dart';
+import 'follows.dart';
 import 'reminders.dart';
 import 'remote.dart';
 import 'media_card.dart';
@@ -164,6 +165,18 @@ class Session extends ChangeNotifier {
   Set<String> get notInterested => _notInterested.keys(library);
   Future<void> toggleNotInterested(ItemInfo item) =>
       _notInterested.toggle(library, item.key);
+
+  /// Followed series (their new episodes are told, services/follows.dart), the provider's and the Mediathek's.
+  final _following = UserListKeys(
+    read: (lib) => lib.seriesFollows(),
+    write: (lib, key, on) =>
+        lib.setFollowed(kind: FollowKind.series, name: key, on_: on),
+  );
+  ValueNotifier<int> get followingChanged => _following.changed;
+  Set<String> get following => _following.keys(library);
+  Future<void> toggleFollow(ItemInfo series) =>
+      _following.toggle(library, series.key);
+  late final follows = Follows(this);
 
   /// Bumped when a Sport follow is added or removed (the Sport page's menu, Settings): Home's Your matches row
   /// reloads on it.
@@ -1305,6 +1318,7 @@ class Session extends ChangeNotifier {
     ); // a sync from another device now answers with this profile
     if (canRecord) recordings.startTimer();
     downloads.start();
+    follows.start();
     unawaited(applySeriesRules());
     unawaited(
       reminders?.watchLinux(lib),
@@ -1872,9 +1886,14 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Plays a file by its own URL (a recording, a Mediathek film, a Premiumize cloud file): seekable; a cloud file
-  /// keeps where it got to under its `premiumize:` key and resumes there (the others keep nothing).
-  Future<void> playUrl(ItemInfo item, String url) async {
+  /// Plays a file by its own URL (a recording, a Mediathek film, a Premiumize cloud file): seekable. A cloud file and a
+  /// Mediathek film keep where they got to under their keys and resume there (a recording keeps nothing); a
+  /// Mediathek film's download plays instead of [url]. [subtitles]: a file's address, offered as one more track.
+  Future<void> playUrl(
+    ItemInfo item,
+    String url, {
+    String subtitles = '',
+  }) async {
     final lib = library;
     if (lib == null || nowPlaying.value?.key == item.key) return;
     final seq = ++_playSeq;
@@ -1883,6 +1902,9 @@ class Session extends ChangeNotifier {
     _startProgressTimer(); // a cloud file keeps its place while it plays
     await _useMpv();
     if (seq != _playSeq) return;
+    final local = await downloads.localUrl(item.key);
+    if (seq != _playSeq) return;
+    _localKey = local == null ? null : item.key;
     _mpvPip(true);
     nowPlaying.value = item;
     _playingKey = item.key;
@@ -1890,14 +1912,14 @@ class Session extends ChangeNotifier {
     bufferRaisedTo.value = null;
     timeshiftWindow.value = 0;
     final choice = lib.bufferFor(key: item.key);
-    final extraOptions = await _startOptions(lib);
+    final extraOptions = await _startOptions(lib, subtitles: local?.subtitles);
     if (seq != _playSeq) return;
-    final resumeSecs = item.key.startsWith('premiumize:')
-        ? await _resumeAt(lib, item)
-        : null;
+    final resumeSecs = item.key.startsWith('recording:')
+        ? null
+        : await _resumeAt(lib, item);
     if (seq != _playSeq) return;
     await adapter.play(
-      ({required hls}) => url,
+      ({required hls}) => local?.url ?? url,
       live: false,
       preset: choice.preset,
       customSeconds: choice.seconds,
@@ -1908,6 +1930,23 @@ class Session extends ChangeNotifier {
         final secs? => Duration(seconds: secs),
         null => null,
       },
+    );
+    // Once the file is open, and not picked by itself ("auto"): mpv would show a file given at the start at once.
+    if (subtitles.isEmpty || local != null || seq != _playSeq) return;
+    unawaited(
+      player.stream.duration
+          .firstWhere((d) => d > Duration.zero)
+          .then((_) async {
+            if (seq != _playSeq) return;
+            await (_mpv.platform as NativePlayer).command([
+              'sub-add',
+              subtitles,
+              'auto',
+              'Deutsch',
+              'de',
+            ]);
+          })
+          .catchError((Object e) => debugPrint('subtitles: $e')),
     );
   }
 
@@ -2586,8 +2625,8 @@ class Session extends ChangeNotifier {
   /// background doesn't lose up to 10 s since the last progress tick).
   void saveProgress() => _saveProgress();
 
-  /// Continue watching: how far the playing movie, episode or Premiumize cloud file got (the core keeps it from
-  /// 2 min, drops it once finished). Catch-up archives, recordings and Mediathek films play as movies but aren't kept.
+  /// Continue watching: how far the playing movie, episode, Premiumize cloud file or Mediathek film got (the core
+  /// keeps it from 2 min, drops it once finished). Catch-up archives and recordings play as movies but aren't kept.
   /// [ticks]: the 10 s timer's save, which doesn't make the lists read again.
   void _saveProgress({bool ended = false, bool ticks = false}) {
     final it = nowPlaying.value;
@@ -2596,8 +2635,7 @@ class Session extends ChangeNotifier {
         lib == null ||
         !(it.kind == ItemKind.movie || it.kind == ItemKind.episode) ||
         it.key.startsWith('catchup:') ||
-        it.key.startsWith('recording:') ||
-        it.key.startsWith('mediathek:')) {
+        it.key.startsWith('recording:')) {
       return;
     }
     final duration = player.state.duration.inSeconds;
@@ -2723,6 +2761,7 @@ class Session extends ChangeNotifier {
     stillWatching.cancel();
     recordings.dispose();
     downloads.dispose();
+    follows.stop();
     online.dispose();
     updater.dispose();
     for (final s in _floatSubs ?? const <StreamSubscription<Object?>>[]) {

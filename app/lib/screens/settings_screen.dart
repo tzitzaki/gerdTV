@@ -2217,6 +2217,8 @@ class _SportFollowingState extends State<SportFollowing> {
       FollowKind.team => l10n.followTeam,
       FollowKind.competition => l10n.followCompetition,
       FollowKind.word => l10n.followWord,
+      // Not among sport's follows (Library.followed).
+      FollowKind.series || FollowKind.search => '',
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

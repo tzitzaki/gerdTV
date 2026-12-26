@@ -82,6 +82,34 @@ class FakeCore implements RustLibApi {
         .toList();
   }
 
+  /// The broadcasters' catalogue: a page's rows, a series' seasons, a video's address and a search's matches.
+  var mtRows = <MtPage, List<MtRow>>{};
+  MtSeries? mtSeriesPage;
+  MtVideo? mtVideoOf;
+  var mtFound = <MtShow>[];
+
+  @override
+  Future<List<MtRow>> crateApiMediathekMtPage({required MtPage page}) async {
+    if (mediathekDown) throw 'Mediathek answered HTTP 503';
+    return mtRows[page] ?? const [];
+  }
+
+  @override
+  Future<MtSeries> crateApiMediathekMtSeries({required String key}) async =>
+      mtSeriesPage ?? (throw 'HTTP 404');
+
+  @override
+  Future<MtVideo> crateApiMediathekMtVideo({required String key}) async =>
+      mtVideoOf ?? (throw 'HTTP 404');
+
+  @override
+  Future<List<MtShow>> crateApiMediathekMtSearch({
+    required String query,
+  }) async {
+    if (mediathekDown) throw 'Mediathek answered HTTP 503';
+    return mtFound;
+  }
+
   /// What Library.open returns (tests hand in a fake Library); null: opening fails.
   Library Function()? openLibrary;
 

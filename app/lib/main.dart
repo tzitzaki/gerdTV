@@ -18,7 +18,9 @@ import 'platform/platform_bridge.dart';
 import 'platform/sandbox_migration.dart';
 import 'player/still_watching.dart';
 import 'screens/cast_ui.dart';
+import 'screens/browse_screen.dart' show openItem;
 import 'screens/keyboard_help.dart';
+import 'screens/mediathek_show.dart' show openShow;
 import 'screens/now_playing_bar.dart';
 import 'screens/player_screen.dart';
 import 'screens/devices_screen.dart';
@@ -30,7 +32,9 @@ import 'services/diagnostics.dart';
 import 'services/reminders.dart';
 import 'services/tv_home.dart';
 import 'services/session.dart';
+import 'src/rust/api/library.dart' show ItemKind;
 import 'src/rust/api/logos.dart';
+import 'src/rust/api/mediathek.dart' show MtList;
 import 'src/rust/frb_generated.dart';
 import 'theme.dart';
 
@@ -70,8 +74,23 @@ Future<void> main() async {
   // since: then nothing happens). With the player already open it switches there, as zapping does: a second player
   // route would close the first one's video window when it goes.
   Future<void> openKey(String key) async {
+    // A followed series with a new episode: its page.
+    if (key.startsWith('mediathek:')) {
+      final kept = await session.library?.mtKept(list: MtList.followed);
+      final show = kept?.where((k) => k.tile.key == key).firstOrNull?.tile;
+      final at = session.navigatorKey.currentContext;
+      if (show != null && at != null && at.mounted) {
+        await openShow(at, session, show);
+      }
+      return;
+    }
     final item = await session.library?.item(key: key);
     if (item == null) return;
+    final at = session.navigatorKey.currentContext;
+    if (item.kind == ItemKind.series) {
+      if (at != null && at.mounted) openItem(at, session, item);
+      return;
+    }
     if (session.playerOpen.value) return session.play(item);
     await session.navigatorKey.currentState?.push(
       PlayerScreen.route(session, item),

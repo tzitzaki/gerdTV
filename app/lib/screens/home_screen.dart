@@ -27,6 +27,7 @@ import '../l10n/gen/app_localizations.dart';
 import '../main.dart' show revealFocus;
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
+import '../src/rust/api/mediathek.dart' show MtKept, MtList;
 import '../theme.dart';
 import 'app_logo.dart';
 import 'browse_screen.dart' show openItem, surpriseMe, tmdbLanguage;
@@ -34,6 +35,7 @@ import 'downloads_screen.dart';
 import 'pick_sheet.dart' show showPickSheet;
 import 'discover_screen.dart';
 import 'mediathek_screen.dart' show MediathekScreen;
+import 'mediathek_show.dart' show keptCard;
 import 'multiview_screen.dart' show MultiviewScreen;
 import 'search_all_screen.dart';
 import 'settings_screen.dart' show YourWeek;
@@ -92,6 +94,10 @@ typedef _Rows = ({
   List<OnNow> missed,
   List<ItemInfo> added,
   List<ItemInfo> newEpisodes,
+
+  /// The Mediathek's started titles and those on My list.
+  List<MtKept> mtStarted,
+  List<MtKept> mtListed,
 });
 
 /// Home's TMDB rows (with the user's key): trending in the catalogue, "Because you watched" and the next air dates
@@ -303,13 +309,14 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<_Rows> _refreshPlayback(_Rows prev) async {
     if (!mounted || session.library == null) return prev;
     final lib = session.library!;
-    final (resume, recent, newEpisodes) = await (
+    final (resume, recent, newEpisodes, mtStarted) = await (
       lib.continueWatching(
         kinds: const [ItemKind.movie, ItemKind.episode],
         limit: 20,
       ),
       lib.recentChannels(limit: 20),
       lib.newEpisodes(limit: 20), // a finished one leaves
+      lib.mtKept(list: MtList.started),
     ).wait;
     // Ask now/next only for newly recent channels not already in the map.
     final missing = [
@@ -337,6 +344,8 @@ class _HomeScreenState extends State<HomeScreen> {
       missed: prev.missed,
       added: prev.added,
       newEpisodes: _notContinued(newEpisodes, resume),
+      mtStarted: mtStarted,
+      mtListed: prev.mtListed,
     );
   }
 
@@ -420,6 +429,8 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       lib.missed(limit: 20),
       lib.newEpisodes(limit: 20),
+      lib.mtKept(list: MtList.started),
+      lib.mtKept(list: MtList.watchlist),
     ]);
     final channels = results[1] as List<ItemInfo>;
     final recent = results[2] as List<ItemInfo>;
@@ -445,6 +456,8 @@ class _HomeScreenState extends State<HomeScreen> {
         results[11] as List<ItemInfo>,
         results[0] as List<ResumeItem>,
       ),
+      mtStarted: results[12] as List<MtKept>,
+      mtListed: results[13] as List<MtKept>,
     );
   }
 
@@ -617,7 +630,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         )),
-        // The public broadcasters' films (MediathekView's list).
+        // The public broadcasters' films and series.
         _JumpTile((
           icon: Icons.live_tv_outlined,
           label: l10n.mediathek,
@@ -738,7 +751,9 @@ class _HomeScreenState extends State<HomeScreen> {
             children.add(const SkeletonRow());
           }
         } else {
-          if (rows.resume.isNotEmpty || _cloud.isNotEmpty) {
+          if (rows.resume.isNotEmpty ||
+              _cloud.isNotEmpty ||
+              rows.mtStarted.isNotEmpty) {
             children.add(
               spotRow(label: RowLabel(l10n.continueWatching), poster: true, [
                 for (final r in rows.resume)
@@ -758,6 +773,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     entry: e,
                     onPlayed: _reloadPlayback,
                   ),
+                for (final k in rows.mtStarted)
+                  keptCard(context, session, _spot, k.tile, play: true),
               ]),
             );
           }
@@ -785,7 +802,7 @@ class _HomeScreenState extends State<HomeScreen> {
             );
           }
           // My list: what the user saved to watch later, right after what they're in the middle of.
-          if (rows.watchlist.isNotEmpty) {
+          if (rows.watchlist.isNotEmpty || rows.mtListed.isNotEmpty) {
             children.add(
               spotRow(
                 label: RowLabel(l10n.watchlist, key: const Key('home.mylist')),
@@ -793,6 +810,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 [
                   for (final t in rows.watchlist)
                     spotCard(context, session, _spot, t, poster: true),
+                  for (final k in rows.mtListed)
+                    keptCard(context, session, _spot, k.tile),
                 ],
               ),
             );
@@ -934,6 +953,8 @@ class _HomeScreenState extends State<HomeScreen> {
           }
           if (rows.resume.isEmpty &&
               _cloud.isEmpty &&
+              rows.mtStarted.isEmpty &&
+              rows.mtListed.isEmpty &&
               rows.watchlist.isEmpty &&
               rows.channels.isEmpty &&
               rows.recent.isEmpty &&
@@ -1000,46 +1021,56 @@ const spotRowPadding = EdgeInsets.symmetric(
 /// scrolls to the top of the list when the focus comes into it (TvRowAnchor).
 /// The row and its tiles have keys (the label's text, the item's), so a reload that adds or removes a row or a tile
 /// moves the others instead of building them anew: the remote's focus stays on its tile.
-Widget spotRow(List<Widget> cards, {required bool poster, Widget? label}) =>
-    Builder(
-      key: label is RowLabel ? ValueKey('row.${label.text}') : null,
-      builder: (context) {
-        // One channel can stand in a row twice (two of its programmes): only its first tile has the key.
-        final seen = <Key>{};
-        final tv = TvScope.of(context);
-        final width = poster ? (tv ? TvScope.posterWidth : 140.0) : 168.0;
-        final row = SizedBox(
-          // A 2:3 poster (on the TV) or the card's own height, plus the padding for the lift.
-          height: poster ? (tv ? width * 1.5 + 32 : 252) : 212,
-          child: ScrollConfiguration(
-            behavior: const _DragRow(),
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: spotRowPadding,
-              children: [
-                for (final c in cards)
-                  Padding(
-                    // Around the tile's key, not the key itself: two widgets would answer to it.
-                    key: switch (c.key) {
-                      final k? when seen.add(k) => ValueKey(k),
-                      _ => null,
-                    },
-                    padding: const EdgeInsets.only(right: Tokens.space * 1.5),
-                    child: SizedBox(width: width, child: c),
-                  ),
-              ],
-            ),
-          ),
-        );
-        if (label == null) return row;
-        return TvRowAnchor(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [label, row],
-          ),
-        );
-      },
+/// [tile]: another tile's size (the Mediathek's 16:9 ones).
+Widget spotRow(
+  List<Widget> cards, {
+  required bool poster,
+  Widget? label,
+  Size? tile,
+}) => Builder(
+  key: label is RowLabel ? ValueKey('row.${label.text}') : null,
+  builder: (context) {
+    // One channel can stand in a row twice (two of its programmes): only its first tile has the key.
+    final seen = <Key>{};
+    final tv = TvScope.of(context);
+    final width =
+        tile?.width ?? (poster ? (tv ? TvScope.posterWidth : 140.0) : 168.0);
+    final row = SizedBox(
+      // A 2:3 poster (on the TV) or the card's own height, plus the padding for the lift.
+      height: tile != null
+          ? tile.height + 32
+          : poster
+          ? (tv ? width * 1.5 + 32 : 252)
+          : 212,
+      child: ScrollConfiguration(
+        behavior: const _DragRow(),
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: spotRowPadding,
+          children: [
+            for (final c in cards)
+              Padding(
+                // Around the tile's key, not the key itself: two widgets would answer to it.
+                key: switch (c.key) {
+                  final k? when seen.add(k) => ValueKey(k),
+                  _ => null,
+                },
+                padding: const EdgeInsets.only(right: Tokens.space * 1.5),
+                child: SizedBox(width: width, child: c),
+              ),
+          ],
+        ),
+      ),
     );
+    if (label == null) return row;
+    return TvRowAnchor(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [label, row],
+      ),
+    );
+  },
+);
 
 /// Flutter drags lists only by touch, stylus and trackpad: a mouse moved a row only by its wheel (sideways, or with
 /// Shift) or the keys. Rows of tiles drag with the mouse too (owner decision); a click without moving still opens the tile.

@@ -1,241 +1,404 @@
-// Mediathek (owner request, "like MediathekView"): the public broadcasters' films (ARD, ZDF, arte, 3sat, ORF, SRF …)
-// from MediathekView's film list, searched through MediathekViewWeb (gerdtv_core::mediathek). Home's Jump in opens
-// it; Search everything lists its matches too. A film plays straight from the broadcaster, like a cloud file.
-// Debugging: an error line "Mediathek: …" is the service's own answer; nothing shows when the service is down.
+// The Mediathek (owner request, "like Zapp"): the catalogues of ARD, ZDF and arte as one page of rows
+// (gerdtv_core::catalogue joins them), by chips: Home, Series, Films, Documentaries, Kids. Home starts with the user's
+// own rows: Continue watching, My list, followed series and saved searches. The field at the top opens the search
+// (mediathek_search.dart), which also covers the other public broadcasters.
+//
+// Debugging: a broadcaster missing from the rows didn't answer: "catalogue:" in the core's log says why.
 
 import 'dart:async';
 
-import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
+import '../glass.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../src/rust/api/mediathek.dart';
 import '../theme.dart';
-import 'list_modes.dart' show SkeletonRow;
-import 'player_screen.dart';
-
-/// Plays a film (here, and from Search everything): started here (the URL isn't the library's), then the player
-/// shows the running stream.
-Future<void> playFilm(
-  BuildContext context,
-  Session session,
-  MediathekFilm f,
-) async {
-  final item = ItemInfo(
-    key: 'mediathek:${f.id}',
-    kind: ItemKind.movie,
-    name: f.title,
-    category: '',
-    logo: '',
-    archiveDays: 0,
-    group: '',
-  );
-  unawaited(session.playUrl(item, f.url));
-  await Navigator.of(context).push(PlayerScreen.route(session, item));
-}
-
-/// A film's row: title, then broadcaster, programme, date and length, then the start of its description.
-class FilmTile extends StatelessWidget {
-  const FilmTile({super.key, required this.film, required this.onTap});
-  final MediathekFilm film;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final locale = Localizations.localeOf(context).toString();
-    final at = DateTime.fromMillisecondsSinceEpoch(film.timestamp * 1000);
-    final facts = [
-      film.channel,
-      if (film.topic.isNotEmpty && film.topic != film.title) film.topic,
-      DateFormat.yMMMd(locale).format(at),
-      if (film.duration > 0) '${(film.duration / 60).round()} min',
-    ].join(' · ');
-    return ListTile(
-      key: Key('mediathek.film.${film.id}'),
-      leading: const Icon(Icons.live_tv_outlined),
-      title: Text(film.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        film.description.isEmpty ? facts : '$facts\n${film.description}',
-        maxLines: 3,
-        overflow: TextOverflow.ellipsis,
-      ),
-      isThreeLine: film.description.isNotEmpty,
-      onTap: onTap,
-    );
-  }
-}
+import 'home_screen.dart';
+import 'list_modes.dart' show Skeleton;
+import 'logo.dart';
+import 'mediathek_search.dart';
+import 'mediathek_show.dart';
+import 'tv_hero.dart';
 
 class MediathekScreen extends StatefulWidget {
   const MediathekScreen({super.key, required this.session});
   final Session session;
 
-  /// The broadcasters offered as chips, as MediathekView names them (label, channel).
-  static const channels = [
-    ('ARD', 'ARD'),
-    ('ZDF', 'ZDF'),
-    ('arte', 'ARTE.DE'),
-    ('3sat', '3Sat'),
-    ('phoenix', 'PHOENIX'),
-    ('KiKA', 'KiKA'),
-    ('ORF', 'ORF'),
-    ('SRF', 'SRF'),
-  ];
-
-  /// Films per page; More loads the next.
-  static const page = 50;
-
   @override
   State<MediathekScreen> createState() => _MediathekScreenState();
 }
 
+/// The user's own rows.
+typedef _Own = ({
+  List<MtKept> started,
+  List<MtKept> listed,
+  List<MtKept> followed,
+});
+
 class _MediathekScreenState extends State<MediathekScreen> {
-  final _field = TextEditingController();
-  Timer? _pause;
-  String? _channel;
+  Session get session => widget.session;
+  final _spot = ValueNotifier<ItemInfo?>(null);
+  var _page = MtPage.home;
 
-  /// The films so far; null while the first page loads.
-  List<MediathekFilm>? _films;
-  String? _error;
+  /// Each page's rows, asked once while this screen is open (Retry and pulling ask again).
+  final _pages = <MtPage, Future<List<MtRow>>>{};
+  late Future<_Own> _own = _loadOwn();
 
-  /// More pages may follow (the last one came full).
-  bool _more = false;
+  /// The saved searches' matches, asked once per search while this screen is open.
+  final _searches = <String, Future<List<MtShow>>>{};
 
-  /// Bumped per new search, so a slow answer to an older one is dropped.
-  int _seq = 0;
+  /// The titles shown, for the TV's hero: it asks the library for a tile's texts, which knows no Mediathek title.
+  final _shown = <String, MtShow>{};
+
+  late final _changes = Listenable.merge([
+    session.watchlistChanged,
+    session.followingChanged,
+    session.progressChanged,
+    session.watchedChanged,
+  ]);
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _changes.addListener(_reread);
   }
 
   @override
   void dispose() {
-    _pause?.cancel();
-    _field.dispose();
+    _changes.removeListener(_reread);
+    _spot.dispose();
     super.dispose();
   }
 
-  /// The first page of a new search ([append]: the next page of this one).
-  Future<void> _load({bool append = false}) async {
-    final seq = append ? _seq : ++_seq;
-    final before = append ? _films ?? const <MediathekFilm>[] : null;
-    if (!append) {
-      setState(() {
-        _films = null;
-        _error = null;
-      });
-    }
-    try {
-      final page = await mediathekSearch(
-        query: _field.text,
-        channel: _channel,
-        offset: before?.length ?? 0,
-        size: MediathekScreen.page,
-      );
-      if (!mounted || seq != _seq) return;
-      setState(() {
-        _films = [...?before, ...page];
-        _more = page.length == MediathekScreen.page;
-      });
-    } catch (e) {
-      if (!mounted || seq != _seq) return;
-      setState(() => _error = '$e');
-    }
+  void _reread() {
+    if (!mounted) return;
+    setState(() {
+      _own = _loadOwn();
+    });
   }
+
+  Future<_Own> _loadOwn() async {
+    final lib = session.library;
+    if (lib == null) {
+      return (started: <MtKept>[], listed: <MtKept>[], followed: <MtKept>[]);
+    }
+    final (started, listed, followed) = await (
+      lib.mtKept(list: MtList.started),
+      lib.mtKept(list: MtList.watchlist),
+      lib.mtKept(list: MtList.followed),
+    ).wait;
+    return (started: started, listed: listed, followed: followed);
+  }
+
+  Future<List<MtRow>> _rowsOf(MtPage page) =>
+      _pages[page] ??= mtPage(page: page).then((rows) {
+        for (final r in rows) {
+          for (final s in r.shows) {
+            _shown[s.key] = s;
+          }
+        }
+        return rows;
+      });
+
+  Future<void> _refresh() async {
+    setState(() {
+      _pages.remove(_page);
+      _searches.clear();
+      _own = _loadOwn();
+    });
+    await _rowsOf(_page).catchError((Object _) => <MtRow>[]);
+  }
+
+  Future<void> _search([String query = '']) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MediathekSearchScreen(session: session, query: query),
+      ),
+    );
+    _reread(); // a search may have been saved or taken off
+  }
+
+  Widget _row(String label, List<MtShow> shows, {Key? key}) => spotRow(
+    label: RowLabel(label, key: key),
+    poster: false,
+    tile: ShowCard.size(context),
+    [
+      for (final s in shows)
+        ShowCard(key: ValueKey(s.key), session: session, spot: _spot, show: s),
+    ],
+  );
+
+  /// Continue watching, My list, the followed series and the saved searches.
+  Widget _ownRows(AppLocalizations l10n) => FutureBuilder<_Own>(
+    key: const Key('mediathek.own'),
+    future: _own,
+    builder: (context, snap) {
+      final own = snap.data;
+      if (own == null) return const SizedBox.shrink();
+      Widget row(
+        String label,
+        List<MtKept> list,
+        String id, {
+        bool play = false,
+      }) => spotRow(
+        label: RowLabel(label, key: Key('mediathek.row.$id')),
+        poster: true,
+        [
+          for (final k in list)
+            keptCard(context, session, _spot, k.tile, play: play),
+        ],
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (own.started.isNotEmpty)
+            row(l10n.continueWatching, own.started, 'started', play: true),
+          if (own.listed.isNotEmpty) row(l10n.watchlist, own.listed, 'listed'),
+          if (own.followed.isNotEmpty)
+            row(l10n.followedSeries, own.followed, 'followed'),
+          for (final q in session.library?.mtSearches() ?? const [])
+            _searchRow(q),
+        ],
+      );
+    },
+  );
+
+  Widget _searchRow(String query) => FutureBuilder<List<MtShow>>(
+    key: ValueKey('search.$query'),
+    future: _searches[query] ??= mtSearch(query: query).then((shows) async {
+      // Nothing in the three catalogues: the other broadcasters' newest.
+      final found = shows.isNotEmpty
+          ? shows
+          : [
+              for (final f in await mediathekSearch(
+                query: query,
+                offset: 0,
+                size: 20,
+              ))
+                filmShow(f),
+            ];
+      for (final s in found) {
+        _shown[s.key] = s;
+      }
+      return found;
+    }),
+    builder: (context, snap) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Flexible(
+              child: RowLabel(query, key: Key('mediathek.search.$query')),
+            ),
+            // The search itself: more matches, and taking the row off.
+            Padding(
+              padding: const EdgeInsets.only(top: Tokens.space * 2),
+              child: IconButton(
+                key: Key('mediathek.search.$query.open'),
+                tooltip: AppLocalizations.of(context).mediathekSearch,
+                icon: const Icon(Icons.search),
+                onPressed: () => _search(query),
+              ),
+            ),
+          ],
+        ),
+        if (snap.data case final shows? when shows.isNotEmpty)
+          spotRow(poster: false, tile: ShowCard.size(context), [
+            for (final s in shows.take(20))
+              ShowCard(
+                key: ValueKey(s.key),
+                session: session,
+                spot: _spot,
+                show: s,
+              ),
+          ]),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final films = _films;
-    final Widget body;
-    if (_error != null && (films == null || films.isEmpty)) {
-      body = EmptyState(
-        l10n.syncFailed(_error!),
-        icon: Icons.cloud_off,
-        action: (l10n.retry, _load),
-      );
-    } else if (films == null) {
-      body = ListView(
-        children: [for (var i = 0; i < 6; i++) const SkeletonRow()],
-      );
-    } else if (films.isEmpty) {
-      body = EmptyState(l10n.mediathekEmpty, icon: Icons.search_off);
-    } else {
-      body = ListView(
-        key: const Key('mediathek.films'),
+    final tv = TvScope.of(context);
+    final chips = SizedBox(
+      height: 56,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(
+          horizontal: Tokens.space * 2,
+          vertical: Tokens.space,
+        ),
         children: [
-          for (final f in films)
-            FilmTile(
-              film: f,
-              onTap: () => playFilm(context, widget.session, f),
-            ),
-          if (_more)
+          for (final (page, label) in [
+            (MtPage.home, l10n.navHome),
+            (MtPage.series, l10n.navSeries),
+            (MtPage.films, l10n.mediathekPageFilms),
+            (MtPage.documentaries, l10n.mediathekPageDocs),
+            (MtPage.kids, l10n.mediathekPageKids),
+          ])
             Padding(
-              padding: const EdgeInsets.all(Tokens.space * 2),
-              child: Center(
-                child: FilledButton.tonal(
-                  key: const Key('mediathek.more'),
-                  onPressed: () => _load(append: true),
-                  child: Text(l10n.mediathekMore),
-                ),
+              padding: const EdgeInsets.only(right: Tokens.space),
+              child: ChoiceChip(
+                key: Key('mediathek.page.${page.name}'),
+                label: Text(label),
+                selected: page == _page,
+                onSelected: (_) => setState(() => _page = page),
               ),
             ),
         ],
-      );
-    }
-    return Scaffold(
-      appBar: AppBar(
-        title: TextField(
-          key: const Key('mediathek.field'),
-          controller: _field,
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(
-            hintText: l10n.mediathekSearch,
-            border: InputBorder.none,
-          ),
-          // A pause in typing searches (each key would ask the service).
-          onChanged: (_) {
-            _pause?.cancel();
-            _pause = Timer(const Duration(milliseconds: 400), _load);
-          },
-          onSubmitted: (_) {
-            _pause?.cancel();
-            _load();
-          },
-        ),
       ),
-      body: Column(
-        children: [
-          SizedBox(
-            height: 56,
+    );
+    final list = FutureBuilder<List<MtRow>>(
+      // A new page starts at its top, without the last one's rows.
+      key: ValueKey(_page),
+      future: _rowsOf(_page),
+      builder: (context, snap) {
+        final rows = snap.data;
+        final hero = rows?.firstOrNull?.shows.firstOrNull;
+        if (hero != null) {
+          // The TV's hero has a title before the first focus.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _spot.value ??= showItem(hero, wide: true);
+          });
+        }
+        return RefreshIndicator(
+          onRefresh: _refresh,
+          // One title may stand in several rows, and two Heroes with one tag are an error (as on Home).
+          child: HeroMode(
+            enabled: false,
             child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: Tokens.space),
+              key: const Key('mediathek'),
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(bottom: Tokens.space * 4),
               children: [
-                for (final (label, channel) in [
-                  (l10n.mediathekAll, null),
-                  ...MediathekScreen.channels,
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(right: Tokens.space),
-                    child: ChoiceChip(
-                      key: Key('mediathek.channel.${channel ?? 'all'}'),
-                      label: Text(label),
-                      selected: _channel == channel,
-                      onSelected: (_) {
-                        _channel = channel;
-                        _load();
-                      },
-                    ),
-                  ),
+                chips,
+                if (hero != null && !tv) _Hero(session: session, show: hero),
+                if (_page == MtPage.home) _ownRows(l10n),
+                if (snap.hasError)
+                  EmptyState(
+                    l10n.syncFailed('${snap.error}'),
+                    icon: Icons.cloud_off,
+                    action: (l10n.retry, _refresh),
+                  )
+                else if (rows == null)
+                  for (var i = 0; i < 3; i++)
+                    Padding(
+                      padding: const EdgeInsets.all(Tokens.space * 2),
+                      child: Skeleton(height: ShowCard.size(context).height),
+                    )
+                else if (rows.isEmpty)
+                  EmptyState(l10n.mediathekEmpty, icon: Icons.search_off),
+                for (final r in rows ?? const <MtRow>[]) _row(r.title, r.shows),
               ],
             ),
           ),
-          Expanded(child: body),
+        );
+      },
+    );
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(l10n.mediathek),
+        actions: [
+          IconButton(
+            key: const Key('mediathek.search'),
+            tooltip: l10n.mediathekSearch,
+            icon: const Icon(Icons.search),
+            onPressed: _search,
+          ),
         ],
+      ),
+      body: tv
+          ? Column(
+              children: [
+                TvHero(
+                  session: session,
+                  spot: _spot,
+                  detailsOf: (key) => switch (_shown[key]) {
+                    final s? => showDetails(s),
+                    null => null,
+                  },
+                ),
+                Expanded(child: list),
+              ],
+            )
+          : Stack(
+              children: [
+                Positioned.fill(child: SpotBackdrop(spot: _spot)),
+                list,
+              ],
+            ),
+    );
+  }
+}
+
+/// The page's first title, large: its picture with the name on a pane of glass; a tap opens it.
+class _Hero extends StatelessWidget {
+  const _Hero({required this.session, required this.show});
+  final Session session;
+  final MtShow show;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final height = phoneLayout(context) ? 220.0 : 320.0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Tokens.space * 2),
+      child: SizedBox(
+        height: height,
+        child: Card(
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: const Key('mediathek.hero'),
+            onTap: () => unawaited(openShow(context, session, show)),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ExcludeSemantics(
+                  child: Logo.item(
+                    showItem(show, wide: true),
+                    size: MediaQuery.sizeOf(context).width,
+                    fill: true,
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.bottomLeft,
+                  child: Glass(
+                    margin: const EdgeInsets.all(Tokens.space),
+                    child: Padding(
+                      padding: const EdgeInsets.all(Tokens.space * 1.5),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            show.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.titleLarge,
+                          ),
+                          if (show.subtitle.isNotEmpty ||
+                              show.channel.isNotEmpty)
+                            Text(
+                              [
+                                show.channel,
+                                show.subtitle,
+                              ].where((t) => t.isNotEmpty).join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: text.bodyMedium,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -4,6 +4,7 @@
 // inside the window; on TV the arrows alone reach every control Tab reaches, and none traps them (dpadReach). A screenshot of each screen goes to GERDTV_SCREENS_DIR (`just test-integration` sets
 // ~/gerdTV-screens/<branch>/) for a look by eye.
 // Debugging: a failure names the form factor and the screen; the screenshot shows the state it saw.
+import 'dart:async' show unawaited;
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -19,6 +20,8 @@ import 'package:gerdtv/screens/guide_settings.dart';
 import 'package:gerdtv/screens/library_screen.dart' show LibraryScreen;
 import 'package:gerdtv/screens/list_modes.dart';
 import 'package:gerdtv/screens/player_panel.dart' show PlayerTab;
+import 'package:gerdtv/screens/mediathek_screen.dart';
+import 'package:gerdtv/screens/mediathek_show.dart';
 import 'package:gerdtv/screens/player_screen.dart';
 import 'package:gerdtv/screens/title_rows.dart' show LibraryTile;
 import 'package:gerdtv/theme.dart';
@@ -598,6 +601,34 @@ void main() {
     await settle(tester);
   }
 
+  /// The Mediathek with the mock's catalogue: its page with a title on My list, a series' page and a video's.
+  Future<void> mediathek(WidgetTester tester, String form, Size size) async {
+    final nav = session.navigatorKey;
+    unawaited(
+      nav.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => MediathekScreen(session: session),
+        ),
+      ),
+    );
+    await waitFor(tester, find.byType(ShowCard));
+    await checkScreen(tester, form, 'mediathek', size);
+    final cards = tester.widgetList<ShowCard>(find.byType(ShowCard));
+    final series = cards.firstWhere((c) => c.show.series).show;
+    unawaited(openShow(nav.currentContext!, session, series));
+    await waitFor(tester, find.byKey(const Key('series.continue')));
+    await tapReady(tester, find.byKey(const Key('details.watchlist')));
+    await settle(tester);
+    await checkScreen(tester, form, 'mediathek-series', size);
+    nav.currentState!.pop();
+    await settle(tester);
+    // The own row came with it, on top.
+    await waitFor(tester, find.byKey(const Key('mediathek.row.listed')));
+    await tester.runAsync(() => session.toggleWatchlist(showItem(series)));
+    nav.currentState!.pop();
+    await settle(tester);
+  }
+
   // Two tests per form factor, each well inside the 5 minutes: TV's D-pad walk over every screen in one test came to
   // about 4.5 minutes locally and passed 5 on CI's slower runner. The second goes on with the account the first
   // signed in (and its guide), so it runs only after it.
@@ -720,6 +751,7 @@ void main() {
       });
       session.forgotWatched();
       await downloads(tester, form, size);
+      await mediathek(tester, form, size);
       await section(tester, form, 'TV');
       await waitFor(tester, find.byType(ListTile));
       await checkScreen(tester, form, 'live', size);

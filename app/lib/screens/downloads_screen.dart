@@ -374,8 +374,29 @@ class DownloadButton extends StatelessWidget {
   final Session session;
   final String itemKey;
 
-  /// Built when pressed: the plot may have arrived meanwhile.
-  final DownloadInfo Function() info;
+  /// Built when pressed: the plot may have arrived meanwhile, and a Mediathek episode's address is asked then. Null: it
+  /// can't be downloaded.
+  final FutureOr<DownloadInfo?> Function() info;
+
+  Future<void> _start(BuildContext context) async {
+    DownloadInfo? wanted;
+    String? problem;
+    try {
+      wanted = await info();
+    } catch (e) {
+      problem = '$e';
+    }
+    if (!context.mounted) return;
+    if (wanted != null) return startDownload(context, session, [wanted]);
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          problem == null ? l10n.downloadNot : l10n.syncFailed(problem),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -387,9 +408,8 @@ class DownloadButton extends StatelessWidget {
         key: Key('download.button.$itemKey'),
         tooltip: look.label,
         icon: Icon(look.icon),
-        onPressed: () => d == null
-            ? startDownload(context, session, [info()])
-            : openDownloads(context, session),
+        onPressed: () =>
+            d == null ? _start(context) : openDownloads(context, session),
       );
     },
   );

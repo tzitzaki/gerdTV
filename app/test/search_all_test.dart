@@ -10,7 +10,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
 import 'package:gerdtv/platform/platform_bridge.dart';
-import 'package:gerdtv/screens/mediathek_screen.dart';
+import 'package:gerdtv/screens/mediathek_search.dart';
 import 'package:gerdtv/screens/search_all_screen.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
@@ -190,13 +190,15 @@ void main() {
   ) async {
     final core = useFakeCore()
       ..films = [
-        for (var i = 0; i < MediathekScreen.page; i++) film(i, 'ARD'),
+        for (var i = 0; i < MediathekSearchScreen.page; i++) film(i, 'ARD'),
         film(99, 'ZDF'),
       ];
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
-        home: MediathekScreen(session: Session(appDir: 'unused-by-the-fake')),
+        home: MediathekSearchScreen(
+          session: Session(appDir: 'unused-by-the-fake'),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -215,7 +217,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('mediathek.more')));
     await tester.pumpAndSettle();
-    expect(core.mediathekCalls.last, ('', null, MediathekScreen.page));
+    expect(core.mediathekCalls.last, ('', null, MediathekSearchScreen.page));
     expect(find.byKey(const Key('mediathek.more')), findsNothing);
     // A broadcaster narrows it; typing searches after a pause, within it.
     await tester.tap(find.byKey(const Key('mediathek.channel.ZDF')));

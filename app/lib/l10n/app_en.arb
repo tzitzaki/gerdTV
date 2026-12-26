@@ -126,6 +126,14 @@
   "dayToday": "Today",
   "dayTomorrow": "Tomorrow",
   "dayYesterday": "Yesterday",
+  "daysLeft": "{count, plural, =1{1 day left} other{{count} days left}}",
+  "@daysLeft": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "deinterlace": "Deinterlace",
   "deinterlaceHint": "For combed edges on interlaced channels, from the next start. Decoding takes more power; not with Apple's player.",
   "delayEarlier": "Earlier",
@@ -249,6 +257,7 @@
     }
   },
   "downloadFailed": "Download failed",
+  "downloadNot": "This one can't be downloaded",
   "downloadPause": "Pause download",
   "downloadPaused": "Paused",
   "downloadQueued": "Waiting its turn",
@@ -359,10 +368,12 @@
   "followCompetition": "League",
   "followNone": "You follow nothing yet: a match's menu on the Sport page (the three dots, or a long press) follows its teams or league.",
   "followRemove": "Unfollow",
+  "followSeries": "Tell me about new episodes",
   "followTeam": "Team",
   "followWord": "Word",
   "followWordAdd": "Follow a word",
   "followWordHint": "Any word in a title, e.g. Darts or Formula 1",
+  "followedSeries": "Followed series",
   "footballDataToken": "football-data.org token",
   "footballDataTokenHint": "Optional, your own free token (football-data.org → Register): the Sport page then also lists the Champions League, Premier League, LaLiga, Serie A, Ligue 1 and more. Press Enter to save; empty removes it.",
   "genres": "Genres",
@@ -521,6 +532,7 @@
   "keyboardHelpSkip": "Skip back / forward",
   "keyboardHelpStop": "Stop playback",
   "lastChannel": "Last channel",
+  "lastDay": "Last day",
   "lastEpisode": "That was the last episode.",
   "libraryAll": "All {count} titles",
   "@libraryAll": {
@@ -592,7 +604,11 @@
   "mediathek": "Mediathek",
   "mediathekAll": "All",
   "mediathekEmpty": "No films found",
+  "mediathekFilms": "All broadcasters",
   "mediathekMore": "More",
+  "mediathekPageDocs": "Documentaries",
+  "mediathekPageFilms": "Films",
+  "mediathekPageKids": "Kids",
   "mediathekSearch": "Search the Mediathek",
   "menuBar": "Keep in the menu bar when closed",
   "menuBarHint": "Closing the window or quitting from the Dock keeps gerdTV playing in the menu bar; its Quit ends it.",
@@ -618,6 +634,14 @@
   "navSearch": "Search",
   "navSeries": "Series",
   "navSettings": "Settings",
+  "newEpisodesCount": "{count} new episodes",
+  "@newEpisodesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "newSeason": "New season",
   "nextEpisode": "Next episode",
   "nextEpisodeIn": "Next episode in {seconds} s",
@@ -938,6 +962,8 @@
   "searchPeople": "People",
   "searchProgrammes": "Programmes",
   "searchRecent": "Recent searches",
+  "searchRowAdd": "Show this search as a row",
+  "searchRowRemove": "Remove this search's row",
   "searchShowAll": "Show all {count}",
   "@searchShowAll": {
     "placeholders": {

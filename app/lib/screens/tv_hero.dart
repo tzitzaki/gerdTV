@@ -73,8 +73,12 @@ class TvHero extends StatefulWidget {
     required this.spot,
     this.idle,
     this.greeting,
+    this.detailsOf,
   });
   final Session session;
+
+  /// Details the page has itself, by key, for titles the library doesn't know (the Mediathek).
+  final ItemDetails? Function(String key)? detailsOf;
 
   /// The focused tile's item (null: none). Focusing the idle buttons clears it, so the idle item shows again.
   final ValueNotifier<ItemInfo?> spot;
@@ -136,6 +140,7 @@ class _TvHeroState extends State<TvHero> {
     final item = widget.spot.value;
     if (mounted) setState(() {});
     if (item == null || item.kind == ItemKind.episode) return;
+    if (widget.detailsOf != null) return;
     final live = item.kind == ItemKind.live;
     // Known already: details stay (a page's worth, TMDB caches them a day); what runs only until it ends.
     final secs = DateTime.now().millisecondsSinceEpoch ~/ 1000;
@@ -184,7 +189,10 @@ class _TvHeroState extends State<TvHero> {
     final focused = widget.spot.value;
     final idle = focused == null ? widget.idle : null;
     final item = focused ?? idle?.item;
-    final details = idle?.details ?? _details[item?.key];
+    final details =
+        idle?.details ??
+        (item == null ? null : widget.detailsOf?.call(item.key)) ??
+        _details[item?.key];
     final programme = _now[item?.key];
     final still = MediaQuery.disableAnimationsOf(context);
     final fade = still ? Duration.zero : const Duration(milliseconds: 400);
