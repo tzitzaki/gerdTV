@@ -186,6 +186,20 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  testWidgets("the Mac menu's Settings… closes what is on top", (tester) async {
+    final session = await pump(tester, const Size(1280, 800));
+    unawaited(
+      session.navigatorKey.currentState!.push(
+        MaterialPageRoute<void>(builder: (_) => const Text('on top')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    session.showSettings!();
+    await tester.pumpAndSettle();
+    expect(find.text('on top'), findsNothing);
+    expect(find.byType(SettingsScreen), findsOneWidget);
+  });
+
   testWidgets('/, Ctrl+F and typing on Premiumize open SearchAllScreen', (
     tester,
   ) async {

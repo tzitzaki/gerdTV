@@ -355,6 +355,9 @@ class Session extends ChangeNotifier {
   /// command opens one). Set while SearchAllScreen is open.
   void Function(String query)? typeSearch;
 
+  /// Goes to Settings from anywhere (the Mac's Settings… in the app menu). Set by the Shell.
+  void Function()? showSettings;
+
   /// New versions: checked by itself, fetched in the background (services/updater.dart).
   final updater = Updater();
 
@@ -958,7 +961,20 @@ class Session extends ChangeNotifier {
     platform.onMenuBar = (action) async {
       if (action == 'stop') return stopPlayback();
       if (action.startsWith('play:')) return openKey?.call(action.substring(5));
-      await userPause(player.state.playing);
+      switch (action) {
+        case 'settings':
+          showSettings?.call();
+        // Search everything, unless it is open already.
+        case 'find' when library != null && typeSearch == null:
+          await remote.handle('{"c":"search","q":""}');
+        case 'find':
+          break;
+        // The Mac's Playback menu does what the remote's buttons do.
+        case 'back10' || 'fwd10' || 'prev' || 'next':
+          await remote.handle('{"c":"$action"}');
+        default:
+          await userPause(player.state.playing);
+      }
     };
     // The launcher icons of Android and iOS stay switched; the Dock and window icons are set again on every start.
     if (Platform.isMacOS || Platform.isLinux) unawaited(platform.setLogo(logo));

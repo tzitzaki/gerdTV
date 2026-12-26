@@ -261,7 +261,19 @@ void main() {
       ]);
       expect(
         (args['labels'] as Map).keys,
-        containsAll(['open', 'toggle', 'stop', 'quit']),
+        containsAll([
+          ...['open', 'toggle', 'stop', 'quit'],
+          // gerdTV's entries in the Mac's main menu (MainMenu in MainFlutterWindow.swift reads these names).
+          ...[
+            'settings',
+            'find',
+            'playback',
+            'back10',
+            'fwd10',
+            'prev',
+            'next',
+          ],
+        ]),
       );
       // A profile opening (its library arrives after the session started) fills the menu with its channels.
       sent.clear();

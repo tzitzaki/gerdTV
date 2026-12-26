@@ -184,9 +184,16 @@ class _ShellState extends State<Shell> {
       );
   }
 
+  /// The Mac's Settings… (Cmd+,): from a page or the player on top too. What plays goes on in the bar.
+  void _showSettings() {
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    setState(() => _page = ShellPage.settings);
+  }
+
   @override
   void initState() {
     super.initState();
+    widget.session.showSettings = _showSettings;
     // At start the menu takes the focus, so the first arrow on a remote already moves (and typing still searches:
     // TypeToSearch sits above the menu).
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -252,6 +259,9 @@ class _ShellState extends State<Shell> {
     }
     for (final f in _focus.values) {
       f.dispose();
+    }
+    if (widget.session.showSettings == _showSettings) {
+      widget.session.showSettings = null;
     }
     _settingsFocus.dispose();
     _guideGroup.dispose();
