@@ -46,7 +46,7 @@
 - Android renders with Skia (Impeller garbled the Shield), TV video via a SurfaceTexture; Linux's Impeller cuts long colour fades: recheck on Flutter updates.
 - Apple's player's native view (GerdtvAvPlayerPlugin.swift) is only built by CI; a freeze on device: send the console lines starting with GerdtvAvPlayer.
 - flutter_secure_storage_linux crashes the app when deleting a key that was never written: delete only what exists (Session.removeProfile).
-- Mediathek uses MediathekViewWeb's unofficial API for personal use (like MediathekView); ARD's and ZDF's terms don't cover third-party apps.
+- Mediathek reads ARD's, ZDF's, arte's and MediathekViewWeb's unofficial APIs for personal use; empty rows: run the ignored live_catalogue test (catalogue.rs).
 - Sport: fixtures exist for football only (OpenLigaDB, football-data.org); other sports and unnamed matches come from the guide's titles alone.
 
 ## Ideas not chosen

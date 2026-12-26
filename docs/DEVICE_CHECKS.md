@@ -25,8 +25,8 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Guide: Settings → Guide shows matched channels and suggestions; in the grid names align, film and sport stripes show, ⋮ Only films dims the rest.
 - Live (also Apple's player, Settings → Playback): zap, Space then −1:00 and Live, seek bar; Apple's: the top bar's picture-in-picture floats it.
 - Lists: a group shows logos, now with progress and next; the toggle cycles four modes; after a restart logos appear at once, even offline.
-- Updates: Install and restart is on the new version in seconds, data kept. Another logo in Settings → Appearance changes the Dock icon, also after a restart.
-- Your data: Export saves a JSON file where the dialog says; Import of that file on another Mac adds the favourites and reminders.
+- Updates: Install and restart takes seconds, data kept; a new logo changes the Dock icon for good; Export's JSON file imported on another Mac adds favourites.
+- Mediathek (also iPhone, Android): follow a running series: its next episode notifies while gerdTV runs; a download plays offline; a saved search is a row.
 - Media keys pause and resume gerdTV, also behind another app. Record on a programme writes a .ts into the Recordings folder; TV → Recordings plays it.
 - Cast: the player's top bar → Cast to a device lists the Shield every time (within 12 s); a channel and a movie play there; the bar's play/pause and Stop work.
 - Deinterlacing on: no combed edges on an interlaced HD channel. OpenSubtitles: German ones show for a movie; Night mode evens loud films.
@@ -39,8 +39,8 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Touch lock (also Android): More → Lock the touchscreen: touches do nothing, a tap shows Unlock, which ends it; the volume buttons still work.
 - Web player and welcome: the host's code opens TV, Movies and Series at once in the app and in Safari away from home; channels play.
 - Own engine (also Mac, Android, Shield): Player engine gerdTV, restart; a channel and a movie play smoothly with sound, also in PiP; the D-pad works.
-- Setup: login and catalogue survive a restart. Another logo in Appearance changes the home icon; a long press there offers three items that play.
-- Updates and data: the bar's Download the IPA opens the file in Safari; Export saves to Files, Import reads it back.
+- Setup survives a restart; a new logo changes the home icon, a long press there offers three items; Download the IPA opens Safari; Export and Import via Files.
+- Glass (also Android): the bottom capsule, sheets and player buttons blur what's behind; lists scroll smoothly under it; Reduce Transparency makes all solid.
 - Live TV (also Das Erste HD: MP2 + AC-3 sound) and a movie play with sound; Back keeps the channel running in the bottom bar; Stop ends it.
 - Apple's player starts a channel in about 3 s (was 6) and doesn't halt right after; so does a Cast device with gerdTV's own stream.
 - Apple's player: Home floats the picture; restore returns to the same moving picture (also paused, also after audio-only background); X ends playback.
@@ -48,7 +48,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - iPad: the floating window works over split view; live rewinds 20 min (timeshift 30 min in Settings → Playback) and Live returns.
 - Trailer: muted after 2 s; its sound button unmutes it (the next page's too); Replay at its end; Trailer plays full screen (else note YouTube's error).
 - Swipe (also Android): left edge closes a page; fast sideways switches section (not on Guide); player: double-tap seek and zaps tick, volume, brightness.
-- New look (also Android): pictures and colours fade softly, no hard edge; smooth scrolling; trailer fills the picture; status bar readable; search at bottom.
+- Pictures (also Android): they and the colours fade softly, no hard edge; smooth scrolling; trailer fills the picture; status bar readable; search at bottom.
 - Cast: the local network prompt comes once, then Cast to a device lists devices (Bonjour); casting a movie works.
 
 ## Android phone
@@ -69,16 +69,16 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Series: the one you watch stands first on Home with its next episode, also after a restart (also Mac); held OK → Remove from history.
 - Dead channel: after three tries its copies show as buttons, OK switches; Home's Surprise channel plays what runs now, favourites first.
 - Install and remote: dark start (no white flash), sharp text (no grid or fringes); D-pad reaches every field; a title's page: picture full, details left.
-- Movies and Home: a title focused 1 s plays its trailer muted in the hero, smoothly, one at a time; the spotlight's buttons; Mediathek: a ZDF film plays.
+- Movies and Home: a title focused 1 s plays its trailer muted in the hero, smoothly, one at a time; the spotlight's buttons.
 - Live TV: a channel plays 30 min with picture, sound and a responsive remote, hardware decoded; About → Diagnostics log saves to Downloads.
 - Playing on: Back keeps a channel playing, the menu's Now playing returns; Home button stops it; Start with the last channel plays it at launch.
 - Settings: Right or OK enters every category (Playback too); a setting is one row with its value, OK opens its choices; a ring marks the focused row.
-- Plain HTTP: with a provider on http://, sync, logos, the guide and playback all still work (the cleartext config is gone).
+- Mediathek: rows of ARD, ZDF and arte fill, the D-pad reaches all; a film and an episode play and resume; Follow on a series; the still glass looks right.
 - Live TV panes: groups, channels, details with the running picture; a focused group shows its channels, Right goes in on the playing one, Left back.
 - Search: Up reaches the search field; typed or spoken words find channels of every group. Multiview: a tapped cell plays, D-pad reaches all.
 - Guide: scrolls smoothly; cells move in all four directions with a clear ring and the details above; the player's Guide button opens it over a small picture.
 - Player: OK or Up opens the list with the groups beside it; Down: the recent channels above the big buttons, a clock; digits jump; Back twice: last channel.
-- Updates: the bar's Install opens the installer; another logo changes the launcher's banner. Your data: Export to Downloads, Import reads it back.
+- Updates: Install opens the installer; a new logo changes the banner; Export to Downloads, Import reads it; an http:// provider still works everywhere.
 - Recordings: one keeps running with the screen off; a planned one notifies at its start; Record every episode plans the next; the folder can be USB.
 - Cast: Cast to a device lists Chromecast devices (multicast); a channel plays there via the provider or gerdTV's own stream.
 - Refresh rate on: a 50 fps channel switches the TV to 50 Hz (black for a moment), a 24 fps movie to 24 Hz, Stop goes back.

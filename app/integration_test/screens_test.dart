@@ -28,6 +28,7 @@ import 'package:gerdtv/theme.dart';
 import 'package:gerdtv/services/downloads.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
+import 'package:gerdtv/src/rust/api/mediathek.dart' show mtSeries;
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
@@ -613,8 +614,11 @@ void main() {
     );
     await waitFor(tester, find.byType(ShowCard));
     await checkScreen(tester, form, 'mediathek', size);
-    final cards = tester.widgetList<ShowCard>(find.byType(ShowCard));
-    final series = cards.firstWhere((c) => c.show.series).show;
+    // The mock's series by its key: which cards are built depends on the window and where the check left the page.
+    final page = await tester.runAsync(
+      () => mtSeries(key: 'ard:series:ard-ser-1'),
+    );
+    final series = page!.tile;
     unawaited(openShow(nav.currentContext!, session, series));
     await waitFor(tester, find.byKey(const Key('series.continue')));
     await tapReady(tester, find.byKey(const Key('details.watchlist')));
