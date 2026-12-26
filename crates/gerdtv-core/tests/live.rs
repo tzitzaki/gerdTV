@@ -440,6 +440,7 @@ async fn live_tmdb_matching() {
         name: "EN - Inception (2010) 4K",
         series: false,
         id: None,
+        release: false,
     };
     let d = t.details(&cache, &known).await.expect("tmdb");
     assert_eq!(d.tmdb_id, Some(27205), "Inception (2010)");
@@ -471,6 +472,7 @@ async fn live_tmdb_matching() {
             name: &m.name,
             series: false,
             id: panel.tmdb_id,
+            release: false,
         };
         let found = t.details(&cache, &w).await.expect("tmdb").tmdb_id.is_some();
         match (panel.tmdb_id.is_some(), found) {
@@ -486,6 +488,37 @@ async fn live_tmdb_matching() {
         start.elapsed().as_millis()
     );
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Files' names (Premiumize) against the real TMDB, whose search the mock only imitates: a collection's number, a lost
+/// colon, a number that belongs to the title, and a series. Needs only the TMDB key.
+#[tokio::test]
+#[ignore = "needs a TMDB key: just test-live"]
+async fn live_tmdb_release_names() {
+    use gerdtv_core::tmdb::{BASE, Tmdb, Wanted};
+    let t = Tmdb::new(BASE, &env("GERDTV_TMDB_KEY"));
+    let cache = db::Db::new(db::open(std::path::Path::new(":memory:")).unwrap()).unwrap();
+    for (name, series, id) in [
+        ("24 Black Widow (2021)", false, 497698),
+        (
+            "25 Shang-Chi and the Legend of the Ten Rings (2021)",
+            false,
+            566525,
+        ),
+        ("27 Spider-Man No Way Home (2021)", false, 634649),
+        ("12 Angry Men (1957)", false, 389),
+        ("The Joy of Painting", true, 10382),
+    ] {
+        let w = Wanted {
+            key: name,
+            name,
+            series,
+            id: None,
+            release: true,
+        };
+        let d = t.details(&cache, &w).await.expect("tmdb");
+        assert_eq!(d.tmdb_id, Some(id), "{name}");
+    }
 }
 
 /// Free TV (gerdtv_core::free): every public broadcaster's playlist answers, and Pluto's channels list and play.

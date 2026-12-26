@@ -2324,6 +2324,7 @@ impl Library {
             name: &item.name,
             series: item.kind == Kind::Series,
             id: panel.tmdb_id,
+            release: false,
         };
         match t.details(&self.conn, &wanted).await {
             Ok(more) => Ok(tmdb::merge(panel, more)),
@@ -3390,7 +3391,7 @@ impl Library {
     }
 
     /// A cloud title's poster, backdrop and plot from TMDB by its release title and year, cached like a page's
-    /// answer (30 days) under `pm:movie:<title>:<year>` / `pm:series:<title>`; empty without a match.
+    /// answer (30 days) under `release:movie:<title>:<year>` / `release:series:<title>`; empty without a match.
     pub async fn cloud_art(
         &self,
         tmdb: &tmdb::Tmdb,
@@ -3400,9 +3401,9 @@ impl Library {
     ) -> Result<(String, String, String)> {
         let folded = db::fold(title);
         let key = match (series, year) {
-            (true, _) => format!("pm:series:{folded}"),
-            (false, Some(y)) => format!("pm:movie:{folded}:{y}"),
-            (false, None) => format!("pm:movie:{folded}:"),
+            (true, _) => format!("release:series:{folded}"),
+            (false, Some(y)) => format!("release:movie:{folded}:{y}"),
+            (false, None) => format!("release:movie:{folded}:"),
         };
         // details() cleans the name like a provider's: "Title (Year)" hands it the year.
         let name = match year {
@@ -3414,6 +3415,7 @@ impl Library {
             name: &name,
             series,
             id: None,
+            release: true,
         };
         let d = tmdb.details(&self.conn, &w).await?;
         let data: Option<String> = self
@@ -4291,6 +4293,16 @@ mod tests {
                 .await
                 .unwrap();
             assert!(poster.ends_with("/p1001.jpg") && plot.contains("1001"), "{poster} {plot}");
+            // A file's name: its number in a collection doesn't matter, and of two films of that
+            // name TMDB's first counts.
+            for (title, year) in [
+                ("24 The Journey to Munich", Some(2019)),
+                ("03 - The Journey to Munich", Some(2019)),
+                ("Die Reise nach München", None),
+            ] {
+                let (poster, ..) = lib.cloud_art(&t, title, year, false).await.unwrap();
+                assert!(poster.ends_with("/p1001.jpg"), "{title}: {poster}");
+            }
             assert_eq!(
                 lib.cloud_art(&t, "Nothing Like It", None, false).await.unwrap(),
                 Default::default()

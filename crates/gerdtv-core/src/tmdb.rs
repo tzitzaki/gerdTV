@@ -55,6 +55,17 @@ pub struct Wanted<'a> {
     pub series: bool,
     /// The panel's TMDB id, when it sends one.
     pub id: Option<u64>,
+    /// `name` comes from a file (Premiumize): see [Tmdb::find].
+    pub release: bool,
+}
+
+/// "24 Black Widow" → "Black Widow": files of a collection often lead with their place in it. None without a number
+/// of up to three digits, or when nothing follows it ("300").
+fn without_number(title: &str) -> Option<&str> {
+    let rest = title.trim_start_matches(|c: char| c.is_ascii_digit());
+    let digits = title.len() - rest.len();
+    let name = rest.trim_start_matches([' ', '-']);
+    ((1..=3).contains(&digits) && name.len() < rest.len() && !name.is_empty()).then_some(name)
 }
 
 impl Tmdb {
@@ -113,6 +124,9 @@ impl Tmdb {
     }
 
     /// The TMDB id for `w`, or None when TMDB has no unambiguous match.
+    /// The title's TMDB id: the panel's own, else by search. A file's name is matched more freely than a panel's:
+    /// without its leading number when the whole name finds nothing ("12 Angry Men" keeps its own), without
+    /// punctuation (file names can't hold a colon), and of several titles of that name TMDB's first, its best known.
     async fn find(&self, w: &Wanted<'_>) -> Result<Option<u64>> {
         if w.id.is_some() {
             return Ok(w.id);
@@ -121,28 +135,47 @@ impl Tmdb {
         if title.is_empty() {
             return Ok(None);
         }
+        let found = self.search_title(w, &title, year).await?;
+        match without_number(&title).filter(|_| w.release && found.is_none()) {
+            Some(name) => self.search_title(w, name, year).await,
+            None => Ok(found),
+        }
+    }
+
+    async fn search_title(
+        &self,
+        w: &Wanted<'_>,
+        title: &str,
+        year: Option<u32>,
+    ) -> Result<Option<u64>> {
         let (kind, year_param) = if w.series {
             ("tv", "first_air_date_year")
         } else {
             ("movie", "year")
         };
-        let mut query = vec![("query", title.clone())];
+        let mut query = vec![("query", title.to_string())];
         if let Some(y) = year {
             query.push((year_param, y.to_string()));
         }
         let found = self.get(&format!("search/{kind}"), &query).await?;
         let results = found["results"].as_array().cloned().unwrap_or_default();
-        let fold = |s: &str| crate::db::fold(s);
+        let fold = |s: &str| {
+            let mut s = crate::db::fold(s);
+            if w.release {
+                s.retain(char::is_alphanumeric);
+            }
+            s
+        };
         let same = |r: &&Value| {
             ["title", "name", "original_title", "original_name"]
                 .iter()
-                .any(|k| r[*k].as_str().is_some_and(|t| fold(t) == fold(&title)))
+                .any(|k| r[*k].as_str().is_some_and(|t| fold(t) == fold(title)))
         };
         let pick = match results.as_slice() {
             [one] => Some(one),
             many => {
                 let exact: Vec<&Value> = many.iter().filter(same).collect();
-                if exact.len() == 1 {
+                if exact.len() == 1 || (w.release && !exact.is_empty()) {
                     Some(exact[0])
                 } else {
                     None
@@ -775,6 +808,7 @@ mod tests {
             name,
             series,
             id: None,
+            release: false,
         }
     }
 
