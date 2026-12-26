@@ -4,6 +4,7 @@
 //! Dart → Rust call path works end to end.
 
 pub mod cast;
+pub mod catalogue;
 pub mod db;
 pub mod diag;
 pub mod downloads;
