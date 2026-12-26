@@ -150,7 +150,8 @@ class _ShellState extends State<Shell> {
   void _enterSection([FocusNode? from, int tries = 30]) {
     from ??= FocusManager.instance.primaryFocus;
     if (!mounted || FocusManager.instance.primaryFocus != from) return;
-    if (_page == ShellPage.tv) {
+    // Search results stand where the group picker was: they are entered like any section.
+    if (_page == ShellPage.tv && _queries[_section]!.text.trim().isEmpty) {
       // Only focused: its node can keep the context of a picker built away, and revealing it looks up that context's
       // ancestors, which threw (a detached node keeps its context, so only a mounted one counts).
       if (_entry.context?.mounted == true) return _entry.requestFocus();
@@ -158,7 +159,11 @@ class _ShellState extends State<Shell> {
       // Scrolled fully into view too (a tile in view can still lie half under the search field).
       return revealFocus(target);
     }
-    if (tries == 0) return;
+    if (tries == 0) {
+      // Nothing to focus (a search without results): its field, so the remote isn't stuck in the menu.
+      (_focus[_section] ?? _ownSearch[_page]?.focus)?.requestFocus();
+      return;
+    }
     Future<void>.delayed(
       const Duration(milliseconds: 100),
       () => _enterSection(from, tries - 1),

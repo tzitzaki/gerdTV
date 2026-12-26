@@ -474,6 +474,14 @@ class _Library extends Fake implements Library {
 
   /// A search finds one movie (the TV search's results replace the rows).
   @override
+  Future<List<ProgrammeHit>> searchProgrammes({
+    required String query,
+    required int limit,
+    required ProgrammeWhen when,
+    String? category,
+  }) async => const [];
+
+  @override
   Future<SearchPage> search({
     required BigInt seq,
     required String query,
@@ -484,7 +492,7 @@ class _Library extends Fake implements Library {
   }) async => SearchPage(
     seq: seq,
     // Enough to scroll: the grid then keeps tiles built above its view.
-    hits: offset > 0
+    hits: offset > 0 || query == 'nothing'
         ? const []
         : [
             // A provider name with its clean title: a hit given its group's name keeps the clean title.
@@ -2088,6 +2096,27 @@ void main() {
     expect(focusIn(find.byKey(const Key('search.guide'))), isTrue);
     expect(find.byKey(const Key('search.live')), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Right from the menu goes back into a search', (tester) async {
+    await pump(tester);
+    // Onto the first result, which stands where TV's group picker was; into the field when nothing was found.
+    for (final (page, section, query, to) in [
+      ('tv', 'live', 'item', 'item.movie:9'),
+      ('movies', 'movies', 'nothing', 'search.movies'),
+    ]) {
+      await tester.tap(find.byKey(Key('tv.menu.$page')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(Key('search.$section')), query);
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(focusIn(find.byKey(const Key('tv.menu'))), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(seconds: 4)); // the wait for a control
+      await tester.pumpAndSettle();
+      expect(focusIn(find.byKey(Key(to))), isTrue, reason: page);
+    }
   });
 
   testWidgets('/, Ctrl+F and typing on Home open SearchAllScreen', (
