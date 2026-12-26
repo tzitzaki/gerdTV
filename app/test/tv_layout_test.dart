@@ -1294,6 +1294,10 @@ void main() {
   testWidgets(
     'Down from the last section reaches Settings, over what lies below',
     (tester) async {
+      // Low enough that the last section starts below the menu's scrolled part, behind Settings.
+      tester.view.physicalSize = const Size(960, 150);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final menu = FocusNode();
       addTearDown(menu.dispose);
       await tester.pumpWidget(
@@ -1303,7 +1307,7 @@ void main() {
               // The section under the open menu, with a row nearer to the last section than Settings is.
               Positioned(
                 left: 120,
-                top: 200,
+                top: 100,
                 child: TextButton(onPressed: () {}, child: const Text('row')),
               ),
               Focus(
@@ -1315,6 +1319,7 @@ void main() {
                   onSelect: (_) {},
                   entries: const [
                     (icon: Icons.home, label: 'Home', key: Key('first')),
+                    (icon: Icons.tv, label: 'TV', key: Key('second')),
                     (icon: Icons.movie, label: 'Movies', key: Key('last')),
                     (icon: Icons.settings, label: 'Settings', key: Key('gear')),
                   ],
@@ -1327,6 +1332,7 @@ void main() {
       menu.traversalDescendants.first.requestFocus();
       await tester.pumpAndSettle();
       for (final (key, entry) in [
+        (LogicalKeyboardKey.arrowDown, 'second'),
         (LogicalKeyboardKey.arrowDown, 'last'),
         (LogicalKeyboardKey.arrowDown, 'gear'),
         (LogicalKeyboardKey.arrowDown, 'gear'),

@@ -28,8 +28,14 @@ class _MenuTraversalPolicy extends ReadingOrderTraversalPolicy {
       _ => 0,
     };
     if (step == 0) return super.inDirection(currentNode, direction);
+    // Top to bottom, Settings last wherever it is: entries scrolled out below the others lie behind it.
+    int pinned(FocusNode n) => Scrollable.maybeOf(n.context!) == null ? 1 : 0;
     final entries = menu.traversalDescendants.toList()
-      ..sort((a, b) => a.rect.top.compareTo(b.rect.top));
+      ..sort(
+        (a, b) => pinned(a) != pinned(b)
+            ? pinned(a) - pinned(b)
+            : a.rect.top.compareTo(b.rect.top),
+      );
     final to = entries.indexOf(currentNode) + step;
     if (to < 0 || to >= entries.length) return false;
     requestFocusCallback(entries[to]);
