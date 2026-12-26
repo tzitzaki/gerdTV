@@ -3,6 +3,8 @@ gerdTV is free software under the GNU General Public License, version 3 (GPL-3.0
 
 The complete source code, the build scripts of every bundled native library and the licence text: https://github.com/tzitzaki/gerdTV.
 
+How the Mediathek reads the catalogues of ARD, ZDF and arte follows Zapp Next for iOS (GPL-3.0), rewritten for gerdTV: https://github.com/YONN2222/zapp-next-ios. Zapp Next is a fork of Zapp by Christine Coenen and the MediathekView contributors (MIT licence): https://github.com/mediathekview/zapp.
+
 ## libmpv, FFmpeg (Android)
 gerdTV for Android bundles libmpv and FFmpeg as built by media_kit (media_kit_libs_android_video): mpv (2023, between 0.36 and 0.37) built with -Dgpl=false and FFmpeg 6.0, both under the GNU Lesser General Public License (FFmpeg: LGPL-3.0; mpv: LGPL-2.1 or later).
 
