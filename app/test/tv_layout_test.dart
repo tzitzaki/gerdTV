@@ -1283,6 +1283,54 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'Down from the last section reaches Settings, over what lies below',
+    (tester) async {
+      final menu = FocusNode();
+      addTearDown(menu.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Stack(
+            children: [
+              // The section under the open menu, with a row nearer to the last section than Settings is.
+              Positioned(
+                left: 120,
+                top: 200,
+                child: TextButton(onPressed: () {}, child: const Text('row')),
+              ),
+              Focus(
+                focusNode: menu,
+                canRequestFocus: false,
+                child: TvMenu(
+                  focusNode: menu,
+                  selected: 0,
+                  onSelect: (_) {},
+                  entries: const [
+                    (icon: Icons.home, label: 'Home', key: Key('first')),
+                    (icon: Icons.movie, label: 'Movies', key: Key('last')),
+                    (icon: Icons.settings, label: 'Settings', key: Key('gear')),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      menu.traversalDescendants.first.requestFocus();
+      await tester.pumpAndSettle();
+      for (final (key, entry) in [
+        (LogicalKeyboardKey.arrowDown, 'last'),
+        (LogicalKeyboardKey.arrowDown, 'gear'),
+        (LogicalKeyboardKey.arrowDown, 'gear'),
+        (LogicalKeyboardKey.arrowUp, 'last'),
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(focusIn(find.byKey(Key(entry))), isTrue, reason: entry);
+      }
+    },
+  );
+
   testWidgets('phone: a finger drags the mark; Settings opens from Home', (
     tester,
   ) async {
@@ -2011,6 +2059,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('home.films')), findsNothing);
         final tile = find.byKey(const Key('item.movie:7'));
+        if (tv) await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight); // in
         for (var i = 0; i < 60 && !focusIn(tile); i++) {
           await tester.sendKeyEvent(
             tv ? LogicalKeyboardKey.arrowDown : LogicalKeyboardKey.tab,

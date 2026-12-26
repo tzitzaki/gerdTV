@@ -986,8 +986,8 @@ class _ShellState extends State<Shell> {
                   );
                 }
               : null,
-          child: LayoutBuilder(
-            builder: (context, c) {
+          child: Builder(
+            builder: (context) {
               if (_tv && nav) {
                 // No wash on the TV: the sections' own pictures carry the colour (TvHero), and a band of colour
                 // under them only muddied them; the section's colour stays on the menu's mark.
@@ -1055,7 +1055,9 @@ class _ShellState extends State<Shell> {
                   ),
                 );
               }
-              if (c.maxWidth >= Tokens.wideLayout) {
+              // Not by the constraints: while the window changes its size they can run ahead of [pages], which went by
+              // the media query (a rail without Settings to put at its bottom).
+              if (!phone) {
                 final settings = pages.indexOf(ShellPage.settings);
                 // The section's colours light the whole window (GlassBackdrop), under the rail too, so each section has
                 // its own mood; the text on it keeps AA (theme_test.dart).
