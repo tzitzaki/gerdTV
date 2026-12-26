@@ -9,12 +9,13 @@
 // there, no switch), Movies, Series, Premiumize and Settings, and the remote's keys in a line along the bottom.
 
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../glass.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../main.dart' show revealFocus;
 import '../services/session.dart';
@@ -831,14 +832,6 @@ class _ShellState extends State<Shell> {
               Expanded(child: fadedPage),
             ],
           );
-    // The section's colour washes down from the top (about a third of the height), so each section has its own
-    // mood; the text above it keeps AA (theme_test.dart, sectionWash).
-    final washed = DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: sectionWash(sectionColour(context, _colours)),
-      ),
-      child: body,
-    );
     // Typing in a section searches it; `/` and Ctrl/Cmd+F focus its field (in Settings: the settings search; on Home
     // and Premiumize, which have no field of their own: Search everything).
     // SectionScope: everything in the shell (the menu too) knows the section's colour.
@@ -880,62 +873,76 @@ class _ShellState extends State<Shell> {
                 );
               }
               if (c.maxWidth >= Tokens.wideLayout) {
-                return Scaffold(
-                  body: SafeArea(
-                    child: Row(
-                      children: [
-                        if (nav) ...[
-                          Focus(
-                            focusNode: _menuFocus,
-                            child: NavigationRail(
-                              selectedIndex: index,
-                              labelType: NavigationRailLabelType.all,
-                              leading: ListenableBuilder(
-                                listenable: s,
-                                builder: (context, _) => Padding(
-                                  padding: const EdgeInsets.only(
-                                    bottom: Tokens.space,
+                // The section's colours light the whole window (GlassBackdrop), under the rail too, so each section has
+                // its own mood; the text on it keeps AA (theme_test.dart).
+                return GlassBackdrop(
+                  section: _colours,
+                  child: Scaffold(
+                    body: SafeArea(
+                      child: Row(
+                        children: [
+                          if (nav)
+                            Focus(
+                              focusNode: _menuFocus,
+                              child: Glass(
+                                margin: const EdgeInsets.all(Tokens.space),
+                                borderRadius: BorderRadius.circular(
+                                  Tokens.radius * 2,
+                                ),
+                                blur: false,
+                                child: NavigationRail(
+                                  backgroundColor: Colors.transparent,
+                                  selectedIndex: index,
+                                  labelType: NavigationRailLabelType.all,
+                                  leading: ListenableBuilder(
+                                    listenable: s,
+                                    builder: (context, _) => Padding(
+                                      padding: const EdgeInsets.only(
+                                        bottom: Tokens.space,
+                                      ),
+                                      child: AppLogoMark(
+                                        logo: s.logo,
+                                        size: 40,
+                                      ),
+                                    ),
                                   ),
-                                  child: AppLogoMark(logo: s.logo, size: 40),
+                                  onDestinationSelected: go,
+                                  // The shown section's colour, with a white icon (AA on every section colour).
+                                  indicatorColor: sectionColour(
+                                    context,
+                                    _colours,
+                                  ),
+                                  destinations: [
+                                    for (final d in destinations)
+                                      NavigationRailDestination(
+                                        icon: Icon(d.$1),
+                                        selectedIcon: Icon(
+                                          d.$1,
+                                          color: Colors.white,
+                                        ),
+                                        label: Text(d.$2),
+                                      ),
+                                  ],
                                 ),
                               ),
-                              onDestinationSelected: go,
-                              // The shown section's colour, with a white icon (AA on every section colour).
-                              indicatorColor: sectionColour(context, _colours),
-                              destinations: [
-                                for (final d in destinations)
-                                  NavigationRailDestination(
-                                    icon: Icon(d.$1),
-                                    selectedIcon: Icon(
-                                      d.$1,
-                                      color: Colors.white,
-                                    ),
-                                    label: Text(d.$2),
-                                  ),
-                              ],
                             ),
-                          ),
-                          const VerticalDivider(width: 1),
+                          Expanded(child: body),
                         ],
-                        Expanded(child: washed),
-                      ],
+                      ),
                     ),
                   ),
                 );
               }
               // Phones: a horizontal fling moves to the neighbouring section (owner decision), except on the guide,
-              // where a horizontal drag scrolls time. The section wash covers from the very top behind the status bar;
-              // the bottom bar is frosted (opaque under high contrast) with extendBody so lists flow behind it.
-              final scheme = Theme.of(context).colorScheme;
-              final highContrast = MediaQuery.highContrastOf(context);
+              // where a horizontal drag scrolls time. The backdrop covers from the very top behind the status bar;
+              // the bottom bar is a floating glass capsule, with extendBody so lists flow behind and around it.
               final light = Theme.of(context).brightness == Brightness.light;
               final navBar = NavigationBar(
                 selectedIndex: index,
                 onDestinationSelected: go,
                 indicatorColor: sectionColour(context, _colours),
-                backgroundColor: highContrast
-                    ? scheme.surfaceContainer
-                    : scheme.surfaceContainer.withValues(alpha: 0.72),
+                backgroundColor: Colors.transparent,
+                height: 60,
                 elevation: 0,
                 destinations: [
                   for (final d in destinations)
@@ -959,14 +966,9 @@ class _ShellState extends State<Shell> {
                 ),
                 child: Scaffold(
                   extendBody: true,
-                  body: DecoratedBox(
-                    decoration: BoxDecoration(
-                      // Not under a hero, whose picture carries the colour: the wash met the bar, solid once
-                      // scrolled, in a hard line.
-                      gradient: behindTop
-                          ? null
-                          : sectionWash(sectionColour(context, _colours)),
-                    ),
+                  // Plain under a hero, whose picture carries the colour and fades into the surface.
+                  body: _PhoneBackdrop(
+                    section: behindTop ? null : _colours,
                     child: SafeArea(
                       top: !behindTop,
                       bottom: !behindBottom,
@@ -983,17 +985,27 @@ class _ShellState extends State<Shell> {
                   bottomNavigationBar: nav
                       ? Focus(
                           focusNode: _menuFocus,
-                          child: highContrast
-                              ? navBar
-                              : ClipRect(
-                                  child: BackdropFilter(
-                                    filter: ImageFilter.blur(
-                                      sigmaX: 20,
-                                      sigmaY: 20,
-                                    ),
-                                    child: navBar,
-                                  ),
+                          // Clear of the home indicator, whose inset the capsule takes instead of the bar inside.
+                          child: Builder(
+                            builder: (context) => Glass(
+                              key: const Key('nav.glass'),
+                              borderRadius: Glass.pill,
+                              margin: EdgeInsets.fromLTRB(
+                                Tokens.space * 1.5,
+                                0,
+                                Tokens.space * 1.5,
+                                math.max(
+                                  Tokens.space,
+                                  MediaQuery.paddingOf(context).bottom - 12,
                                 ),
+                              ),
+                              child: MediaQuery.removePadding(
+                                context: context,
+                                removeBottom: true,
+                                child: navBar,
+                              ),
+                            ),
+                          ),
                         )
                       : null,
                 ),
@@ -1063,4 +1075,16 @@ class SectionSwipe extends StatelessWidget {
       child: child,
     );
   }
+}
+
+/// A phone section's ground: the section's lights ([GlassBackdrop]), or the plain surface under a hero (null).
+class _PhoneBackdrop extends StatelessWidget {
+  const _PhoneBackdrop({required this.section, required this.child});
+  final Section? section;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => section == null
+      ? ColoredBox(color: Theme.of(context).colorScheme.surface, child: child)
+      : GlassBackdrop(section: section, child: child);
 }

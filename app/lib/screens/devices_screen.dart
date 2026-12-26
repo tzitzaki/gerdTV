@@ -20,6 +20,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../glass.dart';
 import '../platform/platform_bridge.dart';
 import '../services/nearby_search.dart';
 import '../services/session.dart';
@@ -98,7 +99,7 @@ class _DevicesPanelState extends State<DevicesPanel> {
 
   Future<void> _forget(PeerInfo p) async {
     final l10n = AppLocalizations.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showGlassDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         content: Text(l10n.devicesForgetConfirm(p.device.name)),

@@ -7,6 +7,7 @@
 // brightness/setBrightness/resetBrightness serve the player's left-half swipe; openUrl opens a web page (Android, iOS; desktop runs the system's opener). Platforms without a native side ignore
 // the calls.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -22,6 +23,10 @@ class PlatformBridge {
   void Function(String action, double secs)? onPipCommand;
 
   static const channel = MethodChannel('gerdtv/platform');
+
+  /// iOS and macOS: the system's Reduce Transparency, sent by the native side at the start (asked by [attach]) and on
+  /// every change; the glass turns solid (glass.dart). Static: the app's theme reads it above any session.
+  static final ValueNotifier<bool> reduceTransparency = ValueNotifier(false);
 
   /// macOS menu bar: its menu's "toggle" (play/pause) or "stop" (platform/menu_bar.dart).
   void Function(String action)? onMenuBar;
@@ -43,6 +48,8 @@ class PlatformBridge {
     channel.setMethodCallHandler((call) async {
       if (call.method == 'pictureMode') {
         pictureMode.value = call.arguments == true;
+      } else if (call.method == 'reduceTransparency') {
+        reduceTransparency.value = call.arguments == true;
       } else if (call.method == 'pipCommand') {
         final m = call.arguments as Map;
         onPipCommand?.call(
@@ -66,6 +73,9 @@ class PlatformBridge {
         onMenuBar?.call(call.arguments as String);
       }
     });
+    if (!kIsWeb && (Platform.isIOS || Platform.isMacOS)) {
+      unawaited(channel.invokeMethod<void>('askTransparency'));
+    }
   }
 
   /// Android, iOS and macOS: the Now Playing card (lib/services/media_card.dart). [artwork] is a local file; seconds.

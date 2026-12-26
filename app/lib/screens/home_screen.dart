@@ -1252,7 +1252,6 @@ class SpotBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final surface = Theme.of(context).colorScheme.surface;
     return IgnorePointer(
       child: ValueListenableBuilder<ItemInfo?>(
         valueListenable: spot,
@@ -1268,20 +1267,17 @@ class SpotBackdrop extends StatelessWidget {
                   key: ValueKey(item.key),
                   fit: StackFit.expand,
                   children: [
-                    Opacity(
-                      opacity: 0.35,
+                    // Fades out toward the rows, so their texts keep their contrast; into the page's backdrop (a
+                    // mask), not into a flat surface colour over it.
+                    ShaderMask(
+                      blendMode: BlendMode.dstIn,
+                      shaderCallback: const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0x47000000), Color(0x00000000)],
+                        stops: [0, 0.6],
+                      ).createShader,
                       child: BlurredPicture(url: item.logo),
-                    ),
-                    // Fades into the surface toward the rows, so their texts keep their contrast.
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [surface.withValues(alpha: 0.2), surface],
-                          stops: const [0, 0.6],
-                        ),
-                      ),
                     ),
                   ],
                 ),
@@ -1533,8 +1529,9 @@ class _JumpTileState extends State<_JumpTile> {
               colors: sectionGradient(context, widget.jump.section),
             ),
             border: Border.all(
-              color: _focused ? Colors.white : Colors.transparent,
-              width: 3,
+              // Coloured glass: a fine bright edge at rest, the thick white one while focused.
+              color: _focused ? Colors.white : Colors.white24,
+              width: _focused ? 3 : 1,
             ),
             boxShadow: _focused
                 ? [

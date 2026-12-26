@@ -9,6 +9,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../glass.dart';
 import '../services/downloads.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
@@ -149,7 +150,7 @@ class DownloadRow extends StatelessWidget {
     final i = order.indexOf(d.key);
     // Only what took time to fetch is asked for (the design's one modal: a destructive action).
     if (d.state == 'done') {
-      final ok = await showDialog<bool>(
+      final ok = await showGlassDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           content: Text(l10n.downloadDeleteConfirm(downloadTitle(d))),

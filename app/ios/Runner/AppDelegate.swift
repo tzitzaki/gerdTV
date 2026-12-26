@@ -60,7 +60,7 @@ import media_kit_video
 
 /// The "gerdtv/platform" channel on iOS: setPlaying (audio session), nowPlaying(…), clearNowPlaying (→ mediaCommand), preparePip(on), setFloating(on), pipState(playing, position,
 /// duration, live), startPip → Bool, stopPip, setLogo(name), openUrl(url) → Bool, brightness → Double,
-/// setBrightness(value), resetBrightness, takeLink → String?, setQuickActions(profile, items), takeOpenItem →
+/// setBrightness(value), resetBrightness, askTransparency, takeLink → String?, setQuickActions(profile, items), takeOpenItem →
 /// {profile, key}?, freeBytes(path) → Int, metered → Bool, downloadTime(Bool), fetchRanges(ranges, folder, userAgent,
 /// mobile), rangesLeft → Int, cancelRanges (RangeDownloader); → openItem({profile, key}: a quick action on the app icon), pipCommand(action "play"/"pause"/"skip", secs),
 /// pip(Bool: the window shows), pipRestore (its restore button, or back in the app while it floats), pipClosed (the
@@ -146,10 +146,17 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
     commands.togglePlayPauseCommand.addTarget { [weak self] _ in
       self?.media(self?.cardPlaying == true ? "pause" : "play") ?? .commandFailed
     }
+    // Settings → Accessibility → Reduce Transparency turns the app's glass solid (glass.dart).
+    NotificationCenter.default.addObserver(
+      forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil, queue: .main
+    ) { [weak self] _ in self?.sendTransparency() }
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self else { return }
       let args = call.arguments as? [String: Any] ?? [:]
       switch call.method {
+      case "askTransparency":
+        self.sendTransparency()
+        result(nil)
       case "takeLink":
         GerdtvPlatform.dartAsked = true
         result(GerdtvPlatform.pendingLink)
@@ -255,6 +262,10 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  private func sendTransparency() {
+    channel.invokeMethod("reduceTransparency", arguments: UIAccessibility.isReduceTransparencyEnabled)
   }
 
   private func media(_ action: String) -> MPRemoteCommandHandlerStatus {

@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../glass.dart';
 import '../platform/platform_bridge.dart';
 import '../services/session.dart';
 import '../services/updater.dart';
@@ -126,7 +127,7 @@ class UpdateSettings extends StatelessWidget {
 Future<void> openOrShow(BuildContext context, String url) async {
   if (await PlatformBridge.openUrl(url) || !context.mounted) return;
   final l10n = AppLocalizations.of(context);
-  await showDialog<void>(
+  await showGlassDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
       content: SelectableText(url),

@@ -17,6 +17,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../glass.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../services/search_model.dart';
 import '../services/session.dart';
@@ -392,9 +393,8 @@ class _SectionSearchState extends State<SectionSearch> {
             prefixIcon: const Icon(Icons.search),
             hintText: _hint(l10n),
             filled: phone ? true : null,
-            fillColor: phone
-                ? scheme.surfaceContainerHigh.withValues(alpha: 0.85)
-                : null,
+            // On a phone the pill is glass of its own (below), over a hero's picture too.
+            fillColor: phone ? Colors.transparent : null,
             border: phone ? pill : null,
             enabledBorder: phone ? pill : null,
             focusedBorder: phone ? focusedPill : null,
@@ -467,7 +467,11 @@ class _SectionSearchState extends State<SectionSearch> {
               right: 0,
               bottom: padding.bottom,
               // Solid like the top bar over scrolled rows: the ⋮ has no background of its own.
-              child: ColoredBox(color: scheme.surface, child: searchRow),
+              child: Glass(
+                borderRadius: BorderRadius.zero,
+                shadow: false,
+                child: searchRow,
+              ),
             ),
           ],
         );

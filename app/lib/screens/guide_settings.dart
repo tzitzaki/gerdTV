@@ -10,6 +10,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../glass.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
@@ -116,7 +117,7 @@ Future<void> showGuideSourceUrl(
   ValueChanged<int>? onOffset,
 }) {
   final l10n = AppLocalizations.of(context);
-  return showDialog<void>(
+  return showGlassDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
       title: Text(guideSourceLabel(url)),

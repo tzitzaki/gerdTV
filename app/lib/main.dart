@@ -192,7 +192,7 @@ extension on AppFrame {
       children: [
         if (top.isNotEmpty)
           Material(
-            color: Theme.of(context).colorScheme.surfaceContainerHigh,
+            color: Theme.of(context).colorScheme.surface,
             child: Padding(
               padding: EdgeInsets.only(top: topShown ? inset : 0),
               child: MediaQuery.removePadding(
@@ -314,15 +314,20 @@ class _GerdTvAppState extends State<GerdTvApp> {
   @override
   Widget build(BuildContext context) {
     // The look the user picked (Settings → Appearance → Theme) applies at once.
-    return ValueListenableBuilder<ThemePrefs>(
-      valueListenable: widget.session.theme,
-      builder: (context, prefs, _) => _app(prefs),
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        widget.session.theme,
+        PlatformBridge.reduceTransparency,
+      ]),
+      builder: (context, _) => _app(widget.session.theme.value),
     );
   }
 
   Widget _app(ThemePrefs prefs) {
     final session = widget.session;
     final tv = widget.tv;
+    // Apple's Reduce Transparency turns the glass solid (Flutter doesn't pass it on itself).
+    final glass = !PlatformBridge.reduceTransparency.value;
     return MaterialApp(
       navigatorKey: session.navigatorKey,
       // TV: sheets and dialogs open on their obvious choice (it checks TvScope itself).
@@ -374,8 +379,11 @@ class _GerdTvAppState extends State<GerdTvApp> {
         ...GlobalMaterialLocalizations.delegates,
       ],
       supportedLocales: AppLocalizations.supportedLocales,
-      theme: gerdTheme(Brightness.light, prefs),
-      darkTheme: gerdTheme(Brightness.dark, prefs),
+      theme: gerdTheme(Brightness.light, prefs, glass),
+      darkTheme: gerdTheme(Brightness.dark, prefs, glass),
+      // The system's high contrast: solid surfaces instead of glass.
+      highContrastTheme: gerdTheme(Brightness.light, prefs, false),
+      highContrastDarkTheme: gerdTheme(Brightness.dark, prefs, false),
       themeMode: prefs.mode,
       // Every change of the session, not only of its state: the shell's sections follow the library (none before the
       // first login) and Premiumize.

@@ -17,6 +17,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
+import '../glass.dart';
 import '../l10n/gen/app_localizations.dart';
 import 'update_settings.dart' show openOrShow;
 
@@ -154,30 +155,30 @@ class TrailerControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     // Dark round buttons: readable over any picture, as the player's own.
-    final style = IconButton.styleFrom(
-      backgroundColor: Colors.black54,
-      foregroundColor: Colors.white,
-    );
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (ended)
-          IconButton(
-            key: const Key('trailer.replay'),
-            style: style,
-            tooltip: l10n.trailerReplay,
-            icon: const Icon(Icons.replay),
-            onPressed: onReplay,
-          ),
-        if (playing)
-          IconButton(
-            key: const Key('trailer.sound'),
-            style: style,
-            tooltip: sound ? l10n.trailerMute : l10n.trailerUnmute,
-            icon: Icon(sound ? Icons.volume_up : Icons.volume_off),
-            onPressed: () => onSound(!sound),
-          ),
-      ],
+    final style = glassButtonStyle;
+    // Still glass: the trailer is a web view, which Flutter's blur can't read.
+    return GlassStill(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (ended)
+            IconButton(
+              key: const Key('trailer.replay'),
+              style: style,
+              tooltip: l10n.trailerReplay,
+              icon: const Icon(Icons.replay),
+              onPressed: onReplay,
+            ),
+          if (playing)
+            IconButton(
+              key: const Key('trailer.sound'),
+              style: style,
+              tooltip: sound ? l10n.trailerMute : l10n.trailerUnmute,
+              icon: Icon(sound ? Icons.volume_up : Icons.volume_off),
+              onPressed: () => onSound(!sound),
+            ),
+        ],
+      ),
     );
   }
 }

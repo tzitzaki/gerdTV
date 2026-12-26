@@ -7,6 +7,7 @@
 // and everything with reduced motion at once; an empty state's icon in the section's colour, from the picked preset).
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gerdtv/glass.dart';
 import 'package:gerdtv/screens/app_logo.dart';
 import 'package:gerdtv/screens/list_modes.dart';
 import 'package:gerdtv/theme.dart';
@@ -34,15 +35,27 @@ void main() {
         for (final preset in SectionPreset.values)
           for (final e in preset.gradients.entries) (e.key, e.value),
       ]) {
-        final washed = Color.alphaBlend(
-          g.first.withValues(alpha: sectionWashAlpha),
-          scheme.surface,
-        );
-        expect(
-          contrast(scheme.onSurface, washed),
-          greaterThanOrEqualTo(4.5),
-          reason: '$b $sec',
-        );
+        // The page's lights (GlassBackdrop) at their brightest, all in one spot, and the open card on them.
+        var lit = scheme.surface;
+        for (final (c, a) in [
+          (g.first, sectionWashAlpha),
+          (g.last, glassGlowAlpha),
+          (g.first, glassGlowAlpha),
+        ]) {
+          lit = Color.alphaBlend(c.withValues(alpha: a), lit);
+        }
+        final look = GlassLook.of(scheme);
+        for (final ground in [
+          lit,
+          Color.alphaBlend(look.card, lit),
+          Color.alphaBlend(look.raisedCard, lit),
+        ]) {
+          expect(
+            contrast(scheme.onSurface, ground),
+            greaterThanOrEqualTo(4.5),
+            reason: '$b $sec',
+          );
+        }
       }
     }
     // Stable per name (not String.hashCode), and names spread over the palette.
@@ -123,6 +136,18 @@ void main() {
               greaterThanOrEqualTo(4.5),
               reason: what,
             );
+            // A pane over the worst picture behind it: plain white under dark glass, black under light.
+            final look = GlassLook.of(s);
+            final behind = brightness == Brightness.dark
+                ? Colors.white
+                : Colors.black;
+            for (final pane in [look.pane, look.stillPane]) {
+              expect(
+                contrast(s.onSurface, Color.alphaBlend(pane, behind)),
+                greaterThanOrEqualTo(4.5),
+                reason: 'text on glass, $what',
+              );
+            }
             // Focused, hovered and selected rows (guide cells, the guide's and the player's channel lists): a
             // FocusRing in the text's colour instead of a tint, so every state keeps these normal pairs: the
             // guide cell's title on its fill, the player list's title, selected title and subtitle on its card.
