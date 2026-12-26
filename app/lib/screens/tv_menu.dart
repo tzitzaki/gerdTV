@@ -28,6 +28,8 @@ class TvMenu extends StatelessWidget {
 
   /// The shell's menu node (never focused itself): while one of its entries has the focus, the menu is wide.
   final FocusNode focusNode;
+
+  /// The last one (Settings) stands apart, at the bottom.
   final List<TvMenuEntry> entries;
 
   /// The entry of the section shown (-1: none, e.g. a menu action like Search).
@@ -48,6 +50,14 @@ class TvMenu extends StatelessWidget {
       listenable: focusNode,
       builder: (context, _) {
         final open = focusNode.hasFocus;
+        Widget entry(int i) => _Entry(
+          // Keyed: an entry coming or going above (Now playing) leaves the focus where it was.
+          key: ValueKey(entries[i].key),
+          entry: entries[i],
+          open: open,
+          selected: i == selected,
+          onTap: () => onSelect(i),
+        );
         return AnimatedContainer(
           key: const Key('tv.menu'),
           duration: still ? Duration.zero : Tokens.motion,
@@ -90,19 +100,12 @@ class TvMenu extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        for (final (i, e) in entries.indexed)
-                          _Entry(
-                            // Keyed: an entry coming or going above (Now playing) leaves the focus where it was.
-                            key: ValueKey(e.key),
-                            entry: e,
-                            open: open,
-                            selected: i == selected,
-                            onTap: () => onSelect(i),
-                          ),
+                        for (var i = 0; i < entries.length - 1; i++) entry(i),
                       ],
                     ),
                   ),
                 ),
+                entry(entries.length - 1),
               ],
             ),
           ),

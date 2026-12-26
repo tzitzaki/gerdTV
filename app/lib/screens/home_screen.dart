@@ -23,6 +23,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
+import '../glass.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../main.dart' show revealFocus;
 import '../refresh.dart';
@@ -35,7 +36,6 @@ import 'browse_screen.dart' show openItem, surpriseMe, tmdbLanguage;
 import 'downloads_screen.dart';
 import 'pick_sheet.dart' show showPickSheet;
 import 'discover_screen.dart';
-import 'mediathek_screen.dart' show MediathekScreen;
 import 'mediathek_show.dart' show keptCard;
 import 'multiview_screen.dart' show MultiviewScreen;
 import 'search_all_screen.dart';
@@ -631,18 +631,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         )),
-        // The public broadcasters' films and series.
-        _JumpTile((
-          icon: Icons.live_tv_outlined,
-          label: l10n.mediathek,
-          key: const Key('home.mediathek'),
-          section: Section.home,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => MediathekScreen(session: session),
-            ),
-          ),
-        )),
       ],
     ),
   );
@@ -701,6 +689,17 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                       RemoteButton(session: widget.session),
+                      // Phones have Settings here, not in their bar (owner decision). Flutter's glass, not Apple's:
+                      // it scrolls away with the page, and a native pane would follow a frame late.
+                      Glass(
+                        borderRadius: Glass.pill,
+                        child: IconButton(
+                          key: const Key('home.settings'),
+                          tooltip: l10n.navSettings,
+                          icon: const Icon(Icons.settings_outlined),
+                          onPressed: () => session.showSettings?.call(),
+                        ),
+                      ),
                     ],
                   ),
                 ),

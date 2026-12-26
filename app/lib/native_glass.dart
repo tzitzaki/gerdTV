@@ -1,7 +1,8 @@
 // Apple's own Liquid Glass on iOS and macOS (owner decision; docs/ARCHITECTURE.md, "Native glass"; the native side is
-// packages/gerdtv_glass). Two ways:
+// packages/gerdtv_glass). Three ways:
 //
-// - [NativePane]: small panes over a picture (the phones' bottom capsule, the round player and trailer buttons). The
+// - [NativeTabBar]: the sections' bar on iOS, Apple's own control above Flutter's view. It takes its touches itself.
+// - [NativePane]: small panes over a picture (the round player and trailer buttons). The
 //   native glass floats above Flutter's whole view, so what stands on it can't be Flutter's own drawing: the content
 //   is captured as a picture whenever it changes and shown on the glass. Flutter's widget stays below, unseen, and
 //   keeps taps, hover, focus and semantics.
@@ -32,6 +33,10 @@ bool get nativePanes =>
 /// Whether sheets and dialogs lie on native glass: iOS only (macOS has open bugs with platform views while a window
 /// is resized, flutter#191865).
 bool get nativeSheets => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+/// Whether the sections' bar is Apple's own.
+bool get nativeTabBar =>
+    !kIsWeb && !_Panes.failed && defaultTargetPlatform == TargetPlatform.iOS;
 
 /// How long the native glass takes to come and go (GerdtvGlassPlugin.swift): Flutter's stays that long below it.
 const glassFade = Duration(milliseconds: 150);
@@ -71,6 +76,171 @@ abstract final class _Panes {
       );
     }
   }
+}
+
+/// Nothing lies over the middle of [pane] ([box] on the screen), and it takes touches itself (controls that faded out
+/// don't).
+bool _free(BuildContext context, RenderBox pane, Rect box) {
+  final hits = HitTestResult();
+  WidgetsBinding.instance.hitTestInView(
+    hits,
+    box.center,
+    View.of(context).viewId,
+  );
+  return hits.path.any((e) => e.target == pane);
+}
+
+Rect _boxOf(RenderBox pane) => MatrixUtils.transformRect(
+  pane.getTransformTo(null),
+  Offset.zero & pane.size,
+);
+
+/// Apple's tab bar in the place of [fallback], Flutter's own, which keeps the room, shows while something covers the
+/// bar (nothing of Flutter's can be drawn above the native one), and gets Apple's symbols for that.
+class NativeTabBar extends StatefulWidget {
+  const NativeTabBar({
+    super.key,
+    required this.items,
+    required this.selected,
+    required this.onSelect,
+    required this.top,
+    required this.dark,
+    required this.tint,
+    required this.fallback,
+  });
+  final List<({String label, String symbol})> items;
+  final int selected;
+  final ValueChanged<int> onSelect;
+
+  /// The iPad's floating bar at the top instead of the iPhone's at the bottom.
+  final bool top;
+  final bool dark;
+  final Color tint;
+  final Widget Function(Map<String, ImageProvider> symbols) fallback;
+
+  @override
+  State<NativeTabBar> createState() => _NativeTabBarState();
+}
+
+class _NativeTabBarState extends State<NativeTabBar> {
+  Map<String, ImageProvider> _symbols = const {};
+
+  /// The native bar is there: Flutter's isn't drawn.
+  bool _there = false;
+
+  /// What the native side was told last: null while it is hidden.
+  (String, int, bool, bool, Color)? _told;
+
+  @override
+  void initState() {
+    super.initState();
+    _Panes._channel.setMethodCallHandler((call) async {
+      if (call.method == 'tab' && mounted) {
+        widget.onSelect(call.arguments as int);
+      }
+    });
+    _watch();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_symbols.isEmpty) unawaited(_loadSymbols());
+  }
+
+  @override
+  void dispose() {
+    _Panes._channel.setMethodCallHandler(null);
+    if (_told != null) unawaited(_send(const {'shown': false}));
+    super.dispose();
+  }
+
+  Future<void> _loadSymbols() async {
+    final names = [
+      for (final i in widget.items) ...[i.symbol, '${i.symbol}.fill'],
+    ];
+    final scale = View.of(context).devicePixelRatio;
+    try {
+      final pictures = await _Panes._channel.invokeListMethod<Uint8List?>(
+        'symbols',
+        {'names': names, 'size': 18.0, 'scale': scale},
+      );
+      if (!mounted || pictures == null) return;
+      setState(
+        () => _symbols = {
+          for (final (i, p) in pictures.indexed)
+            if (p != null) names[i]: MemoryImage(p, scale: scale),
+        },
+      );
+    } on Exception catch (e) {
+      debugPrint('native glass: symbols: $e'); // Material's icons stay
+    }
+  }
+
+  Future<bool> _send(Map<String, Object?> bar) async {
+    try {
+      return await _Panes._channel.invokeMethod<bool>('bar', bar) ?? false;
+    } on Exception catch (e) {
+      _Panes.failed = true;
+      debugPrint('native glass: $e');
+      return false;
+    }
+  }
+
+  /// After every frame that is drawn anyway, as [NativePane].
+  void _watch() => SchedulerBinding.instance.addPostFrameCallback((_) {
+    if (!mounted) return;
+    _follow();
+    if (nativeTabBar) _watch();
+  });
+
+  void _follow() {
+    final pane = context.findRenderObject();
+    if (pane is! RenderBox || !pane.hasSize || pane.size.isEmpty) return;
+    if (!_free(context, pane, _boxOf(pane))) {
+      if (_told == null) return;
+      _told = null;
+      unawaited(_send(const {'shown': false}));
+      if (_there) setState(() => _there = false);
+      return;
+    }
+    final w = widget;
+    final now = ('${w.items}', w.selected, w.top, w.dark, w.tint);
+    if (now == _told) return;
+    _told = now;
+    unawaited(
+      _send({
+        'items': [
+          for (final i in w.items) {'label': i.label, 'symbol': i.symbol},
+        ],
+        'selected': w.selected,
+        'top': w.top,
+        'dark': w.dark,
+        'tint': w.tint.toARGB32(),
+        'shown': true,
+      }).then((ok) {
+        if (!mounted) return;
+        if (!ok) _told = null; // no window yet: the next frame asks again
+        final there = ok && _told != null;
+        if (there != _there) setState(() => _there = there);
+      }),
+    );
+  }
+
+  /// While the native bar is there it speaks for itself, and no key may land on the unseen one below.
+  @override
+  Widget build(BuildContext context) => _TakesTouches(
+    child: ExcludeSemantics(
+      excluding: _there,
+      child: ExcludeFocus(
+        excluding: _there,
+        child: Visibility.maintain(
+          visible: !_there,
+          child: widget.fallback(_symbols),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Native glass around [content]. [backdrop] is Flutter's own pane, drawn around the content while the native one
@@ -137,11 +307,8 @@ class _NativePaneState extends State<NativePane> {
   void _follow() {
     final pane = context.findRenderObject();
     if (pane is! RenderBox || !pane.hasSize || pane.size.isEmpty) return;
-    final box = MatrixUtils.transformRect(
-      pane.getTransformTo(null),
-      Offset.zero & pane.size,
-    );
-    final show = _free(pane, box) && _opacity(pane) > 0.5;
+    final box = _boxOf(pane);
+    final show = _free(context, pane, box) && _opacity(pane) > 0.5;
     if (!show) {
       if (_shown) _hide();
       return;
@@ -188,17 +355,6 @@ class _NativePaneState extends State<NativePane> {
     if (_there) setState(() => _there = false);
   }
 
-  /// Nothing lies over the pane's middle, and it takes touches itself (controls that faded out don't).
-  bool _free(RenderBox pane, Rect box) {
-    final hits = HitTestResult();
-    WidgetsBinding.instance.hitTestInView(
-      hits,
-      box.center,
-      View.of(context).viewId,
-    );
-    return hits.path.any((e) => e.target == pane);
-  }
-
   static double _opacity(RenderObject of) {
     var all = 1.0;
     for (RenderObject? o = of; o != null; o = o.parent) {
@@ -226,12 +382,9 @@ class _NativePaneState extends State<NativePane> {
       image.dispose();
       if (!mounted || data == null) return;
       final pane = context.findRenderObject()! as RenderBox;
-      final box = MatrixUtils.transformRect(
-        pane.getTransformTo(null),
-        Offset.zero & pane.size,
-      );
+      final box = _boxOf(pane);
       final picture = {'image': data.buffer.asUint8List(), 'iw': w, 'ih': h};
-      if (_free(pane, box) && _opacity(pane) > 0.5) {
+      if (_free(context, pane, box) && _opacity(pane) > 0.5) {
         _captured = sent = true;
         await _send(box, picture);
       } else {
@@ -261,7 +414,7 @@ class _NativePaneState extends State<NativePane> {
   );
 }
 
-/// Stands in the hit test for the whole pane ([_NativePaneState._free]), also where its content has gaps.
+/// Stands in the hit test for the whole pane ([_free]), also where its content has gaps.
 class _TakesTouches extends SingleChildRenderObjectWidget {
   const _TakesTouches({super.child});
   @override

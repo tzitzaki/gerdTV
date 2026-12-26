@@ -1,17 +1,20 @@
 // Apple's Liquid Glass for gerdTV (docs/ARCHITECTURE.md, "Native glass"; Dart: app/lib/native_glass.dart).
 //
-// Two ways, because glass must lie between what it bends and what stands on it:
-// - Panes (the phones' bottom capsule, round buttons over a picture; iOS and macOS): views ABOVE Flutter's own view,
+// Three ways, because glass must lie between what it bends and what stands on it:
+// - The tab bar (iOS): Apple's own control, above Flutter's view, which takes its touches itself (TabBar below).
+// - Panes (round buttons over a picture; iOS and macOS): views ABOVE Flutter's own view,
 //   not platform views, which make every list on the screen scroll worse while one is shown (flutter#190815). What
-//   stands on the pane, an icon or the bar's marks, is drawn by Flutter and arrives as a picture. The panes take no
+//   stands on the pane, an icon, is drawn by Flutter and arrives as a picture. The panes take no
 //   touches: taps, hover, focus and VoiceOver stay with Flutter's widget below.
 // - The glass of a sheet or a dialog (iOS): a platform view BELOW its Flutter content (viewType "gerdtv/glass/view"),
 //   there only while the sheet is open.
 //
 // Channel "gerdtv/glass": panes([{id, x, y, w, h, radius, dark, tint, shown, image?, scale}]) → Bool, false when there
 // is no window to put them in; remove(id). Lengths are Flutter's logical pixels, which are points here; the image is
-// premultiplied RGBA with its width and height in pixels.
-// Debugging: a pane in the wrong place means the container isn't where Flutter's view is (container()).
+// premultiplied RGBA with its width and height in pixels. bar({items: [{label, symbol}], selected, top, dark, tint,
+// shown}) → Bool; "tab"(index) comes back when the user picks one. symbols({names, size, scale}) → a PNG per name, for
+// Flutter's bar, which stands in while something covers this one.
+// Debugging: a pane in the wrong place means the container isn't where Flutter's view is (place()).
 
 #if os(iOS)
   import Flutter
@@ -185,10 +188,108 @@ private func cgImage(_ data: Data, _ width: Int, _ height: Int) -> CGImage? {
   }
 #endif
 
+#if os(iOS)
+  /// Lets every touch through that isn't on the bar.
+  final class TabBarContainer: UIView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+      guard let hit = super.hitTest(point, with: event), hit !== self else { return nil }
+      // The tab bar controller's own empty pages: everything of it that is as high as the window.
+      return hit.bounds.height > bounds.height / 2 ? nil : hit
+    }
+  }
+
+  /// Apple's own tab bar: glass, the drop that follows the finger, symbols and VoiceOver are UIKit's.
+  /// - At the bottom (iPhone, a narrow iPad window) a UITabBar alone: the controller would put a sixth section
+  ///   (Premiumize) under "More".
+  /// - At the top (iPad) a UITabBarController, the only one that has the floating bar. Its pages are empty and
+  ///   see-through; Flutter's view below shows the section.
+  final class TabBar: NSObject, UITabBarDelegate, UITabBarControllerDelegate {
+    let view = TabBarContainer()
+    private let bottom = UITabBar()
+    private var top: UITabBarController?
+    private var labels: [String] = []
+    private var picking = false  // set from Dart: not the user's choice
+    private let onPick: (Int) -> Void
+
+    init(onPick: @escaping (Int) -> Void) {
+      self.onPick = onPick
+      super.init()
+      view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      bottom.delegate = self
+      bottom.translatesAutoresizingMaskIntoConstraints = false
+      view.addSubview(bottom)
+      // Down to the screen's edge: the bar keeps its own distance to the home indicator.
+      NSLayoutConstraint.activate([
+        bottom.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+        bottom.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        bottom.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+      ])
+    }
+
+    func update(_ p: [String: Any]) {
+      guard p["shown"] as? Bool ?? false else { return view.isHidden = true }
+      let items = (p["items"] as? [[String: String]] ?? []).map { ($0["label"] ?? "", $0["symbol"] ?? "") }
+      let selected = p["selected"] as? Int ?? 0
+      let atTop = p["top"] as? Bool ?? false
+      view.overrideUserInterfaceStyle = p["dark"] as? Bool ?? true ? .dark : .light
+      view.tintColor = colour(p["tint"])
+      if atTop && top == nil { addTop() }
+      top?.view.isHidden = !atTop
+      bottom.isHidden = atTop
+      let new = items.map { $0.0 + $0.1 }
+      if new != labels || (atTop ? top?.tabs.count : bottom.items?.count) != items.count {
+        labels = new
+        bottom.items = items.enumerated().map {
+          UITabBarItem(title: $1.0, image: UIImage(systemName: $1.1), tag: $0)
+        }
+        top?.tabs = items.enumerated().map { i, item in
+          UITab(title: item.0, image: UIImage(systemName: item.1), identifier: "\(i)") { _ in
+            let page = UIViewController()
+            page.view.backgroundColor = .clear
+            return page
+          }
+        }
+      }
+      picking = true
+      if let all = bottom.items, all.indices.contains(selected), bottom.selectedItem !== all[selected] {
+        bottom.selectedItem = all[selected]
+      }
+      if let top, top.tabs.indices.contains(selected), top.selectedTab !== top.tabs[selected] {
+        top.selectedTab = top.tabs[selected]
+      }
+      picking = false
+      view.isHidden = false
+    }
+
+    private func addTop() {
+      let controller = UITabBarController()
+      controller.mode = .tabBar  // no sidebar button: the sections are all in the bar
+      controller.delegate = self
+      controller.view.backgroundColor = .clear
+      controller.view.frame = view.bounds
+      controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      view.addSubview(controller.view)
+      top = controller
+    }
+
+    func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) { if !picking { onPick(item.tag) } }
+
+    func tabBarController(
+      _ tabBarController: UITabBarController, didSelectTab selectedTab: UITab, previousTab: UITab?
+    ) {
+      if !picking, let i = Int(selectedTab.identifier) { onPick(i) }
+    }
+  }
+#endif
+
 public final class GerdtvGlassPlugin: NSObject, FlutterPlugin {
   private let registrar: FlutterPluginRegistrar
   private var panes: [Int: GlassPane] = [:]
-  private var holder: GlassContainer?
+  private let holder = GlassContainer(frame: .zero)
+  #if os(iOS)
+    private var bar: TabBar?
+    private var channel: FlutterMethodChannel?
+  #endif
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let plugin = GerdtvGlassPlugin(registrar)
@@ -200,20 +301,22 @@ public final class GerdtvGlassPlugin: NSObject, FlutterPlugin {
     #endif
     let channel = FlutterMethodChannel(name: "gerdtv/glass", binaryMessenger: messenger)
     registrar.addMethodCallDelegate(plugin, channel: channel)
+    #if os(iOS)
+      plugin.channel = channel
+    #endif
   }
 
   init(_ registrar: FlutterPluginRegistrar) { self.registrar = registrar }
 
-  /// The panes' parent, exactly over Flutter's view. Beside that view, not in it: Flutter orders its own subviews.
-  /// On the Mac within the window's content: a view of ours in the window's frame pushed the title over the buttons.
-  private func container() -> GlassContainer? {
+  /// Puts [view] exactly over Flutter's view. Beside that view, not in it: Flutter orders its own subviews. On the Mac
+  /// within the window's content: a view of ours in the window's frame pushed the title over the buttons. False when
+  /// there is no window yet.
+  private func place(_ view: GlassBase) -> Bool {
     #if os(iOS)
-      guard let flutter = registrar.viewController?.view, let parent = flutter.window else { return nil }
+      guard let flutter = registrar.viewController?.view, let parent = flutter.window else { return false }
     #else
-      guard let flutter = registrar.view, let parent = flutter.superview else { return nil }
+      guard let flutter = registrar.view, let parent = flutter.superview else { return false }
     #endif
-    let view = holder ?? GlassContainer(frame: .zero)
-    holder = view
     // With the window between two messages: panes that keep their place in it send none.
     #if os(iOS)
       view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -230,13 +333,13 @@ public final class GerdtvGlassPlugin: NSObject, FlutterPlugin {
     }
     let box = flutter.convert(flutter.bounds, to: parent)
     if view.frame != box { view.frame = box }
-    return view
+    return true
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     switch call.method {
     case "panes":
-      guard let container = container() else { return result(false) }
+      guard place(holder) else { return result(false) }
       #if os(macOS)
         CATransaction.begin()
         CATransaction.setDisableActions(true)  // a moved pane jumps with Flutter's frame instead of gliding after it
@@ -244,7 +347,7 @@ public final class GerdtvGlassPlugin: NSObject, FlutterPlugin {
       for p in call.arguments as? [[String: Any]] ?? [] {
         guard let id = p["id"] as? Int else { continue }
         let pane = panes[id] ?? GlassPane()
-        if pane.superview !== container { container.addSubview(pane) }
+        if pane.superview !== holder { holder.addSubview(pane) }
         panes[id] = pane
         pane.update(p)
       }
@@ -255,6 +358,25 @@ public final class GerdtvGlassPlugin: NSObject, FlutterPlugin {
     case "remove":
       if let id = call.arguments as? Int { panes.removeValue(forKey: id)?.removeFromSuperview() }
       result(nil)
+    #if os(iOS)
+      case "bar":
+        let bar = self.bar ?? TabBar { [weak self] i in self?.channel?.invokeMethod("tab", arguments: i) }
+        self.bar = bar
+        guard place(bar.view) else { return result(false) }
+        bar.update(call.arguments as? [String: Any] ?? [:])
+        result(true)
+      case "symbols":
+        let p = call.arguments as? [String: Any] ?? [:]
+        let size = UIImage.SymbolConfiguration(pointSize: (p["size"] as? NSNumber)?.doubleValue ?? 20, weight: .medium)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = (p["scale"] as? NSNumber)?.doubleValue ?? 3
+        result(
+          (p["names"] as? [String] ?? []).map { name -> Any in
+            guard let image = UIImage(systemName: name, withConfiguration: size) else { return NSNull() }
+            return FlutterStandardTypedData(
+              bytes: UIGraphicsImageRenderer(size: image.size, format: format).pngData { _ in image.draw(at: .zero) })
+          })
+    #endif
     default:
       result(FlutterMethodNotImplemented)
     }

@@ -57,7 +57,16 @@ class Tokens {
 /// colour to the second, used for its menu indicator, the wash behind its top, its Jump in tile, the running
 /// programme in the guide and the focus glow inside it. The colours come from the [SectionPreset] picked in Settings →
 /// Appearance; read them with [sectionGradient] / [sectionColour]. The user's accent stays for buttons and selections.
-enum Section { home, tv, guide, movies, series, premiumize, settings }
+enum Section {
+  home,
+  tv,
+  guide,
+  movies,
+  series,
+  mediathek,
+  premiumize,
+  settings,
+}
 
 /// The section colour presets (Settings → Appearance; owner decision). Every colour is dark enough for white text
 /// (AA, test/theme_test.dart), so any preset works with any accent and brightness.
@@ -68,6 +77,7 @@ enum SectionPreset {
     Section.guide: [Color(0xFFB45309), Color(0xFFB91C1C)], // amber → red
     Section.movies: [Color(0xFF6D28D9), Color(0xFF1D4ED8)], // violet → blue
     Section.series: [Color(0xFF0F766E), Color(0xFF15803D)], // teal → green
+    Section.mediathek: [Color(0xFF9F1239), Color(0xFFB45309)], // ruby → amber
     Section.premiumize: [Color(0xFF1D4ED8), Color(0xFF0E7490)], // blue → cyan
     Section.settings: _slate,
   }),
@@ -78,6 +88,10 @@ enum SectionPreset {
     Section.guide: [Color(0xFF1D4ED8), Color(0xFF6D28D9)], // blue → violet
     Section.movies: [Color(0xFF4338CA), Color(0xFF0E7490)], // indigo → cyan
     Section.series: [Color(0xFF047857), Color(0xFF0E7490)], // emerald → cyan
+    Section.mediathek: [
+      Color(0xFF155E75),
+      Color(0xFF047857),
+    ], // petrol → emerald
     Section.premiumize: [Color(0xFF0F766E), Color(0xFF1D4ED8)], // teal → blue
     Section.settings: _slate,
   }),
@@ -88,6 +102,7 @@ enum SectionPreset {
     Section.guide: _slate,
     Section.movies: _slate,
     Section.series: _slate,
+    Section.mediathek: _slate,
     Section.premiumize: _slate,
     Section.settings: _slate,
   });
