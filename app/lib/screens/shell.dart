@@ -702,13 +702,18 @@ class _ShellState extends State<Shell> {
     );
   }
 
+  /// All of it by the width it is laid out in: a page over it (the player shrinking the window to its mini player)
+  /// keeps it from being laid out, so the sections stay as they are, with their scroll and focus, until it shows again.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      LayoutBuilder(builder: (context, c) => _layout(context, c.maxWidth));
+
+  Widget _layout(BuildContext context, double width) {
     final l10n = AppLocalizations.of(context);
     final s = widget.session;
     _tv = TvScope.of(context);
-    final phone = phoneLayout(context);
-    final onTop = tabsOnTop(context);
+    final phone = !_tv && width < Tokens.wideLayout;
+    final onTop = !phone && tabsOnTop(context);
     final pages = _pages = shellPages(
       provider: s.hasProvider,
       premiumize: s.premiumizeToken != null,
@@ -1055,8 +1060,6 @@ class _ShellState extends State<Shell> {
                   ),
                 );
               }
-              // Not by the constraints: while the window changes its size they can run ahead of [pages], which went by
-              // the media query (a rail without Settings to put at its bottom).
               if (!phone) {
                 final settings = pages.indexOf(ShellPage.settings);
                 // The section's colours light the whole window (GlassBackdrop), under the rail too, so each section has
