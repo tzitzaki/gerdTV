@@ -2,10 +2,11 @@
 // a picture of the simulator's or the Mac's screen; Flutter's own pictures don't contain native views.
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gerdtv/glass.dart';
 import 'package:gerdtv/main.dart';
-import 'package:gerdtv/screens/player_screen.dart';
+import 'package:gerdtv/screens/section_bar.dart';
+import 'package:gerdtv/screens/settings_screen.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
 import 'package:gerdtv/theme.dart';
@@ -56,62 +57,72 @@ void main() {
       ),
     );
     await waitFor(tester, find.byKey(const Key('home.greeting')));
-    await shot('home');
-    await tapReady(tester, find.text('Movies').first);
-    await shot('movies');
-    final nav = session.navigatorKey;
-    BuildContext page() => nav.currentContext!;
+    const channel = MethodChannel('gerdtv/glass');
+    Future<void> probe() async => debugPrint(
+      'PROBE ${await tester.runAsync(() => channel.invokeMethod<String>('probe'))}',
+    );
+    final size = tester.view.physicalSize / tester.view.devicePixelRatio;
+    final ipad = size.width > 600;
+    Finder bar = find.byType(SectionBar);
+    Offset tab(int i, int n) {
+      final r = tester.getRect(bar);
+      return Offset(r.left + r.width * (i + 0.5) / n, r.center.dy);
+    }
 
+    void where(String what) => debugPrint(
+      'WHERE $what: ${tester.widget<SectionBar>(bar).selected} ${tester.getRect(bar)} of $size',
+    );
+    await shot('home');
+    await probe();
+    where('start');
+    // A real tap on Movies.
+    var at = tab(2, 5);
+    debugPrint('IDB tap ${at.dx.round()} ${at.dy.round()}');
+    await hold(6000);
+    where('after a tap on 2');
+    await shot('tapped');
+    // A real drag from there to the last one.
+    final to = tab(4, 5);
+    debugPrint(
+      'IDB swipe ${at.dx.round()} ${at.dy.round()} ${to.dx.round()} ${to.dy.round()} --duration 4',
+    );
+    await hold(2500);
+    debugPrint('SHOT dragging');
+    await hold(7000);
+    where('after a drag to 4');
+    await shot('mediathek');
+    // A tap through the empty middle reaches Flutter.
+    final nav = session.navigatorKey;
+    session.showSettings!();
+    await shot('settings');
+    nav.currentState!.pop();
+    await hold(1000);
     showSheet<void>(
-      context: page(),
+      context: nav.currentContext!,
       showDragHandle: true,
-      builder: (_) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final t in ['Play', 'My list', 'Download', 'Not interested'])
-            ListTile(leading: const Icon(Icons.play_arrow), title: Text(t)),
-          const SizedBox(height: 32),
-        ],
-      ),
+      builder: (_) => const SizedBox(height: 260, child: Text('A sheet')),
     );
     await shot('sheet');
     nav.currentState!.pop();
-    await hold(800);
-    showGlassDialog<void>(
-      context: page(),
-      builder: (_) => AlertDialog(
-        title: const Text('Remove the account?'),
-        content: const Text('Favourites and history on this device go too.'),
-        actions: [
-          TextButton(onPressed: () {}, child: const Text('Cancel')),
-          FilledButton(onPressed: () {}, child: const Text('Remove')),
-        ],
-      ),
-    );
-    await shot('dialog');
-    nav.currentState!.pop();
-    await shot('after');
-    final channels = (await tester.runAsync(() async {
-      final lib = session.library!;
-      final group = (await lib.categories(
-        kind: ItemKind.live,
-        sort: 'provider',
-      )).first;
-      return lib.items(
-        kind: ItemKind.live,
-        category: group.id,
-        sort: 'provider',
-        limit: 5,
-        offset: 0,
-      );
-    }))!;
-    nav.currentState!.push(PlayerScreen.route(session, channels.first));
-    await hold(6000);
-    await tester.tapAt(tester.getCenter(find.byType(PlayerScreen)));
     await hold(1000);
-    debugPrint('SHOT player');
-    await hold(9000);
+    session.premiumizeToken = 'x';
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    session.notifyListeners();
+    await shot('six');
+    await probe();
+    final first = tab(0, 6);
+    debugPrint('IDB tap ${first.dx.round()} ${first.dy.round()}');
+    await hold(5000);
+    where('after a tap on 0 of 6');
+    if (!ipad) {
+      await tester.tap(find.byKey(const Key('home.settings')));
+      await hold(1500);
+      debugPrint(
+        'WHERE settings page: ${find.byType(SettingsScreen).evaluate().length}',
+      );
+    }
     debugPrint('SHOT end');
+    await hold(4000);
     await tester.runAsync(session.stopPlayback);
   }, timeout: const Timeout(Duration(minutes: 12)));
 }

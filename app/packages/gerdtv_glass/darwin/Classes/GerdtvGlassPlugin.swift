@@ -365,6 +365,19 @@ public final class GerdtvGlassPlugin: NSObject, FlutterPlugin {
         guard place(bar.view) else { return result(false) }
         bar.update(call.arguments as? [String: Any] ?? [:])
         result(true)
+      case "probe":  // TEMPORARY
+        guard let v = bar?.view, let w = v.window else { return result("no bar") }
+        var out = "safe \(w.safeAreaInsets) "
+        for y in stride(from: 10.0, to: w.bounds.height, by: w.bounds.height > 1000 ? 12 : 12) {
+          let hit = w.hitTest(CGPoint(x: w.bounds.midX, y: y), with: nil)
+          if let hit, hit.isDescendant(of: v) { out += "|y\(Int(y)):\(type(of: hit))" }
+        }
+        func dump(_ x: UIView, _ d: Int) {
+          let f = x.convert(x.bounds, to: w)
+          if d < 7 && !x.isHidden { out += "\n" + String(repeating: " ", count: d) + "\(type(of: x)) \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))"; x.subviews.forEach { dump($0, d + 1) } }
+        }
+        dump(v, 0)
+        result(out)
       case "symbols":
         let p = call.arguments as? [String: Any] ?? [:]
         let size = UIImage.SymbolConfiguration(pointSize: (p["size"] as? NSNumber)?.doubleValue ?? 20, weight: .medium)

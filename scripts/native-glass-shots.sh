@@ -18,12 +18,18 @@ r.sort(key=lambda p:[int(n) for n in p[0].rsplit('iOS-',1)[1].split('-')])
 print(r[-1][1]['udid']); print(r[-1], file=sys.stderr)")"
     xcrun simctl boot "$device"; xcrun simctl bootstatus "$device" -b
     xcrun simctl io "$device" screenshot /tmp/warm.png || true
+    # Real touches: idb.
+    (brew tap facebook/fb && brew install idb-companion && python3 -m venv /tmp/idb && /tmp/idb/bin/pip install -q fb-idb) || true
+    /tmp/idb/bin/idb connect "$device" || true
     ;;
 esac
 log=shots/log.txt; : > "$log"
 (
   tail -n0 -F "$log" 2>/dev/null | while read -r line; do
-    if [[ "$line" == *"SHOT "* ]]; then
+    if [[ "$line" == *"IDB "* ]]; then
+      read -ra a <<<"${line##*IDB }"
+      echo "idb: ${a[*]}: $(/tmp/idb/bin/idb ui "${a[@]}" --udid "$device" 2>&1 | tail -2)" >&2
+    elif [[ "$line" == *"SHOT "* ]]; then
       name="${line##*SHOT }"; name="${name%%[^a-z-]*}"
       if [[ $target == mac ]]; then screencapture -x "shots/$name.png" || true
       else xcrun simctl io "$device" screenshot "shots/$name.png" || true; fi
