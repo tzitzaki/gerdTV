@@ -319,6 +319,9 @@ abstract class Library implements RustOpaqueInterface {
   /// by name.
   Future<List<MtKept>> mtKept({required MtList list});
 
+  /// The episode after this one in its series, named and kept like one started there; None after the last.
+  Future<MtShow?> mtNext({required String key});
+
   /// The Mediathek searches shown as rows, by name.
   List<String> mtSearches();
 

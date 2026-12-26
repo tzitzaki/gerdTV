@@ -45,6 +45,7 @@ import 'follows.dart';
 import 'reminders.dart';
 import 'remote.dart';
 import 'media_card.dart';
+import 'mediathek.dart';
 import 'devices.dart';
 import 'diagnostics.dart';
 import 'downloads.dart';
@@ -360,8 +361,11 @@ class Session extends ChangeNotifier {
   /// The countdown to the next episode (the player shows it). Autoplay does not count as user activity for
   /// [stillWatching].
   late final nextUp = NextUp(
-    (item) => unawaited(play(item, finished: _inCredits, auto: true)),
+    (_) => unawaited(playNext(_upNext!, finished: _inCredits, auto: true)),
   );
+
+  /// What [nextUp] shows, with a Mediathek episode's address.
+  UpNext? _upNext;
   static const settingAutoplayNext = 'autoplay_next';
   static const settingStillWatching = 'still_watching';
 
@@ -385,13 +389,16 @@ class Session extends ChangeNotifier {
     // length, so it is marked as watched (the core counts whole seconds; the last frame may be a few ms short).
     final ended = ranToTheEnd(player.state.position, player.state.duration);
     _saveProgress(ended: ended);
-    if (it == null || lib == null || it.kind != ItemKind.episode || !ended) {
+    if (it == null || lib == null || !hasNext(it) || !ended) {
       return;
     }
     if (lib.setting(key: settingAutoplayNext) == '0') return;
     try {
-      final next = await lib.nextEpisode(key: it.key);
-      if (next != null && nowPlaying.value?.key == it.key) nextUp.start(next);
+      final next = await episodeAfter(it);
+      if (next != null && nowPlaying.value?.key == it.key) {
+        _upNext = next;
+        nextUp.start(next.item);
+      }
     } catch (e) {
       debugPrint('next episode: $e');
     }
@@ -452,13 +459,14 @@ class Session extends ChangeNotifier {
     _offered = true;
     if (lib.setting(key: settingAutoplayNext) == '0') return;
     try {
-      final next = await lib.nextEpisode(key: it.key);
+      final next = await episodeAfter(it);
       // Meanwhile the episode may have ended (the countdown runs), been sought back or been left.
       if (next != null &&
           nextUp.value == null &&
           _inCredits &&
           nowPlaying.value?.key == it.key) {
-        nextUp.offer(next);
+        _upNext = next;
+        nextUp.offer(next.item);
       }
     } catch (e) {
       debugPrint('next episode: $e');
@@ -1893,16 +1901,19 @@ class Session extends ChangeNotifier {
   /// Plays a file by its own URL (a recording, a Mediathek film, a Premiumize cloud file): seekable. A cloud file and a
   /// Mediathek film keep where they got to under their keys and resume there (a recording keeps nothing); a
   /// Mediathek film's download plays instead of [url]. [subtitles]: a file's address, offered as one more track.
+  /// [finished], [auto]: as in [play].
   Future<void> playUrl(
     ItemInfo item,
     String url, {
     String subtitles = '',
+    bool finished = false,
+    bool auto = false,
   }) async {
     final lib = library;
     if (lib == null || nowPlaying.value?.key == item.key) return;
     final seq = ++_playSeq;
-    _startStillWatching(lib);
-    _endRunning();
+    if (!auto) _startStillWatching(lib);
+    _endRunning(finished: finished);
     _startProgressTimer(); // a cloud file keeps its place while it plays
     // Before the first wait, as in [play]: the player's page opens meanwhile and would start the item itself.
     nowPlaying.value = item;

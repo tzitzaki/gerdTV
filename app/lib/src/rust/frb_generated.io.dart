@@ -701,6 +701,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ItemInfo? dco_decode_opt_box_autoadd_item_info(dynamic raw);
 
   @protected
+  MtShow? dco_decode_opt_box_autoadd_mt_show(dynamic raw);
+
+  @protected
   PairEvent? dco_decode_opt_box_autoadd_pair_event(dynamic raw);
 
   @protected
@@ -1648,6 +1651,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ItemInfo? sse_decode_opt_box_autoadd_item_info(SseDeserializer deserializer);
+
+  @protected
+  MtShow? sse_decode_opt_box_autoadd_mt_show(SseDeserializer deserializer);
 
   @protected
   PairEvent? sse_decode_opt_box_autoadd_pair_event(
@@ -2815,6 +2821,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_item_info(
     ItemInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_mt_show(
+    MtShow? self,
     SseSerializer serializer,
   );
 

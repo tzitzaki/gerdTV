@@ -132,6 +132,8 @@ pub enum LibraryError {
     Free(#[from] crate::free::FreeError),
     #[error(transparent)]
     Tmdb(#[from] tmdb::TmdbError),
+    #[error(transparent)]
+    Catalogue(#[from] crate::catalogue::CatError),
 }
 
 pub type Result<T> = std::result::Result<T, LibraryError>;
@@ -3704,6 +3706,47 @@ mod tests {
             updated_at: 0,
             account: String::new(),
             removed_at: 0,
+        }
+    }
+
+    /// The next Mediathek episode, over a season's end, named with its series and kept; none after the last or for a
+    /// title without a series. The chain works from what the last answer kept, as autoplay goes on.
+    #[tokio::test]
+    async fn mediathek_episodes_follow_each_other() {
+        use crate::catalogue::{Bases, series};
+        let mock = gerdtv_testkit::mock_catalogue::MockCatalogue::start().await;
+        let bases = Bases {
+            ard: mock.ard(),
+            arte: mock.arte(),
+            zdf_site: mock.zdf_site(),
+            zdf_api: mock.zdf_api(),
+        };
+        let dir = tempdir("next-show");
+        let p = save_profile(&dir, profile(SourceKind::None, "")).unwrap();
+        let lib = Library::open(&dir, &p.id, vec![]).unwrap();
+        let page = series(&bases, "ard:series:ard-ser-1").await.unwrap();
+        let all: Vec<_> = page.seasons.iter().flat_map(|s| &s.episodes).collect();
+        lib.keep_show(all[0]).unwrap();
+        let mut at = format!("mediathek:{}", all[0].key);
+        let mut seen = Vec::new();
+        while let Some(next) = lib.next_show(&bases, &at).await.unwrap() {
+            at = format!("mediathek:{}", next.key);
+            seen.push(next.title);
+        }
+        assert_eq!(
+            seen,
+            [
+                "Nordkrimi: Im Nebel".to_string(),
+                "Nordkrimi: Sturmflut".to_string()
+            ]
+        );
+        let film = crate::catalogue::Show {
+            key: "ard:video:ard-vid-1".into(),
+            ..Default::default()
+        };
+        lib.keep_show(&film).unwrap();
+        for key in ["mediathek:ard:video:ard-vid-1", "mediathek:ard:video:no"] {
+            assert_eq!(lib.next_show(&bases, key).await.unwrap(), None);
         }
     }
 

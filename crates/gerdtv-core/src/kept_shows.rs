@@ -151,6 +151,37 @@ impl Library {
         Ok(kept(&self.conn.read(), list)?)
     }
 
+    /// The episode after a Mediathek title (an item key) in its series, named with the series and kept, so it can
+    /// play and be left like one started from the series' page. None after the last, and for a title that was not
+    /// started from a series. A magazine or the news goes on to the next newer one.
+    pub async fn next_show(&self, bases: &Bases, key: &str) -> Result<Option<Show>> {
+        let data: Option<String> = self
+            .conn
+            .read()
+            .query_row("SELECT data FROM kept_shows WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let Some(this) = data.and_then(|d| serde_json::from_str::<Show>(&d).ok()) else {
+            return Ok(None);
+        };
+        if this.part_of.is_empty() {
+            return Ok(None);
+        }
+        let page = catalogue::series(bases, &this.part_of).await?;
+        let mut episodes = page.seasons.into_iter().flat_map(|s| s.episodes);
+        // One that has expired meanwhile is no longer listed: what follows it is unknown then.
+        let Some(mut next) = episodes
+            .find(|e| e.key == this.key)
+            .and_then(|_| episodes.next())
+        else {
+            return Ok(None);
+        };
+        next.title = format!("{}: {}", page.show.title, next.title);
+        self.keep_show(&next)?;
+        Ok(Some(next))
+    }
+
     /// The names followed as `kind`: item keys of series, texts of searches.
     pub fn follows_of(&self, kind: Follow) -> Result<Vec<String>> {
         Ok(crate::db::followed(&self.conn.read())?

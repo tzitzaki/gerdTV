@@ -121,6 +121,9 @@ pub struct Show {
     /// The video's address where it is known from the start: a film of MediathekView's list (key `mvw:video:<id>`),
     /// which this module can't look up. `""` for its own titles.
     pub url: String,
+    /// An episode from its series' page ([`series`]): the series' key, so the next one is found (kept_shows.rs).
+    /// `""` for anything else.
+    pub part_of: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -214,6 +217,9 @@ pub async fn series(b: &Bases, key: &str) -> Result<SeriesPage, CatError> {
     };
     page.seasons.retain(|s| !s.episodes.is_empty());
     sort_seasons(&mut page.seasons);
+    for episode in page.seasons.iter_mut().flat_map(|s| &mut s.episodes) {
+        episode.part_of = key.to_string();
+    }
     Ok(page)
 }
 

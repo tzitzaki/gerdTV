@@ -30,6 +30,7 @@ MtShow filmShow(MediathekFilm f) => MtShow(
   poster: '',
   duration: f.duration,
   url: f.url,
+  partOf: '',
 );
 
 /// A film's row: title, then broadcaster, programme, date and length, then the start of its description.

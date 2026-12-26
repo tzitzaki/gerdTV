@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../services/mediathek.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../src/rust/api/mediathek.dart';
@@ -22,17 +23,6 @@ import 'item_tile.dart';
 import 'list_modes.dart';
 import 'logo.dart';
 import 'player_screen.dart';
-
-/// The title as an item. [wide]: with its 16:9 picture, else its poster where it has one.
-ItemInfo showItem(MtShow s, {bool wide = false}) => ItemInfo(
-  key: s.key,
-  kind: s.series ? ItemKind.series : ItemKind.movie,
-  name: s.title,
-  category: '',
-  logo: wide || s.poster.isEmpty ? s.image : s.poster,
-  archiveDays: 0,
-  group: '',
-);
 
 /// The title's texts and picture as a page or the TV's hero shows them.
 ItemDetails showDetails(MtShow s) => ItemDetails(
@@ -73,27 +63,22 @@ Future<void> playShow(
   MtShow show, {
   String? name,
 }) async {
-  var (url, subtitles) = (show.url, '');
-  if (url.isEmpty && !session.downloads.isDone(show.key)) {
-    try {
-      final v = await mtVideo(key: show.key);
-      (url, subtitles) = (v.url, v.subtitles);
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(AppLocalizations.of(context).syncFailed('$e')),
-          ),
-        );
-      }
-      return;
+  final MtAddress address;
+  try {
+    address = await session.mediathekAddress(show);
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(AppLocalizations.of(context).syncFailed('$e'))),
+      );
     }
+    return;
   }
   final kept = name == null ? show : _named(show, name);
   await session.library?.mtKeep(tile: kept);
   if (!context.mounted) return;
   final item = showItem(kept);
-  unawaited(session.playUrl(item, url, subtitles: subtitles));
+  unawaited(session.playUrl(item, address.url, subtitles: address.subtitles));
   await Navigator.of(context).push(PlayerScreen.route(session, item));
 }
 
@@ -111,6 +96,7 @@ MtShow _named(MtShow s, String title) => MtShow(
   season: s.season,
   episode: s.episode,
   url: s.url,
+  partOf: s.partOf,
 );
 
 /// A title of [Library.mtKept] on a row of posters (Home, the Mediathek's own rows). [play]: Continue watching goes

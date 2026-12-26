@@ -26,6 +26,7 @@ import 'package:gerdtv/screens/player_screen.dart';
 import 'package:gerdtv/screens/title_rows.dart' show LibraryTile;
 import 'package:gerdtv/theme.dart';
 import 'package:gerdtv/services/downloads.dart';
+import 'package:gerdtv/services/mediathek.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
 import 'package:gerdtv/src/rust/api/mediathek.dart' show mtSeries;
