@@ -9,6 +9,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/screens/shell.dart';
+import 'package:gerdtv/platform/platform_bridge.dart';
 import 'package:gerdtv/services/devices.dart';
 import 'package:gerdtv/services/secrets.dart';
 import 'package:gerdtv/services/session.dart';
@@ -524,8 +525,20 @@ void main() {
       ..library = lib
       ..profile = profile('a');
     await s.refreshGuide();
+    // The look for due recordings asks the platform to stay awake: answered, or that look never ends.
+    final messenger = tester.binding.defaultBinaryMessenger
+      ..setMockMethodCallHandler(PlatformBridge.channel, (_) async => null);
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(PlatformBridge.channel, null),
+    );
     s.recordings.startTimer();
     await tester.pump();
+    // Nothing planned: the timer that looks for due recordings rests (5 min, not 20 s).
+    final asked = lib.recordingsAsked;
+    await tester.pump(const Duration(minutes: 4));
+    expect(lib.recordingsAsked, asked);
+    await tester.pump(const Duration(minutes: 2));
+    expect(lib.recordingsAsked, asked + 1);
     final beforeSyncs = lib.syncs;
     final beforeRecs = lib.recordingsAsked;
     s.dispose();

@@ -25,6 +25,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
 import '../main.dart' show revealFocus;
+import '../refresh.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../src/rust/api/mediathek.dart' show MtKept, MtList;
@@ -226,7 +227,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Every minute: the progress bars move on, and once a programme shown as running has ended (or the next one began,
   /// or Tonight's evening did) the rows load again. Only then: a load asks the core a dozen things.
-  Timer? _tick;
+  VisibleTicker? _tick;
   Future<void> _onMinute() async {
     final rows = await _rows.then<_Rows?>(
       (r) => r,
@@ -370,9 +371,9 @@ class _HomeScreenState extends State<HomeScreen> {
     _generation = session.generation;
     _guide = session.guideGeneration;
     _loadNetwork();
-    _tick = Timer.periodic(
+    _tick = VisibleTicker(
       const Duration(minutes: 1),
-      (_) => unawaited(_onMinute()),
+      () => unawaited(_onMinute()),
     );
     _changes.addListener(_reload);
     session.online.offline.addListener(_onOffline);

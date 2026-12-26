@@ -17,6 +17,7 @@ import 'platform/engine.dart';
 import 'platform/platform_bridge.dart';
 import 'platform/sandbox_migration.dart';
 import 'player/still_watching.dart';
+import 'refresh.dart';
 import 'screens/cast_ui.dart';
 import 'screens/browse_screen.dart' show openItem;
 import 'screens/keyboard_help.dart';
@@ -404,11 +405,22 @@ class _GerdTvAppState extends State<GerdTvApp> {
       highContrastTheme: gerdTheme(Brightness.light, prefs, false),
       highContrastDarkTheme: gerdTheme(Brightness.dark, prefs, false),
       themeMode: prefs.mode,
-      // Every change of the session, not only of its state: the shell's sections follow the library (none before the
-      // first login) and Premiumize.
-      home: ListenableBuilder(
+      // More than the session's state: the shell's sections follow the library (none before the first login) and
+      // Premiumize, and its pages read these keys and the logo while they build. Not a sync's or a guide refresh's
+      // start and end, which redid the whole page each time: the pages that show those listen themselves.
+      home: Watch(
         listenable: session,
-        builder: (context, _) => switch (session.state) {
+        value: () => (
+          session.state,
+          session.library,
+          session.profile,
+          session.generation,
+          session.premiumizeToken,
+          session.tmdbKey,
+          session.footballDataToken,
+          session.logo,
+        ),
+        builder: (context, of) => switch (of.$1) {
           SessionState.loading => const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           ),

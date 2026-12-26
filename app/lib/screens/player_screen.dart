@@ -34,6 +34,7 @@ import '../platform/video_window.dart';
 import '../services/casting.dart' show castable;
 import '../services/recordings.dart' show canRecord;
 import '../services/mediathek.dart';
+import '../refresh.dart';
 import '../services/session.dart';
 import '../services/together.dart';
 import '../src/rust/api/library.dart';
@@ -412,10 +413,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     unawaited(_onTrouble()); // reopened on a channel that failed already
     session.nowPlaying.addListener(_onStopped);
     session.together.ended.addListener(_onTogetherEnded);
-    _nowTick = Timer.periodic(
-      const Duration(minutes: 1),
-      (_) => _refreshNowNext(),
-    );
+    _nowTick = VisibleTicker(const Duration(minutes: 1), _refreshNowNext);
     PlatformBridge.brightness().then((b) {
       if (b != null && mounted) setState(() => _brightness = b);
     });
@@ -660,7 +658,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   /// Every minute: what's on changes while a channel plays on (the title, the lists that show).
-  Timer? _nowTick;
+  VisibleTicker? _nowTick;
   void _refreshNowNext() {
     if (_current.kind != ItemKind.live) return;
     unawaited(
@@ -3338,9 +3336,9 @@ class _ChannelPanelState extends State<_ChannelPanel> {
   void initState() {
     super.initState();
     if (widget.groups) _loadGroups();
-    _nowTick = Timer.periodic(
+    _nowTick = VisibleTicker(
       const Duration(minutes: 1),
-      (_) => unawaited(_loadNowNext()),
+      () => unawaited(_loadNowNext()),
     );
   }
 
@@ -3404,7 +3402,7 @@ class _ChannelPanelState extends State<_ChannelPanel> {
   }
 
   /// What's on the other group's channels: when it shows, then every minute (the zap list's comes from the player).
-  late final Timer _nowTick;
+  late final VisibleTicker _nowTick;
   Future<void> _loadNowNext() async {
     final items = _list;
     if (items == null) return;

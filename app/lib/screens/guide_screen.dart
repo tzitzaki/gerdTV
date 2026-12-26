@@ -19,6 +19,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import '../refresh.dart';
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
@@ -238,7 +239,7 @@ class _GuideScreenState extends State<GuideScreen> {
 
   /// The programme cell that last had the focus: its row keeps it when it is scrolled far away.
   int? _held;
-  Timer? _tick;
+  VisibleTicker? _tick;
   int _guideSeen = 0;
 
   /// TV: the programme (and its channel) whose details show above the grid: the focused one.
@@ -297,7 +298,7 @@ class _GuideScreenState extends State<GuideScreen> {
     widget.session.addListener(_onSession);
     widget.session.favouritesChanged.addListener(_onFavourites);
     // The now line moves and running programmes change: redraw every minute.
-    _tick = Timer.periodic(const Duration(minutes: 1), (_) => setState(() {}));
+    _tick = VisibleTicker(const Duration(minutes: 1), () => setState(() {}));
     _loadGroups();
   }
 
@@ -1052,6 +1053,11 @@ class _GuideRowViewState extends State<_GuideRowView> {
     ({double left, double width}) g,
   ) {
     final title = Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis);
+    // Another genre than the chosen one steps back. In the colours, not with an Opacity: that draws every such cell
+    // into a layer of its own, and with a filter on that's nearly the whole grid at every scroll step.
+    final other = widget.genre != null && p.genre != widget.genre;
+    Color dimmed(Color c) => other ? c.withValues(alpha: 0.35) : c;
+    final ink = dimmed(_ink(scheme, p));
     // Only cells wide enough for a shift (> 32 px) that can start left of the viewport listen to the scroll, and
     // only around the title's padding so scrolling doesn't rebuild the cell's chrome.
     final maxShift = g.width - 32;
@@ -1063,75 +1069,74 @@ class _GuideRowViewState extends State<_GuideRowView> {
       width: g.width,
       top: 2, // the 2 px margins in _rowHeight
       bottom: 2,
-      child: Opacity(
-        opacity: widget.genre == null || p.genre == widget.genre ? 1 : 0.35,
-        child: Padding(
-          padding: const EdgeInsets.only(right: 2),
-          // Focus and hover: a ring in the title's colour, no tint over the fill (FocusRing).
-          child: FocusRing(
-            colour: _ink(scheme, p),
-            radius: Tokens.radius / 2,
-            child: Material(
-              color: _running(p)
+      child: Padding(
+        padding: const EdgeInsets.only(right: 2),
+        // Focus and hover: a ring in the title's colour, no tint over the fill (FocusRing).
+        child: FocusRing(
+          colour: ink,
+          radius: Tokens.radius / 2,
+          child: Material(
+            color: dimmed(
+              _running(p)
                   ? sectionColour(context)
                   : scheme.surfaceContainerHigh,
-              // The title's colour pairs with the fill: white on the section colour (theme_test.dart checks AA
-              // for every section), the surface's own on its grey (the default once read 2:1 on dark orange).
-              textStyle: guideText(context).copyWith(color: _ink(scheme, p)),
+            ),
+            // The title's colour pairs with the fill: white on the section colour (theme_test.dart checks AA
+            // for every section), the surface's own on its grey (the default once read 2:1 on dark orange).
+            textStyle: guideText(context).copyWith(color: ink),
+            borderRadius: BorderRadius.circular(Tokens.radius / 2),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: Key('guide.cell.${p.id}'),
+              focusNode: _running(p) ? widget.runningNode : null,
+              onFocusChange: (f) {
+                if (f) widget.onFocus(p);
+              },
               borderRadius: BorderRadius.circular(Tokens.radius / 2),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                key: Key('guide.cell.${p.id}'),
-                focusNode: _running(p) ? widget.runningNode : null,
-                onFocusChange: (f) {
-                  if (f) widget.onFocus(p);
-                },
-                borderRadius: BorderRadius.circular(Tokens.radius / 2),
-                focusColor: Colors.transparent,
-                hoverColor: Colors.transparent,
-                onTap: () => widget.onOpen(p),
-                // The genre's stripe along the left edge, over the cell: the text keeps its contrast.
-                child: Stack(
-                  fit: StackFit
-                      .expand, // the text's box as before: the whole cell
-                  children: [
-                    if (canMove)
-                      AnimatedBuilder(
-                        animation: widget.scroll,
-                        builder: (context, child) => Padding(
-                          padding: EdgeInsets.only(
-                            // The part left of the view; 32 px stay for the text.
-                            left:
-                                _cellPadding +
-                                ((widget.scroll.hasClients
-                                            ? widget.scroll.offset
-                                            : 0) -
-                                        g.left)
-                                    .clamp(0.0, maxShift),
-                            right: _cellPadding,
-                            top: _cellPadding,
-                            bottom: _cellPadding,
-                          ),
-                          child: child,
+              focusColor: Colors.transparent,
+              hoverColor: Colors.transparent,
+              onTap: () => widget.onOpen(p),
+              // The genre's stripe along the left edge, over the cell: the text keeps its contrast.
+              child: Stack(
+                fit:
+                    StackFit.expand, // the text's box as before: the whole cell
+                children: [
+                  if (canMove)
+                    AnimatedBuilder(
+                      animation: widget.scroll,
+                      builder: (context, child) => Padding(
+                        padding: EdgeInsets.only(
+                          // The part left of the view; 32 px stay for the text.
+                          left:
+                              _cellPadding +
+                              ((widget.scroll.hasClients
+                                          ? widget.scroll.offset
+                                          : 0) -
+                                      g.left)
+                                  .clamp(0.0, maxShift),
+                          right: _cellPadding,
+                          top: _cellPadding,
+                          bottom: _cellPadding,
                         ),
-                        child: title,
-                      )
-                    else
-                      Padding(
-                        padding: const EdgeInsets.all(_cellPadding),
-                        child: title,
+                        child: child,
                       ),
-                    if (genreColour(p.genre) case final c?)
-                      Positioned(
-                        key: Key('guide.stripe.${p.id}'),
-                        left: 0,
-                        top: 0,
-                        bottom: 0,
-                        width: 3,
-                        child: ColoredBox(color: c),
-                      ),
-                  ],
-                ),
+                      child: title,
+                    )
+                  else
+                    Padding(
+                      padding: const EdgeInsets.all(_cellPadding),
+                      child: title,
+                    ),
+                  if (genreColour(p.genre) case final c?)
+                    Positioned(
+                      key: Key('guide.stripe.${p.id}'),
+                      left: 0,
+                      top: 0,
+                      bottom: 0,
+                      width: 3,
+                      child: ColoredBox(color: dimmed(c)),
+                    ),
+                ],
               ),
             ),
           ),
