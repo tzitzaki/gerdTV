@@ -59,6 +59,8 @@ final class GlassPane: GlassBase {
       wantsLayer = true
       picture.imageScaling = .scaleAxesIndependently
       glass.contentView = picture
+      // Clear, Apple's style for controls over a video (all the Mac's panes are): the regular one is nearly black here.
+      glass.style = .clear
       alphaValue = 0
     #endif
   }
@@ -203,11 +205,12 @@ public final class GerdtvGlassPlugin: NSObject, FlutterPlugin {
   init(_ registrar: FlutterPluginRegistrar) { self.registrar = registrar }
 
   /// The panes' parent, exactly over Flutter's view. Beside that view, not in it: Flutter orders its own subviews.
+  /// On the Mac within the window's content: a view of ours in the window's frame pushed the title over the buttons.
   private func container() -> GlassContainer? {
     #if os(iOS)
       guard let flutter = registrar.viewController?.view, let parent = flutter.window else { return nil }
     #else
-      guard let flutter = registrar.view, let parent = flutter.window?.contentView?.superview else { return nil }
+      guard let flutter = registrar.view, let parent = flutter.superview else { return nil }
     #endif
     let view = holder ?? GlassContainer(frame: .zero)
     holder = view
@@ -222,7 +225,7 @@ public final class GerdtvGlassPlugin: NSObject, FlutterPlugin {
         // Above Flutter's view and below what iOS presents over it later (the share sheet).
         parent.insertSubview(view, aboveSubview: parent.subviews.first { flutter.isDescendant(of: $0) } ?? flutter)
       #else
-        parent.addSubview(view, positioned: .above, relativeTo: flutter.window?.contentView)
+        parent.addSubview(view, positioned: .above, relativeTo: flutter)
       #endif
     }
     let box = flutter.convert(flutter.bounds, to: parent)
