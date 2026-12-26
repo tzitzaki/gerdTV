@@ -1002,7 +1002,13 @@ class _ShellState extends State<Shell> {
                               child: MediaQuery.removePadding(
                                 context: context,
                                 removeBottom: true,
-                                child: navBar,
+                                // Room at the ends: the first and last mark would touch the capsule's curve.
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: Tokens.space * 1.5,
+                                  ),
+                                  child: navBar,
+                                ),
                               ),
                             ),
                           ),
@@ -1085,6 +1091,6 @@ class _PhoneBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => section == null
-      ? ColoredBox(color: Theme.of(context).colorScheme.surface, child: child)
+      ? Material(color: Theme.of(context).colorScheme.surface, child: child)
       : GlassBackdrop(section: section, child: child);
 }

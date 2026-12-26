@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../glass.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../player/live_edge.dart' show clockLabel;
 import '../services/session.dart' show isDesktop;
@@ -917,7 +918,7 @@ class _ItemCardState extends State<ItemCard> with StarPop {
             Expanded(
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerHighest,
+                  color: GlassLook.from(context).raisedCard,
                   borderRadius: BorderRadius.circular(Tokens.radius / 2),
                 ),
                 child: Stack(

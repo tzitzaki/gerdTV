@@ -123,19 +123,8 @@ List<Color> sectionGradient(BuildContext context, Section s) =>
 Color sectionColour(BuildContext context, [Section? s]) =>
     sectionGradient(context, s ?? SectionScope.of(context)).first;
 
-/// How strongly a section's colour washes the top of its page ([sectionWash]).
+/// How strongly a section's colour lights the top of its page (GlassBackdrop) and marks the TV menu's shown section.
 const sectionWashAlpha = 0.28;
-
-/// A section's wash: its [colour] at [sectionWashAlpha] at the top, fading out a third of the way down.
-LinearGradient sectionWash(Color colour) => LinearGradient(
-  begin: Alignment.topCenter,
-  end: Alignment.bottomCenter,
-  stops: const [0, 0.35],
-  colors: [
-    colour.withValues(alpha: sectionWashAlpha),
-    colour.withValues(alpha: 0),
-  ],
-);
 
 /// Which section [child] belongs to (the shell sets it per page): its colour for anything inside that follows the
 /// section (the focus glow, headers). Outside a section (dialogs from the root, tests) it is Home.

@@ -137,8 +137,17 @@ Future<void> checkScreen(
     }
   }
   // Two texts drawn over each other: a layout that doesn't fit (rects shrunk by 1 px against touching neighbours).
+  // The phone's page scrolls under the floating menu, whose glass blurs it: what lies under it is no second text.
+  final capsule = find.byKey(const Key('nav.glass')).evaluate().firstOrNull;
+  final glass = switch (capsule?.renderObject) {
+    final RenderBox b => b.localToGlobal(Offset.zero) & b.size,
+    _ => Rect.zero,
+  };
+  bool onMenu(Rect r) =>
+      glass.contains(r.topLeft) && glass.contains(r.bottomRight);
   for (var i = 0; i < texts.length; i++) {
     for (var j = i + 1; j < texts.length; j++) {
+      if (onMenu(texts[i].$1) != onMenu(texts[j].$1)) continue;
       final a = texts[i].$1.deflate(1), b = texts[j].$1.deflate(1);
       expect(
         a.overlaps(b),

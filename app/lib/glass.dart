@@ -257,7 +257,7 @@ const glassGlowAlpha = 0.2;
 
 /// What a page lies on: the theme's surface with soft lights in a section's two colours, so the glass on it has
 /// something to catch. Opaque: pages have transparent Scaffolds and get this below them (RouteTransitions, the shell).
-/// Plain on the TV (its pictures carry the colour) and in solid mode; with pure black only the wash at the top, so an
+/// Plain on the TV (its pictures carry the colour) and in solid mode; with pure black only the light at the top, so an
 /// OLED screen stays dark.
 class GlassBackdrop extends StatelessWidget {
   const GlassBackdrop({super.key, this.section, required this.child});
@@ -270,6 +270,11 @@ class GlassBackdrop extends StatelessWidget {
   Widget build(BuildContext context) {
     final surface = Theme.of(context).colorScheme.surface;
     final mode = glassMode(context);
+    // List tiles paint their ink on the nearest Material: here above the backdrop, not hidden under it.
+    final Widget child = Material(
+      type: MaterialType.transparency,
+      child: this.child,
+    );
     if (mode == GlassMode.solid || TvScope.of(context)) {
       return ColoredBox(color: surface, child: child);
     }
@@ -277,47 +282,39 @@ class GlassBackdrop extends StatelessWidget {
       context,
       section ?? SectionScope.of(context),
     );
-    Widget light(
-      Alignment at,
-      double radius,
-      Color c,
-      double alpha,
-      Widget on,
-    ) => DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: RadialGradient(
-          center: at,
-          radius: radius,
-          colors: [
-            c.withValues(alpha: alpha),
-            c.withValues(alpha: 0),
-          ],
-        ),
-      ),
-      child: on,
-    );
-    return ColoredBox(
-      color: surface,
-      child: DecoratedBox(
-        decoration: BoxDecoration(gradient: sectionWash(first)),
-        child: surface == Colors.black
-            ? child
-            : light(
-                const Alignment(1.1, -0.1),
-                1,
-                second,
-                glassGlowAlpha,
-                light(
-                  const Alignment(-0.9, 1.1),
-                  1,
-                  first,
-                  glassGlowAlpha,
-                  child,
-                ),
-              ),
-      ),
-    );
+    return CustomPaint(painter: _Lights(surface, first, second), child: child);
   }
+}
+
+/// The backdrop: [surface] with a light at the top in the section's first colour, and at the right and the bottom left
+/// (not on pure black). Blurred discs, not gradients: Linux (Impeller on OpenGL) cuts a large gradient off after some
+/// 100 px, which showed as circles with a hard rim.
+class _Lights extends CustomPainter {
+  const _Lights(this.surface, this.first, this.second);
+  final Color surface, first, second;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final box = Offset.zero & size;
+    canvas.clipRect(box);
+    canvas.drawRect(box, Paint()..color = surface);
+    final r = size.shortestSide * 0.4;
+    void light(Alignment at, Color c, double alpha) => canvas.drawCircle(
+      at.withinRect(box),
+      r,
+      Paint()
+        ..color = c.withValues(alpha: alpha)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, r / 2),
+    );
+    light(const Alignment(-0.3, -1.2), first, sectionWashAlpha);
+    if (surface == Colors.black) return;
+    light(const Alignment(1.1, 0.1), second, glassGlowAlpha);
+    light(const Alignment(-0.9, 1.2), first, glassGlowAlpha);
+  }
+
+  @override
+  bool shouldRepaint(_Lights old) =>
+      (surface, first, second) != (old.surface, old.first, old.second);
 }
 
 /// A dialog over a softly blurred screen; its own pane is the theme's (dialogTheme). Every dialog goes through here.
