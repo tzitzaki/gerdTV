@@ -841,13 +841,19 @@ void main() {
       expect(find.byType(PlayerScreen), findsOneWidget);
       // The title opens what's on (on TV the guide overlay has it), which leads on to the next programme.
       if (form != 'tv') {
-        // Some mock channels have no guide: zap on to one that has.
+        // Some mock channels have no guide, and on some the next programme starts while this looks at it (it could no
+        // longer be reminded of): zap on to one with a guide and minutes left.
         final zap = session.zapList;
         final on = await tester.runAsync(
           () => session.library!.nowNext(keys: [for (final c in zap) c.key]),
         );
         var at = zap.indexWhere((c) => c.key == session.nowPlaying.value!.key);
-        while (on![at].now == null || on[at].next == null) {
+        final soon =
+            DateTime.now()
+                .add(const Duration(minutes: 5))
+                .millisecondsSinceEpoch ~/
+            1000;
+        while (on![at].now == null || (on[at].next?.start ?? 0) < soon) {
           at = (at + 1) % zap.length;
           await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
           await waitFor(
