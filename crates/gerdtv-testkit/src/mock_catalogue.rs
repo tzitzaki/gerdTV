@@ -932,7 +932,7 @@ fn handle_zdf_api(
             return json_ok(json!({
                 "data": {
                     "smartCollectionByCanonical": {
-                        "teaser": { "description": "Krimiserie am Hafen." },
+                        "teaser": { "title": "Hafenwache", "description": "Krimiserie am Hafen." },
                         "seasonList": {
                             "nodes": [
                                 { "number": 2, "title": "Staffel 2" },

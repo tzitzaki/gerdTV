@@ -147,8 +147,6 @@ pub struct Video {
     pub url: String,
     /// URL of a German subtitle file mpv can read (vtt/srt; FFmpeg has no TTML), `""` when none.
     pub subtitles: String,
-    /// Series key (`<source>:series:<id>`), `""` when the video belongs to none.
-    pub series_key: String,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -356,11 +354,20 @@ pub(crate) async fn get_json(client: &reqwest::Client, url: &str) -> Result<Valu
     if !res.status().is_success() {
         return Err(CatError::Http(res.status().as_u16()));
     }
-    let body = res.bytes().await.map_err(net)?;
-    if body.len() > MAX_RESPONSE_BYTES {
-        return Err(CatError::Parse("response too large"));
+    serde_json::from_slice(&read_body(res).await?).map_err(|_| CatError::Parse("invalid JSON"))
+}
+
+/// The body, read piece by piece so that one over [MAX_RESPONSE_BYTES] never gets into memory whole.
+pub(crate) async fn read_body(mut res: reqwest::Response) -> Result<Vec<u8>, CatError> {
+    let net = |e: reqwest::Error| CatError::Network(crate::net::error_text(e));
+    let mut body = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(net)? {
+        if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
+            return Err(CatError::Parse("response too large"));
+        }
+        body.extend_from_slice(&chunk);
     }
-    serde_json::from_slice(&body).map_err(|_| CatError::Parse("invalid JSON"))
+    Ok(body)
 }
 
 /// Returns `url` if it is an `https://` address or sits under one of `b`'s configured bases (for local mocks);
@@ -471,6 +478,11 @@ pub(crate) fn now_utc() -> i64 {
 
 pub(crate) fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().trim().to_string()
+}
+
+/// The first of `values` with a text in it: a source may send a preferred title that is there but blank.
+pub(crate) fn first_text(values: &[&Value]) -> Option<String> {
+    values.iter().map(|v| text(v)).find(|t| !t.is_empty())
 }
 
 /// Zapp's `VariantTitles.isVariantTitle`: audio description, sign language, clear speech and OV/OmU cards are
@@ -1043,6 +1055,10 @@ fn sort_seasons(seasons: &mut [Season]) {
             season
                 .episodes
                 .sort_by_key(|e| e.episode.unwrap_or(u32::MAX));
+        } else {
+            // Magazines, the news: every source lists the newest first; oldest first here like the numbered ones, so
+            // the last is always the newest (kept_shows.rs and the series' page count on it).
+            season.episodes.reverse();
         }
     }
 }
@@ -1268,7 +1284,6 @@ mod tests {
             ard_v.subtitles,
             "https://cdn.example.invalid/ard/vid1_de.vtt"
         );
-        assert_eq!(ard_v.series_key, "ard:series:ard-ser-1");
         assert_eq!(
             ard_v.show.available_until,
             parse_iso("2027-06-15T21:59:59Z")
@@ -1296,6 +1311,29 @@ mod tests {
             zdf_v.show.available_until,
             parse_iso("2027-08-10T23:59:59+02:00")
         );
+    }
+
+    /// Numbered episodes by number; unnumbered ones (magazines), which every source lists newest first, oldest first.
+    #[test]
+    fn a_seasons_last_episode_is_its_newest() {
+        let season = |numbers: [Option<u32>; 3]| Season {
+            title: "2027".into(),
+            episodes: numbers
+                .into_iter()
+                .zip(["c", "b", "a"])
+                .map(|(episode, title)| Show {
+                    title: title.into(),
+                    episode,
+                    ..Show::default()
+                })
+                .collect(),
+        };
+        let mut seasons = [season([None; 3]), season([Some(3), Some(2), Some(1)])];
+        sort_seasons(&mut seasons);
+        for s in &seasons {
+            let titles: Vec<&str> = s.episodes.iter().map(|e| e.title.as_str()).collect();
+            assert_eq!(titles, ["a", "b", "c"]);
+        }
     }
 
     #[tokio::test]
@@ -1420,6 +1458,11 @@ mod tests {
             let sp = series(&bases, &ser.key)
                 .await
                 .unwrap_or_else(|e| panic!("{src:?} series {}: {e}", ser.key));
+            assert!(
+                !ser.key.ends_with(&sp.show.title),
+                "{src:?} series {} has no title",
+                ser.key
+            );
             assert!(
                 !sp.seasons.is_empty(),
                 "{src:?} series {} had no seasons",

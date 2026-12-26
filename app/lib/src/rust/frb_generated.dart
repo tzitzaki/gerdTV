@@ -11806,13 +11806,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   MtVideo dco_decode_mt_video(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return MtVideo(
       tile: dco_decode_mt_show(arr[0]),
       url: dco_decode_String(arr[1]),
       subtitles: dco_decode_String(arr[2]),
-      seriesKey: dco_decode_String(arr[3]),
     );
   }
 
@@ -14792,13 +14791,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_tile = sse_decode_mt_show(deserializer);
     var var_url = sse_decode_String(deserializer);
     var var_subtitles = sse_decode_String(deserializer);
-    var var_seriesKey = sse_decode_String(deserializer);
-    return MtVideo(
-      tile: var_tile,
-      url: var_url,
-      subtitles: var_subtitles,
-      seriesKey: var_seriesKey,
-    );
+    return MtVideo(tile: var_tile, url: var_url, subtitles: var_subtitles);
   }
 
   @protected
@@ -17752,7 +17745,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_mt_show(self.tile, serializer);
     sse_encode_String(self.url, serializer);
     sse_encode_String(self.subtitles, serializer);
-    sse_encode_String(self.seriesKey, serializer);
   }
 
   @protected

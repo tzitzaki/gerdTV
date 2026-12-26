@@ -89,6 +89,9 @@ class _MediathekScreenState extends State<MediathekScreen> {
       lib.mtKept(list: MtList.watchlist),
       lib.mtKept(list: MtList.followed),
     ).wait;
+    for (final k in [...started, ...listed, ...followed]) {
+      _shown[k.tile.key] = k.tile;
+    }
     return (started: started, listed: listed, followed: followed);
   }
 

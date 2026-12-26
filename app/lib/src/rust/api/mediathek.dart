@@ -268,19 +268,14 @@ class MtVideo {
   /// A German subtitle file, "" when none.
   final String subtitles;
 
-  /// The series it belongs to, "" when none.
-  final String seriesKey;
-
   const MtVideo({
     required this.tile,
     required this.url,
     required this.subtitles,
-    required this.seriesKey,
   });
 
   @override
-  int get hashCode =>
-      tile.hashCode ^ url.hashCode ^ subtitles.hashCode ^ seriesKey.hashCode;
+  int get hashCode => tile.hashCode ^ url.hashCode ^ subtitles.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -289,8 +284,7 @@ class MtVideo {
           runtimeType == other.runtimeType &&
           tile == other.tile &&
           url == other.url &&
-          subtitles == other.subtitles &&
-          seriesKey == other.seriesKey;
+          subtitles == other.subtitles;
 }
 
 /// New episodes of a followed series: the newest one's title and how many.

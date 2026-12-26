@@ -83,6 +83,8 @@ class _Library extends Fake implements Library {
     required bool listed,
   }) async => log.add('list');
   @override
+  Future<void> fetchShows() async {}
+  @override
   List<PmResume> resumes() => const [];
   @override
   List<String> watchedKeys() => const [];
@@ -204,6 +206,17 @@ void main() {
     await tester.tap(find.byKey(const Key('details.watchlist')));
     await tester.pumpAndSettle();
     expect(lib.log, ['keep', 'list']);
+
+    // A sync brought another device's follow (and this one's end): the button shows it.
+    expect(find.byIcon(Icons.notifications_active), findsOneWidget);
+    lib.told.clear();
+    await session.afterDeviceSync(
+      keysChanged: false,
+      profile: null,
+      loginChanged: false,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.notifications_active), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

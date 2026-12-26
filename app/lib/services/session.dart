@@ -1732,8 +1732,12 @@ class Session extends ChangeNotifier {
         return;
       }
     }
-    // The other device's watched marks and resume times came into the database: the tiles read them again.
+    // The other device's watched marks and resume times came into the database: the tiles read them again. So do the
+    // lists (the stars, My list, followed series).
     reloadWatched();
+    for (final list in [_favourites, _watchlist, _notInterested, _following]) {
+      list.reread();
+    }
     generation++;
     notifyListeners();
     // A series watched on the other device: its episodes may be missing here until they are fetched.
@@ -1900,15 +1904,16 @@ class Session extends ChangeNotifier {
     _startStillWatching(lib);
     _endRunning();
     _startProgressTimer(); // a cloud file keeps its place while it plays
+    // Before the first wait, as in [play]: the player's page opens meanwhile and would start the item itself.
+    nowPlaying.value = item;
+    _playingKey = item.key;
+    _loadPicture();
     await _useMpv();
     if (seq != _playSeq) return;
     final local = await downloads.localUrl(item.key);
     if (seq != _playSeq) return;
     _localKey = local == null ? null : item.key;
     _mpvPip(true);
-    nowPlaying.value = item;
-    _playingKey = item.key;
-    _loadPicture();
     bufferRaisedTo.value = null;
     timeshiftWindow.value = 0;
     final choice = lib.bufferFor(key: item.key);
@@ -1933,9 +1938,11 @@ class Session extends ChangeNotifier {
     );
     // Once the file is open, and not picked by itself ("auto"): mpv would show a file given at the start at once.
     if (subtitles.isEmpty || local != null || seq != _playSeq) return;
+    // The stream only tells changes: a length known by now is read from the state.
     unawaited(
-      player.stream.duration
-          .firstWhere((d) => d > Duration.zero)
+      (player.state.duration > Duration.zero
+              ? Future.value(player.state.duration)
+              : player.stream.duration.firstWhere((d) => d > Duration.zero))
           .then((_) async {
             if (seq != _playSeq) return;
             await (_mpv.platform as NativePlayer).command([
@@ -2409,10 +2416,10 @@ class Session extends ChangeNotifier {
     if (seq != _playSeq) return;
     _localKey = local == null ? null : item.key;
     if (local == null && !isFreeTv(item.key)) await downloads.makeRoom();
-    // A catch-up programme's own address is known through its download.
+    // A catch-up programme's and a Mediathek title's own address is known through its download.
     final url =
         local?.url ??
-        (item.key.startsWith('catchup:')
+        (item.key.startsWith('catchup:') || item.key.startsWith('mediathek:')
             ? (await lib.downloadSource(key: item.key)).url
             : null);
     if (seq != _playSeq) return;
@@ -2823,6 +2830,13 @@ class UserListKeys {
       _keys = read(lib).toSet();
     }
     return _keys;
+  }
+
+  /// A sync wrote to the database: the next [keys] reads it. Not while a toggle is on its way there.
+  void reread() {
+    if (!_writes.idle) return;
+    _of = null;
+    changed.value++;
   }
 
   Future<void> toggle(Library? lib, String key) async {

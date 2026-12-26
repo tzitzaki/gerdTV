@@ -5,9 +5,9 @@
 //! stream lookups, and renews once on HTTP 401/403 or expiry.
 
 use super::{
-    Bases, CatError, MAX_RESPONSE_BYTES, MAX_SHOWS_PER_ROW, Page, Season, SeriesPage, Show, Source,
-    SourceRow, Video, choose_rows, http_client, is_safe_id, is_variant_title, make_key, now_utc,
-    parse_iso, safe_url, season_number_from_title, text,
+    Bases, CatError, MAX_SHOWS_PER_ROW, Page, Season, SeriesPage, Show, Source, SourceRow, Video,
+    choose_rows, first_text, http_client, is_safe_id, is_variant_title, make_key, now_utc,
+    parse_iso, read_body, safe_url, season_number_from_title, text,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -115,7 +115,7 @@ fn query_series() -> String {
         "\
 query Series($canonical: String!, $seasonIndex: Int = 0, $first: Int = 24, $after: Cursor) {{
   smartCollectionByCanonical(canonical: $canonical) {{
-    teaser {{ description }}
+    title teaser {{ title description }}
     ... on ISeriesSmartCollection {{
       seasonList: seasons {{ nodes {{ number title }} }}
       seasons(first: 1, offset: $seasonIndex) {{ nodes {{
@@ -281,9 +281,7 @@ pub(crate) async fn series(
     let show = Show {
         key: make_key(Source::Zdf, true, id),
         series: true,
-        title: first_ep_ref
-            .map(|e| e.subtitle.clone())
-            .filter(|t| !t.is_empty())
+        title: first_text(&[&first["teaser"]["title"], &first["title"]])
             .unwrap_or_else(|| id.to_string()),
         subtitle: String::new(),
         description: text(&first["teaser"]["description"]),
@@ -327,13 +325,8 @@ pub(crate) async fn video(
     let stream_url = select_stream(b, &ptmd).ok_or(CatError::NoStream)?;
     let subtitles = select_subtitle(b, &ptmd);
 
-    let title = v["teaser"]["title"]
-        .as_str()
-        .or_else(|| v["title"].as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or(CatError::Parse("missing ZDF video title"))?
-        .to_string();
+    let title = first_text(&[&v["teaser"]["title"], &v["title"]])
+        .ok_or(CatError::Parse("missing ZDF video title"))?;
     let series_title = text(&v["smartCollection"]["title"]);
     let subtitle = if series_title == title {
         String::new()
@@ -354,11 +347,6 @@ pub(crate) async fn video(
                 .map(|ms| ms / 1000)
         })
         .unwrap_or(0) as u32;
-    let series_key = v["smartCollection"]["canonical"]
-        .as_str()
-        .filter(|c| is_safe_id(c))
-        .map(|c| make_key(Source::Zdf, true, c))
-        .unwrap_or_default();
 
     Ok(Video {
         show: Show {
@@ -378,7 +366,6 @@ pub(crate) async fn video(
         },
         url: stream_url,
         subtitles,
-        series_key,
     })
 }
 
@@ -663,11 +650,7 @@ async fn send_json(req: reqwest::RequestBuilder) -> Result<Value, CatError> {
     if !res.status().is_success() {
         return Err(CatError::Http(res.status().as_u16()));
     }
-    let body = res.bytes().await.map_err(net)?;
-    if body.len() > MAX_RESPONSE_BYTES {
-        return Err(CatError::Parse("ZDF response too large"));
-    }
-    serde_json::from_slice(&body).map_err(|_| CatError::Parse("invalid ZDF JSON"))
+    serde_json::from_slice(&read_body(res).await?).map_err(|_| CatError::Parse("invalid ZDF JSON"))
 }
 
 async fn current_session(site_client: &reqwest::Client, b: &Bases) -> Result<ZdfSession, CatError> {
@@ -691,10 +674,7 @@ async fn current_session(site_client: &reqwest::Client, b: &Bases) -> Result<Zdf
     if !res.status().is_success() {
         return Err(CatError::Http(res.status().as_u16()));
     }
-    let bytes = res.bytes().await.map_err(net)?;
-    if bytes.len() > MAX_RESPONSE_BYTES {
-        return Err(CatError::Parse("ZDF home page too large"));
-    }
+    let bytes = read_body(res).await?;
     let html = String::from_utf8_lossy(&bytes);
     let session = parse_session(&html)?;
     map.insert(key, session.clone());
@@ -810,7 +790,8 @@ fn map_teaser(b: &Bases, teaser: &Value) -> Option<Show> {
         film.available_until = played.available_until;
         return Some(film);
     }
-    if kind.ends_with("SmartCollection") {
+    // A collection without seasons (a topic's clips) has no episodes to open.
+    if kind.ends_with("SmartCollection") && teaser["countSeasons"].as_u64().is_some_and(|n| n > 0) {
         return map_collection_teaser(b, teaser, true, None);
     }
     None
@@ -830,11 +811,7 @@ fn map_video_teaser(b: &Bases, video: &Value) -> Option<Show> {
         return None;
     }
     let id = video["canonical"].as_str()?;
-    let title = video["teaser"]["title"]
-        .as_str()
-        .or_else(|| video["title"].as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())?;
+    let title = first_text(&[&video["teaser"]["title"], &video["title"]])?;
     if !is_safe_id(id) {
         return None;
     }
@@ -848,7 +825,7 @@ fn map_video_teaser(b: &Bases, video: &Value) -> Option<Show> {
     Some(Show {
         key: make_key(Source::Zdf, false, id),
         series: false,
-        title: title.to_string(),
+        title,
         subtitle,
         description: text(&video["teaser"]["description"]),
         channel: video["contentOwner"]["title"]
@@ -881,15 +858,11 @@ fn map_collection_teaser(
             make_key(Source::Zdf, series, id)
         }
     };
-    let title = teaser["teaser"]["title"]
-        .as_str()
-        .or_else(|| teaser["title"].as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())?;
+    let title = first_text(&[&teaser["teaser"]["title"], &teaser["title"]])?;
     Some(Show {
         key,
         series,
-        title: title.to_string(),
+        title,
         subtitle: String::new(),
         description: text(&teaser["teaser"]["description"]),
         channel: teaser["contentOwner"]["title"]

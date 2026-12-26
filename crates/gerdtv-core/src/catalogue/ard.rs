@@ -7,8 +7,8 @@
 
 use super::{
     Bases, CatError, MAX_SHOWS_PER_ROW, Page, Season, SeriesPage, Show, Source, SourceRow, Video,
-    choose_rows, get_json, is_safe_id, is_variant_title, make_key, matches_base, parse_iso,
-    percent_encode, safe_url, season_number_from_title, text,
+    choose_rows, first_text, get_json, is_safe_id, is_variant_title, make_key, matches_base,
+    parse_iso, percent_encode, safe_url, season_number_from_title, text,
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -285,12 +285,6 @@ pub(crate) async fn video(
         .as_str()
         .or_else(|| playback["meta"]["availableTo"].as_str())
         .and_then(parse_iso);
-    let series_key = player["show"]["id"]
-        .as_str()
-        .or_else(|| player["show"]["links"]["target"]["id"].as_str())
-        .filter(|sid| is_safe_id(sid))
-        .map(|sid| make_key(Source::Ard, true, sid))
-        .unwrap_or_default();
 
     Ok(Video {
         show: Show {
@@ -308,7 +302,6 @@ pub(crate) async fn video(
         },
         url: stream_url,
         subtitles,
-        series_key,
     })
 }
 
@@ -393,10 +386,11 @@ fn map_teaser(b: &Bases, teaser: &Value) -> Option<Show> {
     if teaser["coreAssetType"].as_str() == Some("EXTRA_TRAILER") {
         return None;
     }
-    let full_title = teaser["mediumTitle"]
-        .as_str()
-        .or_else(|| teaser["shortTitle"].as_str())
-        .or_else(|| teaser["longTitle"].as_str())?;
+    let full_title = &first_text(&[
+        &teaser["mediumTitle"],
+        &teaser["shortTitle"],
+        &teaser["longTitle"],
+    ])?;
     if is_variant_title(full_title) {
         return None;
     }
@@ -509,9 +503,13 @@ fn select_stream(b: &Bases, playback: &Value) -> Option<String> {
             if url.is_empty() {
                 continue;
             }
-            let audio = media["audios"].as_array().and_then(|a| a.first());
-            let audio_kind = audio.and_then(|a| a["kind"].as_str()).unwrap_or("standard");
-            if audio_kind != "standard" {
+            // A playlist may carry several: its standard one counts, German first.
+            let audios = media["audios"].as_array().map_or(&[][..], Vec::as_slice);
+            let audio = audios
+                .iter()
+                .filter(|a| a["kind"].as_str().unwrap_or("standard") == "standard")
+                .min_by_key(|a| a["languageCode"].as_str() != Some("deu"));
+            if audio.is_none() && !audios.is_empty() {
                 continue;
             }
             let lang = audio

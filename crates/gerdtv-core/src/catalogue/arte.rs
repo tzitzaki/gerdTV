@@ -187,12 +187,6 @@ pub(crate) async fn video(
         .or_else(|| meta["mainImage"]["url"].as_str())
         .map(|u| arte_image(b, u, LANDSCAPE_SIZE))
         .unwrap_or_default();
-    let series_key = meta["parentCollectionId"]
-        .as_str()
-        .or_else(|| meta["collectionId"].as_str())
-        .filter(|cid| is_safe_id(cid))
-        .map(|cid| make_key(Source::Arte, true, cid))
-        .unwrap_or_default();
 
     Ok(Video {
         show: Show {
@@ -211,7 +205,6 @@ pub(crate) async fn video(
         url: stream_url,
         // ARTE bundles WebVTT subtitle tracks inside its HLS master playlist.
         subtitles: String::new(),
-        series_key,
     })
 }
 
@@ -372,7 +365,7 @@ fn select_stream(b: &Bases, streams: &Value) -> Option<String> {
         } else {
             2
         };
-        let slot = stream["slot"].as_i64().unwrap_or(0);
+        let slot = stream["slot"].as_i64().unwrap_or(i64::MAX);
         candidates.push((rank, slot, url));
     }
     candidates.sort_by_key(|(rank, slot, _)| (*rank, *slot));

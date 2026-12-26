@@ -22,6 +22,9 @@ class Follows {
   Timer? _timer;
   bool _checking = false;
 
+  /// A series was followed while a look ran: another follows, so that its episodes are noted now.
+  bool _again = false;
+
   /// After the start's own sync, so the two don't ask the provider at once.
   static const _first = Duration(minutes: 1);
   static const _every = Duration(hours: 4);
@@ -50,7 +53,11 @@ class Follows {
 
   Future<void> check() async {
     final lib = _session.library;
-    if (lib == null || _checking || _session.following.isEmpty) return;
+    if (lib == null || _session.following.isEmpty) return;
+    if (_checking) {
+      _again = true;
+      return;
+    }
     _checking = true;
     try {
       final found = await lib.checkFollows();
@@ -60,6 +67,10 @@ class Follows {
       debugPrint('follows: $e');
     } finally {
       _checking = false;
+    }
+    if (_again) {
+      _again = false;
+      await check();
     }
   }
 

@@ -63,6 +63,7 @@ fn keep(conn: &Connection, show: &Show, now: i64) -> rusqlite::Result<()> {
     conn.execute(
         "DELETE FROM kept_shows WHERE updated_at < ?1
             AND key NOT IN (SELECT key FROM resume) AND key NOT IN (SELECT key FROM watchlist)
+            AND key NOT IN (SELECT key FROM downloads)
             AND key NOT IN (SELECT name FROM followed WHERE kind = ?2)",
         params![now - KEEP_SECS, Follow::Series.code()],
     )?;
@@ -195,7 +196,14 @@ impl Library {
                     continue;
                 }
             };
-            let fresh = news(&self.conn.lock(), &series_key, &episodes)?;
+            let fresh = {
+                let conn = self.conn.lock();
+                // Unfollowed while its source answered: nothing to tell or note.
+                if !crate::db::follows(&conn, Follow::Series, &series_key)? {
+                    continue;
+                }
+                news(&conn, &series_key, &episodes)?
+            };
             if let Some(episode) = fresh.last() {
                 out.push(NewEpisodes {
                     series_key,

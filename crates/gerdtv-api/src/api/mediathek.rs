@@ -73,8 +73,6 @@ pub struct MtVideo {
     pub url: String,
     /// A German subtitle file, "" when none.
     pub subtitles: String,
-    /// The series it belongs to, "" when none.
-    pub series_key: String,
 }
 
 /// The user's lists of Mediathek titles.
@@ -201,11 +199,6 @@ pub async fn mt_video(key: String) -> Result<MtVideo, String> {
         tile: v.show.into(),
         url: v.url,
         subtitles: v.subtitles,
-        series_key: if v.series_key.is_empty() {
-            String::new()
-        } else {
-            format!("{PREFIX}{}", v.series_key)
-        },
     })
 }
 

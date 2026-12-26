@@ -364,14 +364,18 @@ class _MediathekShowScreenState extends State<MediathekShowScreen> {
     );
   }
 
-  DownloadInfo _download(MtShow s, String url, {String? name}) => DownloadInfo(
-    key: s.key,
-    episode: false,
-    title: name ?? s.title,
-    logo: s.image,
-    plot: s.description,
-    source: url,
-  );
+  /// What the download list takes; the title is kept, so one started from there stands in Continue watching.
+  Future<DownloadInfo> _download(MtShow s, String url, {String? name}) async {
+    await session.library?.mtKeep(tile: name == null ? s : _named(s, name));
+    return DownloadInfo(
+      key: s.key,
+      episode: false,
+      title: name ?? s.title,
+      logo: s.image,
+      plot: s.description,
+      source: url,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

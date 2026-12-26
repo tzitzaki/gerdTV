@@ -14013,12 +14013,10 @@ impl SseDecode for crate::api::mediathek::MtVideo {
         let mut var_tile = <crate::api::mediathek::MtShow>::sse_decode(deserializer);
         let mut var_url = <String>::sse_decode(deserializer);
         let mut var_subtitles = <String>::sse_decode(deserializer);
-        let mut var_seriesKey = <String>::sse_decode(deserializer);
         return crate::api::mediathek::MtVideo {
             tile: var_tile,
             url: var_url,
             subtitles: var_subtitles,
-            series_key: var_seriesKey,
         };
     }
 }
@@ -17076,7 +17074,6 @@ impl flutter_rust_bridge::IntoDart for crate::api::mediathek::MtVideo {
             self.tile.into_into_dart().into_dart(),
             self.url.into_into_dart().into_dart(),
             self.subtitles.into_into_dart().into_dart(),
-            self.series_key.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -19739,7 +19736,6 @@ impl SseEncode for crate::api::mediathek::MtVideo {
         <crate::api::mediathek::MtShow>::sse_encode(self.tile, serializer);
         <String>::sse_encode(self.url, serializer);
         <String>::sse_encode(self.subtitles, serializer);
-        <String>::sse_encode(self.series_key, serializer);
     }
 }
 
