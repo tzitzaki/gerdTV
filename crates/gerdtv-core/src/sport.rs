@@ -409,6 +409,8 @@ fn is_followed(e: &Event, shorts: (&str, &str), follow: &[(Follow, String)]) -> 
             .any(|s| s == needle || has_word(s, needle, true)),
         Follow::Competition => !comp.is_empty() && comp == *needle,
         Follow::Word => keyword(&text, needle),
+        // Not sport's: series and Mediathek searches (kept_shows.rs).
+        Follow::Series | Follow::Search => false,
     })
 }
 

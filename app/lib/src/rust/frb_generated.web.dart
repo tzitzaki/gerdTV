@@ -273,6 +273,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LocalInfo dco_decode_box_autoadd_local_info(dynamic raw);
 
   @protected
+  MtShow dco_decode_box_autoadd_mt_show(dynamic raw);
+
+  @protected
   PairEvent dco_decode_box_autoadd_pair_event(dynamic raw);
 
   @protected
@@ -507,6 +510,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MpvOption> dco_decode_list_mpv_option(dynamic raw);
 
   @protected
+  List<MtKept> dco_decode_list_mt_kept(dynamic raw);
+
+  @protected
+  List<MtRow> dco_decode_list_mt_row(dynamic raw);
+
+  @protected
+  List<MtSeason> dco_decode_list_mt_season(dynamic raw);
+
+  @protected
+  List<MtShow> dco_decode_list_mt_show(dynamic raw);
+
+  @protected
+  List<NewEpisodes> dco_decode_list_new_episodes(dynamic raw);
+
+  @protected
   List<NowNext> dco_decode_list_now_next(dynamic raw);
 
   @protected
@@ -618,6 +636,33 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MpvOption dco_decode_mpv_option(dynamic raw);
+
+  @protected
+  MtKept dco_decode_mt_kept(dynamic raw);
+
+  @protected
+  MtList dco_decode_mt_list(dynamic raw);
+
+  @protected
+  MtPage dco_decode_mt_page(dynamic raw);
+
+  @protected
+  MtRow dco_decode_mt_row(dynamic raw);
+
+  @protected
+  MtSeason dco_decode_mt_season(dynamic raw);
+
+  @protected
+  MtSeries dco_decode_mt_series(dynamic raw);
+
+  @protected
+  MtShow dco_decode_mt_show(dynamic raw);
+
+  @protected
+  MtVideo dco_decode_mt_video(dynamic raw);
+
+  @protected
+  NewEpisodes dco_decode_new_episodes(dynamic raw);
 
   @protected
   NowNext dco_decode_now_next(dynamic raw);
@@ -1113,6 +1158,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LocalInfo sse_decode_box_autoadd_local_info(SseDeserializer deserializer);
 
   @protected
+  MtShow sse_decode_box_autoadd_mt_show(SseDeserializer deserializer);
+
+  @protected
   PairEvent sse_decode_box_autoadd_pair_event(SseDeserializer deserializer);
 
   @protected
@@ -1377,6 +1425,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MpvOption> sse_decode_list_mpv_option(SseDeserializer deserializer);
 
   @protected
+  List<MtKept> sse_decode_list_mt_kept(SseDeserializer deserializer);
+
+  @protected
+  List<MtRow> sse_decode_list_mt_row(SseDeserializer deserializer);
+
+  @protected
+  List<MtSeason> sse_decode_list_mt_season(SseDeserializer deserializer);
+
+  @protected
+  List<MtShow> sse_decode_list_mt_show(SseDeserializer deserializer);
+
+  @protected
+  List<NewEpisodes> sse_decode_list_new_episodes(SseDeserializer deserializer);
+
+  @protected
   List<NowNext> sse_decode_list_now_next(SseDeserializer deserializer);
 
   @protected
@@ -1512,6 +1575,33 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MpvOption sse_decode_mpv_option(SseDeserializer deserializer);
+
+  @protected
+  MtKept sse_decode_mt_kept(SseDeserializer deserializer);
+
+  @protected
+  MtList sse_decode_mt_list(SseDeserializer deserializer);
+
+  @protected
+  MtPage sse_decode_mt_page(SseDeserializer deserializer);
+
+  @protected
+  MtRow sse_decode_mt_row(SseDeserializer deserializer);
+
+  @protected
+  MtSeason sse_decode_mt_season(SseDeserializer deserializer);
+
+  @protected
+  MtSeries sse_decode_mt_series(SseDeserializer deserializer);
+
+  @protected
+  MtShow sse_decode_mt_show(SseDeserializer deserializer);
+
+  @protected
+  MtVideo sse_decode_mt_video(SseDeserializer deserializer);
+
+  @protected
+  NewEpisodes sse_decode_new_episodes(SseDeserializer deserializer);
 
   @protected
   NowNext sse_decode_now_next(SseDeserializer deserializer);
@@ -2092,6 +2182,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_mt_show(MtShow self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_pair_event(
     PairEvent self,
     SseSerializer serializer,
@@ -2443,6 +2536,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_mt_kept(List<MtKept> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_mt_row(List<MtRow> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_mt_season(List<MtSeason> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_mt_show(List<MtShow> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_new_episodes(
+    List<NewEpisodes> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_now_next(List<NowNext> self, SseSerializer serializer);
 
   @protected
@@ -2621,6 +2732,33 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_mpv_option(MpvOption self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mt_kept(MtKept self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mt_list(MtList self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mt_page(MtPage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mt_row(MtRow self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mt_season(MtSeason self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mt_series(MtSeries self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mt_show(MtShow self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mt_video(MtVideo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_new_episodes(NewEpisodes self, SseSerializer serializer);
 
   @protected
   void sse_encode_now_next(NowNext self, SseSerializer serializer);

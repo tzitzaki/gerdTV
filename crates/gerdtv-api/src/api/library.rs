@@ -737,11 +737,13 @@ pub enum SportKind {
     Other,
 }
 
-/// What a Sport page follow entry matches (core `db::Follow`).
+/// What a follow is: sport's three, a series (its item key) or a Mediathek search (core `db::Follow`).
 pub enum FollowKind {
     Team,
     Competition,
     Word,
+    Series,
+    Search,
 }
 
 impl From<FollowKind> for Follow {
@@ -750,6 +752,8 @@ impl From<FollowKind> for Follow {
             FollowKind::Team => Follow::Team,
             FollowKind::Competition => Follow::Competition,
             FollowKind::Word => Follow::Word,
+            FollowKind::Series => Follow::Series,
+            FollowKind::Search => Follow::Search,
         }
     }
 }
@@ -760,6 +764,8 @@ impl From<Follow> for FollowKind {
             Follow::Team => FollowKind::Team,
             Follow::Competition => FollowKind::Competition,
             Follow::Word => FollowKind::Word,
+            Follow::Series => FollowKind::Series,
+            Follow::Search => FollowKind::Search,
         }
     }
 }
@@ -861,7 +867,7 @@ fn refs(v: Vec<(String, String)>) -> Vec<ChannelRef> {
 
 /// An open profile.
 #[flutter_rust_bridge::frb(opaque)]
-pub struct Library(core::Library);
+pub struct Library(pub(crate) core::Library);
 
 /// Points Pluto TV's boot call elsewhere for this process (gerdtv_core::free): the integration tests use their mock
 /// panel, so they never reach Pluto over the network.
@@ -2300,7 +2306,7 @@ impl Library {
             .collect())
     }
 
-    /// Follows (`on`) or unfollows a team, competition or word on the Sport page.
+    /// Follows (`on`) or unfollows a team, competition or word on the Sport page, a series or a Mediathek search.
     pub fn set_followed(&self, kind: FollowKind, name: String, on: bool) -> Result<(), String> {
         self.0.set_followed(kind.into(), &name, on).map_err(err)
     }
@@ -2580,6 +2586,7 @@ impl Library {
             + n.resume
             + n.hidden_groups
             + n.followed
+            + n.kept_shows
             + n.search_history
             + n.watched
             + n.own_groups

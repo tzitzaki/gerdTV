@@ -262,6 +262,11 @@ const MIGRATIONS: &[&str] = &[
      CREATE INDEX items_newest ON items (kind, added DESC, position) WHERE twin = 0;
      DROP INDEX items_by_category;
      CREATE INDEX items_by_category ON items (kind, category, position, twin);",
+    // 21 → 22: Mediathek titles in the user's lists (kept_shows.rs). They have no `items` row, so what their tiles show
+    // is kept as JSON under the key `resume`, `watchlist` and `followed` name them by; user data that travels.
+    // `known_episodes`: the episodes this device saw of each followed series (a JSON list of keys), to tell new ones.
+    "CREATE TABLE kept_shows (key TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER NOT NULL);
+     CREATE TABLE known_episodes (series TEXT PRIMARY KEY, episodes TEXT NOT NULL);",
 ];
 const SCHEMA_VERSION: i64 = 1 + MIGRATIONS.len() as i64;
 
@@ -474,7 +479,7 @@ pub fn rename_item(conn: &Connection, key: &str, name: &str) -> Result<()> {
     index_item(conn, rowid, false, name, &alt)
 }
 
-fn unix_now() -> i64 {
+pub(crate) fn unix_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -1977,6 +1982,10 @@ pub enum Follow {
     Team,
     Competition,
     Word,
+    /// A series, by its item key: new episodes are told (kept_shows.rs).
+    Series,
+    /// A Mediathek search shown as a row, by its text.
+    Search,
 }
 
 impl Follow {
@@ -1986,6 +1995,8 @@ impl Follow {
             Follow::Team => 0,
             Follow::Competition => 1,
             Follow::Word => 2,
+            Follow::Series => 3,
+            Follow::Search => 4,
         }
     }
 
@@ -1995,6 +2006,8 @@ impl Follow {
             0 => Some(Follow::Team),
             1 => Some(Follow::Competition),
             2 => Some(Follow::Word),
+            3 => Some(Follow::Series),
+            4 => Some(Follow::Search),
             _ => None,
         }
     }

@@ -14,6 +14,7 @@ pub mod fixtures;
 pub mod free;
 pub mod groups;
 pub mod hls;
+pub mod kept_shows;
 pub mod lang;
 pub mod library;
 pub mod logos;

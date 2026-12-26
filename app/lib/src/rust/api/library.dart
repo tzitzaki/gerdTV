@@ -6,6 +6,7 @@
 import '../frb_generated.dart';
 import 'cast.dart';
 import 'hls.dart';
+import 'mediathek.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
@@ -133,6 +134,10 @@ abstract class Library implements RustOpaqueInterface {
 
   /// Notes a download that ended; the key of the one still running. `folder`: the app's own downloads folder.
   Future<String?> checkDownload({required String folder});
+
+  /// Looks at every followed series, the provider's and the Mediathek's, for episodes new since this device's last
+  /// look.
+  Future<List<NewEpisodes>> checkFollows();
 
   /// Notes recordings that ended by themselves; how many still run.
   Future<int> checkRecordings();
@@ -306,6 +311,16 @@ abstract class Library implements RustOpaqueInterface {
 
   /// "Missed it?": films of the last 7 days on channels whose archive still plays them, newest first.
   Future<List<OnNow>> missed({required int limit});
+
+  /// Keeps what the title's tile shows; before it goes on a list or starts playing.
+  Future<void> mtKeep({required MtShow tile});
+
+  /// The user's Mediathek titles on `list`: started ones last watched first, My list newest first, followed series
+  /// by name.
+  Future<List<MtKept>> mtKept({required MtList list});
+
+  /// The Mediathek searches shown as rows, by name.
+  List<String> mtSearches();
 
   /// The collection row on a movie's page, asked after its details (they cache TMDB's answer); None without one.
   /// Home's "New episodes": per followed series the next episode, when the provider added it after the last one
@@ -490,6 +505,9 @@ abstract class Library implements RustOpaqueInterface {
     String? tmdbKey,
   });
 
+  /// The followed series' item keys, the provider's and the Mediathek's.
+  List<String> seriesFollows();
+
   /// The rules' programmes in the next `horizon` seconds still without their reminder or recording (a recording
   /// is found by its start `lead` seconds early); the app sets them.
   Future<List<RuleDue>> seriesRuleDue({
@@ -541,7 +559,7 @@ abstract class Library implements RustOpaqueInterface {
   /// [Library::set_setting]: the UI thread would wait for a sync's or a guide's write in progress.
   Future<void> setFavourite({required String key, required bool favourite});
 
-  /// Follows (`on`) or unfollows a team, competition or word on the Sport page.
+  /// Follows (`on`) or unfollows a team, competition or word on the Sport page, a series or a Mediathek search.
   Future<void> setFollowed({
     required FollowKind kind,
     required String name,
@@ -1164,8 +1182,8 @@ class FoldedProfile {
           newest == other.newest;
 }
 
-/// What a Sport page follow entry matches (core `db::Follow`).
-enum FollowKind { team, competition, word }
+/// What a follow is: sport's three, a series (its item key) or a Mediathek search (core `db::Follow`).
+enum FollowKind { team, competition, word, series, search }
 
 /// One team, competition or word followed on the Sport page.
 class Followed {

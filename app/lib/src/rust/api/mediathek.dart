@@ -7,6 +7,28 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+// These functions are ignored because they are not marked as `pub`: `bare`, `shows`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `from`, `from`
+
+/// Points the catalogue at a mock for this process (the integration tests' panel).
+void setMediathekBase({required String url}) =>
+    RustLib.instance.api.crateApiMediathekSetMediathekBase(url: url);
+
+/// A page's rows, the three broadcasters' joined; one that doesn't answer is left out.
+Future<List<MtRow>> mtPage({required MtPage page}) =>
+    RustLib.instance.api.crateApiMediathekMtPage(page: page);
+
+Future<MtSeries> mtSeries({required String key}) =>
+    RustLib.instance.api.crateApiMediathekMtSeries(key: key);
+
+/// A video's address, asked just before it plays or is downloaded.
+Future<MtVideo> mtVideo({required String key}) =>
+    RustLib.instance.api.crateApiMediathekMtVideo(key: key);
+
+/// Series and videos of the three catalogues, the best matches first.
+Future<List<MtShow>> mtSearch({required String query}) =>
+    RustLib.instance.api.crateApiMediathekMtSearch(query: query);
+
 /// Films matching `query` in title or programme (empty: the newest), of one broadcaster when `channel` is set,
 /// newest first; `size` films from `offset`.
 Future<List<MediathekFilm>> mediathekSearch({
@@ -21,7 +43,7 @@ Future<List<MediathekFilm>> mediathekSearch({
   size: size,
 );
 
-/// One film; `url` plays in the player, `website` is its page at the broadcaster.
+/// One film of MediathekView's list; `url` plays in the player, `website` is its page at the broadcaster.
 class MediathekFilm {
   final String id;
   final String channel;
@@ -73,4 +95,229 @@ class MediathekFilm {
           duration == other.duration &&
           url == other.url &&
           website == other.website;
+}
+
+/// A kept title and where it was left (seconds; 0 and 0: not started).
+class MtKept {
+  final MtShow tile;
+  final int position;
+  final int duration;
+
+  const MtKept({
+    required this.tile,
+    required this.position,
+    required this.duration,
+  });
+
+  @override
+  int get hashCode => tile.hashCode ^ position.hashCode ^ duration.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MtKept &&
+          runtimeType == other.runtimeType &&
+          tile == other.tile &&
+          position == other.position &&
+          duration == other.duration;
+}
+
+/// The user's lists of Mediathek titles.
+enum MtList { started, watchlist, followed }
+
+/// The catalogue's pages.
+enum MtPage { home, series, films, documentaries, kids }
+
+class MtRow {
+  final String title;
+  final List<MtShow> shows;
+
+  const MtRow({required this.title, required this.shows});
+
+  @override
+  int get hashCode => title.hashCode ^ shows.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MtRow &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          shows == other.shows;
+}
+
+class MtSeason {
+  final String title;
+  final List<MtShow> episodes;
+
+  const MtSeason({required this.title, required this.episodes});
+
+  @override
+  int get hashCode => title.hashCode ^ episodes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MtSeason &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          episodes == other.episodes;
+}
+
+class MtSeries {
+  final MtShow tile;
+  final List<MtSeason> seasons;
+
+  const MtSeries({required this.tile, required this.seasons});
+
+  @override
+  int get hashCode => tile.hashCode ^ seasons.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MtSeries &&
+          runtimeType == other.runtimeType &&
+          tile == other.tile &&
+          seasons == other.seasons;
+}
+
+/// A series or a video as its tile shows it.
+class MtShow {
+  final String key;
+  final bool series;
+  final String title;
+  final String subtitle;
+  final String description;
+
+  /// "WDR", "ZDFneo", "ARTE".
+  final String channel;
+
+  /// 16:9 and portrait pictures, "" when none.
+  final String image;
+  final String poster;
+
+  /// Seconds, 0 unknown.
+  final int duration;
+
+  /// The last moment it can be watched, UTC seconds.
+  final PlatformInt64? availableUntil;
+  final int? season;
+  final int? episode;
+
+  /// Its video's address when that is known already (a film of MediathekView's list); else `mt_video` finds it.
+  final String url;
+
+  const MtShow({
+    required this.key,
+    required this.series,
+    required this.title,
+    required this.subtitle,
+    required this.description,
+    required this.channel,
+    required this.image,
+    required this.poster,
+    required this.duration,
+    this.availableUntil,
+    this.season,
+    this.episode,
+    required this.url,
+  });
+
+  @override
+  int get hashCode =>
+      key.hashCode ^
+      series.hashCode ^
+      title.hashCode ^
+      subtitle.hashCode ^
+      description.hashCode ^
+      channel.hashCode ^
+      image.hashCode ^
+      poster.hashCode ^
+      duration.hashCode ^
+      availableUntil.hashCode ^
+      season.hashCode ^
+      episode.hashCode ^
+      url.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MtShow &&
+          runtimeType == other.runtimeType &&
+          key == other.key &&
+          series == other.series &&
+          title == other.title &&
+          subtitle == other.subtitle &&
+          description == other.description &&
+          channel == other.channel &&
+          image == other.image &&
+          poster == other.poster &&
+          duration == other.duration &&
+          availableUntil == other.availableUntil &&
+          season == other.season &&
+          episode == other.episode &&
+          url == other.url;
+}
+
+/// What plays a video.
+class MtVideo {
+  final MtShow tile;
+  final String url;
+
+  /// A German subtitle file, "" when none.
+  final String subtitles;
+
+  /// The series it belongs to, "" when none.
+  final String seriesKey;
+
+  const MtVideo({
+    required this.tile,
+    required this.url,
+    required this.subtitles,
+    required this.seriesKey,
+  });
+
+  @override
+  int get hashCode =>
+      tile.hashCode ^ url.hashCode ^ subtitles.hashCode ^ seriesKey.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MtVideo &&
+          runtimeType == other.runtimeType &&
+          tile == other.tile &&
+          url == other.url &&
+          subtitles == other.subtitles &&
+          seriesKey == other.seriesKey;
+}
+
+/// New episodes of a followed series: the newest one's title and how many.
+class NewEpisodes {
+  final String seriesKey;
+  final String series;
+  final String episode;
+  final int count;
+
+  const NewEpisodes({
+    required this.seriesKey,
+    required this.series,
+    required this.episode,
+    required this.count,
+  });
+
+  @override
+  int get hashCode =>
+      seriesKey.hashCode ^ series.hashCode ^ episode.hashCode ^ count.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NewEpisodes &&
+          runtimeType == other.runtimeType &&
+          seriesKey == other.seriesKey &&
+          series == other.series &&
+          episode == other.episode &&
+          count == other.count;
 }
