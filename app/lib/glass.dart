@@ -14,6 +14,7 @@
 // (a bare test app) everything is solid.
 // Debugging: a pane that looks flat grey is in still or solid mode; a blurred edge that bleeds means a missing clip.
 
+import 'dart:math' show min;
 import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
@@ -155,25 +156,10 @@ class Glass extends StatelessWidget {
     final mode = glassMode(context);
     final fill = tint ?? (mode == GlassMode.still ? look.stillPane : look.pane);
     Widget pane = CustomPaint(
+      painter: _FillPainter(fill, look.sheen),
       foregroundPainter: _EdgePainter(borderRadius, look),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            stops: const [0, 0.6],
-            colors: [
-              Color.alphaBlend(
-                look.sheen.withValues(alpha: look.sheen.a * fill.a),
-                fill,
-              ),
-              fill,
-            ],
-          ),
-        ),
-        // Ink and the theme's text style, as a Card gives them.
-        child: Material(type: MaterialType.transparency, child: child),
-      ),
+      // Ink and the theme's text style, as a Card gives them.
+      child: Material(type: MaterialType.transparency, child: child),
     );
     if (blur && mode == GlassMode.blur) {
       pane = BackdropFilter(
@@ -200,6 +186,38 @@ class Glass extends StatelessWidget {
     }
     return Padding(padding: margin, child: pane);
   }
+}
+
+/// The pane's colour with light falling on its upper part. The light is a short band, not a share of the pane: Linux
+/// (Impeller on OpenGL) cuts a gradient off after some 100 px, which showed as a step across tall panes.
+class _FillPainter extends CustomPainter {
+  const _FillPainter(this.fill, this.sheen);
+  final Color fill, sheen;
+
+  static const _band = 64.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = fill);
+    if (sheen.a == 0) return;
+    final band = Offset.zero & Size(size.width, min(_band, size.height * 0.6));
+    canvas.drawRect(
+      band,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            sheen.withValues(alpha: sheen.a * fill.a),
+            sheen.withValues(alpha: 0),
+          ],
+        ).createShader(band),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_FillPainter old) =>
+      (fill, sheen) != (old.fill, old.sheen);
 }
 
 /// The pane's edge: light catches it at the top left and, weaker, at the bottom right.
