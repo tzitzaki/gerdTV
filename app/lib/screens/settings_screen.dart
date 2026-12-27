@@ -48,6 +48,7 @@ import 'setup_screen.dart';
 import 'licences_screen.dart';
 import 'update_settings.dart';
 import 'save_text_field.dart';
+import 'search_field.dart';
 import 'user_data_settings.dart';
 import 'your_year.dart';
 
@@ -1089,23 +1090,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final search = Padding(
-      padding: const EdgeInsets.all(Tokens.space),
-      child: TextField(
-        key: const Key('settings.search'),
+    final search = SearchRow(
+      field: SearchField(
+        fieldKey: const Key('settings.search'),
+        session: session,
         controller: _query,
-        focusNode: _searchFocus,
-        decoration: InputDecoration(
-          prefixIcon: const Icon(Icons.search),
-          hintText: l10n.settingsSearchHint,
-          suffixIcon: _query.text.isEmpty
-              ? null
-              : IconButton(
-                  tooltip: l10n.clear,
-                  icon: const Icon(Icons.close),
-                  onPressed: () => setState(_query.clear),
-                ),
-        ),
+        focus: _searchFocus,
+        hint: l10n.settingsSearchHint,
         onChanged: (_) => setState(() {}),
       ),
     );

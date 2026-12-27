@@ -25,9 +25,10 @@ import 'item_tile.dart';
 import 'mediathek_search.dart' show FilmTile, filmShow;
 import 'mediathek_show.dart' show ShowTile, openShow;
 import 'names.dart';
+import 'phone_hero.dart' show phoneBarHeight;
 import 'programme_sheet.dart';
 import 'premiumize_screen.dart' show playPremiumize;
-import 'section_search.dart' show SearchFieldSuffix;
+import 'search_field.dart';
 
 class SearchAllScreen extends StatefulWidget {
   const SearchAllScreen({super.key, required this.session, this.query = ''});
@@ -230,24 +231,18 @@ class _SearchAllScreenState extends State<SearchAllScreen> {
     final empty = _field.text.trim().isNotEmpty && !hasResults && !_loading;
     return Scaffold(
       appBar: AppBar(
-        title: TextField(
-          key: const Key('searchAll.field'),
-          controller: _field,
-          autofocus: true,
-          textAlignVertical: TextAlignVertical.center,
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(
-            hintText: l10n.searchEverything,
-            border: InputBorder.none,
-            suffixIcon: SearchFieldSuffix(
-              session: session,
-              controller: _field,
-              prompt: l10n.searchEverything,
-              onChanged: _changed,
-            ),
-            suffixIconConstraints: const BoxConstraints(),
+        titleSpacing: 0,
+        toolbarHeight: phoneBarHeight(context),
+        title: Padding(
+          padding: const EdgeInsets.only(right: Tokens.space),
+          child: SearchField(
+            fieldKey: const Key('searchAll.field'),
+            session: session,
+            controller: _field,
+            autofocus: true,
+            hint: l10n.searchEverything,
+            onChanged: _changed,
           ),
-          onChanged: _changed,
         ),
       ),
       body: Column(

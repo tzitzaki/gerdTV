@@ -14,7 +14,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - Apple platforms: mpv plays everything by default (its own frames feed iOS PiP); AVPlayer over the core's local HLS is a Settings choice for live, applied at the next start.
 - Own libmpv builds for all platforms, bundled next to media_kit's, switchable in Settings (restart).
 - Channel lists: four display modes (compact list, list, tiles, large tiles) per section, with a quick toggle in the list bar.
-- One TV section (lists or guide, switched and remembered); Premiumize is a section after Series while linked; a long hold on a channel, movie, series or group opens a menu.
+- One TV section (lists or guide, switched and remembered); Mediathek is a section after Series, Premiumize one after it while linked; a long hold on a channel, movie, series or group opens a menu.
 - Guide: grid, now/next in every list, mini-guide in the player, catch-up and reminders; 2 days back, 7 ahead (3 on phone/TV).
 - Reminders as system notifications via flutter_local_notifications 22.3.3 (23.x needs compileSdk 37) and timezone, 5 minutes ahead.
 - Sort: provider order by default; groups by name, items also by number (live), year, date added and rating (movies, series); remembered per section; continue watching, episodes and search keep their own order.
@@ -95,7 +95,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - No automated installs on the owner's devices; the owner installs every first copy.
 - The logo is drawn in code, the user picks it in Settings, and the pick switches the launcher icon on Android and iOS and the Dock or window icon on macOS and Linux.
 - Look: cinematic (edge-to-edge posters, a blurred backdrop for series, tiles lift on focus, skeleton loading, pictures fade in); motion about 220 ms: wide windows fade with a slight zoom, phones slide with swipe-back, none with reduced motion.
-- Phone look: full-bleed pictures at the top of Home, Movies, Series, libraries and title pages with title and buttons on them, search plus one ⋮ in the top bar, a floating glass capsule as bottom bar, On now above TV's groups; tablets, desktop and TV keep theirs.
+- Phone look: full-bleed pictures at the top of Home, Movies, Series, libraries and title pages with title and buttons on them, search plus one ⋮ in the top bar, On now above TV's groups; tablets, desktop and TV keep theirs.
 - Focus on the guide's cells and channels, the player's channel list and (with reduced motion) tiles: a ring, not a tint; text keeps 4.5:1 in every state and the focus changes a cell by at least 3:1.
 - Android has no cleartext network config: nothing in the app uses Android's HTTP stack (libmpv and the core bring their own).
 - UI strings in English and German via gen-l10n; the UI follows the system language; the name is spelled "gerdTV" everywhere visible.
@@ -111,8 +111,10 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - gerdtv://play links open a channel by key or by name on every platform but the web; on Linux gerdTV runs as one instance per session so a link reaches the open window.
 - The Mediathek reads the public web APIs of ARD, ZDF (with the visitor tokens its website carries) and arte itself, after Zapp Next (GPL-3.0, rewritten in the core with credit); the other broadcasters stay searchable through MediathekViewWeb; for personal use, the risk is in HANDOVER.
 - Mediathek titles share the provider titles' lists (resume, My list, downloads, follows); a followed series is checked only while gerdTV runs; a saved search is a synced row on the Mediathek page. Left out from Zapp Next: Nextcloud sync, the children's PIN, the classic mode, an iOS widget.
-- Glass look on every screen, cards and tiles too (thin, never blurred themselves); Apple's own Liquid Glass on iOS (bottom capsule, round buttons, sheets, dialogs) and macOS (round buttons), as views over Flutter's where they stay on screen (a platform view makes lists stutter, flutter#190815); the TV has the look without any live blur; solid with the system's high contrast or Reduce Transparency; accent, section colours, Nunito and the light, dark and black themes stay.
+- Glass look on every screen, cards and tiles too (thin, never blurred themselves); Apple's own Liquid Glass on iOS (round buttons, sheets, dialogs) and macOS (round buttons), as views over Flutter's where they stay on screen (a platform view makes lists stutter, flutter#190815); the TV has the look without any live blur; solid with the system's high contrast or Reduce Transparency; accent, section colours, Nunito and the light, dark and black themes stay.
 - Series rules match a programme title on one channel (not every channel: repeats elsewhere would double up) and stay on their device; they set reminders and recordings through the same paths as by hand.
+- Tab bar: Apple's own control on iPhone (bottom) and iPad (top, instead of the rail), drawn alike with a draggable mark on Android phones; Mac, Linux, Android tablets and TV keep the side menu; Settings is no tab but a round button or stands apart; no shrinking on scroll, player strip, tap again to the top or search tab.
+- One search field (a glass pill) in every section and in Settings; the Mediathek and Premiumize search in place.
 - Multiview plays one cell at a time and shows what runs in the other three: gerdTV keeps one media_kit player per process (a second one misbehaved).
 - Home's Continue watching keeps a watched series: its started or next episode, one tile per series, for 90 days after the last one; the series' name on top, then the episode with the time left, Next episode or New season.
 - A dead channel only gets an offer of the same channel elsewhere; gerdTV never switches a channel by itself.

@@ -473,6 +473,26 @@ fn season_folder(title: &str) -> bool {
         || season_marker(&t)
 }
 
+/// "The Joy of Painting Season 11" → ("The Joy of Painting", Some(11)): episodes that carry their season's name
+/// belong to one series, which TMDB knows only without it.
+fn split_season(title: &str) -> (&str, Option<u32>) {
+    let words = |c: char| c.is_whitespace() || "()[]-".contains(c);
+    let whole = title.trim_end_matches(words);
+    let head = whole.trim_end_matches(|c: char| c.is_ascii_digit());
+    let Ok(season) = whole[head.len()..].parse() else {
+        return (title, None);
+    };
+    let head = head.trim_end();
+    let Some((show, word)) = head.rsplit_once(words) else {
+        return (title, None);
+    };
+    let show = show.trim_end_matches(words);
+    if show.is_empty() || !["season", "staffel"].contains(&word.to_ascii_lowercase().as_str()) {
+        return (title, None);
+    }
+    (show, Some(season))
+}
+
 /// The cloud's playable files sorted into films and series ([release] names), newest first; samples left out, and
 /// of several copies of a film or an episode the largest kept.
 pub fn library(files: &[CloudFile]) -> CloudLibrary {
@@ -500,6 +520,12 @@ pub fn library(files: &[CloudFile]) -> CloudLibrary {
                 }
                 None => r.title = f.name.clone(),
             }
+        }
+        if let Some((season, _)) = &mut r.episode {
+            // The named season wins: "Show Season 2 S01E03" must not hide season 1's third episode.
+            let (show, named) = split_season(&r.title);
+            *season = named.unwrap_or(*season);
+            r.title = show.to_string();
         }
         let key = crate::db::fold(&r.title);
         match r.episode {
@@ -708,6 +734,9 @@ mod tests {
             f("9", "Heat.1995/1080p.mkv", 5, 3),
             f("10", "Season.of.the.Witch.2011/1080p.mkv", 5, 4),
             f("7", "readme.nfo", 1, 50),
+            f("11", "The.Joy.Season.11.S11E01.mkv", 5, 1),
+            f("12", "The Joy - Season 12 - S01E01.mkv", 5, 1),
+            f("13", "The Joy (Staffel 13)/S13E01.mkv", 5, 1),
         ]);
         let movies: Vec<_> = lib
             .movies
@@ -728,7 +757,7 @@ mod tests {
         let shows: Vec<_> = lib.shows.iter().map(|s| s.title.as_str()).collect();
         assert_eq!(
             shows,
-            ["Dark", "Other"],
+            ["Dark", "Other", "The Joy"],
             "folders name the shows of S01E02.mkv, past season folders"
         );
         let eps: Vec<_> = lib.shows[0]
@@ -737,6 +766,8 @@ mod tests {
             .map(|e| (e.season, e.episode, e.file.id.as_str()))
             .collect();
         assert_eq!(eps, [(1, 1, "3"), (1, 2, "1")], "the larger copy of S01E01");
+        let seasons: Vec<_> = lib.shows[2].episodes.iter().map(|e| e.season).collect();
+        assert_eq!(seasons, [11, 12, 13], "one series, its seasons by name");
         assert_eq!(lib.shows[0].added, 10, "from the copies kept");
     }
 

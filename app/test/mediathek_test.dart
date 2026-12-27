@@ -114,7 +114,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
-        home: page(session),
+        home: Scaffold(body: page(session)),
       ),
     );
   }
@@ -133,13 +133,15 @@ void main() {
       }
       ..mtFound = [_show('3', 'Gefundenes')]
       ..films = [];
+    final query = TextEditingController();
+    addTearDown(query.dispose);
     await pump(tester, (s) {
       lib
         ..searches.add('Tatort')
         ..kept[MtList.started] = [
           MtKept(tile: _show('9', 'Angefangen'), position: 600, duration: 2700),
         ];
-      return MediathekScreen(session: s);
+      return MediathekScreen(session: s, query: query);
     });
     await tester.pumpAndSettle();
     double y(Finder f) => tester.getTopLeft(f).dy;
@@ -165,17 +167,20 @@ void main() {
     await tester.tap(find.byKey(const Key('empty.action')));
     await tester.pumpAndSettle();
     expect(find.textContaining('HTTP 503'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
 
-  testWidgets('the search keeps as a row', (tester) async {
-    core.mtFound = [_show('3', 'Gefundenes')];
-    await pump(tester, (s) => MediathekSearchScreen(session: s, query: 'See'));
-    await tester.pumpAndSettle();
+    // The field searches in place, and the search keeps as a row; Clear brings the page back.
+    final field = find.byKey(const Key('mediathek.field'));
+    await tester.enterText(field, 'See');
+    await tester.pumpAndSettle(const Duration(milliseconds: 500));
+    expect(find.byType(MediathekResults), findsOneWidget);
     expect(find.text('Gefundenes'), findsOneWidget);
     await tester.tap(find.byKey(const Key('mediathek.saveSearch')));
     await tester.pumpAndSettle();
-    expect(lib.searches, ['See']);
+    expect(lib.searches, contains('See'));
+    await tester.tap(find.byKey(const Key('search.clear')));
+    await tester.pumpAndSettle();
+    expect(find.byType(MediathekResults), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets("a series' page: goes on in order, follows, keeps on My list", (

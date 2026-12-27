@@ -11,7 +11,37 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../glass.dart';
+import '../main.dart' show revealFocus;
 import '../theme.dart';
+
+/// Up and Down walk the entries, and at the ends stay. The open menu lies over the section, and the usual policy goes
+/// by the distance on the screen: Down on the last section found a row of the guide nearer than Settings at the bottom.
+class _MenuTraversalPolicy extends ReadingOrderTraversalPolicy {
+  _MenuTraversalPolicy(this.menu) : super(requestFocusCallback: revealFocus);
+  final FocusNode menu;
+
+  @override
+  bool inDirection(FocusNode currentNode, TraversalDirection direction) {
+    final step = switch (direction) {
+      TraversalDirection.up => -1,
+      TraversalDirection.down => 1,
+      _ => 0,
+    };
+    if (step == 0) return super.inDirection(currentNode, direction);
+    // Top to bottom, Settings last wherever it is: entries scrolled out below the others lie behind it.
+    int pinned(FocusNode n) => Scrollable.maybeOf(n.context!) == null ? 1 : 0;
+    final entries = menu.traversalDescendants.toList()
+      ..sort(
+        (a, b) => pinned(a) != pinned(b)
+            ? pinned(a) - pinned(b)
+            : a.rect.top.compareTo(b.rect.top),
+      );
+    final to = entries.indexOf(currentNode) + step;
+    if (to < 0 || to >= entries.length) return false;
+    requestFocusCallback(entries[to]);
+    return true;
+  }
+}
 
 /// One entry: its icon, name and key (the tests and the screen check find entries by it).
 typedef TvMenuEntry = ({IconData icon, String label, Key key});
@@ -28,6 +58,8 @@ class TvMenu extends StatelessWidget {
 
   /// The shell's menu node (never focused itself): while one of its entries has the focus, the menu is wide.
   final FocusNode focusNode;
+
+  /// The last one (Settings) stands apart, at the bottom.
   final List<TvMenuEntry> entries;
 
   /// The entry of the section shown (-1: none, e.g. a menu action like Search).
@@ -48,6 +80,14 @@ class TvMenu extends StatelessWidget {
       listenable: focusNode,
       builder: (context, _) {
         final open = focusNode.hasFocus;
+        Widget entry(int i) => _Entry(
+          // Keyed: an entry coming or going above (Now playing) leaves the focus where it was.
+          key: ValueKey(entries[i].key),
+          entry: entries[i],
+          open: open,
+          selected: i == selected,
+          onTap: () => onSelect(i),
+        );
         return AnimatedContainer(
           key: const Key('tv.menu'),
           duration: still ? Duration.zero : Tokens.motion,
@@ -72,38 +112,34 @@ class TvMenu extends StatelessWidget {
             alignment: Alignment.topLeft,
             minWidth: 0,
             maxWidth: wide,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (header case final h?)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      Tokens.space * 2,
-                      Tokens.space,
-                      0,
-                      Tokens.space * 2,
+            child: FocusTraversalGroup(
+              policy: _MenuTraversalPolicy(focusNode),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (header case final h?)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        Tokens.space * 2,
+                        Tokens.space,
+                        0,
+                        Tokens.space * 2,
+                      ),
+                      child: h,
                     ),
-                    child: h,
-                  ),
-                Expanded(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (final (i, e) in entries.indexed)
-                          _Entry(
-                            // Keyed: an entry coming or going above (Now playing) leaves the focus where it was.
-                            key: ValueKey(e.key),
-                            entry: e,
-                            open: open,
-                            selected: i == selected,
-                            onTap: () => onSelect(i),
-                          ),
-                      ],
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (var i = 0; i < entries.length - 1; i++) entry(i),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              ],
+                  entry(entries.length - 1),
+                ],
+              ),
             ),
           ),
         );

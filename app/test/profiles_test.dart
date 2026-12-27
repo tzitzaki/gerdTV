@@ -288,6 +288,15 @@ void main() {
       ShellPage.premiumize,
       ShellPage.settings,
     ]);
+    // With a bar (phones, the iPad) Home leads to Settings; without a provider there is no Home.
+    expect(
+      shellPages(provider: true, premiumize: true, bar: true),
+      isNot(contains(ShellPage.settings)),
+    );
+    expect(
+      shellPages(provider: false, premiumize: true, bar: true),
+      contains(ShellPage.settings),
+    );
   });
 
   test(

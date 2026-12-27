@@ -64,16 +64,17 @@ class FilmTile extends StatelessWidget {
   }
 }
 
-class MediathekSearchScreen extends StatefulWidget {
-  const MediathekSearchScreen({
+/// What the search finds: the catalogues' matches, then MediathekView's films, narrowed by a broadcaster's chip.
+class MediathekResults extends StatefulWidget {
+  const MediathekResults({
     super.key,
     required this.session,
-    this.query = '',
+    required this.query,
   });
   final Session session;
 
-  /// Typed already (a saved search's row).
-  final String query;
+  /// The search field's text; empty: the newest films.
+  final TextEditingController query;
 
   /// The broadcasters offered as chips, as MediathekView names them (label, channel).
   static const channels = [
@@ -91,11 +92,11 @@ class MediathekSearchScreen extends StatefulWidget {
   static const page = 50;
 
   @override
-  State<MediathekSearchScreen> createState() => _MediathekSearchScreenState();
+  State<MediathekResults> createState() => _MediathekResultsState();
 }
 
-class _MediathekSearchScreenState extends State<MediathekSearchScreen> {
-  late final _field = TextEditingController(text: widget.query);
+class _MediathekResultsState extends State<MediathekResults> {
+  late String _asked = widget.query.text;
   Timer? _pause;
   String? _channel;
 
@@ -115,14 +116,23 @@ class _MediathekSearchScreenState extends State<MediathekSearchScreen> {
   @override
   void initState() {
     super.initState();
+    widget.query.addListener(_typed);
     _load();
   }
 
   @override
   void dispose() {
+    widget.query.removeListener(_typed);
     _pause?.cancel();
-    _field.dispose();
     super.dispose();
+  }
+
+  /// A pause in typing searches (each key would ask the service).
+  void _typed() {
+    if (widget.query.text == _asked) return; // only the caret moved
+    _asked = widget.query.text;
+    _pause?.cancel();
+    _pause = Timer(const Duration(milliseconds: 400), _load);
   }
 
   /// The first page of a new search ([append]: the next page of this one).
@@ -130,6 +140,7 @@ class _MediathekSearchScreenState extends State<MediathekSearchScreen> {
     final seq = append ? _seq : ++_seq;
     final before = append ? _films ?? const <MediathekFilm>[] : null;
     if (!append) {
+      _pause?.cancel(); // a chip tapped while typing searches at once
       setState(() {
         _films = null;
         _error = null;
@@ -139,15 +150,15 @@ class _MediathekSearchScreenState extends State<MediathekSearchScreen> {
     }
     try {
       final page = await mediathekSearch(
-        query: _field.text,
+        query: _asked,
         channel: _channel,
         offset: before?.length ?? 0,
-        size: MediathekSearchScreen.page,
+        size: MediathekResults.page,
       );
       if (!mounted || seq != _seq) return;
       setState(() {
         _films = [...?before, ...page];
-        _more = page.length == MediathekSearchScreen.page;
+        _more = page.length == MediathekResults.page;
       });
     } catch (e) {
       if (!mounted || seq != _seq) return;
@@ -157,7 +168,7 @@ class _MediathekSearchScreenState extends State<MediathekSearchScreen> {
 
   /// The catalogues know no single broadcaster's films: a chosen one searches only the list.
   Future<void> _loadShows(int seq) async {
-    final query = _field.text.trim();
+    final query = _asked.trim();
     if (query.length < 3 || _channel != null) return;
     try {
       final shows = await mtSearch(query: query);
@@ -167,28 +178,10 @@ class _MediathekSearchScreenState extends State<MediathekSearchScreen> {
     }
   }
 
-  /// The search as a row on the Mediathek's page, or no longer.
-  Future<void> _saveSearch(String query, bool on) async {
-    await widget.session.library?.setFollowed(
-      kind: FollowKind.search,
-      name: query,
-      on_: on,
-    );
-    if (mounted) setState(() {});
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final films = _films;
-    final query = _field.text.trim();
-    final saved =
-        query.isNotEmpty &&
-        (widget.session.library?.follows(
-              kind: FollowKind.search,
-              name: query,
-            ) ??
-            false);
     final Widget body;
     if (_error != null && _shows.isEmpty && (films == null || films.isEmpty)) {
       body = EmptyState(
@@ -228,68 +221,79 @@ class _MediathekSearchScreenState extends State<MediathekSearchScreen> {
         ],
       );
     }
-    return Scaffold(
-      appBar: AppBar(
-        title: TextField(
-          key: const Key('mediathek.field'),
-          controller: _field,
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(
-            hintText: l10n.mediathekSearch,
-            border: InputBorder.none,
-          ),
-          // A pause in typing searches (each key would ask the service).
-          onChanged: (_) {
-            _pause?.cancel();
-            _pause = Timer(const Duration(milliseconds: 400), _load);
-          },
-          onSubmitted: (_) {
-            _pause?.cancel();
-            _load();
-          },
-        ),
-        actions: [
-          if (query.isNotEmpty && widget.session.library != null)
-            IconButton(
-              key: const Key('mediathek.saveSearch'),
-              tooltip: saved ? l10n.searchRowRemove : l10n.searchRowAdd,
-              isSelected: saved,
-              icon: const Icon(Icons.playlist_add),
-              selectedIcon: const Icon(Icons.playlist_add_check),
-              onPressed: () => _saveSearch(query, !saved),
-            ),
-        ],
-      ),
-      body: Column(
-        children: [
-          SizedBox(
-            height: 56,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: Tokens.space),
-              children: [
-                for (final (label, channel) in [
-                  (l10n.mediathekAll, null),
-                  ...MediathekSearchScreen.channels,
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(right: Tokens.space),
-                    child: ChoiceChip(
-                      key: Key('mediathek.channel.${channel ?? 'all'}'),
-                      label: Text(label),
-                      selected: _channel == channel,
-                      onSelected: (_) {
-                        _channel = channel;
-                        _load();
-                      },
-                    ),
+    return Column(
+      children: [
+        SizedBox(
+          height: 56,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: Tokens.space),
+            children: [
+              for (final (label, channel) in [
+                (l10n.mediathekAll, null),
+                ...MediathekResults.channels,
+              ])
+                Padding(
+                  padding: const EdgeInsets.only(right: Tokens.space),
+                  child: ChoiceChip(
+                    key: Key('mediathek.channel.${channel ?? 'all'}'),
+                    label: Text(label),
+                    selected: _channel == channel,
+                    onSelected: (_) {
+                      _channel = channel;
+                      _load();
+                    },
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
-          Expanded(child: body),
-        ],
-      ),
+        ),
+        Expanded(child: body),
+      ],
+    );
+  }
+}
+
+/// Beside the search field: the search as a row on the Mediathek's page, or no longer. Nothing without a search.
+class SaveSearchButton extends StatefulWidget {
+  const SaveSearchButton({
+    super.key,
+    required this.session,
+    required this.query,
+    required this.onChanged,
+  });
+  final Session session;
+  final String query;
+  final VoidCallback onChanged;
+
+  @override
+  State<SaveSearchButton> createState() => _SaveSearchButtonState();
+}
+
+class _SaveSearchButtonState extends State<SaveSearchButton> {
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final lib = widget.session.library;
+    final query = widget.query.trim();
+    if (query.isEmpty || lib == null) return const SizedBox.shrink();
+    final saved = lib.follows(kind: FollowKind.search, name: query);
+    return IconButton(
+      key: const Key('mediathek.saveSearch'),
+      tooltip: saved ? l10n.searchRowRemove : l10n.searchRowAdd,
+      isSelected: saved,
+      icon: const Icon(Icons.playlist_add),
+      selectedIcon: const Icon(Icons.playlist_add_check),
+      onPressed: () async {
+        await lib.setFollowed(
+          kind: FollowKind.search,
+          name: query,
+          on_: !saved,
+        );
+        if (!mounted) return;
+        setState(() {});
+        widget.onChanged();
+      },
     );
   }
 }

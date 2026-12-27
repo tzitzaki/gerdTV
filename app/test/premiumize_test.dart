@@ -101,13 +101,17 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final cloud = _Cloud();
+    final query = TextEditingController();
+    addTearDown(query.dispose);
     final session = Session(secrets: MemorySecrets(), appDir: '/nonexistent')
       ..library = cloud
       ..premiumizeToken = 't';
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
-        home: PremiumizeLibraryScreen(session: session),
+        home: Scaffold(
+          body: PremiumizeLibraryScreen(session: session, query: query),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -137,6 +141,22 @@ void main() {
       ),
       findsOneWidget,
     );
+
+    // Its search finds films and series by every word of the title; Clear brings the rows back.
+    final field = find.byKey(const Key('premiumize.search'));
+    Finder found(String key) => find.descendant(
+      of: find.byKey(const Key('premiumize.results')),
+      matching: find.byKey(ValueKey(key)),
+    );
+    await tester.enterText(field, 'film a');
+    await tester.pumpAndSettle();
+    expect(found('premiumize:f1'), findsOneWidget);
+    expect(found('pmshow:Dark'), findsNothing);
+    await tester.enterText(field, 'nothing here');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('premiumize.results')), findsNothing);
+    await tester.tap(find.byKey(const Key('search.clear')));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('pmshow:Dark')).first);
     await tester.pumpAndSettle();
@@ -245,6 +265,7 @@ void main() {
       'tv',
       'movies',
       'series',
+      'mediathek',
       'premiumize',
       'settings',
     ]);

@@ -14,6 +14,7 @@ import 'package:gerdtv/screens/keyboard_help.dart';
 import 'package:gerdtv/screens/player_screen.dart' show closeFromOutside;
 import 'package:gerdtv/screens/search_all_screen.dart';
 import 'package:gerdtv/screens/settings_screen.dart';
+import 'package:gerdtv/screens/section_bar.dart';
 import 'package:gerdtv/screens/shell.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:material_ui/material_ui.dart';
@@ -60,7 +61,7 @@ void main() {
 
   for (final (form, size, menu) in [
     ('wide', const Size(1280, 800), find.byType(NavigationRail)),
-    ('phone', const Size(390, 844), find.byType(NavigationBar)),
+    ('phone', const Size(390, 844), find.byType(GlassTabBar)),
   ]) {
     testWidgets(
       '$form: the D-pad reaches the menu and the section after a switch',
@@ -200,42 +201,35 @@ void main() {
     expect(find.byType(SettingsScreen), findsOneWidget);
   });
 
-  testWidgets('/, Ctrl+F and typing on Premiumize open SearchAllScreen', (
+  testWidgets("/, Ctrl+F and typing go to Premiumize's own search", (
     tester,
   ) async {
     await pump(tester, const Size(1280, 800));
     // Starts on Premiumize (no provider, Premiumize linked).
+    TextField field() =>
+        tester.widget<TextField>(find.byKey(const Key('premiumize.search')));
     await tester.sendKeyEvent(LogicalKeyboardKey.slash);
-    await tester.pumpAndSettle();
-    expect(find.byType(SearchAllScreen), findsOneWidget);
-    expect(
-      tester
-          .widget<TextField>(find.byKey(const Key('searchAll.field')))
-          .controller!
-          .text,
-      isEmpty,
+    await tester.pump();
+    expect(field().focusNode!.hasFocus, isTrue);
+    field().focusNode!.unfocus(
+      disposition: UnfocusDisposition.previouslyFocusedChild,
     );
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    await tester.pump();
 
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-    await tester.pumpAndSettle();
-    expect(find.byType(SearchAllScreen), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    await tester.pump();
+    expect(field().focusNode!.hasFocus, isTrue);
+    field().focusNode!.unfocus(
+      disposition: UnfocusDisposition.previouslyFocusedChild,
+    );
+    await tester.pump();
 
     await tester.sendKeyEvent(LogicalKeyboardKey.keyT, character: 't');
-    await tester.pumpAndSettle();
-    expect(find.byType(SearchAllScreen), findsOneWidget);
-    expect(
-      tester
-          .widget<TextField>(find.byKey(const Key('searchAll.field')))
-          .controller!
-          .text,
-      't',
-    );
+    await tester.pump();
+    expect(field().controller!.text, 't');
+    expect(find.byType(SearchAllScreen), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -275,8 +269,7 @@ void main() {
       // Inside a text field, '?' is left unhandled so it types into the field instead of opening help.
       await tester.sendKeyEvent(LogicalKeyboardKey.slash);
       await tester.pumpAndSettle();
-      expect(find.byType(SearchAllScreen), findsOneWidget);
-      final field = find.byKey(const Key('searchAll.field'));
+      final field = find.byKey(const Key('premiumize.search'));
       await tester.tap(field);
       await tester.pump();
       final handled = await tester.sendKeyEvent(

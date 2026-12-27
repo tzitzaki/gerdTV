@@ -17,7 +17,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../glass.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../services/search_model.dart';
 import '../services/session.dart';
@@ -27,9 +26,9 @@ import 'browse_screen.dart';
 import 'group_menus.dart';
 import 'item_tile.dart';
 import 'list_modes.dart';
-import 'phone_hero.dart' show HeroScaffold, phoneBarHeight;
 import 'programme_sheet.dart';
 import 'programme_text.dart';
+import 'search_field.dart';
 import 'search_text.dart';
 import 'names.dart';
 
@@ -360,136 +359,32 @@ class _SectionSearchState extends State<SectionSearch> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final q = widget.controller.text;
-    final phone = phoneLayout(context);
-    final over = widget.over && phone;
-    final bottomSearch = Reach.searchAtBottom(context);
-    final padding = MediaQuery.paddingOf(context);
-    final barHeight = phone ? phoneBarHeight(context) : 0.0;
-    final scheme = Theme.of(context).colorScheme;
-    final pill = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(999),
-      borderSide: BorderSide.none,
-    );
-    final focusedPill = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(999),
-      borderSide: BorderSide(color: scheme.primary, width: 2),
-    );
-    // Enter (hardware keyboard) opens the top result; a key the framework handles never reaches the text input, so
-    // this can't fire twice. onSubmitted covers on-screen keyboards.
-    final input = CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.enter): _openTop},
-      child: TextField(
-        key: Key('search.${widget.section.name}'),
-        controller: widget.controller,
-        focusNode: _focus,
-        decoration: InputDecoration(
-          prefixIcon: const Icon(Icons.search),
-          hintText: _hint(l10n),
-          filled: phone ? true : null,
-          // On a phone the pill is a pane of glass around it (below), over a hero's picture too.
-          fillColor: phone ? Colors.transparent : null,
-          border: phone ? pill : null,
-          enabledBorder: phone ? pill : null,
-          focusedBorder: phone ? focusedPill : null,
-          suffixIcon: SearchFieldSuffix(
-            session: widget.session,
-            controller: widget.controller,
-            prompt: _hint(l10n),
-          ),
-          suffixIconConstraints: const BoxConstraints(),
+    return SearchLayout(
+      // Enter (hardware keyboard) opens the top result; a key the framework handles never reaches the text input, so
+      // this can't fire twice. onSubmitted covers on-screen keyboards.
+      field: CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.enter): _openTop},
+        child: SearchField(
+          fieldKey: Key('search.${widget.section.name}'),
+          session: widget.session,
+          controller: widget.controller,
+          focus: _focus,
+          hint: _hint(l10n),
+          onSubmitted: (_) => _openTop(),
         ),
-        onSubmitted: (_) => _openTop(),
       ),
-    );
-    final field = Padding(
-      padding: EdgeInsets.fromLTRB(
-        Tokens.space,
-        phone ? 0 : Tokens.space,
-        Tokens.space,
-        0,
-      ),
-      child: phone
-          ? Glass(borderRadius: Glass.pill, shadow: false, child: input)
-          : input,
-    );
-    final row = Row(
-      children: [
-        Expanded(child: field),
-        if (widget.action case final action?)
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              0,
-              phone ? 0 : Tokens.space,
-              Tokens.space,
-              0,
-            ),
-            child: action,
-          ),
-      ],
-    );
-    final searchRow = phone ? SizedBox(height: barHeight, child: row) : row;
-    // Results and recent searches keep clear of the bars: the phone's bottom bar and, with [over], the floating search
-    // row (the top inset HeroScaffold hands down). Elsewhere the row above has taken the top inset already.
-    Widget resultsBox(Widget child) => SafeArea(top: over, child: child);
-    final showing = q.isNotEmpty || _recent.isNotEmpty;
-    final body = q.isEmpty
-        ? (_recent.isEmpty ? widget.child : resultsBox(_recentList(l10n)))
-        : resultsBox(
-            ListenableBuilder(
+      action: widget.action,
+      over: widget.over,
+      bodyFocus: widget.bodyFocus,
+      results: q.isNotEmpty
+          ? ListenableBuilder(
               listenable: _model,
               builder: (context, _) => _itemResults(l10n),
-            ),
-          );
-    final focusedBody = switch (widget.bodyFocus) {
-      final f? => Focus(focusNode: f, child: body),
-      // No node of its own: a Focus without one would be a Tab stop.
-      null => body,
-    };
-    if (over) {
-      // Keep the searchRow in the same tree slot regardless of [showing] so the TextField is never remounted while
-      // typing starts or ends.
-      if (bottomSearch) {
-        final mq = MediaQuery.of(context);
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            // The search row lies over the page's end: part of its bottom inset.
-            MediaQuery(
-              data: mq.copyWith(
-                padding: padding.copyWith(bottom: padding.bottom + barHeight),
-              ),
-              child: HeroScaffold(
-                bar: const SizedBox.shrink(),
-                barHeight: padding.top,
-                solid: showing,
-                child: focusedBody,
-              ),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: padding.bottom,
-              // Solid like the top bar over scrolled rows: the ⋮ has no background of its own.
-              child: Glass(
-                borderRadius: BorderRadius.zero,
-                shadow: false,
-                child: searchRow,
-              ),
-            ),
-          ],
-        );
-      }
-      return HeroScaffold(
-        bar: SafeArea(bottom: false, child: searchRow),
-        barHeight: padding.top + barHeight,
-        solid: showing,
-        child: focusedBody,
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      // The field on top, or at the bottom for one-hand use (searchAndBody).
-      children: searchAndBody(context, search: searchRow, body: focusedBody),
+            )
+          : _recent.isNotEmpty
+          ? _recentList(l10n)
+          : null,
+      child: widget.child,
     );
   }
 
@@ -752,98 +647,8 @@ class _ProgrammeResultsScreenState extends State<ProgrammeResultsScreen> {
   }
 }
 
-/// The trailing button of a search field: Clear while it has text, else Android's voice search mic when a speech
-/// recognizer is installed (shared by SectionSearch and SearchAllScreen). Pair with
-/// `suffixIconConstraints: const BoxConstraints()` so it takes no width when neither button shows.
-class SearchFieldSuffix extends StatefulWidget {
-  const SearchFieldSuffix({
-    super.key,
-    required this.session,
-    required this.controller,
-    required this.prompt,
-    this.onChanged,
-  });
-  final Session session;
-  final TextEditingController controller;
-  final String prompt;
-
-  /// Called with the new text when Clear or voice edits [controller] (TextField's onChanged doesn't fire for
-  /// controller edits; callers listening to the controller leave this null).
-  final ValueChanged<String>? onChanged;
-
-  @override
-  State<SearchFieldSuffix> createState() => _SearchFieldSuffixState();
-}
-
-class _SearchFieldSuffixState extends State<SearchFieldSuffix> {
-  bool _voice = false;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.controller.addListener(_onText);
-    widget.session.platform.voiceAvailable.then((v) {
-      if (mounted && v) setState(() => _voice = true);
-    });
-  }
-
-  @override
-  void didUpdateWidget(SearchFieldSuffix old) {
-    super.didUpdateWidget(old);
-    if (old.controller != widget.controller) {
-      old.controller.removeListener(_onText);
-      widget.controller.addListener(_onText);
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_onText);
-    super.dispose();
-  }
-
-  void _onText() {
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _listen() async {
-    final heard = await widget.session.platform.listen(widget.prompt);
-    if (heard == null || !mounted) return;
-    widget.controller.value = TextEditingValue(
-      text: heard,
-      selection: TextSelection.collapsed(offset: heard.length),
-    );
-    widget.onChanged?.call(heard);
-  }
-
-  void _clear() {
-    widget.controller.clear();
-    widget.onChanged?.call('');
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    if (widget.controller.text.isNotEmpty) {
-      return IconButton(
-        key: const Key('search.clear'),
-        icon: const Icon(Icons.clear),
-        tooltip: l10n.clear,
-        onPressed: _clear,
-      );
-    }
-    if (!_voice) return const SizedBox.shrink();
-    return IconButton(
-      key: const Key('search.voice'),
-      icon: const Icon(Icons.mic_none),
-      tooltip: l10n.searchVoice,
-      onPressed: _listen,
-    );
-  }
-}
-
 /// Typing a letter or digit anywhere in [child], outside a text field, starts the search of [field] with it (owner
-/// decision: fewer steps). `/` and Ctrl/Cmd+F focus the field. When [onSearch] is given instead (Home, Premiumize),
+/// decision: fewer steps). `/` and Ctrl/Cmd+F focus the field. When [onSearch] is given instead (Home),
 /// `/` and Ctrl/Cmd+F call it with `''` and typing calls it with the typed character. D-pad and other keys pass
 /// through untouched.
 class TypeToSearch extends StatelessWidget {
@@ -861,7 +666,7 @@ class TypeToSearch extends StatelessWidget {
   /// Null: only the shortcuts (Settings, whose search filters rather than searches).
   final TextEditingController? field;
 
-  /// Opens a search page (Search everything from Home and Premiumize) with the typed character, or `''` for `/` and
+  /// Opens a search page (Search everything from Home) with the typed character, or `''` for `/` and
   /// Ctrl/Cmd+F.
   final void Function(String initial)? onSearch;
   final Widget child;

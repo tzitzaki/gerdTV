@@ -15,6 +15,7 @@
 // during first load, recovers from errors, and stream start/stop refreshes only playback-dependent rows.
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
@@ -26,6 +27,7 @@ import 'package:gerdtv/screens/list_modes.dart' show ListSort, SkeletonRow;
 import 'package:gerdtv/screens/names.dart' show Pill;
 import 'package:gerdtv/screens/phone_hero.dart' show PhoneTitleHero;
 import 'package:gerdtv/screens/search_all_screen.dart';
+import 'package:gerdtv/screens/section_bar.dart';
 import 'package:gerdtv/screens/settings_screen.dart';
 import 'package:gerdtv/screens/shell.dart';
 import 'package:gerdtv/screens/title_rows.dart' show TitleRows;
@@ -54,6 +56,9 @@ class _Library extends Fake implements Library {
   final favs = <String>{'live:1', 'movie:1'};
 
   final settings = <String, String>{};
+
+  @override
+  List<String> mtSearches() => const [];
 
   @override
   String? setting({required String key}) => settings[key];
@@ -469,6 +474,14 @@ class _Library extends Fake implements Library {
 
   /// A search finds one movie (the TV search's results replace the rows).
   @override
+  Future<List<ProgrammeHit>> searchProgrammes({
+    required String query,
+    required int limit,
+    required ProgrammeWhen when,
+    String? category,
+  }) async => const [];
+
+  @override
   Future<SearchPage> search({
     required BigInt seq,
     required String query,
@@ -479,7 +492,7 @@ class _Library extends Fake implements Library {
   }) async => SearchPage(
     seq: seq,
     // Enough to scroll: the grid then keeps tiles built above its view.
-    hits: offset > 0
+    hits: offset > 0 || query == 'nothing'
         ? const []
         : [
             // A provider name with its clean title: a hit given its group's name keeps the clean title.
@@ -658,10 +671,9 @@ void main() {
     expect(focusIn(find.byType(BrowseScreen)), isTrue);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    for (var i = 0; i < 3; i++) {
-      await tester.sendKeyEvent(
-        LogicalKeyboardKey.arrowDown,
-      ); // Movies, Series, Settings
+    // Movies, Series, Mediathek and down to Settings, apart at the menu's bottom.
+    for (var i = 0; i < 4; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     }
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
@@ -941,11 +953,11 @@ void main() {
         'home.jump.guide',
         'home.jump.movies',
         'home.jump.series',
+        'home.jump.mediathek',
         'home.surprise',
         'home.discover',
         'home.multiview',
         'home.week',
-        'home.mediathek',
       ]) {
         await tester.dragUntilVisible(
           find.byKey(Key(key)),
@@ -1125,7 +1137,7 @@ void main() {
       await tester.tap(
         find.descendant(
           of: find.byWidgetPredicate(
-            (w) => w is NavigationBar || w is NavigationRail,
+            (w) => w is GlassTabBar || w is NavigationRail,
           ),
           matching: find.text('Movies'),
         ),
@@ -1280,6 +1292,147 @@ void main() {
   });
 
   testWidgets(
+    'Down from the last section reaches Settings, over what lies below',
+    (tester) async {
+      // Low enough that the last section starts below the menu's scrolled part, behind Settings.
+      tester.view.physicalSize = const Size(960, 150);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final menu = FocusNode();
+      addTearDown(menu.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Stack(
+            children: [
+              // The section under the open menu, with a row nearer to the last section than Settings is.
+              Positioned(
+                left: 120,
+                top: 100,
+                child: TextButton(onPressed: () {}, child: const Text('row')),
+              ),
+              Focus(
+                focusNode: menu,
+                canRequestFocus: false,
+                child: TvMenu(
+                  focusNode: menu,
+                  selected: 0,
+                  onSelect: (_) {},
+                  entries: const [
+                    (icon: Icons.home, label: 'Home', key: Key('first')),
+                    (icon: Icons.tv, label: 'TV', key: Key('second')),
+                    (icon: Icons.movie, label: 'Movies', key: Key('last')),
+                    (icon: Icons.settings, label: 'Settings', key: Key('gear')),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      menu.traversalDescendants.first.requestFocus();
+      await tester.pumpAndSettle();
+      for (final (key, entry) in [
+        (LogicalKeyboardKey.arrowDown, 'second'),
+        (LogicalKeyboardKey.arrowDown, 'last'),
+        (LogicalKeyboardKey.arrowDown, 'gear'),
+        (LogicalKeyboardKey.arrowDown, 'gear'),
+        (LogicalKeyboardKey.arrowUp, 'last'),
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(focusIn(find.byKey(Key(entry))), isTrue, reason: entry);
+      }
+    },
+  );
+
+  testWidgets('phone: a finger drags the mark; Settings opens from Home', (
+    tester,
+  ) async {
+    await pump(tester, tv: false, size: const Size(390, 844));
+    final bar = find.byType(GlassTabBar);
+    Finder tab(String label) =>
+        find.descendant(of: bar, matching: find.text(label));
+    expect(tab('Mediathek'), findsOneWidget);
+    expect(tab('Settings'), findsNothing);
+    // The mark follows the finger, and the section changes only where it is let go.
+    final mark = find.byKey(const Key('nav.mark'));
+    final finger = await tester.startGesture(tester.getCenter(tab('Home')));
+    for (final to in ['TV', 'Movies', 'Series']) {
+      await finger.moveTo(tester.getCenter(tab(to)));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        tester.getCenter(mark).dx,
+        moreOrLessEquals(tester.getCenter(tab(to)).dx, epsilon: 1),
+      );
+    }
+    expect(find.byType(HomeScreen), findsOneWidget);
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('rows.series')), findsOneWidget);
+    // Settings: a page of its own from Home's button, and back.
+    await tester.tap(tab('Home'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('home.settings')));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(HomeScreen), findsOneWidget);
+  });
+
+  for (final (form, size) in [
+    ('iPhone', const Size(390, 844)),
+    ('iPad', const Size(1180, 820)),
+  ]) {
+    testWidgets("$form: Apple's tab bar leads, and hides under a sheet", (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      const channel = MethodChannel('gerdtv/glass');
+      final bars = <Map<Object?, Object?>>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        if (call.method == 'bar') bars.add(call.arguments as Map);
+        return call.method == 'symbols' ? const <Uint8List?>[] : true;
+      });
+      final session = await pump(tester, tv: false, size: size);
+      expect(bars.last['shown'], isTrue);
+      expect(bars.last['top'], form == 'iPad');
+      expect(
+        [for (final i in bars.last['items']! as List) (i as Map)['label']],
+        ['Home', 'TV', 'Movies', 'Series', 'Mediathek'],
+      );
+      // The user picks Movies on the native bar.
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(const MethodCall('tab', 2)),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('rows.movie')), findsOneWidget);
+      expect(bars.last['selected'], 2);
+      // Nothing of Flutter's can lie above the native bar: it goes while a sheet is open.
+      showSheet<void>(
+        context: session.navigatorKey.currentContext!,
+        builder: (_) => const SizedBox(height: 200),
+      );
+      await tester.pumpAndSettle();
+      expect(bars.last['shown'], isFalse);
+      session.navigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(bars.last['shown'], isTrue);
+      await tester.pumpWidget(const SizedBox()); // no bar left behind
+      expect(bars.last['shown'], isFalse);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      );
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
+
+  testWidgets(
     'phone: typing in Movies keeps the field mounted and focused; results sit below it',
     (tester) async {
       tester.view.padding = const FakeViewPadding(top: 40);
@@ -1287,7 +1440,7 @@ void main() {
       await pump(tester, tv: false, size: const Size(390, 844));
       await tester.tap(
         find.descendant(
-          of: find.byType(NavigationBar),
+          of: find.byType(GlassTabBar),
           matching: find.text('Movies'),
         ),
       );
@@ -1546,7 +1699,7 @@ void main() {
       await tester.tap(
         find.descendant(
           of: find.byWidgetPredicate(
-            (w) => w is NavigationBar || w is NavigationRail,
+            (w) => w is GlassTabBar || w is NavigationRail,
           ),
           matching: find.text('TV'),
         ),
@@ -1920,6 +2073,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('home.films')), findsNothing);
         final tile = find.byKey(const Key('item.movie:7'));
+        if (tv) await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight); // in
         for (var i = 0; i < 60 && !focusIn(tile); i++) {
           await tester.sendKeyEvent(
             tv ? LogicalKeyboardKey.arrowDown : LogicalKeyboardKey.tab,
@@ -1948,6 +2102,27 @@ void main() {
     expect(focusIn(find.byKey(const Key('search.guide'))), isTrue);
     expect(find.byKey(const Key('search.live')), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Right from the menu goes back into a search', (tester) async {
+    await pump(tester);
+    // Onto the first result, which stands where TV's group picker was; into the field when nothing was found.
+    for (final (page, section, query, to) in [
+      ('tv', 'live', 'item', 'item.movie:9'),
+      ('movies', 'movies', 'nothing', 'search.movies'),
+    ]) {
+      await tester.tap(find.byKey(Key('tv.menu.$page')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(Key('search.$section')), query);
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(focusIn(find.byKey(const Key('tv.menu'))), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(seconds: 4)); // the wait for a control
+      await tester.pumpAndSettle();
+      expect(focusIn(find.byKey(Key(to))), isTrue, reason: page);
+    }
   });
 
   testWidgets('/, Ctrl+F and typing on Home open SearchAllScreen', (

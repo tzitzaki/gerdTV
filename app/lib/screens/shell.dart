@@ -1,12 +1,14 @@
-// The app shell (docs/DESIGN.md): a sidebar on wide windows (desktop, tablet), a bottom bar on phones. Sections:
-// TV (the channel lists or the guide grid, switched beside its search field and remembered), Movies, Series (all three
-// only with a provider: setup can be skipped), Premiumize while an account is linked, Settings; Settings alone shows
-// without a navigation bar. TV, Movies and Series have their own search on top (section_search.dart), whose
+// The app shell (docs/DESIGN.md): a sidebar on wide windows (desktop, tablet), a bar of the sections at the bottom on
+// phones and at the top on the iPad (section_bar.dart). Sections: Home, TV (the channel lists or the guide grid,
+// switched beside its search field and remembered), Movies, Series, Mediathek (all only with a provider: setup can be
+// skipped), Premiumize while an account is linked, Settings, which stands apart at the sidebar's end; with a bar it is
+// a page of its own, opened from Home and the sections' ⋮, or the iPad's gear. Settings alone shows without
+// navigation. TV, Movies and Series have their own search on top (section_search.dart), whose
 // query the shell keeps while another section is shown. While a sync runs, a thin bar shows at the top; a failed sync
 // says so with a retry, over the cached catalogue. On phones a horizontal fling switches to the neighbouring section
 // (not on the guide, whose grid scrolls sideways). The TV layout (TvScope) has its own: a menu along the left edge
 // that widens over the section while focused (tv_menu.dart) with Search, Home (home_screen.dart), TV, Guide (a section of its own
-// there, no switch), Movies, Series, Premiumize and Settings, and the remote's keys in a line along the bottom.
+// there, no switch), Movies, Series, Mediathek, Premiumize and, at its bottom, Settings, and the remote's keys in a line along the bottom.
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -27,9 +29,11 @@ import 'guide_screen.dart';
 import 'home_screen.dart';
 import 'list_modes.dart' show ListSort, sortLabel, sortOptions, sortSetting;
 import 'now_playing_bar.dart';
+import 'mediathek_screen.dart';
 import 'offline_bar.dart';
 import 'premiumize_library.dart';
 import 'search_all_screen.dart';
+import 'section_bar.dart';
 import 'section_search.dart';
 import 'recordings_screen.dart';
 import 'remote_sheet.dart';
@@ -38,7 +42,7 @@ import 'tv_menu.dart';
 import 'names.dart';
 
 /// A section of the navigation (the guide is TV's switch beside its search field).
-enum ShellPage { home, tv, movies, series, premiumize, settings }
+enum ShellPage { home, tv, movies, series, mediathek, premiumize, settings }
 
 /// A page's colours (theme.dart Section); the TV page in guide view is the guide's. Also Home's Jump in tiles.
 Section sectionOf(ShellPage p, {required bool guide}) => switch (p) {
@@ -46,6 +50,7 @@ Section sectionOf(ShellPage p, {required bool guide}) => switch (p) {
   ShellPage.tv => guide ? Section.guide : Section.tv,
   ShellPage.movies => Section.movies,
   ShellPage.series => Section.series,
+  ShellPage.mediathek => Section.mediathek,
   ShellPage.premiumize => Section.premiumize,
   ShellPage.settings => Section.settings,
 };
@@ -56,19 +61,22 @@ const exitBackWindow = Duration(seconds: 2);
 /// Profile setting: TV shows the guide grid ("guide") or the channel lists (default).
 const tvViewSetting = 'tv_view';
 
-/// The sections shown: Home, TV, Movies and Series only with a provider, Premiumize only while an account is linked.
+/// The sections shown: Home, TV, Movies, Series and the Mediathek only with a provider, Premiumize only while an account
+/// is linked. [bar] (phones, the iPad): Settings only without a provider, else Home has the way to it.
 List<ShellPage> shellPages({
   required bool provider,
   required bool premiumize,
+  bool bar = false,
 }) => [
   for (final p in ShellPage.values)
     if (switch (p) {
       ShellPage.home ||
       ShellPage.tv ||
       ShellPage.movies ||
-      ShellPage.series => provider,
+      ShellPage.series ||
+      ShellPage.mediathek => provider,
       ShellPage.premiumize => premiumize,
-      ShellPage.settings => true,
+      ShellPage.settings => !bar || !provider,
     })
       p,
 ];
@@ -97,18 +105,30 @@ class _ShellState extends State<Shell> {
   /// The section shown, for its colours (theme.dart Section): the TV page in guide view is the guide's.
   Section get _colours => sectionOf(_page, guide: _showsGuide);
 
-  /// The search of the section shown (Settings has its own, Home and Premiumize none).
+  /// The catalogue search of the section shown (Settings, Mediathek and Premiumize have their own, Home none).
   SearchSection? get _section => switch (_page) {
     ShellPage.tv => _showsGuide ? SearchSection.guide : SearchSection.live,
     ShellPage.movies => SearchSection.movies,
     ShellPage.series => SearchSection.series,
-    ShellPage.home || ShellPage.premiumize || ShellPage.settings => null,
+    ShellPage.home ||
+    ShellPage.mediathek ||
+    ShellPage.premiumize ||
+    ShellPage.settings => null,
   };
   final _queries = {
     for (final s in SearchSection.values) s: TextEditingController(),
   };
   final _focus = {for (final s in SearchSection.values) s: FocusNode()};
+
+  /// The fields of the sections that search by themselves, not in the catalogue.
+  final _ownSearch = {
+    for (final p in [ShellPage.mediathek, ShellPage.premiumize])
+      p: (text: TextEditingController(), focus: FocusNode()),
+  };
   final _settingsFocus = FocusNode();
+
+  /// Settings opened as a page: the section may show below it once the provider is removed there.
+  final _settingsPageFocus = FocusNode();
 
   /// Around the menu (the rail, or the phone's bottom bar); never focused itself, only its destinations are.
   /// The menu is where a remote starts, where a section switch leaves the focus, and where Back leads (_focusMenu).
@@ -130,7 +150,8 @@ class _ShellState extends State<Shell> {
   void _enterSection([FocusNode? from, int tries = 30]) {
     from ??= FocusManager.instance.primaryFocus;
     if (!mounted || FocusManager.instance.primaryFocus != from) return;
-    if (_page == ShellPage.tv) {
+    // Search results stand where the group picker was: they are entered like any section.
+    if (_page == ShellPage.tv && _queries[_section]!.text.trim().isEmpty) {
       // Only focused: its node can keep the context of a picker built away, and revealing it looks up that context's
       // ancestors, which threw (a detached node keeps its context, so only a mounted one counts).
       if (_entry.context?.mounted == true) return _entry.requestFocus();
@@ -138,7 +159,11 @@ class _ShellState extends State<Shell> {
       // Scrolled fully into view too (a tile in view can still lie half under the search field).
       return revealFocus(target);
     }
-    if (tries == 0) return;
+    if (tries == 0) {
+      // Nothing to focus (a search without results): its field, so the remote isn't stuck in the menu.
+      (_focus[_section] ?? _ownSearch[_page]?.focus)?.requestFocus();
+      return;
+    }
     Future<void>.delayed(
       const Duration(milliseconds: 100),
       () => _enterSection(from, tries - 1),
@@ -184,10 +209,39 @@ class _ShellState extends State<Shell> {
       );
   }
 
-  /// The Mac's Settings… (Cmd+,): from a page or the player on top too. What plays goes on in the bar.
+  /// The sections of this layout, as of the last build.
+  List<ShellPage> _pages = const [];
+
+  /// Settings, from its buttons and the Mac's menu (Cmd+,): from a page or the player on top too. What plays goes on
+  /// in the bar. A section of the sidebar, a page of its own where there is a bar.
   void _showSettings() {
-    Navigator.of(context).popUntil((route) => route.isFirst);
-    setState(() => _page = ShellPage.settings);
+    final nav = Navigator.of(context)..popUntil((route) => route.isFirst);
+    if (_pages.contains(ShellPage.settings)) {
+      setState(() => _page = ShellPage.settings);
+      return;
+    }
+    nav.push(
+      MaterialPageRoute<void>(
+        builder: (context) => SectionScope(
+          section: Section.settings,
+          child: TypeToSearch(
+            focus: _settingsPageFocus,
+            child: Scaffold(
+              appBar: AppBar(
+                title: Text(AppLocalizations.of(context).navSettings),
+              ),
+              body: SafeArea(
+                top: false,
+                child: SettingsScreen(
+                  session: widget.session,
+                  focus: _settingsPageFocus,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -240,12 +294,8 @@ class _ShellState extends State<Shell> {
     final targets = ReadingOrderTraversalPolicy()
         .sortDescendants(nodes, _menuFocus)
         .toList();
-    final pages = shellPages(
-      provider: widget.session.hasProvider,
-      premiumize: widget.session.premiumizeToken != null,
-    );
     // The TV menu has Search (and Now playing while a stream runs) above the sections.
-    final i = (pages.indexOf(_page) + targets.length - pages.length).clamp(
+    final i = (_pages.indexOf(_page) + targets.length - _pages.length).clamp(
       0,
       targets.length - 1,
     );
@@ -260,10 +310,15 @@ class _ShellState extends State<Shell> {
     for (final f in _focus.values) {
       f.dispose();
     }
+    for (final s in _ownSearch.values) {
+      s.text.dispose();
+      s.focus.dispose();
+    }
     if (widget.session.showSettings == _showSettings) {
       widget.session.showSettings = null;
     }
     _settingsFocus.dispose();
+    _settingsPageFocus.dispose();
     _guideGroup.dispose();
     _menuFocus.dispose();
     _sectionFocus.dispose();
@@ -382,6 +437,8 @@ class _ShellState extends State<Shell> {
           setGroupSort(widget.session, kind, value);
         } else if (value == 'surprise') {
           unawaited(surpriseMe(context, widget.session, kind));
+        } else if (value == 'settings') {
+          _showSettings();
         }
       },
       itemBuilder: (_) {
@@ -419,6 +476,17 @@ class _ShellState extends State<Shell> {
                 const Icon(Icons.casino_outlined),
                 const SizedBox(width: Tokens.space * 1.5),
                 Flexible(child: Text(l10n.surpriseMe)),
+              ],
+            ),
+          ),
+          PopupMenuItem<Object>(
+            key: const Key('menu.settings'),
+            value: 'settings',
+            child: Row(
+              children: [
+                const Icon(Icons.settings_outlined),
+                const SizedBox(width: Tokens.space * 1.5),
+                Flexible(child: Text(l10n.navSettings)),
               ],
             ),
           ),
@@ -492,7 +560,7 @@ class _ShellState extends State<Shell> {
   Widget _tvScaffold(
     Widget body, {
     required List<ShellPage> pages,
-    required List<(IconData, String)> destinations,
+    required List<SectionTab> destinations,
     required int index,
     required void Function(int) go,
   }) {
@@ -554,8 +622,8 @@ class _ShellState extends State<Shell> {
             for (final (i, p) in pages.indexed)
               (
                 (
-                  icon: destinations[i].$1,
-                  label: destinations[i].$2,
+                  icon: destinations[i].icon,
+                  label: destinations[i].label,
                   key: Key('tv.menu.${p.name}'),
                 ),
                 () => enter(i),
@@ -639,16 +707,24 @@ class _ShellState extends State<Shell> {
     );
   }
 
+  /// All of it by the width it is laid out in: a page over it (the player shrinking the window to its mini player)
+  /// keeps it from being laid out, so the sections stay as they are, with their scroll and focus, until it shows again.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      LayoutBuilder(builder: (context, c) => _layout(context, c.maxWidth));
+
+  Widget _layout(BuildContext context, double width) {
     final l10n = AppLocalizations.of(context);
     final s = widget.session;
     _tv = TvScope.of(context);
-    final pages = shellPages(
+    final phone = !_tv && width < Tokens.wideLayout;
+    final onTop = !phone && tabsOnTop(context);
+    final pages = _pages = shellPages(
       provider: s.hasProvider,
       premiumize: s.premiumizeToken != null,
+      bar: phone || onTop,
     );
-    // Unlinked while shown (another profile), or no provider: the first section there is.
+    // Unlinked while shown (another profile), no provider, or Settings in a window made narrow: the first there is.
     if (!pages.contains(_page)) _page = pages.first;
     // Settings alone (no provider, nothing linked): no navigation, which needs two destinations.
     final nav = pages.length > 1;
@@ -662,18 +738,54 @@ class _ShellState extends State<Shell> {
       }
     }
 
+    // Each with its icon, the filled one while it is shown (the bar) and Apple's symbol.
     final destinations = [
       for (final p in pages)
         switch (p) {
-          ShellPage.home => (Icons.home_outlined, l10n.navHome),
-          ShellPage.tv => (Icons.live_tv, l10n.navLive),
-          ShellPage.movies => (Icons.movie_outlined, l10n.navMovies),
-          ShellPage.series => (Icons.video_library_outlined, l10n.navSeries),
-          ShellPage.premiumize => (Icons.cloud_outlined, l10n.premiumize),
-          ShellPage.settings => (Icons.settings_outlined, l10n.navSettings),
+          ShellPage.home => (
+            icon: Icons.home_outlined,
+            filled: Icons.home,
+            symbol: 'house',
+            label: l10n.navHome,
+          ),
+          ShellPage.tv => (
+            icon: Icons.live_tv,
+            filled: Icons.live_tv,
+            symbol: 'tv',
+            label: l10n.navLive,
+          ),
+          ShellPage.movies => (
+            icon: Icons.movie_outlined,
+            filled: Icons.movie,
+            symbol: 'film',
+            label: l10n.navMovies,
+          ),
+          ShellPage.series => (
+            icon: Icons.video_library_outlined,
+            filled: Icons.video_library,
+            symbol: 'rectangle.stack',
+            label: l10n.navSeries,
+          ),
+          ShellPage.mediathek => (
+            icon: Icons.account_balance_outlined,
+            filled: Icons.account_balance,
+            symbol: 'play.rectangle.on.rectangle',
+            label: l10n.mediathek,
+          ),
+          ShellPage.premiumize => (
+            icon: Icons.cloud_outlined,
+            filled: Icons.cloud,
+            symbol: 'cloud',
+            label: l10n.premiumize,
+          ),
+          ShellPage.settings => (
+            icon: Icons.settings_outlined,
+            filled: Icons.settings,
+            symbol: 'gearshape',
+            label: l10n.navSettings,
+          ),
         },
     ];
-    final phone = phoneLayout(context);
     Widget browse(SearchSection section, ItemKind kind) {
       final rows = !_groupsView(kind);
       return _search(
@@ -700,6 +812,7 @@ class _ShellState extends State<Shell> {
         entry: _tv ? _entry : null,
       ),
     );
+    final own = _ownSearch[_page];
     final page = switch (_page) {
       ShellPage.home => HomeScreen(
         session: s,
@@ -708,10 +821,13 @@ class _ShellState extends State<Shell> {
           for (final (i, p) in pages.indexed)
             for (final guide in [false, true])
               if (p == ShellPage.tv ||
-                  (!guide && (p == ShellPage.movies || p == ShellPage.series)))
+                  (!guide &&
+                      (p == ShellPage.movies ||
+                          p == ShellPage.series ||
+                          p == ShellPage.mediathek)))
                 (
-                  icon: guide ? Icons.calendar_view_week : destinations[i].$1,
-                  label: guide ? l10n.navGuide : destinations[i].$2,
+                  icon: guide ? Icons.calendar_view_week : destinations[i].icon,
+                  label: guide ? l10n.navGuide : destinations[i].label,
                   key: Key('home.jump.${guide ? 'guide' : p.name}'),
                   section: sectionOf(p, guide: guide),
                   // On TV straight into the section, as OK on the menu does (after go's menu focus, a frame later).
@@ -731,7 +847,18 @@ class _ShellState extends State<Shell> {
         _showsGuide ? guide : browse(SearchSection.live, ItemKind.live),
       ShellPage.movies => browse(SearchSection.movies, ItemKind.movie),
       ShellPage.series => browse(SearchSection.series, ItemKind.series),
-      ShellPage.premiumize => PremiumizeLibraryScreen(session: s),
+      ShellPage.mediathek => MediathekScreen(
+        session: s,
+        query: own!.text,
+        focus: own.focus,
+        bodyFocus: _contentFocus,
+      ),
+      ShellPage.premiumize => PremiumizeLibraryScreen(
+        session: s,
+        query: own!.text,
+        focus: own.focus,
+        bodyFocus: _contentFocus,
+      ),
       ShellPage.settings => SettingsScreen(session: s, focus: _settingsFocus),
     };
     final section = _section;
@@ -744,12 +871,12 @@ class _ShellState extends State<Shell> {
     final isGroupsList =
         (_page == ShellPage.tv && !_showsGuide) ||
         (currentKind != null && _groupsView(currentKind));
-    final behindTop = phone && (_page == ShellPage.home || isRows);
+    // The page's picture runs behind the status bar and the search row.
+    final behindTop =
+        phone && (_page == ShellPage.home || isRows || own != null);
     final behindBottom =
         phone &&
-        (_page == ShellPage.home ||
-            isRows ||
-            (isGroupsList && !Reach.searchAtBottom(context)));
+        (behindTop || (isGroupsList && !Reach.searchAtBottom(context)));
     // Offline has its own bar, which says why the sync failed.
     bool showsSyncError() =>
         !s.syncing && s.syncError != null && !s.online.offline.value;
@@ -842,10 +969,10 @@ class _ShellState extends State<Shell> {
               Expanded(child: fadedPage),
             ],
           );
-    // Typing in a section searches it; `/` and Ctrl/Cmd+F focus its field (in Settings: the settings search; on Home
-    // and Premiumize, which have no field of their own: Search everything).
+    // Typing in a section searches it; `/` and Ctrl/Cmd+F focus its field (in Settings: the settings search; on Home,
+    // which has no field of its own: Search everything).
     // SectionScope: everything in the shell (the menu too) knows the section's colour.
-    final searchAll = _page == ShellPage.home || _page == ShellPage.premiumize;
+    final searchAll = _page == ShellPage.home;
     return SectionScope(
       section: _colours,
       child: PopScope(
@@ -856,8 +983,8 @@ class _ShellState extends State<Shell> {
         child: TypeToSearch(
           focus: searchAll
               ? null
-              : (section == null ? _settingsFocus : _focus[section]!),
-          field: section == null ? null : _queries[section],
+              : (own?.focus ?? _focus[section] ?? _settingsFocus),
+          field: own?.text ?? _queries[section],
           onSearch: searchAll
               ? (q) {
                   // Two keys within a frame open one page.
@@ -869,8 +996,8 @@ class _ShellState extends State<Shell> {
                   );
                 }
               : null,
-          child: LayoutBuilder(
-            builder: (context, c) {
+          child: Builder(
+            builder: (context) {
               if (_tv && nav) {
                 // No wash on the TV: the sections' own pictures carry the colour (TvHero), and a band of colour
                 // under them only muddied them; the section's colour stays on the menu's mark.
@@ -882,7 +1009,64 @@ class _ShellState extends State<Shell> {
                   go: go,
                 );
               }
-              if (c.maxWidth >= Tokens.wideLayout) {
+              if (onTop) {
+                return GlassBackdrop(
+                  section: _colours,
+                  child: Scaffold(
+                    body: SafeArea(
+                      child: Column(
+                        children: [
+                          // The bar in the middle of the screen's top row, the logo and Settings at its ends.
+                          SizedBox(
+                            height: _topBarHeight,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: Tokens.space * 2,
+                              ),
+                              child: NavigationToolbar(
+                                leading: Center(
+                                  widthFactor: 1,
+                                  child: AppLogoMark(logo: s.logo, size: 32),
+                                ),
+                                middle: nav
+                                    ? Focus(
+                                        focusNode: _menuFocus,
+                                        child: SectionBar(
+                                          top: true,
+                                          tabs: destinations,
+                                          selected: index,
+                                          onSelect: go,
+                                        ),
+                                      )
+                                    : null,
+                                trailing: pages.contains(ShellPage.settings)
+                                    ? null
+                                    : Center(
+                                        widthFactor: 1,
+                                        child: Glass(
+                                          borderRadius: Glass.pill,
+                                          child: IconButton(
+                                            key: const Key('nav.settings'),
+                                            tooltip: l10n.navSettings,
+                                            icon: const Icon(
+                                              Icons.settings_outlined,
+                                            ),
+                                            onPressed: _showSettings,
+                                          ),
+                                        ),
+                                      ),
+                              ),
+                            ),
+                          ),
+                          Expanded(child: body),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }
+              if (!phone) {
+                final settings = pages.indexOf(ShellPage.settings);
                 // The section's colours light the whole window (GlassBackdrop), under the rail too, so each section has
                 // its own mood; the text on it keeps AA (theme_test.dart).
                 return GlassBackdrop(
@@ -902,8 +1086,19 @@ class _ShellState extends State<Shell> {
                                 blur: false,
                                 child: NavigationRail(
                                   backgroundColor: Colors.transparent,
-                                  selectedIndex: index,
+                                  selectedIndex: index == settings
+                                      ? null
+                                      : index,
                                   labelType: NavigationRailLabelType.all,
+                                  // A low window (a phone held sideways) scrolls the sections.
+                                  scrollable: true,
+                                  // Settings stands apart, at the bottom (owner decision).
+                                  trailingAtBottom: true,
+                                  trailing: _RailSettings(
+                                    label: l10n.navSettings,
+                                    selected: index == settings,
+                                    onTap: () => go(settings),
+                                  ),
                                   leading: ListenableBuilder(
                                     listenable: s,
                                     builder: (context, _) => Padding(
@@ -923,14 +1118,14 @@ class _ShellState extends State<Shell> {
                                     _colours,
                                   ),
                                   destinations: [
-                                    for (final d in destinations)
+                                    for (final d in destinations.take(settings))
                                       NavigationRailDestination(
-                                        icon: Icon(d.$1),
+                                        icon: Icon(d.icon),
                                         selectedIcon: Icon(
-                                          d.$1,
+                                          d.icon,
                                           color: Colors.white,
                                         ),
-                                        label: Text(d.$2),
+                                        label: Text(d.label),
                                       ),
                                   ],
                                 ),
@@ -947,22 +1142,6 @@ class _ShellState extends State<Shell> {
               // where a horizontal drag scrolls time. The backdrop covers from the very top behind the status bar;
               // the bottom bar is a floating glass capsule, with extendBody so lists flow behind and around it.
               final light = Theme.of(context).brightness == Brightness.light;
-              final navBar = NavigationBar(
-                selectedIndex: index,
-                onDestinationSelected: go,
-                indicatorColor: sectionColour(context, _colours),
-                backgroundColor: Colors.transparent,
-                height: 60,
-                elevation: 0,
-                destinations: [
-                  for (final d in destinations)
-                    NavigationDestination(
-                      icon: Icon(d.$1),
-                      selectedIcon: Icon(d.$1, color: Colors.white),
-                      label: d.$2,
-                    ),
-                ],
-              );
               return AnnotatedRegion<SystemUiOverlayStyle>(
                 value: SystemUiOverlayStyle(
                   statusBarColor: Colors.transparent,
@@ -995,17 +1174,14 @@ class _ShellState extends State<Shell> {
                   bottomNavigationBar: nav
                       ? Focus(
                           focusNode: _menuFocus,
-                          // The capsule takes the bottom inset instead of the bar inside. The iPhone's is larger than
-                          // its home indicator, so there the capsule sits a little lower; Android's is its own bar's.
                           child: Builder(
-                            builder: (context) => Glass(
-                              key: const Key('nav.glass'),
-                              native: true,
-                              borderRadius: Glass.pill,
-                              margin: EdgeInsets.fromLTRB(
-                                Tokens.space * 1.5,
+                            builder: (context) => Padding(
+                              // The iPhone's inset is larger than its home indicator, so there the capsule sits a
+                              // little lower, as Apple's; Android's is its own bar's.
+                              padding: EdgeInsets.fromLTRB(
+                                Tokens.space * 2,
                                 0,
-                                Tokens.space * 1.5,
+                                Tokens.space * 2,
                                 math.max(
                                   Tokens.space,
                                   MediaQuery.paddingOf(context).bottom -
@@ -1015,16 +1191,10 @@ class _ShellState extends State<Shell> {
                                           : 0),
                                 ),
                               ),
-                              child: MediaQuery.removePadding(
-                                context: context,
-                                removeBottom: true,
-                                // Room at the ends: the first and last mark would touch the capsule's curve.
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: Tokens.space * 1.5,
-                                  ),
-                                  child: navBar,
-                                ),
+                              child: SectionBar(
+                                tabs: destinations,
+                                selected: index,
+                                onSelect: go,
                               ),
                             ),
                           ),
@@ -1033,6 +1203,61 @@ class _ShellState extends State<Shell> {
                 ),
               );
             },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The iPad's top row: Apple's floating bar with a little air.
+const _topBarHeight = 56.0;
+
+/// Settings at the rail's bottom, drawn as its destinations are.
+class _RailSettings extends StatelessWidget {
+  const _RailSettings({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      selected: selected,
+      child: InkResponse(
+        key: const Key('nav.settings'),
+        onTap: onTap,
+        containedInkWell: true,
+        customBorder: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
+        ),
+        child: SizedBox(
+          width: 72,
+          child: Column(
+            children: [
+              Container(
+                width: 56,
+                height: 32,
+                decoration: ShapeDecoration(
+                  shape: const StadiumBorder(),
+                  color: selected ? sectionColour(context) : Colors.transparent,
+                ),
+                child: Icon(
+                  Icons.settings_outlined,
+                  color: selected
+                      ? Colors.white
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: Tokens.space / 2),
+              Text(label, style: theme.textTheme.labelMedium),
+              const SizedBox(height: Tokens.space),
+            ],
           ),
         ),
       ),
