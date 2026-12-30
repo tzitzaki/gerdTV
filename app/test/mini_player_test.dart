@@ -54,6 +54,9 @@ void main() {
       MaterialApp(
         navigatorKey: session.navigatorKey,
         navigatorObservers: [session.pages],
+        theme: gerdTheme(
+          Brightness.dark,
+        ), // its page transitions leave the room
         localizationsDelegates: const [
           AppLocalizations.delegate,
           ...GlobalMaterialLocalizations.delegates,
@@ -239,13 +242,24 @@ void main() {
     await done(tester);
   });
 
-  testWidgets('a page above the tabs: the mini player goes to the lower edge; '
+  testWidgets('a page above the tabs: the mini player goes to the lower edge, '
+      'the page ends above it; '
       'desktop opens the player as a plain page', (tester) async {
     final session = await pump(tester);
     session.nowPlaying.value = channel(1);
     session.navigatorKey.currentState!.push(
-      MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+      MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: SizedBox.expand(key: Key('list'))),
+      ),
     );
+    await tester.pumpAndSettle();
+    double end() => tester.getRect(find.byKey(const Key('list'))).bottom;
+    expect(end(), tester.getRect(mini).top);
+    // The keyboard covers the mini player: the page ends at it, without the room on top.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(end(), screen.height - 300);
+    tester.view.viewInsets = FakeViewPadding.zero;
     await tester.pumpAndSettle();
     expect(
       tester.getRect(mini).bottom,

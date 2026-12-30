@@ -3,6 +3,7 @@
 // raw values. The look the user chose (Settings → Appearance → Theme) is a [ThemePrefs], applied by gerdTheme.
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoPageTransitionsBuilder;
@@ -1234,16 +1235,21 @@ class RouteTransitions extends PageTransitionsBuilder {
       if (MiniRoom.maybeOf(context) case final on?) {
         // Touch devices: the page ends above the mini player. The shell's phone layout does that itself, as its lists
         // flow behind its tab bar. The wrappers stay either way: a page must not start anew when playback does.
-        final room = on && !(route.isFirst && phoneLayout(context));
+        final media = MediaQuery.of(context);
+        final room = on && !(route.isFirst && phoneLayout(context))
+            ? MiniPlayer.room + media.padding.bottom
+            : 0.0;
         child = Padding(
-          padding: EdgeInsets.only(
-            bottom: room
-                ? MiniPlayer.room + MediaQuery.paddingOf(context).bottom
-                : 0,
-          ),
-          child: MediaQuery.removePadding(
-            context: context,
-            removeBottom: room,
+          padding: EdgeInsets.only(bottom: room),
+          child: MediaQuery(
+            data: media
+                .removePadding(removeBottom: room > 0)
+                // The keyboard covers the mini player: the page moves up by what is higher, not by both.
+                .copyWith(
+                  viewInsets: media.viewInsets.copyWith(
+                    bottom: math.max(0, media.viewInsets.bottom - room),
+                  ),
+                ),
             child: child,
           ),
         );
