@@ -376,7 +376,7 @@ void video_output_get_size(VideoOutput* self, gint64* width, gint64* height) {
   }
 
   // Video resolution dependent size.
-  mpv_node params;
+  mpv_node params = {}; // stays empty before a picture
   mpv_get_property(self->handle, "video-out-params", MPV_FORMAT_NODE, &params);
 
   int64_t dw = 0, dh = 0, rotate = 0;

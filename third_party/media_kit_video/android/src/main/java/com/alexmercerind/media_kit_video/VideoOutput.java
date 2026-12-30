@@ -61,6 +61,12 @@ public class VideoOutput implements TextureRegistry.SurfaceProducer.Callback {
     public static SurfaceView directView;
     private static VideoOutput directOwner;
 
+    /** The activity goes, and its view with it. Its engine disposes no output, so the hold on the view ends here. */
+    public static void releaseDirectView(SurfaceView gone) {
+        if (directView == gone) directView = null;
+        if (directOwner != null && directOwner.view == gone) directOwner = null;
+    }
+
     private final SurfaceView view;
     private int directWidth = 0;
     private int directHeight = 0;
@@ -125,8 +131,8 @@ public class VideoOutput implements TextureRegistry.SurfaceProducer.Callback {
     }
 
     private void dropDirect() {
-        if (reported == null) return;
         reported = null;
+        if (wid == 0) return; // by what mpv has: [reported] is empty while a new size is on its way
         textureUpdateCallback.onTextureUpdate(id, 0, directWidth, directHeight);
         dropRef();
     }
@@ -145,7 +151,7 @@ public class VideoOutput implements TextureRegistry.SurfaceProducer.Callback {
             dropDirect();
             setBounds(null);
             view.setVisibility(SurfaceView.GONE);
-            directOwner = null;
+            if (directOwner == this) directOwner = null;
             return;
         }
         synchronized (lock) {

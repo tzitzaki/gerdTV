@@ -109,7 +109,7 @@ class MainActivity : FlutterActivity() {
         if (!directVideo) return
         // First in the layout: below Flutter's view. No size and hidden until a stream has a picture. Set after
         // super.onCreate made the layout, and before Dart can ask for a video output (that waits for this thread).
-        val view = SurfaceView(this).apply {
+        val view = SurfaceView(this).also { videoView = it }.apply {
             visibility = View.GONE
             // Opaque: the display hardware needn't blend the picture with what is behind it.
             holder.setFormat(android.graphics.PixelFormat.RGBX_8888)
@@ -118,10 +118,13 @@ class MainActivity : FlutterActivity() {
         VideoOutput.directView = view
     }
 
+    private var videoView: SurfaceView? = null
+
     override fun onDestroy() {
         // Before the engine goes with this activity: a next one brings its own view.
-        VideoOutput.directView = null
+        videoView?.let { VideoOutput.releaseDirectView(it) }
         super.onDestroy()
+        launcherThread.shutdown() // what is queued still runs
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

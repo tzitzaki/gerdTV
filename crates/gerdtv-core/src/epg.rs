@@ -830,7 +830,7 @@ pub fn prune(conn: &Connection, now: i64, days_back: i64) -> Result<usize> {
     let gone = "stop < ?1 AND (stop < ?2 OR channel NOT IN
         (SELECT e.channel FROM item_epg e JOIN items i ON i.key = e.item_key WHERE i.archive_days > 0))";
     let at = [now - days_back * 86_400, now - MISSED_DAYS * 86_400];
-    // One transaction (or the caller's): on its own each of thousands of deletes would commit by itself.
+    // One transaction (so not inside a caller's): else each of thousands of deletes would commit by itself.
     let tx = conn.unchecked_transaction()?;
     let n = delete_programmes(&tx, gone, at)?;
     tx.commit()?;
