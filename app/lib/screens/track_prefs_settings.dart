@@ -107,7 +107,7 @@ class _TrackPrefsSettingsState extends State<TrackPrefsSettings> {
 }
 
 /// The night mode switch, in Settings and in the player: off, with the reason, where the chosen engine can't do it;
-/// absent where no other engine could (Android).
+/// absent where no other engine could (Android, Apple).
 class NightModeSwitch extends StatelessWidget {
   const NightModeSwitch({
     super.key,

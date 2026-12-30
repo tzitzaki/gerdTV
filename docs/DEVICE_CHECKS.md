@@ -29,7 +29,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Mediathek (also iPhone, Android): a followed series' next episode notifies; episodes go on by themselves; a download plays offline; a saved search is a row.
 - Menu: Cmd+, Settings, Cmd+F search, Playback. Media keys pause gerdTV behind another app. Record on a programme writes a .ts; TV → Recordings plays it.
 - Cast: the player's top bar → Cast to a device lists the Shield every time (within 12 s); a channel and a movie play there; the bar's play/pause and Stop work.
-- Deinterlacing on: no combed edges on an interlaced HD channel. OpenSubtitles: German ones show for a movie; Night mode evens loud films.
+- Deinterlacing on: no combed edges on an interlaced HD channel. OpenSubtitles: German ones show for a movie.
 - Host and sync: the card's steps pair the Mac, one account after; a favourite set on the iPhone shows within 2 min and a removed one stays removed.
 - Pair by webcam: Settings → Devices → Scan a code with the camera asks for the camera once; the TV's QR opens the confirmation; closing the window cancels.
 
@@ -38,7 +38,6 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Upright player (also Android): picture on top, title, buttons and the channel or episode list below; turning fills the screen without a restart.
 - Touch lock (also Android): More → Lock the touchscreen: touches do nothing, a tap shows Unlock, which ends it; the volume buttons still work.
 - Web player and welcome: the host's code opens TV, Movies and Series at once in the app and in Safari away from home; channels play.
-- Own engine (also Mac): Player engine gerdTV, restart; a channel and a movie play smoothly with sound, also in PiP.
 - Setup survives a restart; a new logo changes the home icon, a long press there offers three items; Download the IPA opens Safari; Export and Import via Files.
 - Apple's glass: tab bar (iPad: on top; tap and drag switch, six fit, Settings on Home), sheets, dialogs, round buttons (Mac: those).
 - Live TV (also Das Erste HD: MP2 + AC-3 sound) and a movie play with sound; Back keeps the channel running in the bottom bar; Stop ends it.

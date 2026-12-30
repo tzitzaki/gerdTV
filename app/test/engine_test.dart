@@ -30,18 +30,8 @@ void main() {
         '/opt/gerdTV/lib/libgerdmpv.so',
         '/opt/gerdTV/lib/libgerdmpv.so',
       ),
-      (
-        'macos',
-        '/Applications/gerdTV.app/Contents/MacOS/gerdTV',
-        '/Applications/gerdTV.app/Contents/MacOS/../Frameworks/GerdMpv.framework',
-        'GerdMpv.framework/GerdMpv',
-      ),
-      (
-        'ios',
-        '/x/Runner.app/Runner',
-        '/x/Runner.app/Frameworks/GerdMpv.framework',
-        'GerdMpv.framework/GerdMpv',
-      ),
+      ('macos', '/Applications/gerdTV.app/Contents/MacOS/gerdTV', '', null),
+      ('ios', '/x/Runner.app/Runner', '', null),
       ('android', '/x', '', null), // media_kit's only
       ('windows', 'C:/gerdTV/gerdtv.exe', '', null),
     ]) {

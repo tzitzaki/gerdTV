@@ -1,7 +1,7 @@
-// New, because nothing owned the rule "the chosen libmpv stays chosen": the own engine crashed on macOS and iOS
-// (EXC_BAD_ACCESS in Mpv's mp_dispatch_lock) because the video plugin's queryDecoders re-ran media_kit's library
-// lookup without an argument. That switched to the bundled Mpv.framework and handed it GerdMpv's handle.
-// Here a full path stands in for the own build: the default lookup would answer the short name "libmpv.so".
+// New, because nothing owned the rule "the chosen libmpv stays chosen": the video plugin's queryDecoders used to
+// re-run NativeLibrary.ensureInitialized() without an argument, overwriting an already-chosen library path with
+// media_kit's default name. Here a full path stands in for a custom library: the default lookup would answer the
+// short name "libmpv.so".
 // ignore_for_file: implementation_imports
 import 'dart:ffi';
 import 'dart:io';

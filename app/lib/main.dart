@@ -68,8 +68,8 @@ Future<void> main() async {
     if (copied > 0) debugPrint('sandbox-migration: copied $copied files');
   }
   // The player engine (Settings → Playback): on Linux applied before this process loaded anything
-  // (linux/runner/main.cc), on Android here (engine.dart).
-  startEngine(supportDir.path);
+  // (linux/runner/main.cc); Android and Apple use media_kit's bundled libmpv only.
+  startEngine();
   // The diagnostics log (Settings → About) and its UI heartbeat, before anything that could hang.
   await Diagnostics.start(supportDir.path);
   final session = Session();

@@ -7,12 +7,12 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - Stack: Flutter stable (pinned in `app/FLUTTER_VERSION`) + media_kit (libmpv everywhere) + a Rust core through flutter_rust_bridge v2.
 - Standalone apps now, a home hub later: every device runs the full core; user data uses stable content keys and `updated_at` so a hub can sync it later.
 - Crates: `gerdtv-core` (all logic), `gerdtv-api` (bridge surface only; package `gerdtv_api` because Cargokit names the native library after it), `gerdtv-testkit`, `gerdtv-release`, `gerdtv-host` (the headless host and its web player).
-- Player libraries (Spike A): media_kit 1.2.6 with the upstream `media_kit_libs_video` packages on every platform, pinned to exact versions; media_kit_video 2.0.1 vendored in `third_party/` and patched (Apple: libmpv looked up at run time), not forked on GitHub.
+- Player libraries (Spike A): media_kit 1.2.6 with the upstream `media_kit_libs_video` packages on every platform, pinned to exact versions; media_kit_video 2.0.1 vendored in `third_party/` and patched (`third_party/README.md`), not forked on GitHub.
 - Playback ends only by Stop, the floating window's X (iOS, macOS), a pause while the player isn't open, or starting another stream; leaving the player keeps a playing stream running (now-playing bar on desktop, mini player on phones and tablets, background playback); ending it from outside closes the player too.
 - Floating/background playback: desktop floating always-on-top window, Android system Picture-in-Picture with a foreground service, Apple Picture-in-Picture without a hand-over (swiping to Home starts it on iOS); leaving the app floats only what really plays.
 - Lock screen: the system's Now Playing card with play/pause only, no Live Activity (its extension needs a second app ID to re-sign).
 - Apple platforms: on iPhone and iPad AVPlayer over the core's local HLS plays live by default (no break on the way to and from Picture-in-Picture), mpv movies and series; on the Mac mpv plays everything by default; the live player is a Settings choice, applied at the next start.
-- Own libmpv builds for Linux, macOS, iPhone and iPad, bundled next to media_kit's, switchable in Settings (restart); Android has media_kit's only, for the APK's size, and is built for arm64 only.
+- Own libmpv build on Linux only, bundled beside the system's and switchable in Settings (restart); Android (arm64 only) and Apple carry media_kit's only, for the apps' size.
 - Channel lists: four display modes (compact list, list, tiles, large tiles) per section, with a quick toggle in the list bar.
 - One TV section (lists or guide, switched and remembered); Mediathek is a section after Series, Premiumize one after it while linked; a long hold on a channel, movie, series or group opens a menu.
 - Guide: grid, now/next in every list, mini-guide in the player, catch-up and reminders; 2 days back, 7 ahead (3 on phone/TV).
@@ -71,7 +71,7 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - Shared logic and values live once, in a named function, widget or constant; reuse before writing, and merge copies when touching them.
 - User data export: the open profile only, no secrets; import merges row by row (newer `updated_at` wins), and removals travel as recorded removals, newer wins.
 - Benchmarks compare A/B in one run (origin/main's core, then the branch's), not against a stored baseline.
-- Own libmpv: one self-contained library per platform (mpv + FFmpeg + libplacebo, LGPL), built by our scripts in CI, named libgerdmpv; media_kit's engine stays the default until ours passes the harness, the journeys and the owner's device checks.
+- Own libmpv (Linux): one self-contained library (mpv + FFmpeg + libplacebo, LGPL), built by our script in CI, named libgerdmpv.so; the system libmpv stays the default until ours passes the harness, the journeys and the owner's device checks.
 - Linux CI runs the integration tests on gerdTV's own libmpv only (no Lua scripts to deadlock media_kit's start); the standard engine keeps the libmpv harness.
 - State management with `ChangeNotifier`/`ValueListenable`, navigation with `Navigator`/`Router`; images fetched and disk-cached by the core, shown with `Image.file`.
 - Native code only as small, commented Swift/Kotlin platform channels; no third-party native libraries.
