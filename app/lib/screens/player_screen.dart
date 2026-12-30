@@ -481,7 +481,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (!_pulling) return;
     _pulling = false;
     if (!_full) {
-      if (_morph!.isMoving) {
+      if (_morph!.isActive && _morph!.isMoving) {
         _morph!.letGo(-speed / playerTravel(context), wasOpen: true);
       }
       return;

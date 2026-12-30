@@ -36,6 +36,7 @@ void main() {
   final player = find.byType(PlayerScreen);
   // Offstage too: twice in the tree is what must not happen.
   final video = find.byType(Video, skipOffstage: false);
+  var pageTaps = 0;
 
   /// The app's frame on a phone with a page that opens the player.
   Future<PlayerSession> pump(
@@ -67,7 +68,13 @@ void main() {
           ),
           child: child!,
         ),
-        home: const Scaffold(body: Text('home')),
+        home: Scaffold(
+          body: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => pageTaps++,
+            child: const SizedBox.expand(child: Text('home')),
+          ),
+        ),
       ),
     );
     return session;
@@ -82,7 +89,7 @@ void main() {
   /// Ends the test: the platform must be back before the framework checks it.
   Future<void> done(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 4)); // media_kit's hide timer
     debugDefaultTargetPlatformOverride = null;
   }
 
@@ -176,11 +183,59 @@ void main() {
 
     session.navigatorKey.currentState!.pop();
     await tester.pumpAndSettle();
+    final place = tester.getCenter(mini);
     await tester.tap(find.byKey(const Key('nowPlaying.stop')));
     await tester.pumpAndSettle();
     expect(session.stopCalls, 1);
     expect(mini, findsNothing);
     expect(video, findsNothing);
+    // Where it was the page has its touches again.
+    pageTaps = 0;
+    await tester.tapAt(place);
+    expect(pageTaps, 1);
+    await done(tester);
+  });
+
+  testWidgets('the stream ends or a dialog opens under the finger', (
+    tester,
+  ) async {
+    final session = await pump(tester);
+    open(session, 1);
+    await tester.pumpAndSettle();
+    Future<TestGesture> pull() async {
+      final finger = await tester.startGesture(const Offset(195, 120));
+      for (var i = 0; i < 10; i++) {
+        await finger.moveBy(const Offset(0, 40));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      return finger;
+    }
+
+    // The dialog stays, the player goes back up behind it.
+    var finger = await pull();
+    final dialog = DialogRoute<void>(
+      context: tester.element(player),
+      builder: (_) => const Text('dialog'),
+    );
+    session.navigatorKey.currentState!.push(dialog);
+    await tester.pump(const Duration(milliseconds: 300));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(find.text('dialog'), findsOneWidget);
+    expect(tester.getSize(video).width, screen.width);
+    expect(tester.getTopLeft(video).dx, 0);
+    session.navigatorKey.currentState!.pop();
+    await tester.pumpAndSettle();
+
+    finger = await pull();
+    session.nowPlaying.value = null; // Stop from elsewhere closes the page
+    await tester.pumpAndSettle();
+    await finger.moveBy(const Offset(0, 40));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(player, findsNothing);
+    expect(video, findsNothing);
+    expect(find.text('home'), findsOneWidget);
     await done(tester);
   });
 

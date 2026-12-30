@@ -82,7 +82,7 @@ class _MiniPlayerState extends State<MiniPlayer> {
     // Down does nothing: Stop is the button.
     if (_pulled == null && d.delta.dy < 0) {
       final route = reopenPlayer(widget.session);
-      if (route is PlayerRoute) _pulled = route;
+      if (route is PlayerRoute) _pulled = route..hold();
     }
     _pulled?.drag(-d.delta.dy / playerTravel(context));
   }
@@ -90,9 +90,7 @@ class _MiniPlayerState extends State<MiniPlayer> {
   void _letGo(double speed) {
     final route = _pulled;
     _pulled = null;
-    if (route != null && route.isActive) {
-      route.letGo(-speed / playerTravel(context), wasOpen: false);
-    }
+    route?.letGo(-speed / playerTravel(context), wasOpen: false);
   }
 
   @override
@@ -125,6 +123,8 @@ class _MiniPlayerState extends State<MiniPlayer> {
                 curve: Curves.easeOutCubic,
                 rect: MiniPlayer.box(context, s, c.biggest),
                 child: GestureDetector(
+                  // Without the pane it takes no touch (a childless detector would, over every page).
+                  behavior: HitTestBehavior.deferToChild,
                   onTap: () => reopenPlayer(s),
                   onVerticalDragUpdate: _pull,
                   onVerticalDragEnd: (d) => _letGo(d.primaryVelocity!),

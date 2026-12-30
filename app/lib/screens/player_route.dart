@@ -68,7 +68,11 @@ class PlayerRoute extends MaterialPageRoute<void> {
   Animation<double> createAnimation() =>
       super.createAnimation()..addStatusListener(_handOver);
 
+  /// The page was fully open once: from then on it can leave.
+  bool _opened = false;
+
   void _handOver(AnimationStatus status) {
+    if (status == AnimationStatus.completed) _opened = true;
     if (status == AnimationStatus.dismissed && !isActive) _giveBack();
   }
 
@@ -99,18 +103,30 @@ class PlayerRoute extends MaterialPageRoute<void> {
   /// A swipe may close the player now: nothing lies over it, and no menu or list in it takes Back first.
   bool get mayLeave => isCurrent && popDisposition == RoutePopDisposition.pop;
 
+  /// The finger holds it at the mini player instead of the opening that just started (which is over at once with
+  /// reduced motion).
+  void hold() => controller!.value = _least;
+  static const _least = 0.001;
+
   /// The finger moved the player by [part] of its way (up is more open). Never quite 0 or 1: those end the movement.
-  void drag(double part) =>
-      controller!.value = (controller!.value + part).clamp(0.001, 0.999);
+  /// Nothing once the page is closed under the finger (the stream ended): its controller may be gone.
+  void drag(double part) {
+    if (!isActive) return;
+    controller!.value = (controller!.value + part).clamp(_least, 1 - _least);
+  }
 
   /// The finger let go at [speed] (openings per second): on to the page or the mini player. Where it was going counts
-  /// more than where it is; from the page a quarter of the way is enough, from the mini player a fifth.
+  /// more than where it is; from the page a quarter of the way is enough, from the mini player a fifth. With
+  /// something over the player by now (a dialog) it opens: closing would take that instead.
   void letGo(double speed, {required bool wasOpen}) {
+    if (!isActive) return;
     const fling = 1.2;
     final at = controller!.value;
-    final opens = wasOpen
-        ? at > 0.75 && speed > -fling
-        : speed > fling || (at > 0.2 && speed > -fling);
+    final opens =
+        !mayLeave ||
+        (wasOpen
+            ? at > 0.75 && speed > -fling
+            : speed > fling || (at > 0.2 && speed > -fling));
     _speed = speed;
     if (opens) {
       controller!.animateWith(createSimulation(forward: true));
@@ -140,7 +156,8 @@ class PlayerMorph extends StatelessWidget {
   /// Where the picture's box is on the open page.
   final Rect stage;
 
-  /// The shape of what is seen in it, null while it fills the box (zoomed) or isn't known.
+  /// The shape of what is seen in it, null while it fills the box (zoomed) or isn't known: then its middle, in the
+  /// mini player's shape, is what shrinks.
   final double? ratio;
   final Widget picture;
 
@@ -151,135 +168,143 @@ class PlayerMorph extends StatelessWidget {
   final Widget? over;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, c) {
-      final session = route.session;
-      final full = Offset.zero & c.biggest;
-      // Ended, or paused and so about to end: there is no mini player to go to, it leaves over the edge.
-      final stays =
-          session.nowPlaying.value != null && !session.userPaused.value;
-      final spot = MiniPlayer.box(context, session, c.biggest);
-      final box = stays ? spot : spot.shift(Offset(0, full.bottom - spot.top));
-      final seen = _within(ratio, stage);
-      final small = _within(ratio, MiniPlayer.picture(box));
-      final open = route.animation!;
-      Widget at(
-        Widget Function(double t, Widget? child) build,
-        Widget? child,
-      ) => AnimatedBuilder(
-        animation: open,
-        child: child,
-        builder: (_, child) => build(open.value, child),
-      );
-      final colour = MiniPlayer.colour(context);
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          // The pane itself, growing from the mini player to the page, with the mini player's text going first.
-          at(
-            (t, child) => Positioned.fromRect(
-              rect: Rect.lerp(box, full, t)!,
-              child: MiniPane(
-                colour: Color.lerp(colour, Colors.black, t)!,
-                open: t,
-                child: child!,
-              ),
-            ),
-            OverflowBox(
-              alignment: Alignment.topLeft,
-              minWidth: box.width,
-              maxWidth: box.width,
-              minHeight: box.height,
-              maxHeight: box.height,
-              child: IgnorePointer(
-                child: ExcludeSemantics(
-                  child: FadeTransition(
-                    opacity: open.drive(_textFades),
-                    child: MiniInfo(session: session),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          if (below case final below?)
-            Positioned.fill(
-              child: at(
-                (t, child) => ClipRect(
-                  clipper: _Window(Rect.lerp(box, full, t)!),
-                  clipBehavior: t == 1 ? Clip.none : Clip.hardEdge,
-                  child: Transform.translate(
-                    // Hangs on the picture's lower edge.
-                    offset: Offset(
-                      0,
-                      lerpDouble(small.bottom - seen.bottom, 0, t)!,
-                    ),
-                    child: child,
-                  ),
-                ),
-                FadeTransition(
-                  opacity: open.drive(_pageFades),
-                  child: Padding(
-                    padding: EdgeInsets.only(top: stage.bottom),
-                    child: below,
-                  ),
-                ),
-              ),
-            ),
-          Positioned.fromRect(
-            rect: stage,
-            child: at((t, child) {
-              // Moved and scaled as a whole, clipped from the box to what is seen in it.
-              final now = Rect.lerp(small, seen, t)!;
-              final scale = now.width / seen.width;
-              final window = Rect.lerp(seen, stage, t)!.shift(-stage.topLeft);
-              final from = seen.topLeft - stage.topLeft;
-              final to = now.topLeft - stage.topLeft;
-              return Transform(
-                transform: Matrix4.identity()
-                  ..translateByDouble(
-                    to.dx - from.dx * scale,
-                    to.dy - from.dy * scale,
-                    0,
-                    1,
-                  )
-                  ..scaleByDouble(scale, scale, 1, 1),
-                child: ClipRRect(
-                  clipper: _Window.round(
-                    window,
-                    MiniPlayer.pictureRadius * (1 - t) / scale,
-                  ),
-                  clipBehavior: t == 1 ? Clip.none : Clip.antiAlias,
-                  child: child,
-                ),
-              );
-            }, picture),
-          ),
-          ?over,
-          // iPhones and iPads: from the left edge back, as on every other page.
-          if (defaultTargetPlatform == TargetPlatform.iOS)
-            Positioned(
-              left: 0,
-              top: 0,
-              bottom: 0,
-              width: 20,
-              child: GestureDetector(
-                key: const Key('player.edge'),
-                behavior: HitTestBehavior.translucent,
-                onHorizontalDragUpdate: (d) {
-                  if (route.mayLeave) route.drag(-d.delta.dx / full.width);
-                },
-                onHorizontalDragEnd: (d) =>
-                    _letGo(d.primaryVelocity! / full.width),
-                onHorizontalDragCancel: () => _letGo(0),
-              ),
-            ),
-        ],
-      );
-    },
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([
+      route.session.nowPlaying,
+      route.session.userPaused,
+    ]),
+    builder: (context, _) => LayoutBuilder(builder: _build),
   );
 
+  Widget _build(BuildContext context, BoxConstraints c) {
+    final session = route.session;
+    final full = Offset.zero & c.biggest;
+    // Ended, or paused and so about to end: there is no mini player to go to, it leaves over the edge.
+    final stays =
+        !route._opened ||
+        (session.nowPlaying.value != null && !session.userPaused.value);
+    final spot = MiniPlayer.box(context, session, c.biggest);
+    final box = stays ? spot : spot.shift(Offset(0, full.bottom - spot.top));
+    final seen = _within(ratio, stage);
+    final small = _within(ratio, MiniPlayer.picture(box));
+    final open = route.animation!;
+    Widget at(Widget Function(double t, Widget? child) build, Widget? child) =>
+        AnimatedBuilder(
+          animation: open,
+          child: child,
+          builder: (_, child) => build(open.value, child),
+        );
+    final colour = MiniPlayer.colour(context);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // The pane itself, growing from the mini player to the page, with the mini player's text going first.
+        at(
+          (t, child) => Positioned.fromRect(
+            rect: Rect.lerp(box, full, t)!,
+            child: MiniPane(
+              colour: Color.lerp(colour, Colors.black, t)!,
+              open: t,
+              child: child!,
+            ),
+          ),
+          OverflowBox(
+            alignment: Alignment.topLeft,
+            minWidth: box.width,
+            maxWidth: box.width,
+            minHeight: box.height,
+            maxHeight: box.height,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: FadeTransition(
+                  opacity: open.drive(_textFades),
+                  child: MiniInfo(session: session),
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (below case final below?)
+          Positioned.fill(
+            child: at(
+              (t, child) => ClipRect(
+                clipper: _Window(Rect.lerp(box, full, t)!),
+                clipBehavior: t == 1 ? Clip.none : Clip.hardEdge,
+                child: Transform.translate(
+                  // Hangs on the picture's lower edge.
+                  offset: Offset(
+                    0,
+                    lerpDouble(small.bottom - seen.bottom, 0, t)!,
+                  ),
+                  child: child,
+                ),
+              ),
+              FadeTransition(
+                opacity: open.drive(_pageFades),
+                child: Padding(
+                  padding: EdgeInsets.only(top: stage.bottom),
+                  child: below,
+                ),
+              ),
+            ),
+          ),
+        Positioned.fromRect(
+          rect: stage,
+          child: at((t, child) {
+            // Moved and scaled as a whole, clipped from the box to what is seen in it.
+            final now = Rect.lerp(small, seen, t)!;
+            final scale = now.width / seen.width;
+            final window = Rect.lerp(seen, stage, t)!.shift(-stage.topLeft);
+            final from = seen.topLeft - stage.topLeft;
+            final to = now.topLeft - stage.topLeft;
+            return Transform(
+              transform: Matrix4.identity()
+                ..translateByDouble(
+                  to.dx - from.dx * scale,
+                  to.dy - from.dy * scale,
+                  0,
+                  1,
+                )
+                ..scaleByDouble(scale, scale, 1, 1),
+              child: ClipRRect(
+                clipper: _Window.round(
+                  window,
+                  MiniPlayer.pictureRadius * (1 - t) / scale,
+                ),
+                clipBehavior: t == 1 ? Clip.none : Clip.antiAlias,
+                child: child,
+              ),
+            );
+          }, picture),
+        ),
+        ?over,
+        // iPhones and iPads: from the left edge back, as on every other page.
+        if (defaultTargetPlatform == TargetPlatform.iOS)
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 20,
+            child: GestureDetector(
+              key: const Key('player.edge'),
+              behavior: HitTestBehavior.translucent,
+              onHorizontalDragUpdate: (d) {
+                // To the left on the open page there is nowhere to go.
+                if (route.mayLeave && (route.isMoving || d.delta.dx > 0)) {
+                  route.drag(-d.delta.dx / full.width);
+                }
+              },
+              onHorizontalDragEnd: (d) =>
+                  _letGo(d.primaryVelocity! / full.width),
+              onHorizontalDragCancel: () => _letGo(0),
+            ),
+          ),
+      ],
+    );
+  }
+
   void _letGo(double speed) {
-    if (route.mayLeave && route.isMoving) route.letGo(-speed, wasOpen: true);
+    if (route.isMoving) route.letGo(-speed, wasOpen: true);
   }
 
   /// The mini player's text is gone after a third of the way; the page comes in late, as it is small at first.
@@ -290,9 +315,9 @@ class PlayerMorph extends StatelessWidget {
   static final _pageFades = CurveTween(curve: Curves.easeInQuad);
 
   static Rect _within(double? ratio, Rect box) {
-    if (ratio == null) return box;
-    final w = min(box.width, box.height * ratio);
-    return Rect.fromCenter(center: box.center, width: w, height: w / ratio);
+    final shape = ratio ?? 16 / 9;
+    final w = min(box.width, box.height * shape);
+    return Rect.fromCenter(center: box.center, width: w, height: w / shape);
   }
 }
 
