@@ -39,6 +39,7 @@ import 'recordings_screen.dart';
 import 'remote_sheet.dart';
 import 'settings_screen.dart';
 import 'tv_menu.dart';
+import 'update_hint.dart';
 import 'names.dart';
 
 /// A section of the navigation (the guide is TV's switch beside its search field).
@@ -399,6 +400,8 @@ class _ShellState extends State<Shell> {
           if (_page == ShellPage.tv) _tvView(),
           if (sortKind != null) _sectionMenu(sortKind),
           RemoteButton(session: widget.session),
+          // The guide has no ⋮ of the shell's.
+          if (sortKind == null) SettingsButton(session: widget.session),
         ],
       );
     }
@@ -428,7 +431,10 @@ class _ShellState extends State<Shell> {
     final isTitles = kind != ItemKind.live;
     return PopupMenuButton<Object>(
       key: const Key('section.menu'),
-      icon: const Icon(Icons.more_vert),
+      icon: UpdateDot(
+        session: widget.session,
+        child: const Icon(Icons.more_vert),
+      ),
       tooltip: l10n.playerMore,
       onSelected: (value) {
         if (value is bool) {
@@ -484,7 +490,10 @@ class _ShellState extends State<Shell> {
             value: 'settings',
             child: Row(
               children: [
-                const Icon(Icons.settings_outlined),
+                UpdateDot(
+                  session: widget.session,
+                  child: const Icon(Icons.settings_outlined),
+                ),
                 const SizedBox(width: Tokens.space * 1.5),
                 Flexible(child: Text(l10n.navSettings)),
               ],
@@ -630,6 +639,7 @@ class _ShellState extends State<Shell> {
               ),
           ];
           return TvMenu(
+            settings: (icon) => UpdateDot(session: s, child: icon),
             focusNode: _menuFocus,
             header: ListenableBuilder(
               listenable: s,
@@ -939,7 +949,8 @@ class _ShellState extends State<Shell> {
                       ),
                     ],
                   ),
-                  if (s.syncing)
+                  // Home has a ring round its Settings button instead: a line would cut across the hero.
+                  if (s.syncing && _page != ShellPage.home)
                     Positioned(
                       top: topInset,
                       left: 0,
@@ -1043,16 +1054,10 @@ class _ShellState extends State<Shell> {
                                     ? null
                                     : Center(
                                         widthFactor: 1,
-                                        child: Glass(
-                                          borderRadius: Glass.pill,
-                                          child: IconButton(
-                                            key: const Key('nav.settings'),
-                                            tooltip: l10n.navSettings,
-                                            icon: const Icon(
-                                              Icons.settings_outlined,
-                                            ),
-                                            onPressed: _showSettings,
-                                          ),
+                                        child: SettingsButton(
+                                          key: const Key('nav.settings'),
+                                          session: s,
+                                          glass: true,
                                         ),
                                       ),
                               ),
@@ -1095,6 +1100,7 @@ class _ShellState extends State<Shell> {
                                   // Settings stands apart, at the bottom (owner decision).
                                   trailingAtBottom: true,
                                   trailing: _RailSettings(
+                                    session: s,
                                     label: l10n.navSettings,
                                     selected: index == settings,
                                     onTap: () => go(settings),
@@ -1210,10 +1216,12 @@ const _topBarHeight = 56.0;
 /// Settings at the rail's bottom, drawn as its destinations are.
 class _RailSettings extends StatelessWidget {
   const _RailSettings({
+    required this.session,
     required this.label,
     required this.selected,
     required this.onTap,
   });
+  final Session session;
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -1241,11 +1249,16 @@ class _RailSettings extends StatelessWidget {
                   shape: const StadiumBorder(),
                   color: selected ? sectionColour(context) : Colors.transparent,
                 ),
-                child: Icon(
-                  Icons.settings_outlined,
-                  color: selected
-                      ? Colors.white
-                      : theme.colorScheme.onSurfaceVariant,
+                child: Center(
+                  child: UpdateDot(
+                    session: session,
+                    child: Icon(
+                      Icons.settings_outlined,
+                      color: selected
+                          ? Colors.white
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: Tokens.space / 2),

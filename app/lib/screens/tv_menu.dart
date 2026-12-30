@@ -54,6 +54,7 @@ class TvMenu extends StatelessWidget {
     required this.selected,
     required this.onSelect,
     this.header,
+    this.settings,
   });
 
   /// The shell's menu node (never focused itself): while one of its entries has the focus, the menu is wide.
@@ -65,6 +66,9 @@ class TvMenu extends StatelessWidget {
   /// The entry of the section shown (-1: none, e.g. a menu action like Search).
   final int selected;
   final ValueChanged<int> onSelect;
+
+  /// Around the icon of the last entry, Settings (the update's dot).
+  final Widget Function(Widget icon)? settings;
 
   /// Above the entries (the logo).
   final Widget? header;
@@ -86,6 +90,7 @@ class TvMenu extends StatelessWidget {
           entry: entries[i],
           open: open,
           selected: i == selected,
+          mark: i == entries.length - 1 ? settings : null,
           onTap: () => onSelect(i),
         );
         return AnimatedContainer(
@@ -155,7 +160,9 @@ class _Entry extends StatefulWidget {
     required this.open,
     required this.selected,
     required this.onTap,
+    this.mark,
   });
+  final Widget Function(Widget icon)? mark;
   final TvMenuEntry entry;
   final bool open;
   final bool selected;
@@ -180,6 +187,7 @@ class _EntryState extends State<_Entry> {
         : widget.selected
         ? sectionColour(context).withValues(alpha: sectionWashAlpha)
         : Colors.transparent;
+    final mark = widget.mark ?? (Widget icon) => icon;
     final fg = _focused
         ? scheme.onPrimary
         : widget.selected
@@ -212,11 +220,13 @@ class _EntryState extends State<_Entry> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    widget.entry.icon,
-                    color: fg,
-                    size: 28,
-                    semanticLabel: widget.open ? null : widget.entry.label,
+                  mark(
+                    Icon(
+                      widget.entry.icon,
+                      color: fg,
+                      size: 28,
+                      semanticLabel: widget.open ? null : widget.entry.label,
+                    ),
                   ),
                   // Only while open: closed, the menu is as narrow as its icons.
                   if (widget.open) ...[

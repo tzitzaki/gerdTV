@@ -1,13 +1,13 @@
-// New, because nothing owned it: gerdTV tells about a new version by itself. A version found by the update check
-// shows the bar under the app with this platform's step; closing it hides it for that version, and a newer one
-// shows it again. The checks themselves (signature, version, platform) are the core's tests (update.rs).
-// Extended: the bar is pumped where the app puts it (GerdTvApp's builder, outside the navigator). Its close button's
-// tooltip needs an overlay there; without one the whole window turned into a grey error box on macOS.
+// New, because nothing owned it: gerdTV tells about a new version by itself. A version found by the update check puts
+// a dot on the way to Settings and this platform's step on top there; a newer one replaces it. The checks themselves
+// (signature, version, platform) are the core's tests (update.rs); every phone section's way to Settings is
+// tv_layout_test.dart's.
 // Extended: the automatic checks run 5 s after the start, then hourly, and on coming back to the front once the last
 // one is an hour old (owner decision; it was 30 s and every 12 h), and never outside release builds.
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gerdtv/main.dart';
+import 'package:gerdtv/l10n/gen/app_localizations.dart';
+import 'package:gerdtv/screens/settings_screen.dart';
+import 'package:gerdtv/screens/update_hint.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/services/updater.dart';
 import 'package:gerdtv/src/rust/api/update.dart';
@@ -46,46 +46,38 @@ void main() {
   setUpAll(() => core = useFakeCore(_UpdateCore()) as _UpdateCore);
 
   testWidgets(
-    'a new version shows the bar; closed it stays away until a newer one',
+    'a new version puts a dot on Settings and its step on top there',
     (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final session = Session(secrets: MemorySecrets(), appDir: '/nonexistent');
-      await tester.pumpWidget(GerdTvApp(session: session));
-      expect(find.byKey(const Key('update.bar')), findsNothing);
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(
+            appBar: AppBar(actions: [SettingsButton(session: session)]),
+            body: SettingsScreen(session: session),
+          ),
+        ),
+      );
+      expect(find.byKey(const Key('update.dot')), findsNothing);
+      expect(find.byKey(const Key('update.tile')), findsNothing);
       await session.updater.check();
       await tester.pump();
       expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('update.dot')), findsOneWidget);
       expect(find.text('Version 0.991231.1 is available'), findsOneWidget);
       // Not fetched yet (the test runs as Linux): the step fetches first.
       expect(find.text('Download'), findsOneWidget);
-      // Readable on the bar's colour: the step and the close button use its foreground (the button's default
-      // primary-coloured text was nearly invisible on the iPhone).
-      final bar = Theme.of(tester.element(find.byKey(const Key('update.bar'))))
-          .colorScheme
-          .onPrimaryContainer;
-      final step = tester.renderObject<RenderParagraph>(
-        find.descendant(
-          of: find.byKey(const Key('update.bar.action')),
-          matching: find.byType(RichText),
+      // Above every category, so the dot leads straight to it.
+      expect(
+        tester.getBottomLeft(find.byKey(const Key('update.tile'))).dy,
+        lessThanOrEqualTo(
+          tester.getTopLeft(find.byKey(const Key('settings.cat.services'))).dy,
         ),
       );
-      expect(step.text.style?.color, bar);
-      expect(
-        IconTheme.of(
-          tester.element(
-            find.descendant(
-              of: find.byKey(const Key('update.bar.close')),
-              matching: find.byType(Icon),
-            ),
-          ),
-        ).color,
-        bar,
-      );
-      await tester.tap(find.byKey(const Key('update.bar.close')));
-      await tester.pump();
-      expect(find.byKey(const Key('update.bar')), findsNothing);
-      await session.updater.check(); // the same version again: stays closed
-      await tester.pump();
-      expect(find.byKey(const Key('update.bar')), findsNothing);
       core.version = '0.991231.2';
       await session.updater.check();
       await tester.pump();

@@ -303,6 +303,44 @@ void main() {
     double dim(String key) =>
         tester.widget<Opacity>(on(key, find.byType(Opacity)).first).opacity;
     expect([dim('series:1'), dim('movie:1'), dim('series:2')], [0.55, 0.55, 1]);
+
+    // In Continue watching only the name, the bar and the time left: not the year, not the caption.
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Center(
+          child: SizedBox(
+            width: 140,
+            height: 220,
+            child: ItemCard(
+              item: const ItemInfo(
+                key: 'movie:3',
+                kind: ItemKind.movie,
+                name: 'Film',
+                category: 'g',
+                logo: '',
+                archiveDays: 0,
+                group: '',
+                year: 2020,
+              ),
+              nowNext: null,
+              large: false,
+              brief: true,
+              caption: 'arte',
+              resume: const PmResume(
+                key: 'movie:3',
+                position: 1800,
+                duration: 7200,
+              ),
+              onTap: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.textContaining('left'), findsOneWidget);
+    expect(find.text('2020'), findsNothing);
+    expect(find.text('arte'), findsNothing);
   });
 
   // Sort: each list offers only the orders that make sense for it, and the menu reports the pick.

@@ -28,6 +28,7 @@ import 'premiumize_screen.dart';
 import 'remote_sheet.dart' show RemoteButton;
 import 'search_field.dart';
 import 'tv_hero.dart' show TvHero;
+import 'update_hint.dart' show SettingsButton;
 
 /// Tiles per row before its Show all.
 const _rowMax = 30;
@@ -174,7 +175,11 @@ class CloudCard extends StatelessWidget {
     required this.spot,
     required this.entry,
     this.onPlayed,
+    this.brief = false,
   });
+
+  /// In Continue watching ([ItemCard.brief]).
+  final bool brief;
   final Session session;
   final ValueNotifier<ItemInfo?> spot;
   final CloudEntry entry;
@@ -207,6 +212,7 @@ class CloudCard extends StatelessWidget {
             ? AppLocalizations.of(context)
                   .episodesWatched(seen, episodes!.length)
             : null,
+        brief: brief,
         hold: false,
         onTap: () async {
           await openCloud(context, session, entry);
@@ -307,6 +313,7 @@ class _PremiumizeLibraryScreenState extends State<PremiumizeLibraryScreen> {
                 .then((_) => _reread()),
           ),
           if (!TvScope.of(context)) RemoteButton(session: session),
+          if (phoneLayout(context)) SettingsButton(session: session),
         ],
       ),
       results: words.isEmpty

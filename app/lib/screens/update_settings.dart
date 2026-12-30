@@ -2,7 +2,7 @@
 // checks: signed manifest, newer version, a build for this platform, the file kept only when its SHA-256 matches).
 // Check finds the newest release and shows its notes; then the platform's step: macOS Install and restart (an
 // update fetched in the background also goes in when gerdTV quits), Android Install (the system's installer), Linux
-// Show in folder, iPhone/iPad the IPA itself (re-signed first). The update bar under the app offers the same.
+// Show in folder, iPhone/iPad the IPA itself (re-signed first). The row on top of Settings (update_hint.dart) offers the same.
 // Debugging: a failure shows the core's reason (signature, size/SHA-256, network).
 
 import 'dart:io';

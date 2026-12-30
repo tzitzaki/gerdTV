@@ -356,6 +356,42 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('phone: the actions fit one row, the rare ones behind ⋮', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final lib = _Library(details(trailer: 'abc'));
+    final session = Session(appDir: 'unused-by-the-fake')..library = lib;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: MovieScreen(session: session, movie: movie, onPlay: (_) async {}),
+      ),
+    );
+    await tester.pump();
+    double middle(String key) =>
+        tester.getCenter(find.byKey(Key(key)).first).dy;
+    for (final key in [
+      'details.trailer',
+      'details.watchlist',
+      'details.more',
+    ]) {
+      expect(middle(key), closeTo(middle('details.play'), 1), reason: key);
+    }
+    expect(find.byKey(const Key('details.notInterested')), findsNothing);
+    await tester.tap(find.byKey(const Key('details.more')));
+    await tester.pump(); // no pumpAndSettle: the trailer's wait runs
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byKey(const Key('details.watched')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('details.notInterested')));
+    await tester.pump(); // the menu answers once it closed
+    await tester.pump(const Duration(seconds: 1));
+    expect(lib.out, {'movie:1'});
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a movie\'s versions: the started one is chosen, Play follows', (
     tester,
   ) async {

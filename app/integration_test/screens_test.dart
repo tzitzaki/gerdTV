@@ -30,6 +30,7 @@ import 'package:gerdtv/services/mediathek.dart';
 import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
 import 'package:gerdtv/src/rust/api/mediathek.dart' show mtSeries;
+import 'package:gerdtv/src/rust/api/update.dart' show UpdateInfo;
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
@@ -505,6 +506,16 @@ void main() {
   // The window at this form factor's size, English texts whatever the machine's language (the finders use them),
   // and the app on the shared session.
   Future<void> openApp(WidgetTester tester, String form, Size size) async {
+    // An update is out on every screen: the dot on the ways to Settings and its row on top there are checked too.
+    session.updater.available.value = UpdateInfo(
+      version: '9.991231.999',
+      notes: '',
+      asset: '',
+      size: BigInt.one,
+      sha256: '',
+      minOs: '',
+      url: '',
+    );
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -1049,6 +1060,8 @@ void main() {
         await tester.pump();
       }
       await waitFor(tester, find.byType(ItemCard).hitTestable());
+      // A hit's group is named as in the lists (the mock's are "VOD AT | Drama").
+      expect(find.textContaining('VOD '), findsNothing);
       await checkScreen(tester, form, 'search-movies', size);
       // A movie's page: its details from the panel, Play and Trailer (the trailer itself plays in a web view, which
       // the Linux build doesn't have: a device check).

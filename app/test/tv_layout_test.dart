@@ -23,10 +23,12 @@ import 'package:gerdtv/main.dart' show AppFrame, revealFocus;
 import 'package:gerdtv/screens/browse_screen.dart';
 import 'package:gerdtv/screens/home_screen.dart';
 import 'package:gerdtv/screens/library_screen.dart';
-import 'package:gerdtv/screens/list_modes.dart' show ListSort, SkeletonRow;
+import 'package:gerdtv/screens/list_modes.dart'
+    show ItemCard, ListSort, SkeletonRow;
 import 'package:gerdtv/screens/names.dart' show Pill;
 import 'package:gerdtv/screens/phone_hero.dart' show PhoneTitleHero;
 import 'package:gerdtv/screens/search_all_screen.dart';
+import 'package:gerdtv/screens/search_field.dart' show SearchField;
 import 'package:gerdtv/screens/section_bar.dart';
 import 'package:gerdtv/screens/settings_screen.dart';
 import 'package:gerdtv/screens/shell.dart';
@@ -37,6 +39,7 @@ import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
 import 'package:gerdtv/src/rust/api/mediathek.dart';
 import 'package:gerdtv/src/rust/api/premiumize.dart' show PmResume;
+import 'package:gerdtv/src/rust/api/update.dart' show UpdateInfo;
 import 'package:gerdtv/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1259,6 +1262,23 @@ void main() {
     );
     expect(find.text('2020 · ★ 7.5 · Drama'), findsOneWidget);
     expect(find.byKey(const Key('spotlight.more')), findsOneWidget);
+    // A sync is a ring round Settings here, not the sections' line across the hero.
+    session.syncing = true;
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    session.notifyListeners();
+    await tester.pump();
+    expect(find.byKey(const Key('home.syncing')), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    session.syncing = false;
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    session.notifyListeners();
+    await tester.pumpAndSettle();
+    // Not interested is no button here: a long press on the hero has it in the title's menu.
+    await tester.longPress(find.text('Item movie:3').first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('channel.notInterested')), findsOneWidget);
+    await tester.tapAt(const Offset(195, 20));
+    await tester.pumpAndSettle();
     await tester.drag(find.byKey(const Key('home')), const Offset(0, -300));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -1348,7 +1368,7 @@ void main() {
   testWidgets('phone: a finger drags the mark; Settings opens from Home', (
     tester,
   ) async {
-    await pump(tester, tv: false, size: const Size(390, 844));
+    final session = await pump(tester, tv: false, size: const Size(390, 844));
     final bar = find.byType(GlassTabBar);
     Finder tab(String label) =>
         find.descendant(of: bar, matching: find.text(label));
@@ -1378,7 +1398,56 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.byType(HomeScreen), findsOneWidget);
+    // Every section has a way there, with the update's dot: its own button, or the lists' ⋮.
+    session.updater.available.value = UpdateInfo(
+      version: '9.0.0',
+      notes: '',
+      asset: '',
+      size: BigInt.one,
+      sha256: '',
+      minOs: '',
+      url: '',
+    );
+    await tester.pump();
+    final dot = find.byKey(const Key('update.dot'));
+    expect(dot, findsOneWidget);
+    for (final section in ['TV', 'Movies', 'Series', 'Mediathek']) {
+      await tester.tap(tab(section));
+      await tester.pumpAndSettle();
+      expect(dot, findsOneWidget, reason: section);
+    }
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsOneWidget);
   });
+
+  testWidgets(
+    'phone: headings, tiles, Jump in and the search field share an edge',
+    (tester) async {
+      await pump(tester, tv: false, size: const Size(390, 844));
+      double left(Finder f) => tester.getTopLeft(f.first).dx;
+      expect(left(find.text('Jump in')), 16);
+      expect(left(find.byKey(const Key('home.search'))), closeTo(16, 3));
+      expect(left(find.text('Favourite channels')), 16);
+      expect(
+        left(
+          find.descendant(
+            of: find.byType(ItemCard),
+            matching: find.byType(InkWell),
+          ),
+        ),
+        16,
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byType(GlassTabBar),
+          matching: find.text('Movies'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(left(find.byType(SearchField)), 16);
+    },
+  );
 
   for (final (form, size) in [
     ('iPhone', const Size(390, 844)),

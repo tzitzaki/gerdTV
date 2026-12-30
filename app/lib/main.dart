@@ -29,7 +29,6 @@ import 'screens/player_screen.dart';
 import 'screens/devices_screen.dart';
 import 'screens/profile_picker.dart';
 import 'screens/shell.dart';
-import 'screens/update_bar.dart';
 import 'screens/welcome_screen.dart';
 import 'services/diagnostics.dart';
 import 'services/reminders.dart';
@@ -387,11 +386,6 @@ class _GerdTvAppState extends State<GerdTvApp> {
             tv: tv,
             navigator: session.navigatorKey,
             bars: [
-              (
-                bar: UpdateBar(session: session),
-                phoneTop: false,
-                shows: () => UpdateBar.shows(session),
-              ),
               // Touch devices have the mini player instead, a TV the menu's Now playing: the remote can't reach a
               // bar under the app.
               if (!tv && !touch)
@@ -407,7 +401,6 @@ class _GerdTvAppState extends State<GerdTvApp> {
               ),
             ],
             watch: Listenable.merge([
-              UpdateBar.watch(session),
               NowPlayingBar.watch(session),
               CastBar.watch(session),
             ]),

@@ -558,6 +558,7 @@
   "settingsRemoveConfirm": "Konto und Katalog von diesem Gerät entfernen? Die Anmeldung muss dann neu eingegeben werden.",
   "settingsSearchHint": "Einstellungen durchsuchen",
   "settingsServices": "Dienste",
+  "settingsStateReady": "Eingerichtet",
   "settingsStreaming": "Streaming",
   "settingsSyncNow": "Jetzt aktualisieren",
   "settingsTheme": "Design",

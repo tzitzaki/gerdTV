@@ -1077,6 +1077,7 @@
   "settingsRemoveConfirm": "Remove the account and its catalogue from this device? You'll need to enter the login again.",
   "settingsSearchHint": "Search settings",
   "settingsServices": "Services",
+  "settingsStateReady": "Set up",
   "settingsStreaming": "Streaming",
   "settingsSyncNow": "Update now",
   "settingsTheme": "Theme",

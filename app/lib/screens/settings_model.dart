@@ -12,6 +12,7 @@ class SettingsEntry {
     required this.title,
     this.keywords = '',
     this.section,
+    this.state,
     this.actions,
     required this.build,
   });
@@ -29,6 +30,10 @@ class SettingsEntry {
   /// entry of the category with that section, in the order the first one appears. Null: shown without a card (pages
   /// that open from a tile, like Devices & sync). The search matches it too.
   final String? section;
+
+  /// What the closed card's header says about it, read each time the header is built because the session doesn't
+  /// notify for profile settings; null or empty: nothing.
+  final String? Function()? state;
 
   /// Shown in its card's header, e.g. the provider's ⋮ menu (the first entry of a section that has one).
   final WidgetBuilder? actions;

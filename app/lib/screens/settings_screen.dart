@@ -18,6 +18,12 @@ import '../glass.dart';
 import '../platform/engine.dart';
 import '../player/frame_rate.dart';
 import '../player/picture.dart';
+import '../player/track_prefs.dart'
+    show
+        settingAudioLanguage,
+        settingSubtitleLanguage,
+        subtitlesOff,
+        trackLanguages;
 import '../services/session.dart';
 import '../src/rust/api/library.dart';
 import '../src/rust/api/playback.dart';
@@ -46,6 +52,7 @@ import 'devices_screen.dart';
 import 'web_player_screen.dart';
 import 'setup_screen.dart';
 import 'licences_screen.dart';
+import 'update_hint.dart';
 import 'update_settings.dart';
 import 'save_text_field.dart';
 import 'search_field.dart';
@@ -94,6 +101,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   _selected; // wide layout: the category shown on the right (null: the first)
 
   Session get session => widget.session;
+
+  /// What the entries and the closed cards' states read.
+  late final _changes = Listenable.merge([session, session.tracking]);
 
   /// TV: each category tile's node (Left from the content returns to the shown one), the search field's node (Left
   /// from search results returns there), and the content's root (OK or Right enters it at its first control).
@@ -230,6 +240,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               l10n.settingsRemove,
             ].join(' '),
             actions: (context) => _providerMenu(context, l10n),
+            state: () {
+              if (session.syncing) return l10n.syncing;
+              if (session.syncError != null) return null;
+              final s = session.lastSync;
+              return s == null
+                  ? null
+                  : l10n.settingsLastSync(s.entries, s.categories);
+            },
             build: (_) {
               // The card's title is the provider's name: the tile only says how it's doing.
               final lines = [
@@ -306,6 +324,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               section: l10n.premiumize,
               title: l10n.premiumize,
               keywords: l10n.settingsKeywordsPremiumize,
+              state: () => session.premiumizeToken?.isNotEmpty == true
+                  ? l10n.settingsStateReady
+                  : null,
               build: (_) => PremiumizeSettings(session: session),
             ),
           // Your data: export and import the profile's user data (one JSON file).
@@ -337,6 +358,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               section: l10n.guideOffset,
               title: l10n.guideOffset,
               keywords: l10n.settingsKeywordsOffset,
+              state: () {
+                final h =
+                    int.tryParse(lib.setting(key: settingGuideOffset) ?? '') ??
+                    0;
+                return h == 0
+                    ? null
+                    : l10n.guideOffsetHours(h > 0 ? '+$h' : '$h');
+              },
               build: (_) => GuideOffset(session: session),
             ),
             SettingsEntry(
@@ -387,6 +416,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             section: 'TMDB',
             title: l10n.tmdbKey,
             keywords: l10n.settingsKeywordsTmdb,
+            state: () => session.tmdbKey?.isNotEmpty == true
+                ? l10n.settingsStateReady
+                : null,
             build: (_) => Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: Tokens.space * 2,
@@ -414,6 +446,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             section: 'football-data.org',
             title: l10n.footballDataToken,
             keywords: l10n.settingsKeywordsFootballData,
+            state: () => session.footballDataToken?.isNotEmpty == true
+                ? l10n.settingsStateReady
+                : null,
             build: (_) => Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: Tokens.space * 2,
@@ -452,6 +487,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             section: 'OpenSubtitles',
             title: l10n.subtitlesKey,
             keywords: l10n.settingsKeywordsSubtitles,
+            state: () => session.subtitlesKey?.isNotEmpty == true
+                ? l10n.settingsStateReady
+                : null,
             build: (_) => SubtitlesSettings(session: session),
           ),
           // Skip recap, Skip intro and the next episode at the credits (player/intro.dart). IntroDB's licence (ODbL)
@@ -485,6 +523,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 section: t.label,
                 title: t.label,
                 keywords: l10n.settingsKeywordsTracking,
+                state: () =>
+                    session.tracking.linked(t) ? l10n.settingsStateReady : null,
                 build: (_) => TrackSettings(session: session, service: t),
               ),
         ],
@@ -765,6 +805,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               section: l10n.playerTracks,
               title: l10n.playerTracks,
               keywords: l10n.settingsKeywordsTracks,
+              state: () {
+                final audio =
+                    trackLanguages[lib.setting(key: settingAudioLanguage)] ??
+                    l10n.trackAutomatic;
+                final subKey = lib.setting(key: settingSubtitleLanguage);
+                final sub = subKey == subtitlesOff
+                    ? l10n.playerSubtitlesOff
+                    : trackLanguages[subKey] ?? l10n.trackAutomatic;
+                return audio == sub ? audio : '$audio · $sub';
+              },
               build: (_) => TrackPrefsSettings(library: lib),
             ),
           if (lib != null)
@@ -817,6 +867,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             section: l10n.settingsTheme,
             title: l10n.settingsTheme,
             keywords: l10n.settingsKeywordsTheme,
+            state: () => switch (session.theme.value.mode) {
+              ThemeMode.system => l10n.themeSystem,
+              ThemeMode.dark => l10n.themeDark,
+              ThemeMode.light => l10n.themeLight,
+            },
             build: (_) => _ThemeSettings(session: session),
           ),
           // Shown wherever the hand matters ([Reach.handheld]), a phone held sideways too.
@@ -841,6 +896,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             section: l10n.settingsLogo,
             title: l10n.settingsLogo,
             keywords: l10n.settingsKeywordsLogo,
+            state: () => _logoName(l10n, session.logo),
             build: (_) => _LogoPicker(session: session),
           ),
           if (lib != null)
@@ -908,6 +964,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             section: l10n.settingsUpdates,
             title: l10n.updateCheck,
             keywords: l10n.settingsKeywordsUpdates,
+            state: coreVersion, // a newer one is on top of Settings already
             build: (_) => UpdateSettings(session: session),
           ),
           // TMDB's terms: its logo, less prominent than gerdTV's, and its notice word for word.
@@ -983,6 +1040,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       section: l10n.settingsBuffer,
       title: l10n.settingsBuffer,
       keywords: l10n.settingsKeywordsBuffer,
+      state: () => presetLabel(
+        l10n,
+        parseBuffer(key: lib.setting(key: settingBuffer) ?? 'balanced'),
+      ),
       build: (_) => StatefulBuilder(
         builder: (context, setState) {
           final preset = parseBuffer(
@@ -1106,7 +1167,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return FocusFrame(
       colour: Theme.of(context).colorScheme.onSurface,
       child: ListenableBuilder(
-        listenable: session,
+        listenable: _changes,
         builder: (context, _) {
           final categories = _categories(l10n);
           final searching = _query.text.trim().isNotEmpty;
@@ -1138,6 +1199,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               onRight: () => enterPane(_content),
                               child: ListView(
                                 children: [
+                                  if (!searching) UpdateTile(session: session),
                                   for (final cat in shown)
                                     _categoryTile(
                                       cat,
@@ -1208,6 +1270,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ? _results(context, l10n, matches)
                       : ListView(
                           children: [
+                            UpdateTile(session: session),
                             for (final cat in categories)
                               _categoryTile(
                                 cat,
@@ -1253,7 +1316,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (context) => ListenableBuilder(
-          listenable: session,
+          listenable: _changes,
           builder: (context, _) {
             final l10n = AppLocalizations.of(context);
             final cats = _categories(l10n).where((c) => c.id == id);
@@ -1322,6 +1385,14 @@ List<Widget> _cards(
   }
   Widget entry(SettingsEntry e) =>
       KeyedSubtree(key: Key('settings.entry.${e.id}'), child: e.build(context));
+  String? sectionState(List<SettingsEntry> items) {
+    for (final x in items) {
+      final v = x.state?.call();
+      if (v != null && v.isNotEmpty) return v;
+    }
+    return null;
+  }
+
   return [
     for (final e in entries)
       if (e.section == null)
@@ -1331,6 +1402,9 @@ List<Widget> _cards(
           title: e.section!,
           open: allOpen || e.section == open,
           onToggle: allOpen ? null : () => onToggle?.call(e.section!),
+          state: allOpen || e.section == open
+              ? null
+              : sectionState(bySection[e.section]!),
           actions: bySection[e.section]!
               .map((x) => x.actions)
               .nonNulls
@@ -1351,12 +1425,14 @@ class _SettingsCard extends StatelessWidget {
     required this.open,
     required this.onToggle,
     required this.actions,
+    this.state,
     required this.children,
   });
   final String title;
   final bool open;
   final VoidCallback? onToggle; // null: always open (search results)
   final Widget? actions;
+  final String? state; // shown only while closed; null when open or allOpen
   final List<Widget> children;
 
   @override
@@ -1421,6 +1497,29 @@ class _SettingsCard extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (state case final text? when text.isNotEmpty)
+                        Flexible(
+                          // Align fills the Flexible's width so actions and the fold arrow stay flush right,
+                          // with the state right-aligned beside them instead of pulling the arrow mid-row.
+                          child: Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            heightFactor: 1,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: Tokens.space,
+                              ),
+                              child: Text(
+                                text,
+                                key: Key('settings.state.$title'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ?actions,
                       // Keeps the header's height when there's no arrow (search results).
                       SizedBox(
@@ -1956,6 +2055,13 @@ class _Swatch extends StatelessWidget {
   }
 }
 
+String _logoName(AppLocalizations l10n, AppLogo logo) => switch (logo) {
+  AppLogo.gtv => l10n.logoGtv,
+  AppLogo.screen => l10n.logoScreen,
+  AppLogo.monogram => l10n.logoMonogram,
+  AppLogo.signal => l10n.logoSignal,
+};
+
 /// Settings → Appearance → Logo: the four mockups (app_logo.dart); picking one also switches the app icon.
 class _LogoPicker extends StatelessWidget {
   const _LogoPicker({required this.session});
@@ -1964,16 +2070,10 @@ class _LogoPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final names = {
-      AppLogo.gtv: l10n.logoGtv,
-      AppLogo.screen: l10n.logoScreen,
-      AppLogo.monogram: l10n.logoMonogram,
-      AppLogo.signal: l10n.logoSignal,
-    };
     return TvChoice<AppLogo>(
       title: l10n.settingsLogo,
       value: session.logo,
-      options: [for (final l in AppLogo.values) (l, names[l]!, '')],
+      options: [for (final l in AppLogo.values) (l, _logoName(l10n, l), '')],
       onChanged: session.setLogo,
       child: RadioGroup<AppLogo>(
         groupValue: session.logo,
@@ -1994,7 +2094,7 @@ class _LogoPicker extends StatelessWidget {
               RadioListTile<AppLogo>(
                 key: Key('settings.logo.${logo.name}'),
                 value: logo,
-                title: Text(names[logo]!),
+                title: Text(_logoName(l10n, logo)),
                 secondary: AppLogoMark(logo: logo, size: 40),
               ),
           ],

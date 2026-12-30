@@ -591,22 +591,39 @@ void main() {
     });
 
     // Owner decision: one card open at a time, the first one to start with; the open one closes again on a tap.
+    // Closed cards show their current state in the header; open ones don't.
     testWidgets('cards: opening one closes the other', (tester) async {
       await pump(tester, const Size(1280, 800));
       await tester.tap(find.byKey(const Key('settings.cat.appearance')));
       await tester.pumpAndSettle();
       final theme = find.byKey(const Key('settings.themeMode'));
       final logo = find.byKey(const Key('settings.logo.signal'));
+      final themeState = find.byKey(const Key('settings.state.Theme'));
+      final logoState = find.byKey(const Key('settings.state.Logo'));
       expect(theme, findsOneWidget);
       expect(logo, findsNothing);
+      expect(themeState, findsNothing);
+      expect(tester.widget<Text>(logoState).data, 'TV screen');
       await tester.tap(find.byKey(const Key('settings.section.Logo')));
       await tester.pumpAndSettle();
       expect(theme, findsNothing);
       expect(logo, findsOneWidget);
+      expect(tester.widget<Text>(themeState).data, 'Dark');
+      expect(logoState, findsNothing);
+      // Re-open Theme, pick another mode, then fold it by opening Logo: the closed header re-reads the new state.
+      await tester.tap(find.byKey(const Key('settings.section.Theme')));
+      await tester.pumpAndSettle();
+      expect(themeState, findsNothing);
+      await tester.tap(find.text('Light'));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('settings.section.Logo')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(themeState).data, 'Light');
       await tester.tap(find.byKey(const Key('settings.section.Logo')));
       await tester.pumpAndSettle();
       expect(theme, findsNothing);
       expect(logo, findsNothing);
+      expect(tester.widget<Text>(logoState).data, 'TV screen');
     });
 
     // Owner decision: every category shows its entries in cards, Devices and About too (they were bare rows). Only
