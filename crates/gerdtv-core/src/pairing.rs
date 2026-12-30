@@ -1450,10 +1450,8 @@ pub async fn app_request(
     req: &AppRequest,
 ) -> Result<serde_json::Value> {
     let (env, nonce) = seal_app_request(me, &peer.key, req).ok_or(PairError::UnknownPeer)?;
-    let res = crate::net::client_builder()
-        .timeout(Duration::from_secs(20))
-        .build()
-        .map_err(|e| PairError::Io(std::io::Error::other(crate::net::error_text(e))))?
+    static HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    let res = crate::net::shared(&HTTP, |b| b.timeout(Duration::from_secs(20)))
         .post(format!("{}/app", web.trim_end_matches('/')))
         .header("content-type", "application/json")
         .body(serde_json::to_vec(&env).map_err(|_| PairError::Protocol)?)

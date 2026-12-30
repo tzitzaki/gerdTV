@@ -771,14 +771,14 @@ impl ParsedGuide {
             for p in rows {
                 if gone != Some(&p.channel) {
                     gone = Some(&p.channel);
-                    delete_programmes(&tx, &format!("{old} AND channel = ?1"), &p.channel)
+                    delete_programmes(&tx, &format!("{old} AND channel = ?1"), [&p.channel])
                         .map_err(io)?;
                 }
             }
             false
         } else {
             // Channels the new file no longer has: their old schedule goes now.
-            delete_programmes(&tx, &format!("{old} AND ?1 = ?1"), "").map_err(io)?;
+            delete_programmes(&tx, &old, []).map_err(io)?;
             let mut st = tx
                 .prepare("UPDATE epg_channels SET filled = 1 WHERE id = ?1")
                 .map_err(io)?;
@@ -789,22 +789,13 @@ impl ParsedGuide {
             // Lower-ranked sources' schedules for the channels this one now fills go (they come back if this one
             // drops them).
             let lower = format!(
-                "SELECT id FROM programmes WHERE {} > {} AND channel IN
+                "{} > {} AND channel IN
                    (SELECT DISTINCT channel FROM programmes WHERE source = ?1 AND stop > {})",
                 rank("source"),
                 rank("?1"),
                 self.now
             );
-            tx.execute(
-                &format!("DELETE FROM programmes_fts WHERE rowid IN ({lower})"),
-                [source],
-            )
-            .map_err(io)?;
-            tx.execute(
-                &format!("DELETE FROM programmes WHERE id IN ({lower})"),
-                [source],
-            )
-            .map_err(io)?;
+            delete_programmes(&tx, &lower, [source]).map_err(io)?;
             true
         };
         tx.commit().map_err(io)?;
@@ -813,21 +804,24 @@ impl ParsedGuide {
     }
 }
 
-/// Deletes the programmes `filter` (a WHERE clause with one parameter, `?1` = `param`) selects, and their search
-/// rows. The search rows go one rowid at a time: FTS5 can't narrow `rowid IN (SELECT …)` and scans its whole index
+/// Deletes the programmes `filter` (a WHERE clause over `params`) selects, and their search rows; how many. The search rows go one rowid at a time: FTS5 can't narrow `rowid IN (SELECT …)` and scans its whole index
 /// for it, which made an import's per-channel deletes take minutes.
-fn delete_programmes(conn: &Connection, filter: &str, param: &str) -> rusqlite::Result<()> {
+fn delete_programmes(
+    conn: &Connection,
+    filter: &str,
+    params: impl rusqlite::Params,
+) -> rusqlite::Result<usize> {
     let ids: Vec<i64> = conn
-        .prepare(&format!("SELECT id FROM programmes WHERE {filter}"))?
-        .query_map([param], |r| r.get(0))?
+        .prepare_cached(&format!("SELECT id FROM programmes WHERE {filter}"))?
+        .query_map(params, |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     let mut fts = conn.prepare_cached("DELETE FROM programmes_fts WHERE rowid = ?1")?;
     let mut row = conn.prepare_cached("DELETE FROM programmes WHERE id = ?1")?;
-    for id in ids {
+    for id in &ids {
         fts.execute([id])?;
         row.execute([id])?;
     }
-    Ok(())
+    Ok(ids.len())
 }
 
 /// Removes programmes that ended before the window (call after imports and once a day).
@@ -836,13 +830,11 @@ pub fn prune(conn: &Connection, now: i64, days_back: i64) -> Result<usize> {
     let gone = "stop < ?1 AND (stop < ?2 OR channel NOT IN
         (SELECT e.channel FROM item_epg e JOIN items i ON i.key = e.item_key WHERE i.archive_days > 0))";
     let at = [now - days_back * 86_400, now - MISSED_DAYS * 86_400];
-    conn.execute(
-        &format!(
-            "DELETE FROM programmes_fts WHERE rowid IN (SELECT id FROM programmes WHERE {gone})"
-        ),
-        at,
-    )?;
-    conn.execute(&format!("DELETE FROM programmes WHERE {gone}"), at)
+    // One transaction (or the caller's): on its own each of thousands of deletes would commit by itself.
+    let tx = conn.unchecked_transaction()?;
+    let n = delete_programmes(&tx, gone, at)?;
+    tx.commit()?;
+    Ok(n)
 }
 
 /// How many days back "Missed it?" looks, and so how long channels with catch-up keep their past programmes.

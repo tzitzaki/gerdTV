@@ -74,13 +74,13 @@ pub struct SegmentsClient {
 impl SegmentsClient {
     /// Builds a client against `theintrodb` and `introdb` (tests pass a mock server's base URL).
     pub fn new(theintrodb: &str, introdb: &str) -> SegmentsClient {
+        static HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
         SegmentsClient {
-            http: crate::net::client_builder()
-                .connect_timeout(Duration::from_secs(5))
-                .timeout(Duration::from_secs(10))
-                .user_agent(concat!("gerdTV/", env!("CARGO_PKG_VERSION")))
-                .build()
-                .expect("HTTP client"),
+            http: crate::net::shared(&HTTP, |b| {
+                b.connect_timeout(Duration::from_secs(5))
+                    .timeout(Duration::from_secs(10))
+                    .user_agent(concat!("gerdTV/", env!("CARGO_PKG_VERSION")))
+            }),
             theintrodb: theintrodb.trim_end_matches('/').to_string(),
             introdb: introdb.trim_end_matches('/').to_string(),
         }

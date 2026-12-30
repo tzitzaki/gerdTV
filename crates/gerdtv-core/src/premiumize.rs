@@ -138,11 +138,11 @@ fn text(v: &Value) -> String {
 }
 
 fn client() -> reqwest::Client {
-    crate::net::client_builder()
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(60))
-        .build()
-        .expect("HTTP client")
+    static HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    crate::net::shared(&HTTP, |b| {
+        b.connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(60))
+    })
 }
 
 fn network(e: reqwest::Error) -> PmError {

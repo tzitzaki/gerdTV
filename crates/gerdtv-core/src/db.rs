@@ -309,7 +309,7 @@ pub fn open(path: &Path) -> Result<Connection> {
     conn.pragma_update(None, "journal_mode", "WAL")?; // readers keep browsing while a sync writes
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     // 8 MB of pages kept instead of 2: a first import of 100k entries no longer reads its own index pages back.
-    conn.pragma_update(None, "cache_size", -8000)?;
+    conn.pragma_update(None, "cache_size", CACHE_KIB)?;
     conn.execute_batch(SCHEMA)?;
     let version: Option<String> = conn
         .query_row("SELECT value FROM meta WHERE key = 'schema'", [], |r| {
@@ -650,6 +650,8 @@ type WaitingSettings = std::collections::BTreeMap<String, (String, i64)>;
 
 /// Three: Home and a search in the background may keep two busy, and the UI thread's small reads still find one free.
 const READERS: usize = 3;
+/// The pages a connection keeps, 8 MB (negative: KiB, not pages).
+const CACHE_KIB: i64 = -8000;
 
 /// Prepared statements kept per connection (rusqlite's own default is 16): Home alone asks more different ones than
 /// that, so each visit prepared them all again.
@@ -673,6 +675,9 @@ impl Db {
             for _ in 0..READERS {
                 let reader = Connection::open(&path)?;
                 reader.pragma_update(None, "query_only", true)?;
+                // As much as the writer keeps (SQLite's own 2 MB hold a fraction of a big library's index), so a page
+                // read once for a list or a search is there for the next. Filled only by what is read.
+                reader.pragma_update(None, "cache_size", CACHE_KIB)?;
                 reader.set_prepared_statement_cache_capacity(STATEMENTS);
                 readers.push(std::sync::Mutex::new(reader));
             }
