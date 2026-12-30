@@ -644,20 +644,9 @@ class _MaterialVideoControlsState extends State<_MaterialVideoControls> {
     }
   }
 
-  // gerdTV patch: the app learns the screen's brightness from the platform only after the controls are built; take
-  // the theme's newer initialBrightness when it changes, so the first swipe starts from the real brightness.
-  double? _initialBrightnessSeen;
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final initialBrightness = _theme(context).initialBrightness;
-    if (subscriptions.isNotEmpty &&
-        initialBrightness != null &&
-        initialBrightness != _initialBrightnessSeen) {
-      _brightnessValue = initialBrightness;
-    }
-    _initialBrightnessSeen = initialBrightness;
     if (subscriptions.isEmpty) {
       mount = _theme(context).visibleOnMount;
       visible = _theme(context).visibleOnMount;
@@ -988,7 +977,13 @@ class _MaterialVideoControlsState extends State<_MaterialVideoControls> {
                             onHorizontalDragEnd: (details) {
                               onHorizontalDragEnd();
                             },
-                            onVerticalDragUpdate: (e) async {
+                            // gerdTV patch: no recogniser when both swipes are off, or it wins the drag from the
+                            // app's own pull down (the mini player) and swallows it.
+                            onVerticalDragUpdate: !_theme(context)
+                                        .volumeGesture &&
+                                    !_theme(context).brightnessGesture
+                                ? null
+                                : (e) async {
                               final delta = e.delta.dy;
                               final Offset position = e.localPosition;
 

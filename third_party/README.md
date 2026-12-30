@@ -11,8 +11,8 @@ commits of their own, so `git log -p third_party/` shows every change. Its licen
   app without linking it.
 - `media_kit_video` 2.0.1: `queryDecoders` no longer re-runs media_kit's library lookup (it fell back to Mpv.framework
   and crashed on GerdMpv's handle), and `MPV.swift` reads GERDTV_LIBMPV with getenv.
-- `media_kit_video` 2.0.1: the mobile controls take a changed `initialBrightness` (the app reads the screen's brightness
-  asynchronously), and their theme notifies when it changed (upstream had the test inverted).
+- `media_kit_video` 2.0.1, mobile controls: their theme notifies when it changed (upstream had the test inverted), and
+  with both vertical swipes off they take no vertical drag, so the app's pull down (the mini player) gets it.
 - `media_kit_video` 2.0.1, frame path (iOS and macOS, `TextureHW`, `VideoOutput`): mpv's update callback goes straight
   to the worker; a frame is drawn only when mpv has a new one (`mpv_render_context_update`) or the buffers were resized;
   Flutter hears about drawn frames asynchronously; the picture is rendered at most at the screen's pixel size; on iOS
@@ -37,6 +37,8 @@ commits of their own, so `git log -p third_party/` shows every change. Its licen
   `Video`, which hid everything gerdTV draws over the picture (menus, panels, banners).
 - `media_kit_video` 2.0.1, desktop controls: no gradients of their own (the app's bars bring their scrims; media_kit's dimmed
   the whole picture on top).
+- `media_kit_video` 2.0.1: a `Video` that stays while its controls go (`NoVideoControls`) drops them; upstream kept the
+  old ones.
 - `media_kit_video` 2.0.1: `SubtitleView` takes a changed `padding` (the subtitles' position is a setting).
 
 Updating it: copy the new release over the folder in one commit, then re-apply the patches (see git log).
