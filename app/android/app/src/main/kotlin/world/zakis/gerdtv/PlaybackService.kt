@@ -3,7 +3,7 @@ package world.zakis.gerdtv
 // Keeps the stream playing with the screen off or the app in the background: a foreground service (type
 // mediaPlayback) with an ongoing notification, a partial wake lock (CPU stays on) and a Wi-Fi lock (the radio stays in
 // full-performance mode). Started and stopped by MainActivity when Dart reports playback; tapping the notification
-// opens the app. It also shows the media session's card (lock screen, quick settings): what plays, with
+// opens the app. While a movie is paused and nothing records, the locks are off: the stream has nothing to fetch. It also shows the media session's card (lock screen, quick settings): what plays, with
 // play/pause (Dart: lib/services/media_card.dart). Without it Android may freeze or kill the app soon after the screen goes off.
 
 import android.app.Notification
@@ -32,6 +32,11 @@ class PlaybackService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Playback", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
         session = MediaSession(this, "gerdTV").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() { onCommand?.invoke("play") }
@@ -60,14 +65,24 @@ class PlaybackService : Service() {
         }
         if (wakeLock == null) {
             wakeLock = (getSystemService(Context.POWER_SERVICE) as PowerManager)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "gerdtv:playback").apply { acquire() }
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "gerdtv:playback")
         }
         if (wifiLock == null) {
             @Suppress("DEPRECATION") // WIFI_MODE_FULL_HIGH_PERF: the replacement (low latency) needs the screen on
             wifiLock = (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
-                .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "gerdtv:playback").apply { acquire() }
+                .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "gerdtv:playback")
         }
+        holdLocks()
         return START_NOT_STICKY // after a crash there is no stream to resume; don't restart the service empty
+    }
+
+    /// The processor and the radio stay on while something needs them: playing, recording, and live TV also while it is
+    /// paused (its back buffer goes on filling). A paused movie lets the phone sleep.
+    private fun holdLocks() {
+        val card = card
+        val needed = recording || card == null || card.playing || card.durationMs <= 0
+        wakeLock?.let { if (needed != it.isHeld) { if (needed) it.acquire() else it.release() } }
+        wifiLock?.let { if (needed != it.isHeld) { if (needed) it.acquire() else it.release() } }
     }
 
     override fun onDestroy() {
@@ -111,12 +126,6 @@ class PlaybackService : Service() {
     }
 
     private fun buildNotification(): Notification {
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Playback", NotificationManager.IMPORTANCE_LOW)
-            )
-        }
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -158,6 +167,13 @@ class PlaybackService : Service() {
         private var instance: PlaybackService? = null
         private var card: Card? = null
 
+        /// Something records or downloads (MainActivity).
+        var recording = false
+            set(value) {
+                field = value
+                instance?.holdLocks()
+            }
+
         /// "play" or "pause" from the card or a headset, to Dart (set by MainActivity).
         var onCommand: ((String) -> Unit)? = null
 
@@ -174,6 +190,7 @@ class PlaybackService : Service() {
         fun show(next: Card?) {
             card = next
             val service = instance ?: return
+            service.holdLocks()
             if (next == null) return
             service.refreshSession()
             (service.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)

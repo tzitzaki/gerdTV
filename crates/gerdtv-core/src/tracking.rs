@@ -268,12 +268,12 @@ pub fn group_parts(name: &str) -> (String, String) {
 }
 
 fn http() -> reqwest::Client {
-    crate::net::client_builder()
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(30))
-        .user_agent(concat!("gerdTV/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .expect("HTTP client")
+    static HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    crate::net::shared(&HTTP, |b| {
+        b.connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(30))
+            .user_agent(concat!("gerdTV/", env!("CARGO_PKG_VERSION")))
+    })
 }
 
 fn name(s: Service) -> &'static str {

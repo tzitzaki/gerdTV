@@ -7,10 +7,11 @@
 // Debugging a wrong "behind live" label: print cacheEnd and position per second; a cacheEnd that jumps back after a
 // seek is normal, a frozen one while attached means mpv stopped reading (network).
 
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+
+import '../refresh.dart';
 
 /// Closer than this to live always counts as live (mpv's cache end runs a little ahead of the position).
 const liveSlack = 3.0;
@@ -129,12 +130,12 @@ class EverySecond extends StatefulWidget {
 }
 
 class _EverySecondState extends State<EverySecond> {
-  late Timer _tick;
+  late final VisibleTicker _tick;
 
   @override
   void initState() {
     super.initState();
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+    _tick = VisibleTicker(const Duration(seconds: 1), () => setState(() {}));
   }
 
   @override

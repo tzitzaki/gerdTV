@@ -147,12 +147,12 @@ fn iso_utc(s: &str) -> Option<i64> {
 
 async fn get_json(url: &str, token: Option<&str>) -> Result<Value, FixturesError> {
     let network = |e: reqwest::Error| FixturesError::Network(crate::net::error_text(e));
-    let mut req = crate::net::client_builder()
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(30))
-        .build()
-        .expect("HTTP client")
-        .get(url);
+    static HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    let mut req = crate::net::shared(&HTTP, |b| {
+        b.connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(30))
+    })
+    .get(url);
     if let Some(t) = token {
         req = req.header("X-Auth-Token", t);
     }

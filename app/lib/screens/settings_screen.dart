@@ -567,13 +567,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
         title: l10n.settingsPlayback,
         entries: [
           if (lib != null) ..._playbackEntries(l10n, lib),
-          if (ownLibmpv() != null || PlayerSettings.hasLivePlayer)
+          if (PlayerSettings.offered(context))
             SettingsEntry(
               id: 'player',
               section: l10n.settingsPlayer,
               title: PlayerSettings.hasLivePlayer
                   ? l10n.livePlayer
-                  : l10n.playerEngine,
+                  : ownLibmpv() != null
+                  ? l10n.playerEngine
+                  : l10n.tvPicture,
               keywords:
                   '${l10n.settingsKeywordsEngine} ${l10n.settingsKeywordsLivePlayer}',
               build: (_) => PlayerSettings(session: session),

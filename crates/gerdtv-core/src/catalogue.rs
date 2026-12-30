@@ -341,16 +341,23 @@ pub(crate) fn percent_encode(s: &str) -> String {
     out
 }
 
-/// Builds a reqwest client via `crate::net::client_builder()` with connect timeout 10 s and request timeout 20 s.
+/// The catalogues' clients (connect timeout 10 s, request timeout 20 s), one per redirect rule.
 /// ZDF API calls pass `follow_redirects = false` so `api-auth` tokens can never be forwarded to another host.
 pub(crate) fn http_client(follow_redirects: bool) -> reqwest::Client {
-    let mut b = crate::net::client_builder()
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(20));
-    if !follow_redirects {
-        b = b.redirect(reqwest::redirect::Policy::none());
+    use std::sync::OnceLock;
+    static FOLLOWS: OnceLock<reqwest::Client> = OnceLock::new();
+    static STAYS: OnceLock<reqwest::Client> = OnceLock::new();
+    let limits = |b: reqwest::ClientBuilder| {
+        b.connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(20))
+    };
+    if follow_redirects {
+        crate::net::shared(&FOLLOWS, limits)
+    } else {
+        crate::net::shared(&STAYS, |b| {
+            limits(b).redirect(reqwest::redirect::Policy::none())
+        })
     }
-    b.build().expect("HTTP client")
 }
 
 /// GETs a JSON document, mapping transport errors via `net::error_text` (no URLs in messages) and non-2xx to `Http`.

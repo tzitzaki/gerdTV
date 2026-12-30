@@ -1,14 +1,13 @@
 // gerdTV patch (third_party/README.md): the plugin calls libmpv through these functions, looked up at run time in
-// the libmpv the app chose (Settings → Player engine, app/lib/platform/engine.dart), instead of linking
-// Mpv.framework: media_kit's Mpv.framework, or gerdTV's GerdMpv.framework when the app set GERDTV_LIBMPV to it before
-// starting media_kit. Both may be loaded in the process; each mpv handle must only meet its own library's functions.
-// Debugging: "MPV: no <name> in <library>" in the log means that library isn't in the app or lacks the function.
+// media_kit's Mpv.framework instead of linking it directly.
+// Debugging: "MPV: no <name> in Mpv.framework/Mpv" in the log means the framework isn't in the app or lacks the function.
 import Foundation
 
 enum MPV {
-  /// The chosen library, as the Dart side opened it (it is loaded already; this just gets its handle).
+  private static let name = "Mpv.framework/Mpv"
+
+  /// media_kit's libmpv, as the Dart side opened it (it is loaded already; this just gets its handle).
   private static let library: UnsafeMutableRawPointer? = {
-    let name = ProcessInfo.processInfo.environment["GERDTV_LIBMPV"] ?? "Mpv.framework/Mpv"
     guard let handle = dlopen(name, RTLD_NOW) else {
       NSLog("MPV: cannot open \(name)")
       exit(1)
@@ -16,10 +15,10 @@ enum MPV {
     return handle
   }()
 
-  /// The function [name] in the chosen library.
-  private static func symbol<T>(_ name: String, _: T.Type) -> T {
-    guard let address = dlsym(library, name) else {
-      NSLog("MPV: no \(name) in \(ProcessInfo.processInfo.environment["GERDTV_LIBMPV"] ?? "Mpv.framework/Mpv")")
+  /// The function [symbolName] in media_kit's libmpv.
+  private static func symbol<T>(_ symbolName: String, _: T.Type) -> T {
+    guard let address = dlsym(library, symbolName) else {
+      NSLog("MPV: no \(symbolName) in \(MPV.name)")
       exit(1)
     }
     return unsafeBitCast(address, to: T.self)

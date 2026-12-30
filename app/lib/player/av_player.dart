@@ -1,11 +1,12 @@
-// The AVPlayer engine for live channels on iOS and macOS (owner decision; docs/ARCHITECTURE.md, "AVPlayer engine"),
+// The AVPlayer engine for live channels and MP4 movies on iOS and macOS (owner decision; docs/ARCHITECTURE.md, "AVPlayer engine"),
 // dressed as a media_kit player: [AvPlatformPlayer] is a media_kit PlatformPlayer over the native plugin
 // (app/packages/gerdtv_avplayer), so `Player(platformPlayer: …)` drives media_kit's controls, the timeshift bar and
 // the now-playing bar exactly like mpv; [avVideoController] gives media_kit's Video widget its picture: the plugin's
 // native view (UiKitView/AppKitView), whose AVPlayerLayer is also what Picture-in-Picture lifts, so entering and
 // leaving the floating window never moves the video to another output.
-// The stream is the core's local HLS (gerdtv_core::hls): its timeline is AVPlayer's, position and seekable end map
-// onto media_kit's position and buffer (the live edge, as mpv's cache end does).
+// A channel is the core's local HLS (gerdtv_core::hls): its timeline is AVPlayer's, position and seekable end map
+// onto media_kit's position and buffer (the live edge, as mpv's cache end does). A movie is the core's film cache
+// (gerdtv_core::filmcache) or a finished download: it has a duration, an end, and what is loaded as the buffer.
 // Debugging: the native side logs "GerdtvAvPlayer:" (PiP start, stop and restore with AVPlayer's status, rate and
 // waiting reason); `state` events arrive every 0.25 s while something plays.
 
@@ -42,21 +43,27 @@ class AvPlatformPlayer extends PlatformPlayer {
     unawaited(_channel.invokeMethod('pipRestored'));
   }
 
-  /// Opens [url] with [bufferSecs] of forward buffer (the channel's preset).
+  /// Opens [url] with [bufferSecs] of forward buffer (the channel's preset). [film]: it has an end; it starts at
+  /// `start` seconds, with the profile's languages (languageTags in track_prefs.dart).
   Future<void> openUrl(
     String url, {
     required int bufferSecs,
     String userAgent = '',
+    ({int start, List<String>? audio, List<String>? subtitles})? film,
   }) async {
-    _update(
-      const PlayerState().copyWith(volume: state.volume, rate: state.rate),
-    );
+    _update(const PlayerState().copyWith(volume: state.volume));
     await _channel.invokeMethod('open', {
       'url': url,
       'bufferSecs': bufferSecs.toDouble(),
       'userAgent': userAgent,
+      if (film != null) ...{
+        'film': true,
+        'start': film.start.toDouble(),
+        'audio': film.audio,
+        'subtitles': film.subtitles,
+      },
     });
-    // The native side makes a new AVPlayer per open, at full volume.
+    // The native side makes a new AVPlayer per open, at full volume (and normal speed).
     if (state.volume != 100) await setVolume(state.volume);
   }
 
@@ -149,11 +156,18 @@ class AvPlatformPlayer extends PlatformPlayer {
     final subs = [...?(m['subtitles'] as List?)?.cast<String>()];
     final audioIndex = (m['audioIndex'] as int?) ?? -1;
     final subIndex = (m['subtitleIndex'] as int?) ?? -1;
+    // The language, for a series to remember the choice (Session.rememberTrack); none for a track that names none.
+    String? language(String k, int i) => switch ((m[k] as List?)?[i]) {
+      final String l when l.isNotEmpty && l != 'und' => l,
+      _ => null,
+    };
     final audioTracks = [
-      for (final (i, name) in audio.indexed) AudioTrack('av:$i', name, null),
+      for (final (i, name) in audio.indexed)
+        AudioTrack('av:$i', name, language('audioLanguages', i)),
     ];
     final subTracks = [
-      for (final (i, name) in subs.indexed) SubtitleTrack('av:$i', name, null),
+      for (final (i, name) in subs.indexed)
+        SubtitleTrack('av:$i', name, language('subtitleLanguages', i)),
     ];
     pip.value = m['pip'] == true;
     // The window closed without a new view (the player was still open, or the native timeout): nothing to confirm.
@@ -161,6 +175,7 @@ class AvPlatformPlayer extends PlatformPlayer {
     _update(
       state.copyWith(
         playing: m['playing'] == true,
+        completed: m['completed'] == true,
         buffering: m['buffering'] == true,
         position: secs('position'),
         duration: secs('duration'),

@@ -8,11 +8,13 @@ import 'dart:async';
 import 'dart:collection';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:synchronized/synchronized.dart';
 
 import 'package:media_kit/media_kit.dart';
 
 import 'package:media_kit_video/src/utils/query_decoders.dart';
+import 'package:media_kit_video/src/video/video_hole.dart';
 import 'package:media_kit_video/src/video_controller/platform_video_controller.dart';
 
 /// {@template android_video_controller}
@@ -30,6 +32,15 @@ class AndroidVideoController extends PlatformVideoController {
   /// Pointer address to the global object reference of `android.view.Surface` i.e. `(intptr_t)(*android.view.Surface)`.
   final ValueNotifier<int?> wid = ValueNotifier<int?>(null);
 
+  /// gerdTV patch: where the direct output's picture shows (video_hole.dart); null for a texture.
+  VideoHoles? _holes;
+
+  @override
+  Widget Function()? get surface {
+    final holes = _holes;
+    return holes == null ? null : () => VideoHole(holes: holes);
+  }
+
   /// [Lock] used to synchronize [onLoadHooks], [onUnloadHooks] & [subscription].
   final lock = Lock();
 
@@ -44,6 +55,9 @@ class AndroidVideoController extends PlatformVideoController {
       await setProperty(entry.key, entry.value);
     }
   }
+
+  /// gerdTV patch: mpv has a surface (see the end of [widListener]).
+  bool _attached = false;
 
   /// Listener for updating the --wid property.
   Future<void> widListener() {
@@ -70,7 +84,13 @@ class AndroidVideoController extends PlatformVideoController {
       );
       // Instead of seeking to the start (Duration.zero), seek to the current playback position
       // without jumping the user to the start of the media.
+      // gerdTV patch: only for a surface that came back (after the background, a new size in mid-play), whose picture
+      // stands still until the next key frame. The first one appears while the stream starts: the seek made mpv drop
+      // what it had just decoded and wait for the next key frame, and the place to start at isn't in the state yet.
+      final attached = _attached;
+      _attached = widValue != '0';
       final currentPosition = player.state.position;
+      if (!attached && currentPosition == Duration.zero) return;
       await player.seek(currentPosition);
     });
   }
@@ -184,12 +204,27 @@ class AndroidVideoController extends PlatformVideoController {
     // Store the [VideoController] in the [_controllers].
     _controllers[handle] = controller;
 
-    await _channel.invokeMethod(
+    final direct = await _channel.invokeMethod(
       'VideoOutputManager.Create',
       {
         'handle': handle.toString(),
       },
     );
+    if (direct == true) {
+      controller._holes = VideoHoles(
+        (bounds) => _channel.invokeMethod('VideoOutputManager.SetBounds', {
+          'handle': handle.toString(),
+          'bounds': bounds == null
+              ? null
+              : Int32List.fromList([
+                  bounds.left.toInt(),
+                  bounds.top.toInt(),
+                  bounds.right.toInt(),
+                  bounds.bottom.toInt(),
+                ]),
+        }),
+      );
+    }
 
     await controller.setProperties(
       {
@@ -268,7 +303,10 @@ class AndroidVideoController extends PlatformVideoController {
                     final int id = call.arguments['id'];
                     final int wid = call.arguments['wid'];
                     _controllers[handle]?.rect.value = rect;
-                    _controllers[handle]?.id.value = id;
+                    // gerdTV patch: a direct output has no texture.
+                    if (_controllers[handle]?._holes == null) {
+                      _controllers[handle]?.id.value = id;
+                    }
                     _controllers[handle]?.wid.value = wid;
                     break;
                   }

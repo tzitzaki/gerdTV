@@ -74,14 +74,14 @@ pub struct OpenSubtitles {
 
 impl OpenSubtitles {
     pub fn new(base: &str, key: &str) -> OpenSubtitles {
+        static HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
         OpenSubtitles {
-            http: crate::net::client_builder()
-                .connect_timeout(Duration::from_secs(10))
-                .timeout(Duration::from_secs(30))
-                // Its API asks for "<app name> v<version>".
-                .user_agent(concat!("gerdTV v", env!("CARGO_PKG_VERSION")))
-                .build()
-                .expect("HTTP client"),
+            http: crate::net::shared(&HTTP, |b| {
+                b.connect_timeout(Duration::from_secs(10))
+                    .timeout(Duration::from_secs(30))
+                    // Its API asks for "<app name> v<version>".
+                    .user_agent(concat!("gerdTV v", env!("CARGO_PKG_VERSION")))
+            }),
             base: base.trim_end_matches('/').to_string(),
             key: key.trim().to_string(),
         }

@@ -100,9 +100,8 @@ EGLSurface video_output_get_egl_surface(VideoOutput* self);
 
 guint8* video_output_get_pixel_buffer(VideoOutput* self);
 
-gint64 video_output_get_width(VideoOutput* self);
-
-gint64 video_output_get_height(VideoOutput* self);
+// gerdTV patch: both at once. Asked for every frame on the raster thread, and each question waits for mpv's lock.
+void video_output_get_size(VideoOutput* self, gint64* width, gint64* height);
 
 gint64 video_output_get_texture_id(VideoOutput* self);
 

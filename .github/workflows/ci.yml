@@ -7,8 +7,8 @@ name: ci
 on:
   pull_request:
   workflow_dispatch:
-  # Pushes to main run only the android, libmpv-apple and warm-caches jobs: they save caches in main's scope, the only
-  # scope a release tag or a new branch can restore from (a pull request's caches are visible only to that pull
+  # Pushes to main run only the android, macos (cache warm only) and warm-caches jobs: they save caches in main's scope,
+  # the only scope a release tag or a new branch can restore from (a pull request's caches are visible only to that pull
   # request).
   push:
     branches: [main]
@@ -98,43 +98,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # gerdTV's own libmpv for macOS and iOS (scripts/build-libmpv-apple.sh), rebuilt only when the script changes, and
-  # played once natively before it is cached. Also on pushes to main, so release tags can restore it; there it warms
-  # the macos job's dependency cache too (the one macOS runner a push has).
-  libmpv-apple:
+  macos:
     runs-on: macos-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - id: scope
-        run: scripts/ci-scope.sh "${{ github.event.pull_request.base.sha }}"
-      - if: steps.scope.outputs.macos == 'true'
-        id: libmpv
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            build/libmpv-apple/GerdMpv.xcframework
-            build/libmpv-apple/libgerdmpv-apple.txt
-          key: libmpv-apple-${{ hashFiles('scripts/build-libmpv-apple.sh') }}
-      - if: steps.scope.outputs.macos == 'true' && steps.libmpv.outputs.cache-hit != 'true'
-        run: |
-          brew install meson ninja pkgconf
-          scripts/build-libmpv-apple.sh build/libmpv-apple
-          # The macOS slice plays the testkit's clip (scripts/libmpv-smoke.c).
-          fw=build/libmpv-apple/GerdMpv.xcframework/macos-arm64
-          clang -Ibuild/libmpv-apple/work-macos-arm64/mpv/include scripts/libmpv-smoke.c -F "$fw" -framework GerdMpv \
-            -Wl,-rpath,"$PWD/$fw" -o "$RUNNER_TEMP/smoke"
-          "$RUNNER_TEMP/smoke" crates/gerdtv-testkit/media/clip.ts
-      # Main's copy of the macos job's cache (same paths and key, or that job can't restore it): without one every pull
-      # request saved its own 1 GB, which filled the repo's 10 GB. A hit downloads nothing; a miss (a dependency
-      # changed) starts from main's previous one and downloads what the macos job needs.
-      - if: github.event_name == 'push'
-        id: deps
+      # The dependency caches' key, without gerdTV's own version (scripts/ci-deps-key.sh).
+      - id: deps
         run: scripts/ci-deps-key.sh
+      # Pushes to main only keep main's copy of the macos cache warm (same paths and key, or pull requests can't
+      # restore it): without one every pull request saved its own 1 GB, which filled the repo's 10 GB. A hit
+      # downloads nothing; a miss (a dependency changed) starts from main's previous one and downloads what macos needs.
       - if: github.event_name == 'push'
-        id: macos
+        id: macos-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -144,7 +122,7 @@ jobs:
             ~/.cargo/git
           key: macos-${{ steps.deps.outputs.deps }}
           lookup-only: true
-      - if: github.event_name == 'push' && steps.macos.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && steps.macos-cache.outputs.cache-hit != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -154,15 +132,15 @@ jobs:
             ~/.cargo/git
           key: macos-${{ steps.deps.outputs.deps }}
           restore-keys: macos-
-      - if: github.event_name == 'push' && steps.macos.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && steps.macos-cache.outputs.cache-hit != 'true'
         run: scripts/ci-install-flutter.sh
       # A step of its own: Flutter's PATH entry (GITHUB_PATH) takes effect from the next step on.
-      - if: github.event_name == 'push' && steps.macos.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && steps.macos-cache.outputs.cache-hit != 'true'
         run: |
           flutter precache --macos --ios
           (cd app && flutter pub get)
           cargo fetch --locked
-      - if: github.event_name == 'push' && steps.macos.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && steps.macos-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -171,31 +149,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
           key: macos-${{ steps.deps.outputs.deps }}
-
-  macos:
-    if: github.event_name != 'push'
-    needs: libmpv-apple
-    runs-on: macos-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - id: scope
+      - if: github.event_name != 'push'
+        id: scope
         run: scripts/ci-scope.sh "${{ github.event.pull_request.base.sha }}"
-      # The libmpv-apple job's build: the app embeds it (scripts/embed-libmpv-apple.sh).
-      - if: steps.scope.outputs.macos == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            build/libmpv-apple/GerdMpv.xcframework
-            build/libmpv-apple/libgerdmpv-apple.txt
-          key: libmpv-apple-${{ hashFiles('scripts/build-libmpv-apple.sh') }}
-          fail-on-cache-miss: true
-      # The dependency caches' key, without gerdTV's own version (scripts/ci-deps-key.sh).
-      - id: deps
-        run: scripts/ci-deps-key.sh
-      - if: steps.scope.outputs.macos == 'true'
+      - if: github.event_name != 'push' && steps.scope.outputs.macos == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -205,24 +162,24 @@ jobs:
             ~/.cargo/git
           key: macos-${{ steps.deps.outputs.deps }}
           restore-keys: macos-
-      - if: steps.scope.outputs.macos == 'true'
+      - if: github.event_name != 'push' && steps.scope.outputs.macos == 'true'
         run: brew install just
-      - if: steps.scope.outputs.macos == 'true'
+      - if: github.event_name != 'push' && steps.scope.outputs.macos == 'true'
         run: scripts/ci-install-flutter.sh
-      - if: steps.scope.outputs.macos == 'true'
+      - if: github.event_name != 'push' && steps.scope.outputs.macos == 'true'
         # The main target on every PR: macOS build + integration tests in the runner's GUI session.
         run: just mac-check
       # When the journey "did not complete" (the app vanished without a Dart error), macOS's crash report says why.
-      - if: failure() && steps.scope.outputs.macos == 'true'
+      - if: failure() && github.event_name != 'push' && steps.scope.outputs.macos == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-crash-reports
           path: ~/Library/Logs/DiagnosticReports/*gerdTV*
           if-no-files-found: warn
-      - if: steps.scope.outputs.macos == 'true'
+      - if: github.event_name != 'push' && steps.scope.outputs.macos == 'true'
         # The release's first-install DMG, from this build: the packaging script is checked on every PR.
         run: scripts/macos-dmg.sh app/build/macos/Build/Products/Debug/gerdTV.app "$RUNNER_TEMP/check.dmg"
-      - if: steps.scope.outputs.macos == 'true'
+      - if: github.event_name != 'push' && steps.scope.outputs.macos == 'true'
         # iPhone/iPad: compile the app (Swift platform code included) without signing; no simulator run.
         run: cd app && flutter build ios --debug --no-codesign
 

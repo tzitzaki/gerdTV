@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show TextureLayer;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +21,8 @@ import 'package:gerdtv/src/rust/api/tracking.dart';
 import 'package:gerdtv_avplayer/gerdtv_avplayer.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+// ignore: implementation_imports
+import 'package:media_kit_video/src/video/video_hole.dart';
 
 import 'support/fake_core.dart';
 import 'support/memory_secrets.dart';
@@ -32,7 +35,13 @@ class _RecordingAdapter extends Fake implements WatchdogAdapter {
   @override
   final ValueNotifier<String?> failure = ValueNotifier(null);
   final played = <String>[];
+  final starts = <Duration?>[];
   int pauses = 0;
+
+  /// What Apple's player is given for a film, null when the server can't (then mpv plays it).
+  String? film = 'http://127.0.0.1:1/film';
+  @override
+  Future<String?> filmAddress(String url, String userAgent) async => film;
 
   @override
   Future<void> play(
@@ -50,6 +59,7 @@ class _RecordingAdapter extends Fake implements WatchdogAdapter {
     Duration? start,
   }) async {
     played.add(urlFor(hls: false));
+    starts.add(start);
   }
 
   @override
@@ -62,6 +72,8 @@ class _RecordingAdapter extends Fake implements WatchdogAdapter {
 
 class _PlayLibrary extends Fake implements Library {
   final prepareGate = <String, Completer<void>>{};
+  final settings = <String, String>{};
+  int? resumeAt;
   final saved = <(String, int, int)>[];
 
   @override
@@ -91,13 +103,13 @@ class _PlayLibrary extends Fake implements Library {
   bool preferHls({required String key}) => false;
 
   @override
-  String? setting({required String key}) => null;
+  String? setting({required String key}) => settings[key];
 
   @override
   Future<void> touchRecent({required String key}) async {}
 
   @override
-  int? resumePosition({required String key}) => null;
+  int? resumePosition({required String key}) => resumeAt;
 
   @override
   Future<bool> saveProgress({
@@ -253,6 +265,8 @@ void main() {
       'audioIndex': 1,
       'subtitles': ['Deutsch'],
       'subtitleIndex': -1,
+      'audioLanguages': ['de', 'und'],
+      'completed': false,
     });
     final s = av.state;
     expect(s.position, const Duration(milliseconds: 1200500));
@@ -261,6 +275,7 @@ void main() {
     expect(av.pip.value, isTrue);
     expect(s.tracks.audio.map((t) => t.id), ['auto', 'no', 'av:0', 'av:1']);
     expect(s.track.audio.title, 'English');
+    expect(s.tracks.audio.map((t) => t.language), [null, null, 'de', null]);
     expect(s.track.subtitle.id, 'no');
 
     calls.clear();
@@ -483,4 +498,121 @@ void main() {
       expect(lib.saved, isEmpty);
     },
   );
+
+  test(
+    'Apple: MP4 movies play in AVPlayer, the rest and its failures in mpv',
+    () async {
+      useFakeCore();
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final opened = <Object?>[];
+      messenger.setMockMethodCallHandler(const MethodChannel(avPlayerChannel), (
+        c,
+      ) async {
+        if (c.method == 'open') opened.add(c.arguments);
+        return null;
+      });
+      final lib = _PlayLibrary()..resumeAt = 600;
+      final session = _PlaySession(lib);
+      addTearDown(session.dispose);
+      session.playerOpen.value = true;
+      final adapter = session.fakeAdapter;
+      Future<void> play(String key) => session.play(
+        ItemInfo(
+          key: key,
+          kind: ItemKind.movie,
+          name: key,
+          category: 'g',
+          logo: '',
+          archiveDays: 0,
+          group: '',
+        ),
+      );
+
+      lib.settings.addAll({'audio_language': 'de', 'subtitle_language': 'off'});
+      await play('a.mp4');
+      expect(opened.single, {
+        'url': 'http://127.0.0.1:1/film',
+        'bufferSecs': 5.0,
+        'userAgent': '',
+        'film': true,
+        'start': 600.0,
+        'audio': ['de', 'deu', 'ger'],
+        'subtitles': <String>[],
+      });
+      expect(session.onAvPlayer.value, isTrue);
+      expect(adapter.played, isEmpty);
+
+      // A file it can't play goes on in mpv where it is (also where no place is saved: 0:30), and stays there.
+      await messenger.handlePlatformMessage(
+        avPlayerChannel,
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('state', {'position': 30.0, 'error': 'No codec'}),
+        ),
+        (_) {},
+      );
+      await pumpEventQueue();
+      expect(session.onAvPlayer.value, isFalse);
+      expect(adapter.played, ['http://example.invalid/a.mp4']);
+      expect(adapter.starts, [const Duration(seconds: 30)]);
+      await play('b.mkv');
+      await play('a.mp4');
+      expect(adapter.played, hasLength(3));
+
+      // What only mpv does, and a server that can't be read in pieces.
+      lib.settings['volume_boost'] = '6';
+      await play('c.mp4');
+      lib.settings.remove('volume_boost');
+      adapter.film = null;
+      await play('d.mp4');
+      expect(adapter.played, hasLength(5));
+      expect(opened, hasLength(1));
+    },
+  );
+
+  testWidgets('a picture behind Flutter follows its hole on the screen', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = const Size(800, 600);
+    addTearDown(tester.view.reset);
+    final bounds = <Rect?>[];
+    final holes = VideoHoles(bounds.add);
+    Widget at(double x, {bool two = false}) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: Stack(
+        children: [
+          // Moved by a transform, as a page transition does: nothing is painted anew.
+          Transform.translate(
+            offset: Offset(x, 0),
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 160,
+                height: 90,
+                child: VideoHole(holes: holes),
+              ),
+            ),
+          ),
+          if (two) Positioned.fill(child: VideoHole(holes: holes)),
+        ],
+      ),
+    );
+    await tester.pumpWidget(at(0));
+    await tester.pumpWidget(at(10.2));
+    await tester.pumpWidget(at(10.2, two: true)); // the newest has the picture
+    await tester.pumpWidget(at(10.2));
+    // No layer above it may be kept as an image, which would close the hole: one with a texture never is.
+    expect(tester.layers.whereType<TextureLayer>(), hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+    expect(bounds, const [
+      Rect.fromLTRB(0, 0, 320, 180),
+      Rect.fromLTRB(20, 0, 341, 180),
+      Rect.fromLTRB(0, 0, 800, 600),
+      Rect.fromLTRB(20, 0, 341, 180),
+      null,
+    ]);
+  });
 }

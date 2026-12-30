@@ -5,12 +5,9 @@ release named in its pubspec.yaml, copied unchanged in one commit (the example f
 commits of their own, so `git log -p third_party/` shows every change. Its licence (MIT) stays in its folder.
 
 - `media_kit_video` 2.0.1: on macOS and iOS the plugin calls libmpv through `MPV.swift`, which looks the functions up
-  at run time in the library the app loaded (named in the GERDTV_LIBMPV environment variable, set by
-  app/lib/platform/engine.dart), instead of linking Mpv.framework. So the app can run media_kit's libmpv or
-  gerdTV's own GerdMpv.framework (Settings → Player engine), which `scripts/embed-libmpv-apple.sh` copies into the
-  app without linking it.
-- `media_kit_video` 2.0.1: `queryDecoders` no longer re-runs media_kit's library lookup (it fell back to Mpv.framework
-  and crashed on GerdMpv's handle), and `MPV.swift` reads GERDTV_LIBMPV with getenv.
+  at run time in media_kit's `Mpv.framework/Mpv` instead of linking Mpv.framework directly.
+- `media_kit_video` 2.0.1: `queryDecoders` no longer re-runs `NativeLibrary.ensureInitialized()` without an argument
+  (it overwrote an already-chosen library path with the default name).
 - `media_kit_video` 2.0.1, mobile controls: their theme notifies when it changed (upstream had the test inverted), and
   with both vertical swipes off they take no vertical drag, so the app's pull down (the mini player) gets it.
 - `media_kit_video` 2.0.1, frame path (iOS and macOS, `TextureHW`, `VideoOutput`): mpv's update callback goes straight
@@ -40,5 +37,13 @@ commits of their own, so `git log -p third_party/` shows every change. Its licen
 - `media_kit_video` 2.0.1: a `Video` that stays while its controls go (`NoVideoControls`) drops them; upstream kept the
   old ones.
 - `media_kit_video` 2.0.1: `SubtitleView` takes a changed `padding` (the subtitles' position is a setting).
+- `media_kit_video` 2.0.1, Android: a picture on a surface of its own (`VideoOutput.directView`, set by the app on a TV; the
+  channel call `VideoOutputManager.SetBounds`), shown through a hole in Flutter (`lib/src/video/video_hole.dart`, given as
+  `surface`); and the first surface no longer makes a stream that hasn't started seek to 0.
+- `media_kit_video` 2.0.1, both controls: the position labels redraw once a second, not at every position mpv reports.
+- `media_kit_video` 2.0.1, Linux: the picture's size is asked for once per frame, and a software picture wider than 1080p
+  keeps its height (an integer division made it 0).
+- `media_kit_video` 2.0.1, macOS: no depth and stencil buffer beside the picture (mpv uses none); iOS: the software picture's
+  alpha is filled by vImage.
 
 Updating it: copy the new release over the folder in one commit, then re-apply the patches (see git log).

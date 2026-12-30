@@ -336,10 +336,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   StreamSubscription<int?>? _widthSub;
   StreamSubscription<int?>? _heightSub;
 
-  /// OpenSubtitles: with the user's key, for a movie or episode in mpv (not catch-up or Premiumize files).
+  /// OpenSubtitles: with the user's key, for a movie or episode (not catch-up or Premiumize files). One in Apple's
+  /// player goes on in mpv with the subtitle picked (Session.loadSubtitle).
   bool get _canFindSubtitles =>
       widget.session.subtitlesKey != null &&
-      !widget.session.onAvPlayer.value &&
       (_current.kind == ItemKind.movie || _current.kind == ItemKind.episode) &&
       !_current.key.startsWith('catchup:') &&
       !_current.key.startsWith('premiumize:');
@@ -3827,8 +3827,11 @@ class _BufferBuilder extends StatelessWidget {
   final Widget Function(BuildContext context, int buffered, int target) builder;
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<Duration>(
-    stream: session.player.stream.buffer,
+  Widget build(BuildContext context) => StreamBuilder<int>(
+    // Whole seconds are shown: mpv's buffer moves many times in one, and each would draw a frame.
+    stream: session.player.stream.buffer
+        .map((_) => bufferedSeconds(session.player.state))
+        .distinct(),
     builder: (context, _) => ValueListenableBuilder<int>(
       valueListenable: session.adapter.target,
       builder: (context, target, _) =>

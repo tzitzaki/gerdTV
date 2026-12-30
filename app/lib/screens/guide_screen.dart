@@ -1148,23 +1148,24 @@ class _GuideRowViewState extends State<_GuideRowView> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    // Once per row, not at every step of the scroll: a day's programmes stay where they are.
+    final cells = [
+      for (final p in widget.programmes)
+        if (cellGeometry(
+              p.start,
+              p.stop,
+              widget.from,
+              widget.to,
+              widget.pxPerMin,
+            )
+            case final g?)
+          (p, g),
+    ];
     return ValueListenableBuilder<double>(
       valueListenable: widget.shown,
       builder: (_, at, _) {
         final first = at - widget.view / 2,
             last = at + _GuideRowView.step + widget.view * 1.5;
-        final cells = [
-          for (final p in widget.programmes)
-            if (cellGeometry(
-                  p.start,
-                  p.stop,
-                  widget.from,
-                  widget.to,
-                  widget.pxPerMin,
-                )
-                case final g?)
-              (p, g),
-        ];
         bool near(int i) =>
             i >= 0 &&
             i < cells.length &&

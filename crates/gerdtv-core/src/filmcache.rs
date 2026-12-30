@@ -248,13 +248,30 @@ fn header<'a>(r: &'a reqwest::Response, name: &str) -> &'a str {
         .unwrap_or("")
 }
 
+/// Apple's player goes by the type alone (our address has no name), and panels call an MP4 anything.
+fn film_kind(url: &str, told: String) -> String {
+    let path = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let ends = |e: &[&str]| e.iter().any(|e| path.ends_with(e));
+    if ends(&[".mp4", ".m4v"]) {
+        "video/mp4".into()
+    } else if ends(&[".mov"]) {
+        "video/quicktime".into()
+    } else {
+        told
+    }
+}
+
 impl Film {
     fn new(url: String, client: reqwest::Client, size: u64, kind: String, store: Store) -> Film {
         Film {
+            kind: film_kind(&url, kind),
             url,
             client,
             size,
-            kind,
             store: Mutex::new(store),
             upstream: Default::default(),
             connections: Default::default(),
@@ -914,6 +931,19 @@ mod tests {
         }
         let on_disk = std::fs::metadata(small.dir.join("film")).unwrap().len();
         assert!(on_disk <= 5 * CHUNK, "{on_disk} bytes on disk");
+    }
+
+    /// Apple's player plays by the type, and panels call an MP4 anything.
+    #[test]
+    fn the_name_says_mp4() {
+        for (url, want) in [
+            ("http://h/movie/1.mp4", "video/mp4"),
+            ("http://h/movie/1.M4V?token=a.mkv", "video/mp4"),
+            ("http://h/movie/1.mov", "video/quicktime"),
+            ("http://h/movie/1.mkv?name=a.mp4", "video/x-matroska"),
+        ] {
+            assert_eq!(film_kind(url, "video/x-matroska".into()), want, "{url}");
+        }
     }
 
     /// Once mpv reads steadily the film is fetched ahead of it over the same connection, up to the budget and not while

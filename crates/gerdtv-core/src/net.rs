@@ -38,6 +38,22 @@ pub fn client_builder() -> reqwest::ClientBuilder {
     b
 }
 
+/// A client kept for the whole run in `cell`, so requests shortly after each other share a connection instead of each
+/// paying for a new TCP and TLS handshake (a title's page asks TMDB several times). Clones share the connections.
+/// Idle ones are dropped after a few seconds: one that died while the device slept would only answer with a timeout.
+/// Not for a client whose settings differ per call (a provider's own User-Agent).
+pub(crate) fn shared(
+    cell: &std::sync::OnceLock<reqwest::Client>,
+    settings: impl FnOnce(reqwest::ClientBuilder) -> reqwest::ClientBuilder,
+) -> reqwest::Client {
+    cell.get_or_init(|| {
+        settings(client_builder().pool_idle_timeout(std::time::Duration::from_secs(10)))
+            .build()
+            .expect("HTTP client")
+    })
+    .clone()
+}
+
 /// The root certificates in the first of `dirs` that has any. Each Android CA file holds one PEM certificate, with a
 /// text dump of it around; unreadable files and certificates rustls can't use as a root are skipped, because one
 /// bad root would fail building every client.

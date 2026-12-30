@@ -1,17 +1,11 @@
-// Settings → Player engine (owner decision): the libmpv media_kit loads by default (bundled on Android and Apple,
-// the system's libmpv.so.2 on Linux) or gerdTV's own build (libgerdmpv: scripts/build-libmpv.sh for Linux,
-// scripts/build-libmpv-apple.sh for Apple). Chosen app-wide and applied at the next start. Android has media_kit's
-// only (owner decision: the APK carries one engine).
+// Settings → Player engine (owner decision): Linux offers the system's libmpv.so.2 (media_kit's default) or
+// gerdTV's own build (libgerdmpv.so, scripts/build-libmpv.sh), chosen app-wide and applied at the next start.
+// Android and Apple carry media_kit's bundled libmpv only (owner decision: app size).
 // - Linux: media_kit's video plugin links libmpv itself, so the whole process has to load the own build.
 //   linux/runner/main.cc does that before Flutter starts: it restarts gerdTV once with lib/gerdmpv/ in
 //   LD_LIBRARY_PATH when the marker file below exists. The marker is the setting itself, so the C++ side can read it
 //   without parsing app.json. GERDTV_ENGINE_SET=1 in the process environment means the own engine is loaded.
-// - macOS, iOS: gerdTV's GerdMpv.framework sits in the app's Frameworks folder, copied in but not linked
-//   (scripts/embed-libmpv-apple.sh); media_kit is told to open it, and GERDTV_LIBMPV tells the vendored video plugin
-//   which library to call (third_party/README.md).
-// Debugging (Apple): "MPV: …" lines in the system log come from the video plugin's lookup.
 
-import 'dart:ffi';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -29,15 +23,6 @@ String? ownLibmpv({
   String? os,
 }) {
   os ??= Platform.operatingSystem;
-  if (os == 'macos' || os == 'ios') {
-    // The executable is in gerdTV.app/Contents/MacOS (macOS) or Runner.app (iOS); frameworks beside it.
-    final dir = File(executable ?? Platform.resolvedExecutable).parent.path;
-    final frameworks = os == 'macos' ? '$dir/../Frameworks' : '$dir/Frameworks';
-    final found = (exists ?? (p) => Directory(p).existsSync())(
-      '$frameworks/GerdMpv.framework',
-    );
-    return found ? 'GerdMpv.framework/GerdMpv' : null;
-  }
   if (os != 'linux') return null;
   final path =
       '${File(executable ?? Platform.resolvedExecutable).parent.path}/lib/libgerdmpv.so';
@@ -91,43 +76,49 @@ void writeLivePlayer(String supportDir, LivePlayer player) {
   }
 }
 
-/// Whether the running engine has all of FFmpeg's sound filters: every engine on Linux and gerdTV's own build.
+/// Switches of Settings → Playback that are on until switched off: the marker file in the support folder says "off",
+/// where native code reads it too. Applied at the next start, like the players above.
+/// Apple: movies and episodes that are MP4 files play in AVPlayer (owner decision).
+const filmsOffMarker = 'films-gerdtv-player';
+
+/// Android TV: mpv draws on a surface of its own behind the interface (owner decision; MainActivity.kt reads it).
+const tvPictureOffMarker = 'tv-picture-flutter';
+
+bool readSwitch(String supportDir, String offMarker) =>
+    !File('$supportDir/$offMarker').existsSync();
+
+void writeSwitch(String supportDir, String offMarker, bool on) {
+  final marker = File('$supportDir/$offMarker');
+  if (!on) {
+    marker.writeAsStringSync('');
+  } else if (marker.existsSync()) {
+    marker.deleteSync();
+  }
+}
+
+/// Everything above as stored now: what runs is what this said at the start (Session.runningPlayers).
+typedef Players = ({
+  PlayerEngine engine,
+  LivePlayer live,
+  bool films,
+  bool tvPicture,
+});
+
+Players readPlayers(String supportDir) => (
+  engine: readEngine(supportDir),
+  live: readLivePlayer(supportDir),
+  films: readSwitch(supportDir, filmsOffMarker),
+  tvPicture: readSwitch(supportDir, tvPictureOffMarker),
+);
+
+/// Whether the running engine has all of FFmpeg's sound filters: Linux only.
 /// media_kit's libmpv for Android and Apple is built with two filters only (overlay, equalizer), so night mode's is
 /// missing there. Set by [startEngine].
 bool allFilters = true;
 
-/// Starts media_kit with the chosen engine. On Linux the runner already chose (see above); on Apple media_kit is
-/// told which library to open, and the video plugin learns it from GERDTV_LIBMPV.
-void startEngine(String supportDir) {
-  final own = ownLibmpv();
-  if (Platform.isLinux ||
-      own == null ||
-      readEngine(supportDir) != PlayerEngine.gerdtv) {
-    allFilters = Platform.isLinux;
-    MediaKit.ensureInitialized();
-    return;
-  }
-  final setenv = DynamicLibrary.process()
-      .lookupFunction<
-        Int32 Function(Pointer<Uint8>, Pointer<Uint8>, Int32),
-        int Function(Pointer<Uint8>, Pointer<Uint8>, int)
-      >('setenv');
-  setenv(_cString('GERDTV_LIBMPV'), _cString(own), 1);
-  MediaKit.ensureInitialized(libmpv: own);
-}
-
-/// [s] as a NUL-terminated C string from libc's malloc (ASCII only; never freed: setenv copies it, and it is two small
-/// strings once per process).
-Pointer<Uint8> _cString(String s) {
-  final malloc = DynamicLibrary.process()
-      .lookupFunction<
-        Pointer<Uint8> Function(IntPtr),
-        Pointer<Uint8> Function(int)
-      >('malloc');
-  final p = malloc(s.length + 1);
-  for (var i = 0; i < s.length; i++) {
-    p[i] = s.codeUnitAt(i);
-  }
-  p[s.length] = 0;
-  return p;
+/// Starts media_kit. On Linux the runner already chose the library (see above); Android and Apple carry media_kit's
+/// bundled libmpv only.
+void startEngine() {
+  allFilters = Platform.isLinux;
+  MediaKit.ensureInitialized();
 }

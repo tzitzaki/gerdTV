@@ -510,7 +510,8 @@ class Session extends ChangeNotifier {
   Future<Map<String, String>> streamFactProperties() =>
       readStreamFacts(_mpv.platform as NativePlayer);
 
-  // Live channels on iOS and macOS: AVPlayer over the core's local HLS (owner decision; lib/player/av_player.dart).
+  // iOS and macOS: AVPlayer for live channels (over the core's local HLS) and MP4 movies (owner decision;
+  // lib/player/av_player.dart).
   AvPlatformPlayer? _av;
   Player? _avPlayer;
   VideoController? _avVideo;
@@ -519,7 +520,7 @@ class Session extends ChangeNotifier {
   Timer? _avProgress;
   StreamSubscription<String>? _avErrors;
 
-  /// Channels AVPlayer couldn't play this run (a codec it lacks): they play in mpv.
+  /// What AVPlayer couldn't play this run (a codec it lacks), or the user moved to mpv: it plays there.
   final Set<String> _avFailed = {};
 
   /// True while AVPlayer plays (the player and the now-playing bar show its picture then).
@@ -527,18 +528,34 @@ class Session extends ChangeNotifier {
 
   /// Live channels play in AVPlayer on Apple platforms when Settings → Playback says so (the default on iPhone and
   /// iPad, not on the Mac). Read once, at start: a change applies after closing and reopening gerdTV.
-  bool get _avForLive =>
+  bool get _avForLive => _hasAv && runningPlayers.live == LivePlayer.apple;
+  bool get _hasAv =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.iOS ||
           defaultTargetPlatform == TargetPlatform.macOS) &&
-      appDir != null &&
-      runningPlayers.live == LivePlayer.apple;
+      appDir != null;
+
+  /// Whether the film at [address] plays in AVPlayer: an MP4 file, and nothing chosen that only mpv does (the film's
+  /// picture adjustments, louder or clearer sound, a second subtitle, a [subtitles] file kept with a download).
+  bool _avForFilm(Library lib, String address, String? subtitles) {
+    if (!_hasAv || !runningPlayers.films || subtitles != null) return false;
+    // A downloaded file's name may hold a "#" or "?", which isn't an address's.
+    final path =
+        (address.startsWith('/')
+                ? address
+                : Uri.tryParse(address)?.path ?? address)
+            .toLowerCase();
+    bool chosen(String key) =>
+        !const {null, '', '0'}.contains(lib.setting(key: key));
+    return const ['.mp4', '.m4v', '.mov'].any(path.endsWith) &&
+        pictureAdjust.value.isNone &&
+        !chosen(settingVolumeBoost) &&
+        !chosen(settingClearSpeech) &&
+        !chosen(settingSecondSubtitle);
+  }
 
   /// The players this run uses, as stored when it started (Settings changes apply to the next one).
-  late final ({PlayerEngine engine, LivePlayer live}) runningPlayers = (
-    engine: readEngine(appDir!),
-    live: readLivePlayer(appDir!),
-  );
+  late final Players runningPlayers = readPlayers(appDir!);
 
   AvPlatformPlayer get _avEngine {
     if (_av == null) {
@@ -1858,6 +1875,13 @@ class Session extends ChangeNotifier {
       fileId: s.fileId,
       dir: '${(await getTemporaryDirectory()).path}/subtitles',
     );
+    if (onAvPlayer.value) {
+      // Apple's player takes no file of ours.
+      final key = nowPlaying.value?.key;
+      await continueInMpv();
+      await _fileOpen();
+      if (nowPlaying.value?.key != key) return; // another title meanwhile
+    }
     // Added as a track of its own and selected; gone with the next start.
     await (_mpv.platform as NativePlayer).command(['sub-add', path, 'select']);
     if (nowPlaying.value case final it?) {
@@ -1972,11 +1996,8 @@ class Session extends ChangeNotifier {
     );
     // Once the file is open, and not picked by itself ("auto"): mpv would show a file given at the start at once.
     if (subtitles.isEmpty || local != null || seq != _playSeq) return;
-    // The stream only tells changes: a length known by now is read from the state.
     unawaited(
-      (player.state.duration > Duration.zero
-              ? Future.value(player.state.duration)
-              : player.stream.duration.firstWhere((d) => d > Duration.zero))
+      _fileOpen()
           .then((_) async {
             if (seq != _playSeq) return;
             await (_mpv.platform as NativePlayer).command([
@@ -1989,6 +2010,13 @@ class Session extends ChangeNotifier {
           })
           .catchError((Object e) => debugPrint('subtitles: $e')),
     );
+  }
+
+  /// Done once mpv has the film open and takes a subtitle file: its length is known. The stream only tells changes, so
+  /// a length known by now is read from the state.
+  Future<void> _fileOpen() async {
+    if (player.state.duration > Duration.zero) return;
+    await player.stream.duration.firstWhere((d) => d > Duration.zero);
   }
 
   /// The next start of [item] begins at 0:00, not where it was left (Continue watching's menu).
@@ -2008,6 +2036,9 @@ class Session extends ChangeNotifier {
   Future<int?> _resumeAt(Library lib, ItemInfo item) async {
     final over = _startOver == item.key;
     _startOver = null;
+    final taken = _takeOver;
+    _takeOver = null;
+    if (taken?.key == item.key) return taken!.secs > 0 ? taken.secs : null;
     if (over) return null;
     await _saved;
     return lib.resumePosition(key: item.key);
@@ -2049,6 +2080,17 @@ class Session extends ChangeNotifier {
   List<MpvOption> _trackOptions(Library? lib) {
     delays = TrackDelays();
     secondSubtitleId = 'no';
+    final wishes = _trackWishes(lib);
+    return trackOptions(
+      audio: wishes.audio,
+      subtitle: wishes.subtitle,
+      night: lib?.setting(key: settingNightMode) == '1',
+      speech: lib?.setting(key: settingClearSpeech) == '1',
+    );
+  }
+
+  /// The languages wanted for what plays: the series' remembered ones, else the profile's.
+  ({String? audio, String? subtitle}) _trackWishes(Library? lib) {
     final item = nowPlaying.value;
     final series = item?.kind == ItemKind.episode
         ? lib?.setting(key: seriesTracksSetting(item!.category))?.split('|')
@@ -2057,11 +2099,9 @@ class Session extends ChangeNotifier {
         series != null && series.length == 2 && series[i].isNotEmpty
         ? series[i]
         : lib?.setting(key: key);
-    return trackOptions(
+    return (
       audio: pick(0, settingAudioLanguage),
       subtitle: pick(1, settingSubtitleLanguage),
-      night: lib?.setting(key: settingNightMode) == '1',
-      speech: lib?.setting(key: settingClearSpeech) == '1',
     );
   }
 
@@ -2181,11 +2221,7 @@ class Session extends ChangeNotifier {
     // Up to 30 s: a slow channel with a big buffer takes a while to its first frame.
     for (var i = 0; i < 60; i++) {
       if (nowPlaying.value?.key != item.key) return;
-      final fps =
-          double.tryParse(
-            await (_mpv.platform as NativePlayer).getProperty('container-fps'),
-          ) ??
-          0;
+      final fps = adapter.fps;
       if (fps > 0 && player.state.position > Duration.zero) {
         final mode = displayModeFor(fps, modes, modes.first);
         if (mode != null) {
@@ -2477,8 +2513,12 @@ class Session extends ChangeNotifier {
     // A Pluto TV channel needs a session before its URL exists (gerdtv_core::free); nothing for anything else.
     if (local == null) await lib.prepareStream(key: item.key);
     if (seq != _playSeq) return;
-    if (live && _avForLive && !_avFailed.contains(item.key)) {
-      await _startAv(item, lib, seq);
+    final film = live
+        ? null
+        : url ?? lib.streamUrl(key: item.key, preferHls: false);
+    if (!_avFailed.contains(item.key) &&
+        (film == null ? _avForLive : _avForFilm(lib, film, local?.subtitles))) {
+      await _startAv(item, lib, seq, film: film);
       return;
     }
     await _useMpv();
@@ -2520,7 +2560,13 @@ class Session extends ChangeNotifier {
   /// A live channel in AVPlayer: the core reads the provider's stream into a local HLS with the timeshift window
   /// (one provider connection; drops and stalls are reconnected there, so AVPlayer only sees a discontinuity).
   /// A provider that sends HLS itself is played directly (rewinding only inside its own window).
-  Future<void> _startAv(ItemInfo item, Library lib, int seq) async {
+  /// [film]: a movie's or episode's own address instead, or its downloaded file.
+  Future<void> _startAv(
+    ItemInfo item,
+    Library lib,
+    int seq, {
+    String? film,
+  }) async {
     _mpvPip(false);
     await _adapter?.stop();
     if (seq != _playSeq) return;
@@ -2534,10 +2580,25 @@ class Session extends ChangeNotifier {
     final shift =
         int.tryParse(lib.setting(key: settingTimeshift) ?? '') ??
         defaultTimeshiftSeconds(desktop: isDesktop);
+    final userAgent = profile?.userAgent ?? '';
     String url;
     var window = 0;
-    final upstream = lib.streamUrl(key: item.key, preferHls: false);
-    if (upstream.split('?').first.endsWith('.m3u8')) {
+    int? resume;
+    final upstream = film ?? lib.streamUrl(key: item.key, preferHls: false);
+    if (film != null) {
+      final address = film.startsWith('/')
+          ? Uri.file(film).toString()
+          : await adapter.filmAddress(film, userAgent);
+      if (seq != _playSeq) return;
+      if (address == null) {
+        // A server without ranges, or a refusal: mpv plays it, or its watchdog shows why.
+        _avFailed.add(item.key);
+        return _start(item, lib, seq);
+      }
+      url = address;
+      resume = await _resumeAt(lib, item);
+      if (seq != _playSeq) return;
+    } else if (upstream.split('?').first.endsWith('.m3u8')) {
       url = upstream; // the provider sends HLS itself (M3U profiles)
     } else {
       try {
@@ -2569,18 +2630,43 @@ class Session extends ChangeNotifier {
     }
     bufferRaisedTo.value = null;
     timeshiftWindow.value = window;
-    _switch!.switchTo(av);
+    _switch?.switchTo(av);
     onAvPlayer.value = true;
     adapter.target.value =
         choice.seconds; // the player's "Buffer x / target" readout
+    _avStart = resume ?? 0; // before the open, whose error may come at once
     await av.openUrl(
       url,
       bufferSecs: choice.seconds,
-      userAgent: profile?.userAgent ?? '',
+      userAgent: userAgent,
+      film: film == null
+          ? null
+          : (
+              start: resume ?? 0,
+              audio: languageTags(_trackWishes(lib).audio),
+              subtitles: languageTags(_trackWishes(lib).subtitle),
+            ),
     );
+    if (seq != _playSeq) return;
+    if (_startSpeed != 1) await av.setRate(_startSpeed);
     if (seq != _playSeq) return;
     if (userPaused.value) await av.pause(); // pressed while it was opening
     if (seq != _playSeq) return;
+    if (film != null) {
+      // No watchdog here: a film that stands still for 15 s (the line broke, a codec it can't show) goes on in mpv,
+      // which reconnects and says what is wrong.
+      Duration? last = av.state.position;
+      _avProgress = Timer.periodic(const Duration(seconds: 15), (_) {
+        final st = av.state;
+        final stuck = st.playing && !st.completed && st.position == last;
+        // Paused, it stands still rightly: counted afresh once it plays.
+        last = st.playing ? st.position : null;
+        if (stuck && onAvPlayer.value && seq == _playSeq) {
+          _onAvError('no progress for 15 s');
+        }
+      });
+      return;
+    }
     // The safety net: AVPlayer waits silently (no error) on a stream it can't decode. Not playing 15 s after the
     // start, unpaused, the channel goes to mpv for this run.
     final from = av.state.position;
@@ -2601,20 +2687,38 @@ class Session extends ChangeNotifier {
     });
   }
 
-  /// AVPlayer couldn't play the channel: it plays in mpv from now on (one restart, never mid-way otherwise).
+  /// Where the film in AVPlayer was started (seconds): its place until it has moved.
+  int _avStart = 0;
+
+  /// The film mpv takes over from AVPlayer, and where: not by the saved place, which knows none in a film's first two
+  /// minutes and last tenth. For the next start only, like [_startOver].
+  ({String key, int secs})? _takeOver;
+
+  /// AVPlayer couldn't play the item: it plays in mpv from now on.
   void _onAvError(String message) {
+    debugPrint('AVPlayer: $message; ${nowPlaying.value?.name} plays in mpv');
+    unawaited(continueInMpv());
+  }
+
+  /// What AVPlayer plays goes on in mpv, a film where it is, and stays there for this run: AVPlayer can't play it, or
+  /// the user wants what only mpv does (the player's More menu, a subtitle found online).
+  Future<void> continueInMpv() async {
     final item = nowPlaying.value;
     final lib = library;
     if (!onAvPlayer.value || item == null || lib == null) return;
-    debugPrint('AVPlayer: $message; ${item.name} plays in mpv');
+    if (item.kind != ItemKind.live) {
+      final at = _avEngine.state.position.inSeconds;
+      _takeOver = (key: item.key, secs: at > 0 ? at : _avStart);
+    }
     _avFailed.add(item.key);
-    unawaited(_start(item, lib, ++_playSeq));
+    await _start(item, lib, ++_playSeq);
   }
 
   /// mpv plays next: AVPlayer and its local HLS stop.
   Future<void> _useMpv() async {
     if (!onAvPlayer.value) return;
     await _stopAv();
+    await _adapter?.stop(); // the film's local server and its connection
     _switch?.switchTo(_mpv.platform!);
     onAvPlayer.value = false;
     // [nowPlaying] changed while Apple's player still ran, so that one got the new item's speed.
@@ -2790,7 +2894,9 @@ class Session extends ChangeNotifier {
   /// Seconds the running film can play on without the network: what mpv holds, and what lies on disk after that.
   int get bufferedTo {
     final st = player.state;
-    if (onAvPlayer.value) return st.buffer.inSeconds;
+    if (onAvPlayer.value && nowPlaying.value?.kind == ItemKind.live) {
+      return st.buffer.inSeconds;
+    }
     if (playsLocally) return st.duration.inSeconds;
     final ahead = playsDownload ? library?.downloadAhead() ?? 0 : adapter.ahead;
     return st.buffer.inSeconds + (ahead * st.duration.inSeconds).round();

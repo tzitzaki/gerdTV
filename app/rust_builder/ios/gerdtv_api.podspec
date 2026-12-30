@@ -40,6 +40,8 @@ A new Flutter FFI plugin project.
     'DEFINES_MODULE' => 'YES',
     # Flutter.framework does not contain a i386 slice.
     'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386',
-    'OTHER_LDFLAGS' => '-force_load ${BUILT_PRODUCTS_DIR}/libgerdtv_api.a',
+    # -x leaves the names of the core's inner functions out (a third of the library), -dead_strip what nothing calls;
+    # the functions Dart looks up are exported and stay.
+    'OTHER_LDFLAGS' => '-force_load ${BUILT_PRODUCTS_DIR}/libgerdtv_api.a -Wl,-x -Wl,-dead_strip',
   }
 end

@@ -75,11 +75,12 @@ pub async fn search(
         body["duration_min"] = json!(BROWSE_MIN_SECS);
     }
     let network = |e: reqwest::Error| MtError::Network(crate::net::error_text(e));
-    let res = crate::net::client_builder()
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(30))
-        .build()
-        .expect("HTTP client")
+    static HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    let http = crate::net::shared(&HTTP, |b| {
+        b.connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(30))
+    });
+    let res = http
         .post(format!("{}/api/query", base.trim_end_matches('/')))
         .header("Content-Type", "text/plain")
         .body(body.to_string())
