@@ -11,8 +11,8 @@ Standing owner decisions not visible in code; one line each. Superseded lines ar
 - Playback ends only by Stop, the floating window's X (iOS, macOS), a pause while the player isn't open, or starting another stream; leaving the player keeps a playing stream running (now-playing bar, floating mini player, background playback); ending it from outside closes the player too.
 - Floating/background playback: desktop floating always-on-top window, Android system Picture-in-Picture with a foreground service, Apple Picture-in-Picture without a hand-over (swiping to Home starts it on iOS); leaving the app floats only what really plays.
 - Lock screen: the system's Now Playing card with play/pause only, no Live Activity (its extension needs a second app ID to re-sign).
-- Apple platforms: mpv plays everything by default (its own frames feed iOS PiP); AVPlayer over the core's local HLS is a Settings choice for live, applied at the next start.
-- Own libmpv builds for all platforms, bundled next to media_kit's, switchable in Settings (restart).
+- Apple platforms: on iPhone and iPad AVPlayer over the core's local HLS plays live by default (no break on the way to and from Picture-in-Picture), mpv movies and series; on the Mac mpv plays everything by default; the live player is a Settings choice, applied at the next start.
+- Own libmpv builds for Linux, macOS, iPhone and iPad, bundled next to media_kit's, switchable in Settings (restart); Android has media_kit's only, for the APK's size, and is built for arm64 only.
 - Channel lists: four display modes (compact list, list, tiles, large tiles) per section, with a quick toggle in the list bar.
 - One TV section (lists or guide, switched and remembered); Mediathek is a section after Series, Premiumize one after it while linked; a long hold on a channel, movie, series or group opens a menu.
 - Guide: grid, now/next in every list, mini-guide in the player, catch-up and reminders; 2 days back, 7 ahead (3 on phone/TV).

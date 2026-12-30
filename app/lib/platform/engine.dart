@@ -14,6 +14,7 @@
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 
 enum PlayerEngine { standard, gerdtv }
@@ -59,25 +60,34 @@ void writeEngine(String supportDir, PlayerEngine engine) {
   }
 }
 
-/// Settings → Playback → Live channels play in (iPhone, iPad, Mac; owner decision): gerdTV's player (mpv, the
-/// default: every format, the PiP from its own frames, no hand-over) or Apple's AVPlayer over the core's local HLS.
-/// App-wide like the engine, a marker file in the support folder, read once at start (Session), so a change applies
-/// after closing and reopening gerdTV.
+/// Settings → Playback → Live channels play in (iPhone, iPad, Mac; owner decision): Apple's AVPlayer over the core's
+/// local HLS (the default on iPhone and iPad: iOS floats its very layer, so leaving the app never interrupts the
+/// picture, where mpv has to restart its video in software) or gerdTV's player (mpv, the Mac's default: every format).
+/// App-wide like the engine, a marker file per choice in the support folder, read once at start (Session), so a change
+/// applies after closing and reopening gerdTV. Without a marker the default holds.
 enum LivePlayer { gerdtv, apple }
 
-const livePlayerMarker = 'live-player-apple';
-
-LivePlayer readLivePlayer(String supportDir) =>
-    File('$supportDir/$livePlayerMarker').existsSync()
+LivePlayer get defaultLivePlayer => defaultTargetPlatform == TargetPlatform.iOS
     ? LivePlayer.apple
     : LivePlayer.gerdtv;
 
+File _livePlayerMarker(String supportDir, LivePlayer player) =>
+    File('$supportDir/live-player-${player.name}');
+
+LivePlayer readLivePlayer(String supportDir) =>
+    LivePlayer.values
+        .where((p) => _livePlayerMarker(supportDir, p).existsSync())
+        .firstOrNull ??
+    defaultLivePlayer;
+
 void writeLivePlayer(String supportDir, LivePlayer player) {
-  final marker = File('$supportDir/$livePlayerMarker');
-  if (player == LivePlayer.apple) {
-    marker.writeAsStringSync('');
-  } else if (marker.existsSync()) {
-    marker.deleteSync();
+  for (final p in LivePlayer.values) {
+    final marker = _livePlayerMarker(supportDir, p);
+    if (p == player && p != defaultLivePlayer) {
+      marker.writeAsStringSync('');
+    } else if (marker.existsSync()) {
+      marker.deleteSync();
+    }
   }
 }
 

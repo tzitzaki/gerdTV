@@ -525,8 +525,8 @@ class Session extends ChangeNotifier {
   /// True while AVPlayer plays (the player and the now-playing bar show its picture then).
   final ValueNotifier<bool> onAvPlayer = ValueNotifier(false);
 
-  /// Live channels play in AVPlayer on Apple platforms when Settings → Playback says so (gerdTV's player by
-  /// default). Read once, at start: a change applies after closing and reopening gerdTV.
+  /// Live channels play in AVPlayer on Apple platforms when Settings → Playback says so (the default on iPhone and
+  /// iPad, not on the Mac). Read once, at start: a change applies after closing and reopening gerdTV.
   bool get _avForLive =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.iOS ||
