@@ -1,7 +1,8 @@
 # Handover
 
 ## State
-- Version 1.261230.128: the TV's picture goes straight to the screen, MP4 movies play in Apple's player, less redrawing, an APK of 49 MB.
+- Version 1.261230.129: a new version shows as a dot on Settings (no bar any more), a calmer phone Home and title page, state in Settings' cards.
+- MP4 movies play in Apple's player, the TV's picture goes straight to the screen (both since .128, not yet seen on the devices).
 - Shield freeze (picture stops after a minute, remote dead): video now on its own surface; the diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README), its fullscreen now one page (AppFullscreen).
 
@@ -55,5 +56,5 @@
 - Web player: an HTTPS relay for Firefox and .ts-only channels; a real offline PWA (needs HTTPS for the player page).
 - Apple Developer ID (99 USD a year): Keychain tied to the team ID, notarized; possible later step (docs/RELEASING.md).
 - The provider's short EPG per channel, an own iptv-org grabber, and seamless reconnect by a second player (costs a second connection).
-- Compact, later: an Advanced fold for Setup's User-Agent and the relay field, state summaries in Settings card headers.
+- Compact, later: an Advanced fold for Setup's User-Agent and the relay field.
 - A macOS Finder icon for the chosen logo (breaks the code signature); a Vulkan render path for mpv (our own patch, mpv#18343).
