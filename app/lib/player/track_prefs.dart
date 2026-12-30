@@ -6,7 +6,8 @@
 // Night mode evens out loud and quiet passages (mpv's `af` with FFmpeg's dynaudnorm), set at every start like the rest.
 // A series remembers the languages last picked by hand in one of its episodes (Session.rememberTracks); they win over
 // the profile's for its episodes.
-// Apple's player picks its own tracks (the device's language); only these properties of mpv are set here.
+// Apple's player gets the languages for movies ([languageTags]); on live channels it picks its own tracks (the
+// device's language).
 
 import 'package:flutter/painting.dart';
 import 'package:media_kit/media_kit.dart' show SubtitleTrack;
@@ -82,6 +83,14 @@ const _threeLetters = {
 String _languages(String? code) => _threeLetters.containsKey(code)
     ? '$code,${_threeLetters[code]}'
     : (code == null || code == subtitlesOff ? '' : code);
+
+/// The same choice for Apple's player: null leaves the track to it, an empty list means none (subtitles off).
+List<String>? languageTags(String? code) => code == subtitlesOff
+    ? const []
+    : switch (_languages(code)) {
+        '' => null,
+        final tags => tags.split(','),
+      };
 
 /// What mpv gets before each start; null or an unknown language means mpv's own choice.
 List<MpvOption> trackOptions({

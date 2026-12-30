@@ -1,8 +1,7 @@
-// Settings → Playback → Player: what plays (platform/engine.dart). Live TV player (iPhone, iPad, Mac): gerdTV's or
-// Apple's; below it gerdTV's player version (media_kit's mpv or the newer own build, where it is bundled), hidden
-// while Apple's player is chosen (owner decision). The hidden version stays stored: movies and the channels Apple's
-// player can't play still use it. Both apply at the next start; the notice shows only when the choice differs from
-// what runs now, and goes when it is picked back.
+// Settings → Playback → Player: what plays (platform/engine.dart; owner decisions). iPhone, iPad and Mac: the live TV
+// player, gerdTV's or Apple's, and whether MP4 movies play in Apple's. Linux: gerdTV's player version (the system's mpv
+// or the newer own build, where it is bundled). Android TV: the picture on a surface of its own. All apply at the next
+// start; the notice shows only when the choice differs from what runs now, and goes when it is picked back.
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,6 +23,15 @@ class PlayerSettings extends StatefulWidget {
       (defaultTargetPlatform == TargetPlatform.iOS ||
           defaultTargetPlatform == TargetPlatform.macOS);
 
+  /// Whether there is anything to choose here: not on Android phones, nor on a Linux without the own engine.
+  static bool offered(BuildContext context) =>
+      ownLibmpv() != null || hasLivePlayer || _tvPicture(context);
+
+  static bool _tvPicture(BuildContext context) =>
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android &&
+      TvScope.of(context);
+
   @override
   State<PlayerSettings> createState() => _PlayerSettingsState();
 }
@@ -35,8 +43,7 @@ class _PlayerSettingsState extends State<PlayerSettings> {
     final running = widget.session.runningPlayers; // before the first write
     setState(write);
     final messenger = ScaffoldMessenger.of(context)..clearSnackBars();
-    final stored = (engine: readEngine(_dir), live: readLivePlayer(_dir));
-    if (stored == running) return;
+    if (readPlayers(_dir) == running) return;
     messenger.showSnackBar(
       SnackBar(
         key: const Key('settings.restartNotice'),
@@ -77,8 +84,7 @@ class _PlayerSettingsState extends State<PlayerSettings> {
               ),
             ],
           ),
-        if ((widget.hasOwnEngine ?? ownLibmpv() != null) &&
-            !(apple && live == LivePlayer.apple))
+        if (widget.hasOwnEngine ?? ownLibmpv() != null)
           _group(
             title: l10n.playerEngine,
             value: readEngine(_dir),
@@ -98,9 +104,32 @@ class _PlayerSettingsState extends State<PlayerSettings> {
               ),
             ],
           ),
+        if (apple)
+          _switch(
+            'settings.films',
+            filmsOffMarker,
+            l10n.filmsApple,
+            l10n.filmsAppleHint,
+          ),
+        if (PlayerSettings._tvPicture(context))
+          _switch(
+            'settings.tvPicture',
+            tvPictureOffMarker,
+            l10n.tvPicture,
+            l10n.tvPictureHint,
+          ),
       ],
     );
   }
+
+  Widget _switch(String key, String offMarker, String title, String hint) =>
+      SwitchListTile(
+        key: Key(key),
+        title: Text(title),
+        subtitle: Text(hint),
+        value: readSwitch(_dir, offMarker),
+        onChanged: (on) => _picked(() => writeSwitch(_dir, offMarker, on)),
+      );
 
   /// A titled group of radio rows: (value, key, label, one line about it); on TV one row with the choices in the
   /// side panel (TvChoice).

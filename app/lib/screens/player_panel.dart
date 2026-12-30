@@ -511,6 +511,18 @@ class _PlayerPanelState extends State<PlayerPanel> {
           title: Text(a.label),
           onTap: a.onTap,
         ),
+      // What the other tabs leave out for a movie in Apple's player.
+      if (!_mpv && widget.item.kind != ItemKind.live)
+        ListTile(
+          key: const Key('player.inGerdtv'),
+          leading: const Icon(Icons.tune),
+          title: Text(l10n.playerInGerdtv),
+          subtitle: Text(l10n.playerInGerdtvHint),
+          onTap: () {
+            unawaited(session.continueInMpv());
+            widget.onClose();
+          },
+        ),
       // Movies and episodes only: a live channel can't run ahead of live.
       if (widget.item.kind != ItemKind.live)
         _chips(

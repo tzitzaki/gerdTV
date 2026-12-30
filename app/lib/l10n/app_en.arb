@@ -364,6 +364,8 @@
       }
     }
   },
+  "filmsApple": "MP4 movies and episodes in the Apple player",
+  "filmsAppleHint": "Uses less battery. Other files, and what it can't play, use the gerdTV player.",
   "finishedLabel": "Finished",
   "followCompetition": "League",
   "followNone": "You follow nothing yet: a match's menu on the Sport page (the three dots, or a long press) follows its teams or league.",
@@ -592,7 +594,7 @@
   "listModeTiles": "Tiles",
   "livePlayer": "Live TV player",
   "livePlayerApple": "Apple player",
-  "livePlayerAppleHint": "Uses less battery, switches channels more slowly. Movies, series and channels it can't play use the gerdTV player.",
+  "livePlayerAppleHint": "Uses less battery, switches channels more slowly. Channels it can't play use the gerdTV player.",
   "livePlayerGerdtv": "gerdTV player",
   "livePlayerGerdtvHint": "Plays every format and switches channels fast.",
   "logoGtv": "Wordmark",
@@ -748,6 +750,8 @@
   },
   "playerGestures": "Player gestures",
   "playerGesturesHint": "Swipe sideways or double-tap to seek in movies and episodes (double-tap in paused live TV too); swipe down for the mini player.",
+  "playerInGerdtv": "Continue in the gerdTV player",
+  "playerInGerdtvHint": "For subtitles, sound and picture adjustments the Apple player lacks",
   "playerLiveBadge": "LIVE",
   "playerLock": "Lock the touchscreen",
   "playerMore": "More",
@@ -1380,6 +1384,8 @@
   },
   "tvKeysHint": "OK open · hold OK for options · Back menu",
   "tvList": "Channel list",
+  "tvPicture": "Video straight to the screen",
+  "tvPictureHint": "Smoother. Switch it off if the picture stays black or flickers.",
   "unmute": "Unmute",
   "updateAvailable": "Version {version} is available",
   "@updateAvailable": {

@@ -16,12 +16,13 @@
 //   (QA1668); sound plays on. The PiP window's X ends playback ("pipClosed", owner rule); returning to the app
 //   reopens the player.
 //
-// Channel "gerdtv/avplayer": open(url, bufferSecs, userAgent), play, pause, seek(secs), setVolume(volume 0…1),
-// setRate(rate), setBuffer(secs), setFloating(on), selectTrack(kind "audio"/"subtitle", index, -1 = off),
-// startPip → Bool, stopPip, pipRestored (the player shows its view again), stop. → "state" every 0.25 s (position,
-// duration, seekStart, seekEnd, playing, buffering, width, height, pip, audio, audioIndex, subtitles, subtitleIndex,
-// error); "pipRestore" (the window's restore button, or back in the app while it floats); "pipClosed" (the user
-// closed the window).
+// Channel "gerdtv/avplayer": open(url, bufferSecs, userAgent; a movie also: film = true, start in seconds, audio and
+// subtitles = wished languages, best first), play, pause, seek(secs), setVolume(volume 0…1), setRate(rate),
+// setBuffer(secs), setFloating(on), selectTrack(kind "audio"/"subtitle", index, -1 = off), startPip → Bool, stopPip,
+// pipRestored (the player shows its view again), stop. → "state" every 0.25 s (position, duration, seekStart, seekEnd,
+// playing, buffering, completed, width, height, pip, audio, audioIndex, audioLanguages, subtitles, subtitleIndex,
+// subtitleLanguages, error); "pipRestore" (the window's restore button, or back in the app while it floats);
+// "pipClosed" (the user closed the window).
 // Debugging: "GerdtvAvPlayer:" lines in the device log. PiP start, stop and restore log AVPlayer's
 // timeControlStatus, rate and reasonForWaitingToPlay, and whether the picture's view is on screen: a still picture
 // with status "playing" at rate 1 points at the layer, "waiting" with a reason at the stream. Item errors arrive in
@@ -97,6 +98,19 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatfor
   private var audio: AVMediaSelectionGroup?
   private var subtitles: AVMediaSelectionGroup?
   private var groupsLoading = false
+  /// What [sendState] says about them, made once: it runs four times a second.
+  private var trackNames: [String: Any] = [:]
+  /// A movie or episode: it ends, and what is loaded of it is its buffer (a channel's buffer end is the live edge).
+  private var film = false
+  /// The film's "subtitles off" (the profile's setting), applied once its tracks are known.
+  private var subtitlesOff = false
+  /// A film that starts part-way waits for AVPlayer to know the file, or the jump is dropped: until then nothing plays,
+  /// and Dart hears it is buffering at the place it starts from.
+  private var startAt: Double?
+  private var playWhenReady = true
+  private var ready: NSKeyValueObservation?
+  private var ended = false
+  private var endObserver: NSObjectProtocol?
   /// The channel's buffer (seconds), handed to AVPlayer once it plays (nil: done). With all of it from the start the
   /// picture waited for it.
   private var fullBuffer: Double?
@@ -160,12 +174,18 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatfor
         result(FlutterError(code: "url", message: "not a URL", details: nil))
         return
       }
-      open(url, buffer: args["bufferSecs"] as? Double ?? 0, userAgent: args["userAgent"] as? String ?? "")
+      open(url, buffer: args["bufferSecs"] as? Double ?? 0, userAgent: args["userAgent"] as? String ?? "", film: args)
       result(nil)
     case "play":
-      player?.play()
+      playWhenReady = true
+      if ended {
+        ended = false
+        player?.seek(to: .zero)
+      }
+      if startAt == nil { player?.play() }
       result(nil)
     case "pause":
+      playWhenReady = false
       player?.pause()
       result(nil)
     case "seek":
@@ -173,7 +193,14 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatfor
         result(nil)
         return
       }
-      let to = CMTime(seconds: args["secs"] as? Double ?? 0, preferredTimescale: 1000)
+      ended = false
+      let secs = args["secs"] as? Double ?? 0
+      if startAt != nil {
+        startAt = secs  // not there yet: it starts at the new place
+        result(nil)
+        return
+      }
+      let to = CMTime(seconds: secs, preferredTimescale: 1000)
       // Channel replies belong on the main thread; the seek's completion may come on another.
       player.seek(to: to, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
         DispatchQueue.main.async { result(nil) }
@@ -229,8 +256,10 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatfor
 
   // MARK: playback
 
-  private func open(_ url: URL, buffer: Double, userAgent: String) {
+  /// [film]: the call's arguments; "film" with "start", "audio" and "subtitles" is set for movies and episodes.
+  private func open(_ url: URL, buffer: Double, userAgent: String, film args: [String: Any]) {
     stop()
+    film = args["film"] as? Bool ?? false
     // The profile's own User-Agent (Settings → Account) counts when the provider's HLS is played directly.
     let options = userAgent.isEmpty ? nil : [AVURLAssetHTTPUserAgentKey: userAgent]
     let item = AVPlayerItem(asset: AVURLAsset(url: url, options: options))
@@ -240,16 +269,71 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatfor
     self.player = player
     picture.playerLayer.player = player
     if pip == nil { makePip() }
+    playWhenReady = true
+    if film {
+      // The profile's languages; without one AVPlayer goes by the device's.
+      for (key, kind) in [("audio", AVMediaCharacteristic.audible), ("subtitles", .legible)] {
+        guard let languages = args[key] as? [String] else { continue }
+        if languages.isEmpty {
+          subtitlesOff = true
+        } else {
+          player.setMediaSelectionCriteria(
+            AVPlayerMediaSelectionCriteria(preferredLanguages: languages, preferredMediaCharacteristics: nil),
+            forMediaCharacteristic: kind)
+        }
+      }
+      endObserver = NotificationCenter.default.addObserver(
+        forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
+      ) { [weak self] _ in
+        self?.ended = true
+        self?.sendState()
+      }
+      if let start = args["start"] as? Double, start > 0 {
+        startAt = start
+        ready = item.observe(\.status) { [weak self] item, _ in
+          guard item.status == .readyToPlay else { return }
+          DispatchQueue.main.async { self?.jumpToStart(item) }
+        }
+      }
+    }
     stateTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
       self?.sendState()
     }
-    player.play()
-    NSLog("GerdtvAvPlayer: open (buffer \(buffer) s)")
+    if startAt == nil { player.play() }
+    NSLog("GerdtvAvPlayer: open (\(film ? "film" : "live"), buffer \(buffer) s, from \(startAt ?? 0) s)")
+  }
+
+  /// The film's file is known: to the place it starts from (the key frame before it, which is there at once), and on.
+  private func jumpToStart(_ item: AVPlayerItem) {
+    guard let start = startAt, ready != nil, player?.currentItem === item else { return }
+    ready = nil
+    item.seek(
+      to: CMTime(seconds: start, preferredTimescale: 1000),
+      toleranceBefore: CMTime(seconds: 5, preferredTimescale: 1000), toleranceAfter: .zero
+    ) { [weak self] _ in
+      DispatchQueue.main.async {
+        guard let self, self.player?.currentItem === item else { return }
+        // A seek of the user while this one ran: there instead.
+        if let now = self.startAt, now != start {
+          self.player?.seek(to: CMTime(seconds: now, preferredTimescale: 1000))
+        }
+        self.startAt = nil
+        if self.playWhenReady { self.player?.play() }
+      }
+    }
   }
 
   private func stop() {
     stateTimer?.invalidate()
     stateTimer = nil
+    ready = nil
+    startAt = nil
+    ended = false
+    film = false
+    subtitlesOff = false
+    trackNames = [:]
+    if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+    endObserver = nil
     stopPip()
     #if os(iOS)
       armed = false
@@ -316,15 +400,21 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatfor
       fullBuffer = nil
       item.preferredForwardBufferDuration = secs
     }
-    let range = item.seekableTimeRanges.last?.timeRangeValue
+    let now = player.currentTime()
+    // A film's buffer: the loaded part around the position. A channel's: how far the playlist reaches.
+    let range =
+      film
+      ? item.loadedTimeRanges.map(\.timeRangeValue).first { $0.containsTime(now) }
+      : item.seekableTimeRanges.last?.timeRangeValue
     var state: [String: Any] = [
-      "position": finite(player.currentTime().seconds),
+      "position": startAt ?? finite(now.seconds),
       "duration": item.duration.isIndefinite ? 0.0 : finite(item.duration.seconds),
       "seekStart": finite(range?.start.seconds ?? 0),
       "seekEnd": finite(range.map { CMTimeRangeGetEnd($0).seconds } ?? 0),
       // media_kit's "playing" means not paused (mpv stays playing while it buffers); buffering is separate.
-      "playing": player.timeControlStatus != .paused,
-      "buffering": player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
+      "playing": startAt == nil ? player.timeControlStatus != .paused : playWhenReady,
+      "buffering": startAt != nil || player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
+      "completed": ended,
       "width": Double(item.presentationSize.width),
       "height": Double(item.presentationSize.height),
       "pip": pip?.isPictureInPictureActive ?? false,
@@ -335,14 +425,13 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatfor
     if item.status == .readyToPlay && audio == nil && subtitles == nil && !groupsLoading {
       loadGroups(item)
     }
+    state.merge(trackNames) { $1 }
     if let audio {
-      state["audio"] = audio.options.map(\.displayName)
       state["audioIndex"] = item.currentMediaSelection.selectedMediaOption(in: audio).flatMap {
         audio.options.firstIndex(of: $0)
       } ?? -1
     }
     if let subtitles {
-      state["subtitles"] = subtitles.options.map(\.displayName)
       state["subtitleIndex"] = item.currentMediaSelection.selectedMediaOption(in: subtitles).flatMap {
         subtitles.options.firstIndex(of: $0)
       } ?? -1
@@ -360,6 +449,12 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatfor
       guard let self, self.player?.currentItem === item else { return }
       self.audio = audio
       self.subtitles = subtitles
+      for (key, group) in [("audio", audio), ("subtitle", subtitles)] {
+        guard let options = group?.options else { continue }
+        self.trackNames[key == "audio" ? "audio" : "subtitles"] = options.map(\.displayName)
+        self.trackNames[key + "Languages"] = options.map { $0.extendedLanguageTag ?? "" }
+      }
+      if self.subtitlesOff, let subtitles { item.select(nil, in: subtitles) }
     }
   }
 

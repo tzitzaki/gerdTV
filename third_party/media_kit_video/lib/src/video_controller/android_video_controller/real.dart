@@ -36,10 +36,10 @@ class AndroidVideoController extends PlatformVideoController {
   VideoHoles? _holes;
 
   @override
-  Widget Function()? get surface => switch (_holes) {
-        final holes? => () => VideoHole(holes: holes),
-        null => null,
-      };
+  Widget Function()? get surface {
+    final holes = _holes;
+    return holes == null ? null : () => VideoHole(holes: holes);
+  }
 
   /// [Lock] used to synchronize [onLoadHooks], [onUnloadHooks] & [subscription].
   final lock = Lock();

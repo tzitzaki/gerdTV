@@ -890,8 +890,12 @@ void main() {
     });
 
     // [own]: gerdTV's own libmpv is installed (a 320 px phone: nothing may overflow).
-    Future<String> pumpPlayers(WidgetTester tester, {bool own = true}) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    Future<String> pumpPlayers(
+      WidgetTester tester, {
+      bool own = true,
+      TargetPlatform on = TargetPlatform.iOS,
+    }) async {
+      debugDefaultTargetPlatformOverride = on;
       final dir = Directory.systemTemp.createTempSync('gerdtv-settings');
       addTearDown(() => dir.deleteSync(recursive: true));
       tester.view.physicalSize = const Size(320, 900);
@@ -906,9 +910,13 @@ void main() {
           ],
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
-            body: PlayerSettings(
-              session: Session(appDir: dir.path),
-              hasOwnEngine: own,
+            body: TvScope(
+              tv: on == TargetPlatform.android,
+              child: PlayerSettings(
+                key: ValueKey(on), // another platform starts afresh
+                session: Session(appDir: dir.path),
+                hasOwnEngine: own,
+              ),
             ),
           ),
         ),
@@ -921,35 +929,41 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    final newer = find.byKey(const Key('settings.engine.gerdtv'));
+    final tvPicture = find.byKey(const Key('settings.tvPicture'));
     final notice = find.byKey(const Key('settings.restartNotice'));
 
-    testWidgets(
-      'Player: the version shows only with gerdTV\'s player and stays stored',
-      (tester) async {
-        final dir = await pumpPlayers(tester);
-        expect(readLivePlayer(dir), LivePlayer.apple, reason: 'iOS default');
-        await pick(tester, 'settings.live.gerdtv');
-        expect(readLivePlayer(dir), LivePlayer.gerdtv);
-        await pick(tester, 'settings.engine.gerdtv');
-        await pick(tester, 'settings.live.apple');
-        expect(newer, findsNothing);
-        expect(readLivePlayer(dir), LivePlayer.apple);
-        expect(
-          readEngine(dir),
-          PlayerEngine.gerdtv,
-          reason: 'movies still use it',
-        );
-        await pick(tester, 'settings.live.gerdtv');
-        expect(newer, findsOneWidget);
-        // The Mac's default is the other one, stored the same way.
-        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-        writeLivePlayer(dir, LivePlayer.gerdtv);
-        expect(readLivePlayer(dir), LivePlayer.gerdtv);
-        expect(File('$dir/live-player-gerdtv').existsSync(), isFalse);
-        debugDefaultTargetPlatformOverride = null;
-      },
-    );
+    testWidgets('Player: each platform offers its own choices and stores them', (
+      tester,
+    ) async {
+      final dir = await pumpPlayers(tester);
+      expect(readLivePlayer(dir), LivePlayer.apple, reason: 'iOS default');
+      await pick(tester, 'settings.live.gerdtv');
+      expect(readLivePlayer(dir), LivePlayer.gerdtv);
+      await pick(tester, 'settings.films');
+      expect(readPlayers(dir).films, isFalse);
+      expect(tvPicture, findsNothing);
+      // The Mac's default is the other one, stored the same way.
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      writeLivePlayer(dir, LivePlayer.gerdtv);
+      expect(readLivePlayer(dir), LivePlayer.gerdtv);
+      expect(File('$dir/live-player-gerdtv').existsSync(), isFalse);
+
+      final linux = await pumpPlayers(tester, on: TargetPlatform.linux);
+      expect(find.byKey(const Key('settings.films')), findsNothing);
+      await pick(tester, 'settings.engine.gerdtv');
+      expect(readEngine(linux), PlayerEngine.gerdtv);
+
+      final tv = await pumpPlayers(
+        tester,
+        on: TargetPlatform.android,
+        own: false,
+      );
+      expect(find.byKey(const Key('settings.films')), findsNothing);
+      await tester.tap(tvPicture);
+      await tester.pumpAndSettle();
+      expect(readPlayers(tv).tvPicture, isFalse);
+      debugDefaultTargetPlatformOverride = null;
+    });
 
     testWidgets('Player: the restart notice shows only for a real change', (
       tester,

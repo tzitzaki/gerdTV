@@ -314,6 +314,22 @@ class WatchdogAdapter {
     }
   }
 
+  /// The same for Apple's player, which would ask the provider several times at once (the account may allow a single
+  /// connection): the film's address on this device, until [stop]. null when it can't be served that way or another
+  /// start overtook this one.
+  Future<String?> filmAddress(String url, String userAgent) async {
+    final stopped = stop();
+    final run = _starts;
+    await stopped;
+    final address = await _throughCache(url, userAgent, run);
+    if (run != _starts || address == url) return null;
+    _ticker = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _film?.setAhead(on_: mayReadAhead?.call() ?? true),
+    );
+    return address;
+  }
+
   /// A new buffer for the running stream (the player's "Buffer for this channel"); mpv applies it at once.
   Future<void> applyBuffer(BufferPreset preset, int customSeconds) async {
     _preset = preset;

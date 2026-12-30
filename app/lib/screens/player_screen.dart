@@ -336,10 +336,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   StreamSubscription<int?>? _widthSub;
   StreamSubscription<int?>? _heightSub;
 
-  /// OpenSubtitles: with the user's key, for a movie or episode in mpv (not catch-up or Premiumize files).
+  /// OpenSubtitles: with the user's key, for a movie or episode (not catch-up or Premiumize files). One in Apple's
+  /// player goes on in mpv with the subtitle picked (Session.loadSubtitle).
   bool get _canFindSubtitles =>
       widget.session.subtitlesKey != null &&
-      !widget.session.onAvPlayer.value &&
       (_current.kind == ItemKind.movie || _current.kind == ItemKind.episode) &&
       !_current.key.startsWith('catchup:') &&
       !_current.key.startsWith('premiumize:');

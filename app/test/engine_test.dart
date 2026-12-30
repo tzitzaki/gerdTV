@@ -21,6 +21,23 @@ void main() {
     writeEngine(dir, PlayerEngine.standard); // no marker to delete: no error
   });
 
+  test('a switch is on until its marker file says off', () {
+    final dir = Directory.systemTemp.createTempSync('switch').path;
+    expect(readPlayers(dir).tvPicture, isTrue);
+    writeSwitch(dir, tvPictureOffMarker, false);
+    expect((readPlayers(dir).tvPicture, readPlayers(dir).films), (false, true));
+    writeSwitch(dir, tvPictureOffMarker, true);
+    writeSwitch(dir, tvPictureOffMarker, true); // no marker to delete
+    expect(readPlayers(dir).tvPicture, isTrue);
+    expect(
+      File(
+        'android/app/src/main/kotlin/world/zakis/gerdtv/MainActivity.kt',
+      ).readAsStringSync(),
+      contains('"$tvPictureOffMarker"'),
+      reason: 'the activity looks for this name before Flutter starts',
+    );
+  });
+
   test('own build is looked for next to the executable', () {
     // (os, executable, the path that must exist, what is offered)
     for (final (os, exe, path, want) in [

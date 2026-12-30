@@ -76,6 +76,41 @@ void writeLivePlayer(String supportDir, LivePlayer player) {
   }
 }
 
+/// Switches of Settings → Playback that are on until switched off: the marker file in the support folder says "off",
+/// where native code reads it too. Applied at the next start, like the players above.
+/// Apple: movies and episodes that are MP4 files play in AVPlayer (owner decision).
+const filmsOffMarker = 'films-gerdtv-player';
+
+/// Android TV: mpv draws on a surface of its own behind the interface (owner decision; MainActivity.kt reads it).
+const tvPictureOffMarker = 'tv-picture-flutter';
+
+bool readSwitch(String supportDir, String offMarker) =>
+    !File('$supportDir/$offMarker').existsSync();
+
+void writeSwitch(String supportDir, String offMarker, bool on) {
+  final marker = File('$supportDir/$offMarker');
+  if (!on) {
+    marker.writeAsStringSync('');
+  } else if (marker.existsSync()) {
+    marker.deleteSync();
+  }
+}
+
+/// Everything above as stored now: what runs is what this said at the start (Session.runningPlayers).
+typedef Players = ({
+  PlayerEngine engine,
+  LivePlayer live,
+  bool films,
+  bool tvPicture,
+});
+
+Players readPlayers(String supportDir) => (
+  engine: readEngine(supportDir),
+  live: readLivePlayer(supportDir),
+  films: readSwitch(supportDir, filmsOffMarker),
+  tvPicture: readSwitch(supportDir, tvPictureOffMarker),
+);
+
 /// Whether the running engine has all of FFmpeg's sound filters: Linux only.
 /// media_kit's libmpv for Android and Apple is built with two filters only (overlay, equalizer), so night mode's is
 /// missing there. Set by [startEngine].
