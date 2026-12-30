@@ -928,7 +928,9 @@ void main() {
       'Player: the version shows only with gerdTV\'s player and stays stored',
       (tester) async {
         final dir = await pumpPlayers(tester);
-        expect(readLivePlayer(dir), LivePlayer.gerdtv, reason: 'the default');
+        expect(readLivePlayer(dir), LivePlayer.apple, reason: 'iOS default');
+        await pick(tester, 'settings.live.gerdtv');
+        expect(readLivePlayer(dir), LivePlayer.gerdtv);
         await pick(tester, 'settings.engine.gerdtv');
         await pick(tester, 'settings.live.apple');
         expect(newer, findsNothing);
@@ -940,6 +942,11 @@ void main() {
         );
         await pick(tester, 'settings.live.gerdtv');
         expect(newer, findsOneWidget);
+        // The Mac's default is the other one, stored the same way.
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        writeLivePlayer(dir, LivePlayer.gerdtv);
+        expect(readLivePlayer(dir), LivePlayer.gerdtv);
+        expect(File('$dir/live-player-gerdtv').existsSync(), isFalse);
         debugDefaultTargetPlatformOverride = null;
       },
     );
@@ -948,11 +955,11 @@ void main() {
       tester,
     ) async {
       await pumpPlayers(tester);
-      await pick(tester, 'settings.live.gerdtv'); // what it is already
+      await pick(tester, 'settings.live.apple'); // what it is already
       expect(notice, findsNothing);
-      await pick(tester, 'settings.live.apple');
+      await pick(tester, 'settings.live.gerdtv');
       expect(notice, findsOneWidget);
-      await pick(tester, 'settings.live.gerdtv'); // back to what runs
+      await pick(tester, 'settings.live.apple'); // back to what runs
       expect(notice, findsNothing);
       debugDefaultTargetPlatformOverride = null;
     });

@@ -1,4 +1,5 @@
-// The now-playing bar: while a stream runs and the player screen is closed, it sits below every screen
+// The now-playing bar of desktop windows (touch devices: mini_player.dart; a TV: its menu's Now playing): while a
+// stream runs and the player screen is closed, it sits below every screen
 // (MaterialApp.builder, so pushed lists don't cover it) with a live picture, the title, the watchdog's state and Stop. Tapping it opens the full player again without restarting the
 // stream. Only Stop or another stream end playback (owner decision; docs/SPEC.md).
 
@@ -13,11 +14,60 @@ import 'logo.dart';
 import 'player_screen.dart';
 import 'names.dart';
 
-/// Opens the player on the running stream (nothing plays or it is open: nothing happens).
-void reopenPlayer(Session session) {
+/// Opens the player on the running stream (nothing plays or it is open: nothing happens) and returns its page.
+Route<void>? reopenPlayer(Session session) {
   final item = session.nowPlaying.value;
-  if (item == null || session.playerOpen.value) return;
-  session.navigatorKey.currentState?.push(PlayerScreen.route(session, item));
+  final navigator = session.navigatorKey.currentState;
+  if (item == null || session.playerOpen.value || navigator == null) {
+    return null;
+  }
+  final route = PlayerScreen.route(session, item);
+  navigator.push(route);
+  return route;
+}
+
+/// The running title and, below it, the watchdog's state (reconnecting, or why it gave up): the bar's and the mini
+/// player's text.
+class NowPlayingText extends StatelessWidget {
+  const NowPlayingText({super.key, required this.session});
+  final Session session;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final adapter = session.adapter;
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        session.nowPlaying,
+        adapter.failure,
+        adapter.reconnecting,
+      ]),
+      builder: (context, _) {
+        final attempt = adapter.reconnecting.value;
+        final trouble =
+            adapter.failure.value ??
+            (attempt > 0 ? l10n.playerReconnecting(attempt) : null);
+        return Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              session.nowPlaying.value?.label ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            if (trouble != null)
+              Text(
+                trouble,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+          ],
+        );
+      },
+    );
+  }
 }
 
 class NowPlayingBar extends StatelessWidget {
@@ -44,7 +94,6 @@ class NowPlayingBar extends StatelessWidget {
       builder: (context, _) {
         if (!shows(session)) return const SizedBox.shrink();
         final item = session.nowPlaying.value!;
-        final adapter = session.adapter;
         return BarPane(
           key: const Key('nowPlaying.bar'),
           // At the bottom the bar takes the home indicator's inset (AppFrame removes it from the pages); at the top
@@ -74,41 +123,7 @@ class NowPlayingBar extends StatelessWidget {
                             ),
                     ),
                     const SizedBox(width: Tokens.space * 2),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          ValueListenableBuilder<String?>(
-                            valueListenable: adapter.failure,
-                            builder: (context, failure, _) =>
-                                ValueListenableBuilder<int>(
-                                  valueListenable: adapter.reconnecting,
-                                  builder: (context, attempt, _) {
-                                    final text =
-                                        failure ??
-                                        (attempt > 0
-                                            ? l10n.playerReconnecting(attempt)
-                                            : null);
-                                    return text == null
-                                        ? const SizedBox.shrink()
-                                        : Text(
-                                            text,
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .bodySmall,
-                                          );
-                                  },
-                                ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    Expanded(child: NowPlayingText(session: session)),
                     IconButton(
                       key: const Key('nowPlaying.stop'),
                       tooltip: l10n.stop,

@@ -52,6 +52,8 @@ class _PlayerSettingsState extends State<PlayerSettings> {
     widget.session.runningPlayers; // captured before anything can change it
     final live = readLivePlayer(_dir);
     final apple = PlayerSettings.hasLivePlayer;
+    String recommended(LivePlayer player, String name) =>
+        player == defaultLivePlayer ? l10n.recommended(name) : name;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -64,13 +66,13 @@ class _PlayerSettingsState extends State<PlayerSettings> {
               (
                 LivePlayer.gerdtv,
                 'settings.live.gerdtv',
-                l10n.recommended(l10n.livePlayerGerdtv),
+                recommended(LivePlayer.gerdtv, l10n.livePlayerGerdtv),
                 l10n.livePlayerGerdtvHint,
               ),
               (
                 LivePlayer.apple,
                 'settings.live.apple',
-                l10n.livePlayerApple,
+                recommended(LivePlayer.apple, l10n.livePlayerApple),
                 l10n.livePlayerAppleHint,
               ),
             ],

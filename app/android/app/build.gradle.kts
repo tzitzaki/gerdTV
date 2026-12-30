@@ -38,6 +38,13 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Every device gerdTV supports is arm64. Flutter's --target-platform limits only Flutter's own libraries:
+        // without this the APK also carries media_kit's libmpv for 32-bit ARM and x86_64 (27 MB nobody loads).
+        // Flutter's plugin has filled the set with all three by now, so it is emptied first.
+        ndk {
+            abiFilters.clear()
+            abiFilters += "arm64-v8a"
+        }
     }
 
     signingConfigs {

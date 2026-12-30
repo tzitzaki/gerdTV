@@ -42,7 +42,7 @@ void main() {
         '/x/Runner.app/Frameworks/GerdMpv.framework',
         'GerdMpv.framework/GerdMpv',
       ),
-      ('android', '/x', '', null), // only builds made with GERDTV_OWN_LIBMPV
+      ('android', '/x', '', null), // media_kit's only
       ('windows', 'C:/gerdTV/gerdtv.exe', '', null),
     ]) {
       expect(
@@ -52,7 +52,7 @@ void main() {
       );
       expect(
         ownLibmpv(executable: exe, exists: (p) => false, os: os),
-        os == 'android' ? want : isNull,
+        isNull,
         reason: '$os without the library',
       );
     }

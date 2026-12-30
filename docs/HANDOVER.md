@@ -1,7 +1,7 @@
 # Handover
 
 ## State
-- Version 1.261227.126: Apple's own tab bar on iPhone and iPad, Mediathek a section, Settings a button, one search field, more Premiumize posters.
+- Version 1.261230.127: phones and tablets shrink the player into a mini player; Apple's player is iPhone's and iPad's default for live; a smaller APK.
 - Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README), its fullscreen now one page (AppFullscreen); CI builds GerdMpv when its script changes.
 
@@ -19,9 +19,9 @@
 - [MAC] AirPlay: on AVPlayer's external playback, restart live with the local HLS on the network address (back to 127.0.0.1 after); needs a video receiver.
 - [DEVICE] Android recordings while gerdTV is closed: try a start by the exact alarm alone (a headless engine) once the notification path is checked.
 - [MAC] iOS home-screen widget like Android's (HomeWidget.kt): a WidgetKit extension and an App Group; check the re-signing service keeps the group.
-- The own engine as default once it passed the owner's device checks on every platform (DECISIONS: Own libmpv).
+- The own engine as default on Linux and Apple once it passed the owner's device checks there (DECISIONS: Own libmpv); Android has media_kit's only.
 - [DEVICE] Shield: a movie's seek bar (hold Left/Right), a group's library page, Libraries tiles' focus, A–Z rail, Finished/Stopped marks, Premiumize, tags.
-- [DEVICE] Apple: AVPlayer still halts when it floats or comes back (owner, deferred); send the "GerdtvAvPlayer:" log lines, then the DEVICE_CHECKS checks.
+- [DEVICE] iPhone first: the mini player and Home with a live channel; if Apple's player halts, send the "GerdtvAvPlayer:" log lines.
 - [DEVICE] Tab bar on iPhone and iPad first (never seen on a device or simulator), then glass, Mediathek, follows, downloads, Sport: DEVICE_CHECKS.md.
 
 ## Things to watch
@@ -36,13 +36,13 @@
 - Tracking matches by cleaned title and year unless TMDB's id is known (tracking.rs); skip times need that id and the provider's episode numbers (segments.rs).
 - Servers without byte ranges: films play without the cache, downloads can't resume (film.rs, downloads.rs); live starts after 1 s, a stutter raises the wait.
 - Watch together takes two provider connections and both devices on this release; it ends after three unanswered messages (together.dart).
-- Player gestures use media_kit's own: no seek swipe on live channels (timeshift keeps its bar); the volume swipe sets mpv's volume, not the system's.
+- Player gestures: seek and double tap are media_kit's (no seek swipe on live channels; timeshift keeps its bar), the pull down is ours (player_route.dart).
 - Guide import and catalogue sync: ~5,000-row steps outside the lock; lists may show a half-updated catalogue for seconds, a failed sync keeps its rows.
 - CI: main's libmpv-apple job saves the macOS cache when a dependency changes. CocoaPods plugins (also gerdtv_glass) must move to Swift packages one day.
 - Remote: Play on… needs the same account open on both; iPads/iPhones as target move gerdTV's volume; a host before 1.261207 fills up in ~6 min of relayed use.
 - Guide names are judged by country code; a provider without codes in its names falls back to the sources' order.
 - Apple's player: a channel starts after three short local HLS segments (~3 s); German public channels' segments start on recovery points (open GOP).
-- Background PiP switches mpv to software rendering and decoding: a short freeze on leaving and returning; 4K HEVC may stutter there.
+- iOS PiP of movies switches mpv to software rendering and decoding: a short freeze on leaving and returning; 4K HEVC may stutter there.
 - Android renders with Skia (Impeller garbled the Shield), TV video via a SurfaceTexture; Linux's Impeller cuts long colour fades: recheck on Flutter updates.
 - Apple's player's native view (GerdtvAvPlayerPlugin.swift) is only built by CI; a freeze on device: send the console lines starting with GerdtvAvPlayer.
 - flutter_secure_storage_linux crashes the app when deleting a key that was never written: delete only what exists (Session.removeProfile).

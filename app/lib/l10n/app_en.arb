@@ -747,7 +747,7 @@
     }
   },
   "playerGestures": "Player gestures",
-  "playerGesturesHint": "Swipe sideways or double-tap to seek in movies and episodes (double-tap in paused live TV too); swipe up or down on the right to change the volume.",
+  "playerGesturesHint": "Swipe sideways or double-tap to seek in movies and episodes (double-tap in paused live TV too); swipe down for the mini player.",
   "playerLiveBadge": "LIVE",
   "playerLock": "Lock the touchscreen",
   "playerMore": "More",

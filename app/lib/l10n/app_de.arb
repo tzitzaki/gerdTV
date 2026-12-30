@@ -366,7 +366,7 @@
   "playerEpisodes": "Folgen",
   "playerForward": "{seconds} s vor",
   "playerGestures": "Gesten im Player",
-  "playerGesturesHint": "In Filmen und Folgen seitlich wischen oder doppelt tippen zum Spulen (doppelt tippen auch in pausiertem Live-TV); rechts nach oben oder unten wischen für die Lautstärke.",
+  "playerGesturesHint": "In Filmen und Folgen seitlich wischen oder doppelt tippen zum Spulen (doppelt tippen auch in pausiertem Live-TV); nach unten wischen für den Mini-Player.",
   "playerLiveBadge": "LIVE",
   "playerLock": "Touchscreen sperren",
   "playerMore": "Mehr",

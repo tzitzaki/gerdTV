@@ -11,7 +11,6 @@
 // there, no switch), Movies, Series, Mediathek, Premiumize and, at its bottom, Settings, and the remote's keys in a line along the bottom.
 
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -30,6 +29,7 @@ import 'home_screen.dart';
 import 'list_modes.dart' show ListSort, sortLabel, sortOptions, sortSetting;
 import 'now_playing_bar.dart';
 import 'mediathek_screen.dart';
+import 'mini_player.dart';
 import 'offline_bar.dart';
 import 'premiumize_library.dart';
 import 'search_all_screen.dart';
@@ -1176,20 +1176,14 @@ class _ShellState extends State<Shell> {
                           focusNode: _menuFocus,
                           child: Builder(
                             builder: (context) => Padding(
-                              // The iPhone's inset is larger than its home indicator, so there the capsule sits a
-                              // little lower, as Apple's; Android's is its own bar's.
                               padding: EdgeInsets.fromLTRB(
                                 Tokens.space * 2,
-                                0,
+                                // The mini player's place, so the lists end above it.
+                                MiniRoom.maybeOf(context) ?? false
+                                    ? MiniPlayer.room
+                                    : 0,
                                 Tokens.space * 2,
-                                math.max(
-                                  Tokens.space,
-                                  MediaQuery.paddingOf(context).bottom -
-                                      (Theme.of(context).platform ==
-                                              TargetPlatform.iOS
-                                          ? 12
-                                          : 0),
-                                ),
+                                tabBarGap(context),
                               ),
                               child: SectionBar(
                                 tabs: destinations,

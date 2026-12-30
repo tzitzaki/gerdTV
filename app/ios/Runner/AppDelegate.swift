@@ -59,8 +59,8 @@ import media_kit_video
 }
 
 /// The "gerdtv/platform" channel on iOS: setPlaying (audio session), nowPlaying(…), clearNowPlaying (→ mediaCommand), preparePip(on), setFloating(on), pipState(playing, position,
-/// duration, live), startPip → Bool, stopPip, setLogo(name), openUrl(url) → Bool, brightness → Double,
-/// setBrightness(value), resetBrightness, askTransparency, takeLink → String?, setQuickActions(profile, items), takeOpenItem →
+/// duration, live), startPip → Bool, stopPip, setLogo(name), openUrl(url) → Bool,
+/// askTransparency, takeLink → String?, setQuickActions(profile, items), takeOpenItem →
 /// {profile, key}?, freeBytes(path) → Int, metered → Bool, downloadTime(Bool), fetchRanges(ranges, folder, userAgent,
 /// mobile), rangesLeft → Int, cancelRanges (RangeDownloader); → openItem({profile, key}: a quick action on the app icon), pipCommand(action "play"/"pause"/"skip", secs),
 /// pip(Bool: the window shows), pipRestore (its restore button, or back in the app while it floats), pipClosed (the
@@ -84,8 +84,6 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
   /// Why the window closes, so only the user's X ends playback ("pipClosed"): its restore button, or gerdTV itself.
   private var restoring = false
   private var ownStop = false
-  /// The screen's brightness before the player's swipe changed it (nil: unchanged).
-  private var ownBrightness: CGFloat?
 
   /// The one instance (SceneDelegate reaches it for gerdtv:// links).
   private static weak var shared: GerdtvPlatform?
@@ -125,10 +123,6 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
     channel = FlutterMethodChannel(name: "gerdtv/platform", binaryMessenger: messenger)
     super.init()
     GerdtvPlatform.shared = self
-    // Leaving the app gives the screen its own brightness back (the swipe's is for watching in gerdTV).
-    NotificationCenter.default.addObserver(
-      forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
-    ) { [weak self] _ in self?.restoreBrightness() }
     // Back in the app the player shows the picture (Dart opens it, as for the restore button): the window would show
     // it a second time.
     NotificationCenter.default.addObserver(
@@ -216,18 +210,6 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
           return
         }
         UIApplication.shared.setAlternateIconName(name == "gtv" ? nil : "AppIcon-\(name)") { _ in result(nil) }
-      case "brightness":
-        result(Double(UIScreen.main.brightness))
-      case "setBrightness":
-        // iOS's brightness is the screen's and stays after the app: remember the user's own to put it back.
-        if let value = args["value"] as? Double {
-          if self.ownBrightness == nil { self.ownBrightness = UIScreen.main.brightness }
-          UIScreen.main.brightness = CGFloat(min(max(value, 0), 1))
-        }
-        result(nil)
-      case "resetBrightness":
-        self.restoreBrightness()
-        result(nil)
       case "openUrl":
         guard let url = args["url"] as? String, let u = URL(string: url) else {
           result(false)
@@ -292,11 +274,6 @@ final class GerdtvPlatform: NSObject, AVPictureInPictureControllerDelegate,
       info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
     }
     MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-  }
-
-  private func restoreBrightness() {
-    if let own = ownBrightness { UIScreen.main.brightness = own }
-    ownBrightness = nil
   }
 
   /// mpv's stream is open (on): its frames go to the PiP layer; Home floats it while [floating]. Off (Stop, or

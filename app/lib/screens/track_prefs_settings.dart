@@ -5,7 +5,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
-import '../platform/engine.dart' show allFilters;
+import '../platform/engine.dart' show allFilters, ownLibmpv;
 import '../player/player_prefs.dart';
 import '../player/track_prefs.dart';
 import '../src/rust/api/library.dart';
@@ -106,7 +106,8 @@ class _TrackPrefsSettingsState extends State<TrackPrefsSettings> {
   }
 }
 
-/// The night mode switch, in Settings and in the player: off, with the reason, where the engine can't do it.
+/// The night mode switch, in Settings and in the player: off, with the reason, where the chosen engine can't do it;
+/// absent where no other engine could (Android).
 class NightModeSwitch extends StatelessWidget {
   const NightModeSwitch({
     super.key,
@@ -118,6 +119,7 @@ class NightModeSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!allFilters && ownLibmpv() == null) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context);
     return SwitchListTile(
       title: Text(l10n.nightMode),

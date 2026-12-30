@@ -17,7 +17,8 @@
 // the picture there too. media_kit's own fullscreen pushed a second page with a second Video over this one; the
 // vendored AppFullscreen hands its buttons and double click to [_PlayerScreenState._toggleFull].
 // Menus are one panel beside the picture (player_panel.dart), on an upright phone below it (player_below.dart).
-// Touch (phones): media_kit's gestures, switchable in Settings → Playback (withGestures below).
+// Touch: media_kit's gestures (withGestures below) and the swipe down into the mini player (player_route.dart),
+// switchable together in Settings → Playback.
 
 import 'dart:async';
 
@@ -29,7 +30,6 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../glass.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../platform/mini_window.dart';
-import '../platform/platform_bridge.dart';
 import '../platform/video_window.dart';
 import '../services/casting.dart' show castable;
 import '../services/recordings.dart' show canRecord;
@@ -39,6 +39,7 @@ import '../services/session.dart';
 import '../services/together.dart';
 import '../src/rust/api/library.dart';
 import '../theme.dart';
+import '../player/floating.dart' show pictureKey;
 import '../player/intro.dart';
 import '../player/live_edge.dart';
 import '../player/next_up.dart';
@@ -55,7 +56,9 @@ import 'remote_sheet.dart';
 import 'guide_screen.dart';
 import 'list_modes.dart';
 import 'logo.dart';
+import 'mini_player.dart';
 import 'player_below.dart';
+import 'player_route.dart';
 import 'player_panel.dart';
 import 'programme_sheet.dart' show showProgrammeSheet;
 import 'programme_text.dart' show ProgrammePicture, hasProgrammePicture;
@@ -73,9 +76,7 @@ const bufferReadoutSetting = 'player_buffer_readout';
 /// The player gestures on touch screens (owner decision; media_kit's own, so they work in fullscreen too):
 /// - movies and episodes: a horizontal swipe seeks (the further, the more); with timeshift too ([shiftable]): a
 ///   double tap on the left or right third skips 10 s, through [onSeek] (the back buffer has its own edges);
-/// - everything: a vertical swipe on the right half sets the player's volume (mpv's 0–100 %, not the system's: iOS has
-///   no public API for that), one on the left half the screen's brightness (owner decision; PlatformBridge, put back
-///   when the player closes).
+/// - everything: a swipe down shrinks the player into the mini player ([_PlayerScreenState._stagePull], ours).
 /// Live channels don't seek by swipe: media_kit seeks against the stream's duration, which a live stream doesn't
 /// have, and timeshift has its own bar and live edge. Off: none of them (the controls still work by tap).
 MaterialVideoControlsThemeData withGestures(
@@ -84,36 +85,27 @@ MaterialVideoControlsThemeData withGestures(
   required bool vod,
   required bool shiftable,
   required ValueChanged<Duration> onSeek,
-  required double volume,
-  required ValueChanged<double> onVolume,
-  required double brightness,
-  required ValueChanged<double> onBrightness,
-  required VoidCallback onBrightnessReset,
 }) => base.copyWith(
   seekGesture: enabled && vod,
   seekOnDoubleTap: enabled && (vod || shiftable),
   onDoubleTapSeek: onSeek,
-  volumeGesture: enabled,
-  brightnessGesture: enabled,
-  initialVolume: volume.clamp(0.0, 1.0),
-  onVolumeChanged: onVolume,
-  initialBrightness: brightness.clamp(0.0, 1.0),
-  onBrightnessChanged: onBrightness,
-  onBrightnessReset: onBrightnessReset,
 );
 
 /// Every video view of the one stream (player, picture mode, now-playing bar). media_kit pauses the player when the
 /// app goes to the background unless told otherwise; gerdTV keeps playing (owner decision: playback ends only by
 /// Stop), so the phone's lock screen, another app or iOS's hand-over to AVPlayer Picture-in-Picture don't pause it.
 /// Debugging: sound stopping on lock with this in place points at the audio session (ios/Runner/AppDelegate.swift).
+/// [travels]: touch devices' one picture, which moves between the player's page and the mini player as the same widget
+/// ([pictureKey]); only one of it may be on screen.
 Video playerVideo(
   VideoController controller, {
   required VideoControlsBuilder? controls,
+  bool travels = false,
   SubtitleViewConfiguration subtitles = const SubtitleViewConfiguration(),
   PictureFormat format = PictureFormat.fit,
 }) => Video(
   // A new state per controller: the picture moves between engines (mpv, AVPlayer) with the same widget tree.
-  key: ObjectKey(controller),
+  key: travels ? pictureKey(controller) : ObjectKey(controller),
   controller: controller,
   controls: controls,
   subtitleViewConfiguration: subtitles,
@@ -147,12 +139,17 @@ Widget _noSpinner(BuildContext context) => const SizedBox.shrink();
 
 class PlayerScreen extends StatefulWidget {
   /// The player's page, the one way it is opened: full screen (fullScreenRoute: the picture fills a TV edge to edge,
-  /// where every other page keeps the overscan margin).
-  static Route<void> route(Session session, ItemInfo item) =>
-      MaterialPageRoute<void>(
-        settings: const RouteSettings(name: fullScreenRoute),
-        builder: (_) => PlayerScreen(session: session, item: item),
-      );
+  /// where every other page keeps the overscan margin), on touch devices growing out of the mini player.
+  static Route<void> route(Session session, ItemInfo item) {
+    final app = session.navigatorKey.currentContext;
+    Widget page(BuildContext _) => PlayerScreen(session: session, item: item);
+    return app != null && MiniRoom.isIn(app)
+        ? PlayerRoute(session: session, builder: page)
+        : MaterialPageRoute<void>(
+            settings: const RouteSettings(name: fullScreenRoute),
+            builder: page,
+          );
+  }
 
   const PlayerScreen({super.key, required this.session, required this.item});
   final Session session;
@@ -339,9 +336,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
   StreamSubscription<int?>? _widthSub;
   StreamSubscription<int?>? _heightSub;
 
-  /// The screen's brightness when the player opened (the brightness swipe starts there); 0.5 until it is known.
-  double _brightness = 0.5;
-
   /// OpenSubtitles: with the user's key, for a movie or episode in mpv (not catch-up or Premiumize files).
   bool get _canFindSubtitles =>
       widget.session.subtitlesKey != null &&
@@ -414,9 +408,89 @@ class _PlayerScreenState extends State<PlayerScreen> {
     session.nowPlaying.addListener(_onStopped);
     session.together.ended.addListener(_onTogetherEnded);
     _nowTick = VisibleTicker(const Duration(minutes: 1), _refreshNowNext);
-    PlatformBridge.brightness().then((b) {
-      if (b != null && mounted) setState(() => _brightness = b);
-    });
+  }
+
+  /// Touch devices: this page as what grows out of the mini player and shrinks back into it.
+  PlayerRoute? _morph;
+
+  /// On its way between the two: only the picture shows, none of what lies over it.
+  bool _moving = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (_morph != null || route is! PlayerRoute) return;
+    _morph = route;
+    _moving = route.isMoving;
+    route.animation!.addStatusListener(_onMoving);
+  }
+
+  void _onMoving(AnimationStatus status) {
+    final moving = status != AnimationStatus.completed;
+    if (mounted && moving != _moving) setState(() => _moving = moving);
+  }
+
+  /// The picture, unless a newer player's page has it already (a channel picked while this one was shrinking).
+  Widget _picture({
+    required VideoControlsBuilder? controls,
+    SubtitleViewConfiguration subtitles = const SubtitleViewConfiguration(),
+    PictureFormat format = PictureFormat.fit,
+  }) => _morph != null && widget.session.pictureRoute.value != _morph
+      ? const ColoredBox(color: Colors.black)
+      : playerVideo(
+          widget.session.video,
+          controls: controls,
+          travels: _morph != null,
+          subtitles: subtitles,
+          format: format,
+        );
+
+  /// Whether the running pull moves the player; the way so far of one in fullscreen, which only counts at its end.
+  bool _pulling = false;
+  double _pulled = 0;
+
+  /// Touch devices: the picture with the pull that shrinks the player (off with the player gestures). Fullscreen
+  /// leaves in one go, as the screen may turn; else the player follows the finger.
+  Widget _stagePull(Widget stage) => GestureDetector(
+    key: const Key('player.pull'),
+    onVerticalDragStart: !_gestures || _locked
+        ? null
+        : (_) {
+            _pulled = 0;
+            _pulling = _full ? _menu == null && !_panel : _morph!.mayLeave;
+          },
+    onVerticalDragUpdate: !_gestures || _locked
+        ? null
+        : (d) {
+            _pulled += d.delta.dy;
+            // Upwards on the open page there is nowhere to go.
+            if (!_pulling || _full || (!_morph!.isMoving && d.delta.dy <= 0)) {
+              return;
+            }
+            _morph!.drag(-d.delta.dy / playerTravel(context));
+          },
+    onVerticalDragEnd: !_gestures || _locked
+        ? null
+        : (d) => _pullEnded(d.primaryVelocity!),
+    onVerticalDragCancel: !_gestures || _locked ? null : () => _pullEnded(0),
+    child: stage,
+  );
+
+  Future<void> _pullEnded(double speed) async {
+    if (!_pulling) return;
+    _pulling = false;
+    if (!_full) {
+      if (_morph!.isMoving) {
+        _morph!.letGo(-speed / playerTravel(context), wasOpen: true);
+      }
+      return;
+    }
+    if (_pulled < 60) return;
+    unawaited(_setFull(false));
+    // The pop waits for the rebuild that lets it through (PopScope).
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted) await Navigator.of(context).maybePop();
   }
 
   /// The countdown to the next episode takes the keys while it shows; afterwards the player has them again.
@@ -966,6 +1040,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    _morph?.animation?.removeStatusListener(_onMoving);
     if (widget.session.playerRemote == _onRemote) {
       widget.session.playerRemote = null;
     }
@@ -1003,7 +1078,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // Leaving the screen does not stop the stream: the now-playing bar (on TV the menu's Now playing) takes over
     // (deferred, as in initState).
     final session = widget.session;
-    scheduleMicrotask(() => session.playerOpen.value = false);
+    // On touch devices the route said so already, as the picture changed hands.
+    if (_morph == null) {
+      scheduleMicrotask(() => session.playerOpen.value = false);
+    }
     super.dispose();
   }
 
@@ -1197,7 +1275,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// Phone and tablet controls (owner decision: the streaming apps' layout): play/pause big in the centre between
   /// −10 s and +10 s, the bottom area as on desktop ([_bottomArea]), plus the player gestures (Settings → Playback).
   MaterialVideoControlsThemeData get _mobileControls {
-    final p = widget.session.player;
     return withGestures(
       MaterialVideoControlsThemeData(
         bufferingIndicatorBuilder: _noSpinner,
@@ -1223,11 +1300,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
       shiftable: _shiftable,
       // media_kit counts 10 s per double tap (more in a row add up); ours is the chosen length.
       onSeek: (delta) => _seekBy(delta.inSeconds * _skip ~/ 10),
-      volume: p.state.volume / 100,
-      onVolume: (v) => p.setVolume(v * 100),
-      brightness: _brightness,
-      onBrightness: PlatformBridge.setBrightness,
-      onBrightnessReset: PlatformBridge.resetBrightness,
     );
   }
 
@@ -1895,6 +1967,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               // The engine too: its picture is another controller (session.video).
               listenable: Listenable.merge([
                 widget.session.pictureMode,
+                widget.session.pictureRoute,
                 widget.session.onAvPlayer,
                 widget.session.pictureFormat,
               ]),
@@ -1904,7 +1977,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   : GlassStill(
                       on: widget.session.onAvPlayer.value,
                       child: Scaffold(
-                        backgroundColor: Colors.black,
+                        // The page below shows around the shrinking player.
+                        backgroundColor: _morph == null
+                            ? Colors.black
+                            : Colors.transparent,
                         // The top bar fades out after 3 s without a touch, mouse movement or key (owner decision: the
                         // picture comes first); paused, with the channel list open or the focus in it, it stays.
                         body: ActivityScope(
@@ -1928,44 +2004,32 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final upright = _upright;
     final top = upright ? screen.padding.top : 0.0;
     final height = upright ? screen.size.width * 9 / 16 : screen.size.height;
-    return Stack(
-      children: [
-        Positioned(
-          top: top,
-          left: 0,
-          right: 0,
-          height: height,
-          // What lies over the picture measures itself by the picture's box.
-          child: MediaQuery(
-            data: upright
-                ? screen.copyWith(
-                    size: Size(screen.size.width, height),
-                    padding: EdgeInsets.zero,
-                  )
-                : screen,
-            child: AppFullscreen(
-              on: _full,
-              onToggle: _toggleFull,
-              child: Builder(
-                builder: (context) => _stage(context, l10n, active, upright),
-              ),
-            ),
-          ),
+    // What lies over the picture measures itself by the picture's box.
+    final stage = MediaQuery(
+      data: upright
+          ? screen.copyWith(
+              size: Size(screen.size.width, height),
+              padding: EdgeInsets.zero,
+            )
+          : screen,
+      child: AppFullscreen(
+        on: _full,
+        onToggle: _toggleFull,
+        child: Builder(
+          builder: (context) => _stage(context, l10n, active, upright),
         ),
-        if (upright)
-          Positioned(
-            top: top + height,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: MediaQuery.removePadding(
-              context: context,
-              removeTop: true,
-              child: _below(l10n),
-            ),
-          ),
-        if (_locked)
-          Positioned.fill(
+      ),
+    );
+    final below = !upright
+        ? null
+        : MediaQuery.removePadding(
+            context: context,
+            removeTop: true,
+            child: _below(l10n),
+          );
+    final lock = !_locked
+        ? null
+        : Positioned.fill(
             child: GestureDetector(
               key: const Key('player.locked'),
               behavior: HitTestBehavior.opaque,
@@ -1981,7 +2045,31 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       ),
               ),
             ),
+          );
+    if (_morph case final route?) {
+      return PlayerMorph(
+        route: route,
+        stage: Rect.fromLTWH(0, top, screen.size.width, height),
+        ratio: widget.session.pictureFormat.value.boxFit == BoxFit.contain
+            ? _pictureRatio
+            : null,
+        picture: _stagePull(stage),
+        below: below,
+        over: lock,
+      );
+    }
+    return Stack(
+      children: [
+        Positioned(top: top, left: 0, right: 0, height: height, child: stage),
+        if (below != null)
+          Positioned(
+            top: top + height,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: below,
           ),
+        ?lock,
       ],
     );
   }
@@ -2004,7 +2092,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final panelWidth = tv ? TvScope.panelWidth : 380.0;
     final narrow = size.width < 600;
     final picture = _guide ? _guidePicture(context) : Offset.zero & size;
-    return Stack(
+    final layers = Stack(
       children: [
         // The guide overlay (TV): over the whole screen but the picture's corner.
         if (_guide)
@@ -2035,10 +2123,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
             child: MaterialDesktopVideoControlsTheme(
               normal: _desktopControls,
               fullscreen: _desktopControls,
-              child: playerVideo(
-                widget.session.video,
+              child: _picture(
                 // TV: no touch bar; the remote's own controls (RemoteControls) replace it.
-                controls: tv || _locked
+                controls: tv || _locked || _moving
                     ? NoVideoControls
                     : AdaptiveVideoControls,
                 format: widget.session.pictureFormat.value,
@@ -2363,6 +2450,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
           ),
       ],
     );
+    // The picture is the first of them (the guide overlay before it is the TV's).
+    return _moving ? Stack(children: [layers.children.first]) : layers;
   }
 
   /// The remote's controls (Android TV, keys on a phone): what plays, how far, and every action of the top bar.
@@ -2516,7 +2605,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// Picture mode: only the video; on desktop with [MiniControls].
   Widget _pictureOnly(AppLocalizations l10n) {
     final player = widget.session.player;
-    final video = playerVideo(widget.session.video, controls: NoVideoControls);
+    final video = _picture(controls: NoVideoControls);
     return Scaffold(
       backgroundColor: Colors.black,
       body: !isDesktop

@@ -38,23 +38,23 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Upright player (also Android): picture on top, title, buttons and the channel or episode list below; turning fills the screen without a restart.
 - Touch lock (also Android): More → Lock the touchscreen: touches do nothing, a tap shows Unlock, which ends it; the volume buttons still work.
 - Web player and welcome: the host's code opens TV, Movies and Series at once in the app and in Safari away from home; channels play.
-- Own engine (also Mac, Android, Shield): Player engine gerdTV, restart; a channel and a movie play smoothly with sound, also in PiP; the D-pad works.
+- Own engine (also Mac): Player engine gerdTV, restart; a channel and a movie play smoothly with sound, also in PiP.
 - Setup survives a restart; a new logo changes the home icon, a long press there offers three items; Download the IPA opens Safari; Export and Import via Files.
 - Apple's glass: tab bar (iPad: on top; tap and drag switch, six fit, Settings on Home), sheets, dialogs, round buttons (Mac: those).
 - Live TV (also Das Erste HD: MP2 + AC-3 sound) and a movie play with sound; Back keeps the channel running in the bottom bar; Stop ends it.
-- Apple's player starts a channel in about 3 s (was 6) and doesn't halt right after; so does a Cast device with gerdTV's own stream.
-- Apple's player: Home floats the picture; restore returns to the same moving picture (also paused, also after audio-only background); X ends playback.
+- Apple's player (live's default): starts in about 3 s; Home from the player and the mini player floats it without a halt; restore, X, audio-only work.
 - Lock: sound plays on 5 min, picture at once after; the lock screen card shows title, programme, logo; its and a headset's pause work.
 - iPad: the floating window works over split view; live rewinds 20 min (timeshift 30 min in Settings → Playback) and Live returns.
 - Trailer: muted after 2 s; its sound button unmutes it (the next page's too); Replay at its end; Trailer plays full screen (else note YouTube's error).
-- Swipe (also Android): left edge closes a page; fast sideways switches section (not on Guide); player: double-tap seek and zaps tick, volume, brightness.
+- Swipe (also Android): left edge closes a page; fast sideways switches section (not on Guide); player: double-tap seek and zaps tick.
+- Mini player (also Android): swipe the picture down slowly, fast, sideways, in fullscreen; pull or tap it up: no black, stutter or flicker at the tabs.
 - Pictures (also Android): they and the colours fade softly, no hard edge; smooth scrolling; trailer fills the picture; status bar readable; search at bottom.
 - Cast: the local network prompt comes once, then Cast to a device lists devices (Bonjour); casting a movie works.
 
 ## Android phone
 - Downloads: one goes on with the screen off, waits on mobile data (Settings → Downloads allows it); its row's arrow copies a finished one to the Shield.
 - Get the app: the TV welcome's Android QR installs the APK; a favourite set on mobile data reaches the Shield by itself (auto-sync via the host).
-- PiP, background: Home floats a playing channel, a tap returns; screen off: sound plays 10 min, the notification opens the app; reminders notify.
+- PiP: Home from the player and the mini player shrinks the picture itself, in its shape; a tap returns; screen off: sound plays 10 min; reminders notify.
 - Movies (hold: Mark as watched), Series: rows, Genres; Home: Trending, Because…, New episodes, Coming up, Missed it? (archive), Discover, Search everything.
 - Voice search: the mic opens Google's prompt. A new logo swaps the icon within seconds; a long press offers three items to play, the widget too.
 - Cast, remote: Cast lists the Shield; with gerdTV open there the remote steers it (D-pad, TV volume, typing into its search); Play on… moves a movie over.

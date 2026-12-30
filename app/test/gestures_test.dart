@@ -1,7 +1,8 @@
 // New, because nothing owned touch gestures (owner decision): on phones a fast horizontal fling switches to the
 // neighbouring section (none where the shell turns it off, the Guide), and the player gestures follow their setting
-// (seek only in movies and episodes, volume and brightness everywhere, nothing when off). Extended: with timeshift
-// a double tap seeks too, through the player's own seek (onDoubleTapSeek).
+// (seek only in movies and episodes, nothing when off; no volume or brightness swipe, the way down belongs to the mini
+// player: mini_player_test.dart). With timeshift a double tap seeks too, through the player's own seek
+// (onDoubleTapSeek).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/screens/player_screen.dart';
 import 'package:gerdtv/screens/shell.dart';
@@ -52,11 +53,11 @@ void main() {
   });
 
   test('player gestures follow the setting and the kind', () {
-    for (final (enabled, vod, shiftable, seek, doubleTap, volume) in [
-      (true, true, false, true, true, true),
-      (true, false, false, false, false, true), // live: no seek swipe
-      (true, false, true, false, true, true), // timeshift: the double tap
-      (false, true, false, false, false, false),
+    for (final (enabled, vod, shiftable, seek, doubleTap) in [
+      (true, true, false, true, true),
+      (true, false, false, false, false), // live: no seek swipe
+      (true, false, true, false, true), // timeshift: the double tap
+      (false, true, false, false, false),
     ]) {
       final seeks = <Duration>[];
       final t = withGestures(
@@ -65,26 +66,19 @@ void main() {
         vod: vod,
         shiftable: shiftable,
         onSeek: seeks.add,
-        volume: 1.4, // mpv allows more than 100 %; the slider starts at its top
-        onVolume: (_) {},
-        brightness: 0.3,
-        onBrightness: (_) {},
-        onBrightnessReset: () {},
       );
       expect(
-        (t.seekGesture, t.seekOnDoubleTap, t.volumeGesture),
-        (seek, doubleTap, volume),
+        (
+          t.seekGesture,
+          t.seekOnDoubleTap,
+          t.volumeGesture,
+          t.brightnessGesture,
+        ),
+        (seek, doubleTap, false, false),
         reason: 'enabled $enabled vod $vod shiftable $shiftable',
       );
       t.onDoubleTapSeek!(const Duration(seconds: -10));
       expect(seeks, [const Duration(seconds: -10)]);
-      // Brightness on the left half goes with the volume swipe, from the screen's brightness.
-      expect(t.brightnessGesture, volume);
-      expect(t.initialBrightness, 0.3);
-      expect(t.onBrightnessChanged, isNotNull);
-      expect(t.onBrightnessReset, isNotNull);
-      expect(t.initialVolume, 1.0);
-      expect(t.onVolumeChanged, isNotNull);
     }
   });
 }

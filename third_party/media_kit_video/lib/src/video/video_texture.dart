@@ -241,7 +241,9 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
 
     final currentParams = videoViewParametersNotifier.value;
 
-    final newParams = currentParams.copyWith(
+    // gerdTV patch: a new object, as copyWith keeps the old controls when the new ones are null (NoVideoControls):
+    // the picture moves between the player's page and the mini player with this same state.
+    final newParams = VideoViewParameters(
       width:
           widget.width != oldWidget.width ? widget.width : currentParams.width,
       height: widget.height != oldWidget.height
@@ -272,7 +274,7 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
 
     if (newParams != currentParams) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        videoViewParametersNotifier.value = newParams;
+        if (mounted) videoViewParametersNotifier.value = newParams;
       });
     }
   }
