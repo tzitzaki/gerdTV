@@ -1237,7 +1237,7 @@ class RouteTransitions extends PageTransitionsBuilder {
         // flow behind its tab bar. The wrappers stay either way: a page must not start anew when playback does.
         final media = MediaQuery.of(context);
         final room = on && !(route.isFirst && phoneLayout(context))
-            ? MiniPlayer.room + media.padding.bottom
+            ? MiniPlayer.room + media.viewPadding.bottom
             : 0.0;
         child = Padding(
           padding: EdgeInsets.only(bottom: room),

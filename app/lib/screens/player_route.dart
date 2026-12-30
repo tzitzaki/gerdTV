@@ -97,8 +97,8 @@ class PlayerRoute extends MaterialPageRoute<void> {
     Widget child,
   ) => child; // PlayerMorph, inside the page, which knows where its picture is
 
-  /// Held or moving somewhere below the open page.
-  bool get isMoving => controller!.value < 1;
+  /// Held or moving somewhere below the open page. Not once it is closed: its controller may be gone.
+  bool get isMoving => isActive && controller!.value < 1;
 
   /// A swipe may close the player now: nothing lies over it, and no menu or list in it takes Back first.
   bool get mayLeave => isCurrent && popDisposition == RoutePopDisposition.pop;
