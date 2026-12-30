@@ -684,6 +684,13 @@ class Session extends ChangeNotifier {
   /// True while the full player screen is open (the now-playing bar hides then).
   final ValueNotifier<bool> playerOpen = ValueNotifier(false);
 
+  /// Touch devices: the open player's page, which draws the running picture then; null: the mini player does
+  /// (screens/player_route.dart). There is one picture widget, so exactly one place may have it.
+  final ValueNotifier<Route<void>?> pictureRoute = ValueNotifier(null);
+
+  /// Whether the shell is on top (its tabs show), for the mini player above them.
+  final PageWatch pages = PageWatch();
+
   /// True while only the picture is shown: the desktop floating mini player, or system Picture-in-Picture.
   final ValueNotifier<bool> pictureMode = ValueNotifier(false);
 
@@ -2395,15 +2402,32 @@ class Session extends ChangeNotifier {
           position: st.position,
           failed: _adapter?.failure.value != null,
         );
-    final next = (mpv: on && !onAvPlayer.value, av: on && onAvPlayer.value);
+    final next = (
+      mpv: on && !onAvPlayer.value,
+      av: on && onAvPlayer.value,
+      // Measured here, as the player's events come several times a second, so no place that moves the picture has to
+      // say so. Not in the floating window itself, whose size it would be.
+      spot:
+          on &&
+              defaultTargetPlatform == TargetPlatform.android &&
+              !pictureMode.value
+          ? floatingSpot(video, st.width, st.height)
+          : null,
+    );
     if (next == _floating) return;
     final prev = _floating;
     _floating = next;
-    if (next.mpv != prev.mpv) unawaited(platform.setFloating(next.mpv));
+    if (next.mpv != prev.mpv || next.spot != prev.spot) {
+      unawaited(platform.setFloating(next.mpv, spot: next.spot));
+    }
     if (next.av != prev.av) unawaited(_av?.setFloating(next.av));
   }
 
-  ({bool mpv, bool av}) _floating = (mpv: false, av: false);
+  ({bool mpv, bool av, ({double ratio, Rect from})? spot}) _floating = (
+    mpv: false,
+    av: false,
+    spot: null,
+  );
   List<StreamSubscription<Object?>>? _floatSubs;
 
   /// Follows the player from the first stream on (creating the player starts mpv, so not earlier).
@@ -2921,4 +2945,32 @@ class _MarkWrites {
     _last = next.then((_) {}, onError: (_) {}); // a failed one stops nobody
     return next;
   }
+}
+
+/// Follows the navigator: whether its first page (the shell) is the one shown. The player doesn't count, as the mini
+/// player it shrinks into sits over the page below it; neither do sheets and dialogs.
+class PageWatch extends NavigatorObserver {
+  final ValueNotifier<bool> onFirst = ValueNotifier(true);
+  final _pages = <Route<Object?>>[];
+
+  void _update(Route<Object?>? gone, Route<Object?>? come) {
+    if (gone != null) _pages.remove(gone);
+    if (come is PageRoute && come.settings.name != fullScreenRoute) {
+      _pages.add(come);
+    }
+    onFirst.value = _pages.length < 2;
+  }
+
+  @override
+  void didPush(Route<Object?> route, Route<Object?>? previousRoute) =>
+      _update(null, route);
+  @override
+  void didPop(Route<Object?> route, Route<Object?>? previousRoute) =>
+      _update(route, null);
+  @override
+  void didRemove(Route<Object?> route, Route<Object?>? previousRoute) =>
+      _update(route, null);
+  @override
+  void didReplace({Route<Object?>? newRoute, Route<Object?>? oldRoute}) =>
+      _update(oldRoute, newRoute);
 }

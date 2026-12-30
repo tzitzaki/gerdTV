@@ -29,6 +29,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.ContentValues
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.os.Environment
 import android.provider.MediaStore
 import android.os.Build
@@ -249,6 +250,9 @@ class MainActivity : FlutterActivity() {
                     "setFloating" -> {
                         // A TV plays only in front (owner decision): no picture-in-picture there.
                         floating = !isTv() && (call.argument<Boolean>("on") ?: false)
+                        call.argument<Double>("ratio")?.let { pipRatio = Rational((it * 1000).toInt(), 1000) }
+                        val edges = listOf("left", "top", "right", "bottom").mapNotNull { call.argument<Int>(it) }
+                        pipFrom = if (edges.size == 4) Rect(edges[0], edges[1], edges[2], edges[3]) else null
                         updatePipParams()
                         result.success(null)
                     }
@@ -266,25 +270,6 @@ class MainActivity : FlutterActivity() {
                                 .setDataAndType(uri, "application/vnd.android.package-archive")
                                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
-                        result.success(null)
-                    }
-                    // The player's brightness swipe: only this window's brightness, the system setting stays
-                    // (no permission needed). -1 in the window means "the system's": read that one then.
-                    "brightness" -> {
-                        val own = window.attributes.screenBrightness
-                        result.success(
-                            if (own >= 0) own.toDouble()
-                            else android.provider.Settings.System.getInt(
-                                contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128
-                            ) / 255.0
-                        )
-                    }
-                    "setBrightness", "resetBrightness" -> {
-                        val value = call.argument<Double>("value")
-                        window.attributes = window.attributes.apply {
-                            screenBrightness = value?.toFloat()?.coerceIn(0.01f, 1f)
-                                ?: android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                        }
                         result.success(null)
                     }
                     "openUrl" -> {
@@ -457,19 +442,27 @@ class MainActivity : FlutterActivity() {
     private fun hasPip() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
         packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
-    /// Android 12+: enter PiP automatically when the user leaves while floating is on (smoother than onUserLeaveHint).
-    private fun updatePipParams() {
-        if (!hasPip()) return
-        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+    /// The floating window has the picture's shape and shrinks from where the picture is (Dart's floatingSpot), so the
+    /// system moves the running picture itself instead of the whole app. Android 12+ enters it by itself when the user
+    /// leaves while floating is on (smoother than onUserLeaveHint).
+    private var pipRatio = Rational(16, 9)
+    private var pipFrom: Rect? = null
+
+    private fun pipParams(): PictureInPictureParams {
+        val builder = PictureInPictureParams.Builder().setAspectRatio(pipRatio).setSourceRectHint(pipFrom)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(floating)
-        setPictureInPictureParams(builder.build())
+        return builder.build()
+    }
+
+    private fun updatePipParams() {
+        if (hasPip()) setPictureInPictureParams(pipParams())
     }
 
     /// Android 8–11: enter PiP by hand when the user leaves (Home, recents) while floating is on.
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (floating && hasPip() && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
+            enterPictureInPictureMode(pipParams())
         }
     }
 

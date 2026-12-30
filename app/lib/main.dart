@@ -7,6 +7,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/services.dart' show HardwareKeyboard, KeyEvent;
 import 'package:material_ui/material_ui.dart';
@@ -21,6 +22,7 @@ import 'refresh.dart';
 import 'screens/cast_ui.dart';
 import 'screens/browse_screen.dart' show openItem;
 import 'screens/keyboard_help.dart';
+import 'screens/mini_player.dart';
 import 'screens/mediathek_show.dart' show openShow;
 import 'screens/now_playing_bar.dart';
 import 'screens/player_screen.dart';
@@ -138,6 +140,7 @@ class AppFrame extends StatelessWidget {
     required this.child,
     this.bars = const [],
     this.watch,
+    this.mini,
   });
   final bool tv;
   final GlobalKey<NavigatorState> navigator;
@@ -146,6 +149,9 @@ class AppFrame extends StatelessWidget {
   /// The bars around the app, in order. A handheld phone ([Reach.handheld]) shows those with `phoneTop` under the
   /// status bar (owner decision: the bottom with the menu, search and view switch got crowded), the rest at the bottom.
   final List<FrameBar> bars;
+
+  /// Touch devices: the mini player over the pages, and whether they leave room for it (MiniRoom).
+  final ({Widget player, ValueListenable<Object?> playing})? mini;
 
   /// Changes whenever a bar's `shows` may have changed (the bars' own `watch`).
   final Listenable? watch;
@@ -232,7 +238,24 @@ extension on AppFrame {
               tv: tv,
               child: KeyboardHelpKeys(
                 navigator: navigator,
-                child: BackKeys(navigator: navigator, child: child),
+                child: BackKeys(
+                  navigator: navigator,
+                  child: switch (mini) {
+                    null => child,
+                    final mini => Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ValueListenableBuilder(
+                          valueListenable: mini.playing,
+                          builder: (context, playing, pages) =>
+                              MiniRoom(on: playing != null, child: pages!),
+                          child: child,
+                        ),
+                        mini.player,
+                      ],
+                    ),
+                  },
+                ),
               ),
             ),
           ),
@@ -346,12 +369,13 @@ class _GerdTvAppState extends State<GerdTvApp> {
   Widget _app(ThemePrefs prefs) {
     final session = widget.session;
     final tv = widget.tv;
+    final touch = hasMiniPlayer(tv: tv);
     // Apple's Reduce Transparency turns the glass solid (Flutter doesn't pass it on itself).
     final glass = !PlatformBridge.reduceTransparency.value;
     return MaterialApp(
       navigatorKey: session.navigatorKey,
       // TV: sheets and dialogs open on their obvious choice (it checks TvScope itself).
-      navigatorObservers: [OpeningFocus()],
+      navigatorObservers: [OpeningFocus(), session.pages],
       // The now-playing bar around every screen (playback continues until Stop or another stream): AppFrame.
       // One-hand use (Settings → Appearance) applies at once on every page: Reach.
       builder: (context, child) => ValueListenableBuilder(
@@ -368,11 +392,12 @@ class _GerdTvAppState extends State<GerdTvApp> {
                 phoneTop: false,
                 shows: () => UpdateBar.shows(session),
               ),
-              // On a TV the menu's Now playing instead: the remote can't reach a bar under the app.
-              if (!tv)
+              // Touch devices have the mini player instead, a TV the menu's Now playing: the remote can't reach a
+              // bar under the app.
+              if (!tv && !touch)
                 (
                   bar: NowPlayingBar(session: session),
-                  phoneTop: true,
+                  phoneTop: false,
                   shows: () => NowPlayingBar.shows(session),
                 ),
               (
@@ -386,6 +411,12 @@ class _GerdTvAppState extends State<GerdTvApp> {
               NowPlayingBar.watch(session),
               CastBar.watch(session),
             ]),
+            mini: touch
+                ? (
+                    player: MiniPlayer(session: session),
+                    playing: session.nowPlaying,
+                  )
+                : null,
             child: child!,
           ),
         ),

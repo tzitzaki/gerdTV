@@ -22,6 +22,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'glass.dart';
 import 'main.dart' show revealFocus;
+import 'screens/mini_player.dart' show MiniPlayer, MiniRoom;
 
 class Tokens {
   static const accent = Color(
@@ -1230,6 +1231,23 @@ class RouteTransitions extends PageTransitionsBuilder {
       );
     } else if (route.settings.name != fullScreenRoute) {
       // Opaque, inside the transition: the page slides in with its own backdrop, never see-through to the last one.
+      if (MiniRoom.maybeOf(context) case final on?) {
+        // Touch devices: the page ends above the mini player. The shell's phone layout does that itself, as its lists
+        // flow behind its tab bar. The wrappers stay either way: a page must not start anew when playback does.
+        final room = on && !(route.isFirst && phoneLayout(context));
+        child = Padding(
+          padding: EdgeInsets.only(
+            bottom: room
+                ? MiniPlayer.room + MediaQuery.paddingOf(context).bottom
+                : 0,
+          ),
+          child: MediaQuery.removePadding(
+            context: context,
+            removeBottom: room,
+            child: child,
+          ),
+        );
+      }
       child = GlassBackdrop(child: child);
     }
     if (MediaQuery.disableAnimationsOf(context)) return child;

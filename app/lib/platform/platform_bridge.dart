@@ -4,7 +4,7 @@
 // as `onPipCommand`, its X as `onPipClosed`. Live channels in AVPlayer have their own PiP (lib/player/av_player.dart). setLogo switches
 // the app icon (macOS: MainFlutterWindow.swift, Linux: my_application.cc). Android only: voice search through the
 // system's speech recognizer (voiceAvailable, listen); iOS and macOS have dictation on their keyboards.
-// brightness/setBrightness/resetBrightness serve the player's left-half swipe; openUrl opens a web page (Android, iOS; desktop runs the system's opener). Platforms without a native side ignore
+// openUrl opens a web page (Android, iOS; desktop runs the system's opener). Platforms without a native side ignore
 // the calls.
 
 import 'dart:async';
@@ -438,27 +438,6 @@ class PlatformBridge {
     }
   }
 
-  /// Phones and tablets: the screen's brightness for the player's swipe (0–1), null where there is none.
-  /// Android sets only gerdTV's window (the system setting stays); iOS sets the screen's and puts the old value back on
-  /// [resetBrightness] and when the app leaves the foreground, since iOS keeps it otherwise.
-  static Future<double?> brightness() => _brightness('brightness');
-  static Future<void> setBrightness(double value) =>
-      _brightness('setBrightness', value);
-  static Future<void> resetBrightness() => _brightness('resetBrightness');
-
-  static Future<double?> _brightness(String method, [double? value]) async {
-    if (kIsWeb ||
-        !(defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.iOS)) {
-      return null;
-    }
-    try {
-      return await channel.invokeMethod<double>(method, {'value': ?value});
-    } on MissingPluginException {
-      return null;
-    }
-  }
-
   /// Android: opens the system's package installer for the downloaded [apk] (the user confirms there).
   static Future<void> installApk(String apk) =>
       channel.invokeMethod('installApk', {'path': apk});
@@ -491,14 +470,24 @@ class PlatformBridge {
   Future<void> preparePip(bool on) => _ios('preparePip', {'on': on});
 
   /// Android and iOS: leaving the app floats the picture (lib/player/floating.dart). Off never closes an open window.
-  Future<void> setFloating(bool on) async {
+  /// [spot] (Android): the window's shape and where the picture is now (floatingSpot).
+  Future<void> setFloating(bool on, {({double ratio, Rect from})? spot}) async {
     if (kIsWeb ||
         !(defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS)) {
       return;
     }
     try {
-      await channel.invokeMethod('setFloating', {'on': on});
+      await channel.invokeMethod('setFloating', {
+        'on': on,
+        if (spot != null) ...{
+          'ratio': spot.ratio,
+          'left': spot.from.left.toInt(),
+          'top': spot.from.top.toInt(),
+          'right': spot.from.right.toInt(),
+          'bottom': spot.from.bottom.toInt(),
+        },
+      });
     } on MissingPluginException {
       // Tests and builds without the native side.
     }

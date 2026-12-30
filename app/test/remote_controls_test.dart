@@ -12,142 +12,14 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerdtv/l10n/gen/app_localizations.dart';
-import 'package:gerdtv/platform/video_window.dart';
 import 'package:gerdtv/player/scrub.dart';
-import 'package:gerdtv/player/watchdog_adapter.dart';
 import 'package:gerdtv/screens/player_screen.dart';
-import 'package:gerdtv/services/session.dart';
 import 'package:gerdtv/src/rust/api/library.dart';
-import 'package:gerdtv/src/rust/api/playback.dart';
 import 'package:gerdtv/theme.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 
 import 'support/fake_core.dart';
-
-class _FakeEngine extends PlatformPlayer {
-  _FakeEngine() : super(configuration: const PlayerConfiguration());
-  @override
-  Future<void> playOrPause() async {}
-}
-
-class _FakeVideoController extends PlatformVideoController {
-  _FakeVideoController(Player player)
-    : super(player, const VideoControllerConfiguration());
-
-  @override
-  Future<void> setSize({int? width, int? height}) async {}
-}
-
-class _FakeAdapter extends Fake implements WatchdogAdapter {
-  @override
-  final ValueNotifier<int> target = ValueNotifier(8);
-  @override
-  final ValueNotifier<int> reconnecting = ValueNotifier(0);
-  @override
-  final ValueNotifier<String?> failure = ValueNotifier(null);
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<void> pause() async {}
-  @override
-  Future<void> resume() async {}
-}
-
-class _FakeVideoWindow extends Fake implements VideoWindow {
-  @override
-  bool get isFullScreen => false;
-  @override
-  VoidCallback onFullScreen(void Function(bool on) changed) => () {};
-  @override
-  Future<void> follow(double ratio) async {}
-  @override
-  Future<void> leave() async {}
-  @override
-  void unlock(String reason) {}
-  @override
-  Future<void> lock(String reason) async {}
-}
-
-class _PlayerLibrary extends Fake implements Library {
-  @override
-  String? setting({required String key}) => null;
-  @override
-  List<String> favouriteKeys() => const [];
-  @override
-  Future<List<ItemInfo>> favourites({
-    required List<ItemKind> kinds,
-    required String sort,
-  }) async => const [];
-  @override
-  BufferChoice bufferFor({required String key}) =>
-      const BufferChoice(preset: BufferPreset.balanced, seconds: 5);
-  @override
-  bool hasChannelBuffer({required String key}) => false;
-  @override
-  Future<List<NowNext>> nowNext({required List<String> keys}) async => [
-    for (final _ in keys) const NowNext(),
-  ];
-  @override
-  Future<List<ItemInfo>> sameChannel({
-    required String key,
-    required int limit,
-  }) async => const [];
-  @override
-  Future<List<ItemInfo>> recentChannels({required int limit}) async => const [];
-  @override
-  Future<List<CategoryInfo>> categories({
-    required ItemKind kind,
-    required String sort,
-  }) async => const [];
-}
-
-class _PlayerSession extends Session {
-  _PlayerSession() : super(appDir: '/nonexistent') {
-    library = _PlayerLibrary();
-  }
-  final engine = _FakeEngine();
-  @override
-  late final Player player = Player(platformPlayer: engine);
-  @override
-  late final VideoController video = VideoController(
-    player,
-    create: (p) async => _FakeVideoController(p),
-  );
-  @override
-  late final WatchdogAdapter adapter = _FakeAdapter();
-  @override
-  // ignore: overridden_fields
-  late final VideoWindow videoWindow = _FakeVideoWindow();
-  int pauseCalls = 0;
-  int stopCalls = 0;
-
-  @override
-  Future<void> play(
-    ItemInfo item, {
-    bool finished = false,
-    bool auto = false,
-  }) async {
-    nowPlaying.value = item;
-  }
-
-  @override
-  Future<void> userPause(bool pause) async {
-    pauseCalls++;
-    userPaused.value = pause;
-  }
-
-  @override
-  Future<({String audio, String subtitle})> playingTracks() async =>
-      (audio: 'auto', subtitle: 'no');
-
-  @override
-  Future<void> stopPlayback() async {
-    stopCalls++;
-    nowPlaying.value = null;
-  }
-}
+import 'support/fake_player.dart';
 
 void main() {
   Future<List<String>> pump(
@@ -356,7 +228,7 @@ void main() {
         group: '',
       );
       final channels = [live('live:1'), live('live:2')];
-      final session = _PlayerSession()..zapList = channels;
+      final session = PlayerSession()..zapList = channels;
       addTearDown(session.dispose);
       tester.view.physicalSize = const Size(1280, 720);
       tester.view.devicePixelRatio = 1;
@@ -458,7 +330,7 @@ void main() {
         archiveDays: 0,
         group: '',
       );
-      final session = _PlayerSession()..zapList = const [ch1, ch2];
+      final session = PlayerSession()..zapList = const [ch1, ch2];
       addTearDown(session.dispose);
 
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -541,7 +413,7 @@ void main() {
         archiveDays: 0,
         group: '',
       );
-      final session = _PlayerSession();
+      final session = PlayerSession();
       addTearDown(session.dispose);
       tester.view.physicalSize = const Size(960, 540);
       tester.view.devicePixelRatio = 1;
