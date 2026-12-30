@@ -97,6 +97,9 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatfor
   private var audio: AVMediaSelectionGroup?
   private var subtitles: AVMediaSelectionGroup?
   private var groupsLoading = false
+  /// The channel's buffer (seconds), handed to AVPlayer once it plays (nil: done). With all of it from the start the
+  /// picture waited for it.
+  private var fullBuffer: Double?
   private var inBackground = false
   /// Leaving the app floats the channel by itself (setFloating). iOS may report the window's start only after the
   /// background notice: armed, the layer keeps the player there, or the window froze with sound on.
@@ -184,6 +187,7 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatfor
       if player?.timeControlStatus != .paused { player?.rate = rate }
       result(nil)
     case "setBuffer":
+      fullBuffer = nil
       player?.currentItem?.preferredForwardBufferDuration = args["secs"] as? Double ?? 0
       result(nil)
     case "selectTrack":
@@ -230,7 +234,8 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatfor
     // The profile's own User-Agent (Settings → Account) counts when the provider's HLS is played directly.
     let options = userAgent.isEmpty ? nil : [AVURLAssetHTTPUserAgentKey: userAgent]
     let item = AVPlayerItem(asset: AVURLAsset(url: url, options: options))
-    item.preferredForwardBufferDuration = buffer
+    item.preferredForwardBufferDuration = min(buffer, 1)
+    fullBuffer = buffer
     let player = AVPlayer(playerItem: item)
     self.player = player
     picture.playerLayer.player = player
@@ -307,6 +312,10 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatfor
   private func sendState() {
     guard let player, let item = player.currentItem else { return }
     func finite(_ v: Double) -> Double { v.isFinite ? v : 0 }
+    if let secs = fullBuffer, player.timeControlStatus == .playing {
+      fullBuffer = nil
+      item.preferredForwardBufferDuration = secs
+    }
     let range = item.seekableTimeRanges.last?.timeRangeValue
     var state: [String: Any] = [
       "position": finite(player.currentTime().seconds),

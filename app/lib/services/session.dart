@@ -2181,11 +2181,7 @@ class Session extends ChangeNotifier {
     // Up to 30 s: a slow channel with a big buffer takes a while to its first frame.
     for (var i = 0; i < 60; i++) {
       if (nowPlaying.value?.key != item.key) return;
-      final fps =
-          double.tryParse(
-            await (_mpv.platform as NativePlayer).getProperty('container-fps'),
-          ) ??
-          0;
+      final fps = adapter.fps;
       if (fps > 0 && player.state.position > Duration.zero) {
         final mode = displayModeFor(fps, modes, modes.first);
         if (mode != null) {

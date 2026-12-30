@@ -3827,8 +3827,11 @@ class _BufferBuilder extends StatelessWidget {
   final Widget Function(BuildContext context, int buffered, int target) builder;
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<Duration>(
-    stream: session.player.stream.buffer,
+  Widget build(BuildContext context) => StreamBuilder<int>(
+    // Whole seconds are shown: mpv's buffer moves many times in one, and each would draw a frame.
+    stream: session.player.stream.buffer
+        .map((_) => bufferedSeconds(session.player.state))
+        .distinct(),
     builder: (context, _) => ValueListenableBuilder<int>(
       valueListenable: session.adapter.target,
       builder: (context, target, _) =>

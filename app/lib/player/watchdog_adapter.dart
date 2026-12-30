@@ -368,6 +368,9 @@ class WatchdogAdapter {
     failure.value = null;
   }
 
+  /// The running stream's frame rate, 0 until mpv knows it (Android TV: the display's mode follows it).
+  double get fps => double.tryParse(_diag['container-fps'] ?? '') ?? 0;
+
   /// mpv properties the once-a-minute diagnostics line shows, kept up to date by mpv's observers. Never read with
   /// getProperty: media_kit answers that synchronously on the UI isolate, so a stuck mpv would freeze the app inside
   /// the very line meant to show the freeze.
@@ -378,6 +381,7 @@ class WatchdogAdapter {
     'paused-for-cache',
     'frame-drop-count',
     'decoder-frame-drop-count',
+    'container-fps', // [fps]
   ];
   final _diag = <String, String>{};
 
