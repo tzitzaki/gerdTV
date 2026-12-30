@@ -1,8 +1,8 @@
 # Handover
 
 ## State
-- Version 1.261230.127: phones and tablets shrink the player into a mini player; Apple's player is iPhone's and iPad's default for live; a smaller APK.
-- Shield freeze (picture stops after a minute, remote dead): TV video via SurfaceTexture, one buffer option set; a diagnostics log records stalls.
+- Version 1.261230.128: the TV's picture goes straight to the screen, MP4 movies play in Apple's player, less redrawing, an APK of 49 MB.
+- Shield freeze (picture stops after a minute, remote dead): video now on its own surface; the diagnostics log records stalls.
 - media_kit_video is vendored in third_party/ (README), its fullscreen now one page (AppFullscreen).
 
 ## Owner decisions
@@ -20,7 +20,8 @@
 - [DEVICE] Android recordings while gerdTV is closed: try a start by the exact alarm alone (a headless engine) once the notification path is checked.
 - [MAC] iOS home-screen widget like Android's (HomeWidget.kt): a WidgetKit extension and an App Group; check the re-signing service keeps the group.
 - [DEVICE] Shield: a movie's seek bar (hold Left/Right), a group's library page, Libraries tiles' focus, A–Z rail, Finished/Stopped marks, Premiumize, tags.
-- [DEVICE] iPhone first: the mini player and Home with a live channel; if Apple's player halts, send the "GerdtvAvPlayer:" log lines.
+- [DEVICE] Shield: the picture on its own surface (player, small picture, panes, Multiview, fades); wrong: switch it off in Settings → Playback.
+- [DEVICE] iPhone, iPad, Mac: an MP4 movie and the mini player with a live channel; if Apple's player halts, send the "GerdtvAvPlayer:" log lines.
 - [DEVICE] Tab bar on iPhone and iPad first (never seen on a device or simulator), then glass, Mediathek, follows, downloads, Sport: DEVICE_CHECKS.md.
 
 ## Things to watch
@@ -40,10 +41,9 @@
 - CI: main's macos job saves the macOS cache when a dependency changes. CocoaPods plugins (also gerdtv_glass) must move to Swift packages one day.
 - Remote: Play on… needs the same account open on both; iPads/iPhones as target move gerdTV's volume; a host before 1.261207 fills up in ~6 min of relayed use.
 - Guide names are judged by country code; a provider without codes in its names falls back to the sources' order.
-- Apple's player: a channel starts after three short local HLS segments (~3 s); German public channels' segments start on recovery points (open GOP).
-- iOS PiP of movies switches mpv to software rendering and decoding: a short freeze on leaving and returning; 4K HEVC may stutter there.
-- Android renders with Skia (Impeller garbled the Shield), TV video via a SurfaceTexture; Linux's Impeller cuts long colour fades: recheck on Flutter updates.
-- Apple's player's native view (GerdtvAvPlayerPlugin.swift) is only built by CI; a freeze on device: send the console lines starting with GerdtvAvPlayer.
+- Apple's player (native part only built by CI): a channel starts after three short local HLS segments (~3 s); German public channels are open GOP.
+- iOS PiP of movies mpv plays (MKV) switches it to software rendering and decoding: a short freeze on leaving and returning; 4K HEVC may stutter.
+- Android renders with Skia (Impeller garbled the Shield), TV video on its own surface; Linux's Impeller cuts long colour fades: recheck on Flutter updates.
 - flutter_secure_storage_linux crashes the app when deleting a key that was never written: delete only what exists (Session.removeProfile).
 - Mediathek reads ARD's, ZDF's, arte's and MediathekViewWeb's unofficial APIs for personal use; empty rows: run the ignored live_catalogue test (catalogue.rs).
 - Sport: fixtures exist for football only (OpenLigaDB, football-data.org); other sports and unnamed matches come from the guide's titles alone.
