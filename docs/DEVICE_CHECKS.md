@@ -38,7 +38,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Upright player (also Android): picture on top, title, buttons and the channel or episode list below; turning fills the screen without a restart.
 - Touch lock (also Android): More → Lock the touchscreen: touches do nothing, a tap shows Unlock, which ends it; the volume buttons still work.
 - Web player and welcome: the host's code opens TV, Movies and Series at once in the app and in Safari away from home; channels play.
-- Setup survives a restart; a new logo changes the home icon, a long press there offers three items; Download the IPA opens Safari; Export and Import via Files.
+- Setup and logo survive a restart, the icon's long press offers three items; an update: a dot on Settings, its first row opens Safari; Export, Import by Files.
 - Apple's glass: tab bar (iPad: on top; tap and drag switch, six fit, Settings on Home), sheets, dialogs, round buttons (Mac: those).
 - Live TV (also Das Erste HD: MP2 + AC-3 sound) and a movie play with sound; Back keeps the channel running in the bottom bar; Stop ends it.
 - Apple's player (live's default): starts in about 3 s; Home from the player and the mini player floats it without a halt; restore, X, audio-only work.
@@ -77,7 +77,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Search: Up reaches the search field; typed or spoken words find channels of every group. Multiview: a tapped cell plays, D-pad reaches all.
 - Guide: scrolls smoothly; cells move in all four directions with a clear ring and the details above; the player's Guide button opens it over a small picture.
 - Player: OK or Up opens the list with the groups beside it; Down: the recent channels above the big buttons, a clock; digits jump; Back twice: last channel.
-- Updates: Install opens the installer; a new logo changes the banner; Export to Downloads, Import reads it; an http:// provider still works everywhere.
+- Updates: a dot on Settings, its first row installs; a new logo changes the banner; Export to Downloads, Import reads it; http:// providers still work.
 - Recordings: one keeps running with the screen off; a planned one notifies at its start; Record every episode plans the next; the folder can be USB.
 - Cast: Cast to a device lists Chromecast devices (multicast); a channel plays there via the provider or gerdTV's own stream.
 - Picture on its own surface: smooth, right size in the player, small picture, panes, Multiview, fades; wrong: Settings → Playback → its switch, tell me.
