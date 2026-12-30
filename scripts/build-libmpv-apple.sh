@@ -19,7 +19,7 @@ MPV_VERSION=0.42.0
 MPV_SHA256=bcfebbfa2b65a6d88dc97ea18117831072373e38b5785a2afb874ed4df5070dd
 LIBPLACEBO_TAG=v7.387.0
 LIBPLACEBO_COMMIT=275f7dea27924cdd34ab2e6c20e448b6bc4fab65
-# The Android build's subtitle stack (scripts/build-libmpv-android.sh).
+# The subtitle stack, which Linux takes from the system.
 FREETYPE_VERSION=2.14.3
 FREETYPE_SHA256=36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f
 FRIBIDI_VERSION=1.0.18

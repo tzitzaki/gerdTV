@@ -42,9 +42,7 @@ else
       # Run only on a release, never in CI: the repo rules check their runners and pinned actions.
       .github/workflows/release.yml|.github/workflows/tag-release.yml) set_on rules ;;
       crates/*|rust-toolchain.toml|keys/*) all ;;
-      scripts/*libmpv-android*|scripts/ci-android-emulator.sh) set_on android ;;
-      scripts/*libmpv-apple*) set_on macos ;;
-      scripts/libmpv-smoke.c) set_on android macos ;;
+      scripts/*libmpv-apple*|scripts/libmpv-smoke.c) set_on macos ;;
       third_party/*) set_on flutter linux macos android ;;
       scripts/build-libmpv*) set_on rust linux ;;
       app/linux/*) set_on flutter linux ;;

@@ -38,7 +38,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Upright player (also Android): picture on top, title, buttons and the channel or episode list below; turning fills the screen without a restart.
 - Touch lock (also Android): More → Lock the touchscreen: touches do nothing, a tap shows Unlock, which ends it; the volume buttons still work.
 - Web player and welcome: the host's code opens TV, Movies and Series at once in the app and in Safari away from home; channels play.
-- Own engine (also Mac, Android, Shield): Player engine gerdTV, restart; a channel and a movie play smoothly with sound, also in PiP; the D-pad works.
+- Own engine (also Mac): Player engine gerdTV, restart; a channel and a movie play smoothly with sound, also in PiP.
 - Setup survives a restart; a new logo changes the home icon, a long press there offers three items; Download the IPA opens Safari; Export and Import via Files.
 - Apple's glass: tab bar (iPad: on top; tap and drag switch, six fit, Settings on Home), sheets, dialogs, round buttons (Mac: those).
 - Live TV (also Das Erste HD: MP2 + AC-3 sound) and a movie play with sound; Back keeps the channel running in the bottom bar; Stop ends it.

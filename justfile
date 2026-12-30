@@ -254,18 +254,12 @@ ci-linux rust="true" flutter="true" linux="true" rules="true":
 build-linux:
     cd app && {{heavy}} flutter build linux --release
 
-# Debug APK only; release APKs come from release.yml. Gradle gets 2 GB and no daemon on a shared machine. With
-# gerdTV's own libmpv built (`just libmpv-android`) it goes into the APK and Settings → Player engine offers it.
+# Debug APK only; release APKs come from release.yml. Gradle gets 2 GB and no daemon on a shared machine.
 build-android:
     #!/usr/bin/env bash
     set -euo pipefail
-    define="$(scripts/bundle-libmpv-android.sh arm64-v8a)"
     scripts/fetch-media-kit-android.sh # the NDK and media_kit's libmpv jars with retries, so Gradle's one-shot downloads are skipped
-    cd app && GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx2g" {{heavy}} flutter build apk --debug --target-platform android-arm64 $define
-
-# gerdTV's own libmpv for Android (arm64-v8a, x86_64) into build/libmpv-android (needs docker and the NDK).
-libmpv-android:
-    {{heavy}} scripts/build-libmpv-android-container.sh build/libmpv-android
+    cd app && GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx2g" {{heavy}} flutter build apk --debug --target-platform android-arm64
 
 # Download a release and check every asset's SHA-256 and the signed manifest (docs/RELEASING.md).
 verify-release tag:
