@@ -747,10 +747,15 @@ class ItemCard extends StatefulWidget {
     this.onMenu,
     this.autofocus = false,
     this.caption,
+    this.brief = false,
   });
   final ItemInfo item;
   final NowNext? nowNext;
   final bool large;
+
+  /// A started tile of Continue watching: only the name, the bar and the time left (as a [continued] one), without
+  /// what the title is.
+  final bool brief;
 
   /// A tile of Continue watching: an episode goes by its series' name, and [continueLine] says what plays on.
   final ResumeItem? continued;
@@ -797,6 +802,8 @@ class _ItemCardState extends State<ItemCard> with StarPop {
     final text = theme.textTheme;
     final current = widget.nowNext?.now;
     final poster = item.kind != ItemKind.live;
+    final brief =
+        widget.continued != null || (widget.brief && widget.resume != null);
     final star = widget.favourite
         ? Positioned(
             top: Tokens.space,
@@ -820,8 +827,9 @@ class _ItemCardState extends State<ItemCard> with StarPop {
         ),
       ),
       // What the clean name left out (year, quality, country) on movies and series.
-      if (poster) BadgeLine(item, color: soft, align: TextAlign.center),
-      if (widget.caption case final c?)
+      if (poster && !brief)
+        BadgeLine(item, color: soft, align: TextAlign.center),
+      if (widget.caption case final c? when !brief)
         Text(
           c,
           maxLines: 1,
@@ -841,6 +849,10 @@ class _ItemCardState extends State<ItemCard> with StarPop {
         ResumeLine(
           position: r.position,
           duration: r.duration,
+          label: brief && r.duration > r.position
+              ? AppLocalizations.of(context)
+                    .timeLeft(hoursMinutes(r.duration - r.position))
+              : null,
           color: soft,
           center: true,
         ),

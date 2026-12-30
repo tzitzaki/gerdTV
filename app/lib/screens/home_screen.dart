@@ -23,7 +23,6 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
-import '../glass.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../main.dart' show revealFocus;
 import '../refresh.dart';
@@ -42,7 +41,7 @@ import 'search_all_screen.dart';
 import 'settings_screen.dart' show YourWeek;
 import 'sport_screen.dart' show SportScreen, sportDays;
 import 'details_screen.dart'
-    show DetailsBackdrop, NotInterestedButton, WatchlistButton, detailsFacts;
+    show DetailsBackdrop, WatchlistButton, detailsFacts;
 import 'programme_sheet.dart' show showProgrammeSheet;
 import 'group_menus.dart';
 import 'list_modes.dart';
@@ -52,6 +51,7 @@ import 'phone_hero.dart';
 import 'remote_sheet.dart';
 import 'section_search.dart' show sectionKinds, SearchSection;
 import 'tv_hero.dart';
+import 'update_hint.dart';
 import 'names.dart';
 import 'premiumize_library.dart' show CloudCard, CloudEntry, cloudResume;
 
@@ -547,7 +547,7 @@ class _HomeScreenState extends State<HomeScreen> {
         // One field across channels, the guide, movies, series, people and the cloud.
         _JumpTile((
           icon: Icons.search,
-          label: l10n.searchEverything,
+          label: l10n.navSearch, // one word: the full name didn't fit the tile
           key: const Key('home.search'),
           section: Section.home,
           onTap: () => Navigator.of(context).push(
@@ -689,16 +689,30 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                       RemoteButton(session: widget.session),
-                      // Phones have Settings here, not in their bar (owner decision). Flutter's glass, not Apple's:
-                      // it scrolls away with the page, and a native pane would follow a frame late.
-                      Glass(
-                        borderRadius: Glass.pill,
-                        child: IconButton(
-                          key: const Key('home.settings'),
-                          tooltip: l10n.navSettings,
-                          icon: const Icon(Icons.settings_outlined),
-                          onPressed: () => session.showSettings?.call(),
-                        ),
+                      // Phones have Settings here, not in their bar (owner decision). A sync runs round it as a ring:
+                      // the sections' line would cut across the hero's picture.
+                      Stack(
+                        children: [
+                          SettingsButton(
+                            key: const Key('home.settings'),
+                            session: session,
+                            glass: true,
+                          ),
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: Watch(
+                                listenable: session,
+                                value: () => session.syncing,
+                                builder: (context, syncing) => syncing
+                                    ? const CircularProgressIndicator(
+                                        key: Key('home.syncing'),
+                                        strokeWidth: 2,
+                                      )
+                                    : const SizedBox.shrink(),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -768,6 +782,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 for (final e in _cloud)
                   CloudCard(
+                    brief: true,
                     session: session,
                     spot: _spot,
                     entry: e,
@@ -1035,6 +1050,11 @@ Widget spotRow(
     final tv = TvScope.of(context);
     final width =
         tile?.width ?? (poster ? (tv ? TvScope.posterWidth : 140.0) : 168.0);
+    // The cards' own 4 px margin counts on phones, so the tiles start where their heading does. Elsewhere it stays
+    // room for the focused tile's lift.
+    final padding = phoneLayout(context)
+        ? spotRowPadding.copyWith(left: Tokens.space * 1.5)
+        : spotRowPadding;
     final row = SizedBox(
       // A 2:3 poster (on the TV) or the card's own height, plus the padding for the lift.
       height: tile != null
@@ -1046,7 +1066,7 @@ Widget spotRow(
         behavior: const _DragRow(),
         child: ListView(
           scrollDirection: Axis.horizontal,
-          padding: spotRowPadding,
+          padding: padding,
           children: [
             for (final c in cards)
               Padding(
@@ -1087,7 +1107,7 @@ class _DragRow extends MaterialScrollBehavior {
 /// A tile whose focus fills [spot] (the header and backdrop): OK opens (a movie its page unless [page] is false: Continue watching plays on), a channel plays with
 /// [channels] to zap through, or [onTap] instead; held OK or ≡ the menu or the favourite ([hold] false: neither;
 /// [continued], a tile of Continue watching: the menu, which takes it off the row).
-/// A started movie, episode or cloud file shows how far it got (Session.resumes).
+/// A started movie, episode or cloud file shows how far it got (Session.resumes). [brief]: [ItemCard.brief].
 Widget spotCard(
   BuildContext context,
   Session session,
@@ -1101,6 +1121,7 @@ Widget spotCard(
   String? caption,
   bool hold = true,
   ResumeItem? continued,
+  bool brief = false,
 }) {
   final open =
       onTap ??
@@ -1126,6 +1147,7 @@ Widget spotCard(
     watched: session.watched.contains(item.key),
     resume: session.resumes[item.key],
     continued: continued,
+    brief: brief,
     // [hold] false: no menu and no favourite (a cloud file has no place on the lists).
     onHold: hold ? onHold : null,
     onMenu: hold ? onHold : null,
@@ -1318,31 +1340,58 @@ class SpotBackdrop extends StatelessWidget {
   }
 }
 
-/// The spotlight and phone hero actions: Play (movies only; series play from their page), More info and My list.
+/// The spotlight and phone hero actions: a movie's Play and More info, a series' Episodes (its page, where they play),
+/// and My list. Not interested is on the title's page and in its menu ([HeroMenu]): too rare for here.
 /// On phones the main button comes first because [ButtonRow] mirrors the list for the right hand; elsewhere the
 /// existing order (My list, More info, Play) stays unchanged.
 Widget spotlightButtons(BuildContext context, Session session, ItemInfo item) {
   final l10n = AppLocalizations.of(context);
+  final movie = item.kind == ItemKind.movie;
   final buttons = [
-    NotInterestedButton(session: session, item: item),
     WatchlistButton(session: session, item: item),
-    OutlinedButton.icon(
-      key: const Key('spotlight.more'),
-      icon: const Icon(Icons.info_outline),
-      label: Text(l10n.spotlightMore),
-      onPressed: () => openItem(context, session, item),
-    ),
-    // A series plays from its page (its episodes); a movie at once.
-    if (item.kind == ItemKind.movie)
-      FilledButton.icon(
-        key: const Key('spotlight.play'),
-        icon: const Icon(Icons.play_arrow),
-        label: Text(l10n.detailsPlay),
-        onPressed: () => openItem(context, session, item, page: false),
+    if (movie)
+      OutlinedButton.icon(
+        key: const Key('spotlight.more'),
+        icon: const Icon(Icons.info_outline),
+        label: Text(l10n.spotlightMore),
+        onPressed: () => openItem(context, session, item),
       ),
+    FilledButton.icon(
+      key: Key(movie ? 'spotlight.play' : 'spotlight.episodes'),
+      icon: Icon(movie ? Icons.play_arrow : Icons.video_library_outlined),
+      label: Text(movie ? l10n.detailsPlay : l10n.playerEpisodes),
+      onPressed: () => openItem(context, session, item, page: !movie),
+    ),
   ];
   return ButtonRow(
     children: phoneLayout(context) ? buttons.reversed.toList() : buttons,
+  );
+}
+
+/// A phone's hero of a title of the catalogue: a long press opens the title's menu, as in the lists (Not interested,
+/// Watched, the favourite, …).
+class HeroMenu extends StatelessWidget {
+  const HeroMenu({
+    super.key,
+    required this.session,
+    required this.item,
+    required this.child,
+  });
+  final Session session;
+  final ItemInfo item;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onLongPress: () => showChannelMenu(
+      context,
+      item,
+      favourite: session.favourites.contains(item.key),
+      onWatch: null,
+      onFavourite: () => session.toggleFavourite(item),
+      extra: itemMenu(context, session, item),
+    ),
+    child: child,
   );
 }
 
@@ -1459,13 +1508,17 @@ class _SpotlightState extends State<Spotlight> {
       }
       final (item, details) = spot;
       if (phone) {
-        return PhoneHero(
+        return HeroMenu(
           key: const Key('home.spotlight'),
           session: session,
           item: item,
-          details: details,
-          buttons: spotlightButtons(context, session, item),
-          topBar: phoneBarHeight(context),
+          child: PhoneHero(
+            session: session,
+            item: item,
+            details: details,
+            buttons: spotlightButtons(context, session, item),
+            topBar: phoneBarHeight(context),
+          ),
         );
       }
       final text = Theme.of(context).textTheme;
@@ -1584,7 +1637,11 @@ class _JumpTileState extends State<_JumpTile> {
               onFocusChange: (f) => setState(() => _focused = f),
               onTap: widget.jump.onTap,
               child: Padding(
-                padding: EdgeInsets.all(Tokens.space * 1.5),
+                // Slim at the sides, so "Downloads" (88 px) fits the tile unbroken.
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Tokens.space,
+                  vertical: Tokens.space * 1.5,
+                ),
                 child: Row(
                   children: [
                     Icon(
@@ -1592,18 +1649,18 @@ class _JumpTileState extends State<_JumpTile> {
                       color: Colors.white,
                       size: tv ? 32 : 28,
                     ),
-                    const SizedBox(width: Tokens.space * 1.5),
+                    const SizedBox(width: Tokens.space),
                     Expanded(
                       child: Text(
                         widget.jump.label,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        // One size on every form factor: on the TV's narrower tile a larger one cut "everything".
+                        // One size on every form factor: on the TV's narrower tile a larger one cut long names.
                         style: Theme.of(context).textTheme.titleMedium
                             ?.copyWith(
                               color: Colors.white,
                               fontWeight: FontWeight.w800,
-                              // Two lines fit the tile ("Search everything"); at the theme's 1.5 the second
+                              // Two lines fit the tile ("What should I watch?"); at the theme's 1.5 the second
                               // was cut off.
                               height: 1.1,
                             ),

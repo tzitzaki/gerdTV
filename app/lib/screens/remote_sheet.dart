@@ -170,6 +170,13 @@ class PlayOnButton extends StatelessWidget {
         valueListenable: session.devices.reachable,
         builder: (context, reachable, _) => reachable.isEmpty
             ? const SizedBox.shrink()
+            : phoneLayout(context) // in the title page's one row
+            ? IconButton(
+                key: const Key('details.playOn'),
+                tooltip: AppLocalizations.of(context).playOn,
+                icon: const Icon(Icons.cast_connected),
+                onPressed: () => playOn(context, session, item),
+              )
             : OutlinedButton.icon(
                 key: const Key('details.playOn'),
                 icon: const Icon(Icons.cast_connected),

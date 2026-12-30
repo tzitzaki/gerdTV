@@ -116,6 +116,7 @@ Widget keptCard(
   caption:
       daysLeft(AppLocalizations.of(context), show, DateTime.now()) ??
       show.channel,
+  brief: play,
   // The favourites are the catalogue's; My list is on the title's page.
   hold: false,
   onTap: () => unawaited(

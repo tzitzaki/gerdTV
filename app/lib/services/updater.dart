@@ -1,5 +1,5 @@
 // Updates (owner decision: check and tell by itself, fetch in the background, macOS installs on quit). One service
-// for the update bar under the app (screens/update_bar.dart) and Settings → About → Updates (update_settings.dart),
+// for the dot on Settings and the row on top of it (screens/update_hint.dart) and Settings → About → Updates (update_settings.dart),
 // so both show the same state. The checks are the core's (gerdtv_core::update): a correctly signed manifest, a newer
 // version, a build for this platform; a download is kept only when its size and SHA-256 match.
 //
@@ -10,7 +10,7 @@
 // can install (macOS, Android) or at least keep the file (Linux), the file is fetched and verified right away, so
 // Update is one tap. On macOS the verified bundle is armed (platform/mac_install.dart): a swap that waits for gerdTV
 // to quit, however it quits, and installs then; "Install and restart" only tells that swap to start gerdTV again.
-// iPhone/iPad can't install a downloaded app (the IPA is re-signed first): there the bar opens the IPA itself.
+// iPhone/iPad can't install a downloaded app (the IPA is re-signed first): there the row opens the IPA itself.
 // Debugging: a failure is kept in [error] (Settings → Updates shows it); release builds only check by themselves.
 
 import 'dart:async';
@@ -52,9 +52,6 @@ class Updater {
 
   /// macOS: the verified bundle waits for the quit to be installed.
   bool _armed = false;
-
-  /// The version whose bar the user closed (this run; a newer one shows again).
-  final dismissed = ValueNotifier<String?>(null);
 
   Timer? _timer, _first;
   AppLifecycleListener? _lifecycle;

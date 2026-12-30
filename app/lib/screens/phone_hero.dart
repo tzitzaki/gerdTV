@@ -22,7 +22,7 @@ import '../glass.dart';
 import '../theme.dart';
 import 'details_screen.dart'
     show DetailsBackdrop, PosterTint, detailsFacts, releaseYear;
-import 'home_screen.dart' show spotlightButtons;
+import 'home_screen.dart' show HeroMenu, spotlightButtons;
 import 'logo.dart';
 import 'names.dart';
 
@@ -325,12 +325,16 @@ class _PhoneTitleHeroState extends State<PhoneTitleHero> {
   }
 
   @override
-  Widget build(BuildContext context) => PhoneHero(
-    key: const Key('phone.hero'),
+  Widget build(BuildContext context) => HeroMenu(
     session: widget.session,
     item: widget.item,
-    details: _details,
-    buttons: spotlightButtons(context, widget.session, widget.item),
+    child: PhoneHero(
+      key: const Key('phone.hero'),
+      session: widget.session,
+      item: widget.item,
+      details: _details,
+      buttons: spotlightButtons(context, widget.session, widget.item),
+    ),
   );
 }
 

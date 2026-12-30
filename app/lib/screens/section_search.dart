@@ -130,7 +130,7 @@ class _SectionSearchState extends State<SectionSearch> {
   List<String> _recent = const [];
   final Map<String, NowNext> _nowNext = {};
 
-  /// The section's group names by (kind, id): the core's search leaves them out (they cost it a sixth of a short
+  /// The section's group names, clean as in the lists, by (kind, id): the core's search leaves them out (they cost it a sixth of a short
   /// search), each hit shows its group. Loaded once; a group missing here (an episode's series) shows none.
   final Map<(ItemKind, String), String> _groupNames = {};
 
@@ -161,7 +161,7 @@ class _SectionSearchState extends State<SectionSearch> {
             if (!mounted) return;
             setState(() {
               for (final g in groups) {
-                _groupNames[(kind, g.id)] = g.name;
+                _groupNames[(kind, g.id)] = g.label;
               }
             });
           });

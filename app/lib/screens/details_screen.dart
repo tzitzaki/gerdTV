@@ -306,9 +306,90 @@ class DetailsInfo extends StatelessWidget {
   final bool watched;
   final VoidCallback? onWatched;
 
+  /// The actions. A phone has them in one row that never wraps: the main one with its name over the room that is left,
+  /// the others as icons, the rare ones behind ⋮.
+  Widget _buttons(BuildContext context, String trailer) {
+    final l10n = AppLocalizations.of(context);
+    final phone = phoneLayout(context);
+    final kept = listed ?? item;
+    void watchTrailer() => playTrailer(context, trailer);
+    final play = onPlay == null
+        ? null
+        : FilledButton.icon(
+            key: const Key('details.play'),
+            autofocus: true, // TV: OK plays at once
+            icon: const Icon(Icons.play_arrow),
+            label: Text(
+              l10n.detailsPlay,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            onPressed: onPlay,
+          );
+    final named = trailer.isEmpty
+        ? null
+        : OutlinedButton.icon(
+            key: const Key('details.trailer'),
+            icon: const Icon(Icons.movie_outlined),
+            label: Text(
+              l10n.trailer,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            onPressed: watchTrailer,
+          );
+    final others = [
+      if (item.kind == ItemKind.movie)
+        DownloadButton(
+          session: session,
+          itemKey: item.key,
+          info: () => Downloads.movie(item, plot: details?.plot.trim() ?? ''),
+        ),
+      if (item.kind == ItemKind.series)
+        FollowButton(session: session, item: item),
+      WatchlistButton(session: session, item: kept),
+    ];
+    if (!phone) {
+      return ButtonRow(
+        children: [
+          ?play,
+          ?playOn,
+          ?named,
+          ...others,
+          NotInterestedButton(session: session, item: kept),
+          if (onWatched != null)
+            WatchedButton(item: item, watched: watched, onPressed: onWatched!),
+        ],
+      );
+    }
+    final main = play ?? named;
+    return Row(
+      mainAxisAlignment: Reach.rightThumb(context)
+          ? MainAxisAlignment.end
+          : MainAxisAlignment.start,
+      children: thumbRow(context, [
+        if (main != null) Expanded(child: main),
+        ?playOn,
+        if (play != null && named != null)
+          IconButton(
+            key: const Key('details.trailer'),
+            tooltip: l10n.trailer,
+            icon: const Icon(Icons.movie_outlined),
+            onPressed: watchTrailer,
+          ),
+        ...others,
+        _MoreButton(
+          session: session,
+          item: kept,
+          watched: watched,
+          onWatched: onWatched,
+        ),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
     final text = Theme.of(context).textTheme;
     final phone = phoneLayout(context);
     final d = details;
@@ -343,42 +424,7 @@ class DetailsInfo extends StatelessWidget {
             ],
             const SizedBox(height: Tokens.space * 1.5),
           ],
-          ButtonRow(
-            children: [
-              if (onPlay != null)
-                FilledButton.icon(
-                  key: const Key('details.play'),
-                  autofocus: true, // TV: OK plays at once
-                  icon: const Icon(Icons.play_arrow),
-                  label: Text(l10n.detailsPlay),
-                  onPressed: onPlay,
-                ),
-              ?playOn,
-              if (trailer.isNotEmpty)
-                OutlinedButton.icon(
-                  key: const Key('details.trailer'),
-                  icon: const Icon(Icons.movie_outlined),
-                  label: Text(l10n.trailer),
-                  onPressed: () => playTrailer(context, trailer),
-                ),
-              if (item.kind == ItemKind.movie)
-                DownloadButton(
-                  session: session,
-                  itemKey: item.key,
-                  info: () => Downloads.movie(item, plot: d?.plot.trim() ?? ''),
-                ),
-              if (item.kind == ItemKind.series)
-                FollowButton(session: session, item: item),
-              WatchlistButton(session: session, item: listed ?? item),
-              NotInterestedButton(session: session, item: listed ?? item),
-              if (onWatched != null)
-                WatchedButton(
-                  item: item,
-                  watched: watched,
-                  onPressed: onWatched!,
-                ),
-            ],
-          ),
+          _buttons(context, trailer),
           if (versions case final versions?) ...[
             const SizedBox(height: Tokens.space * 1.5),
             versions,
@@ -431,6 +477,62 @@ class DetailsInfo extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// What's needed now and then on a phone's title page, behind its ⋮: Not interested, and a movie's Watched.
+class _MoreButton extends StatelessWidget {
+  const _MoreButton({
+    required this.session,
+    required this.item,
+    required this.watched,
+    required this.onWatched,
+  });
+  final Session session;
+  final ItemInfo item;
+  final bool watched;
+  final VoidCallback? onWatched;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    PopupMenuItem<VoidCallback> entry(
+      String key,
+      IconData icon,
+      String label,
+      VoidCallback run,
+    ) => PopupMenuItem(
+      key: Key(key),
+      value: run,
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(icon),
+        title: Text(label),
+      ),
+    );
+    return PopupMenuButton<VoidCallback>(
+      key: const Key('details.more'),
+      tooltip: l10n.playerMore,
+      icon: const Icon(Icons.more_vert),
+      onSelected: (run) => run(),
+      itemBuilder: (_) => [
+        if (onWatched case final mark?)
+          entry(
+            'details.watched',
+            watched ? Icons.check_circle : Icons.check_circle_outline,
+            watched ? l10n.watchedUnmark : l10n.watchedMark,
+            mark,
+          ),
+        entry(
+          'details.notInterested',
+          Icons.not_interested,
+          session.notInterested.contains(item.key)
+              ? l10n.notInterestedUndo
+              : l10n.notInterested,
+          () => session.toggleNotInterested(item),
+        ),
+      ],
     );
   }
 }
@@ -506,7 +608,7 @@ class FollowButton extends StatelessWidget {
   }
 }
 
-/// "Not interested" (Session.notInterested) on a page and Home's spotlight; pressed again, the title is suggested
+/// "Not interested" (Session.notInterested) on a wide page (a phone's has it behind its ⋮); pressed again, the title is suggested
 /// again.
 class NotInterestedButton extends StatelessWidget {
   const NotInterestedButton({

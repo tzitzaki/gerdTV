@@ -109,11 +109,18 @@ class SearchRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final phone = phoneLayout(context);
     final top = phone ? 0.0 : Tokens.space;
+    // A phone's field starts where the headings and tiles below it do, and ends there without a button beside it.
+    final edge = phone ? Tokens.space * 2 : Tokens.space;
     final row = Row(
       children: [
         Expanded(
           child: Padding(
-            padding: EdgeInsets.fromLTRB(Tokens.space, top, Tokens.space, 0),
+            padding: EdgeInsets.fromLTRB(
+              edge,
+              top,
+              action == null ? edge : Tokens.space,
+              0,
+            ),
             child: field,
           ),
         ),

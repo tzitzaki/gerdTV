@@ -25,6 +25,7 @@ import 'phone_hero.dart' show PhoneHero;
 import 'remote_sheet.dart' show RemoteButton;
 import 'search_field.dart';
 import 'tv_hero.dart';
+import 'update_hint.dart' show SettingsButton;
 
 class MediathekScreen extends StatefulWidget {
   const MediathekScreen({
@@ -376,6 +377,7 @@ class _MediathekScreenState extends State<MediathekScreen> {
             onChanged: _reread,
           ),
           if (!tv) RemoteButton(session: session),
+          if (phoneLayout(context)) SettingsButton(session: session),
         ],
       ),
       results: widget.query.text.trim().isEmpty
