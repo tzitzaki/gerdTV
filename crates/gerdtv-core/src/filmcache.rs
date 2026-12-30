@@ -255,8 +255,14 @@ fn film_kind(url: &str, told: String) -> String {
         .next()
         .unwrap_or("")
         .to_ascii_lowercase();
-    let mp4 = [".mp4", ".m4v", ".mov"].iter().any(|e| path.ends_with(e));
-    if mp4 { "video/mp4".into() } else { told }
+    let ends = |e: &[&str]| e.iter().any(|e| path.ends_with(e));
+    if ends(&[".mp4", ".m4v"]) {
+        "video/mp4".into()
+    } else if ends(&[".mov"]) {
+        "video/quicktime".into()
+    } else {
+        told
+    }
 }
 
 impl Film {
@@ -933,6 +939,7 @@ mod tests {
         for (url, want) in [
             ("http://h/movie/1.mp4", "video/mp4"),
             ("http://h/movie/1.M4V?token=a.mkv", "video/mp4"),
+            ("http://h/movie/1.mov", "video/quicktime"),
             ("http://h/movie/1.mkv?name=a.mp4", "video/x-matroska"),
         ] {
             assert_eq!(film_kind(url, "video/x-matroska".into()), want, "{url}");

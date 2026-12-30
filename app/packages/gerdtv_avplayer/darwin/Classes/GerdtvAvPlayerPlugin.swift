@@ -290,7 +290,8 @@ public final class GerdtvAvPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatfor
       }
       if let start = args["start"] as? Double, start > 0 {
         startAt = start
-        ready = item.observe(\.status) { [weak self] item, _ in
+        // .initial: a downloaded file may be ready before this line.
+        ready = item.observe(\.status, options: [.initial]) { [weak self] item, _ in
           guard item.status == .readyToPlay else { return }
           DispatchQueue.main.async { self?.jumpToStart(item) }
         }

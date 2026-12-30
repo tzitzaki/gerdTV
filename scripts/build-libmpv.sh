@@ -110,6 +110,8 @@ stage mpv-build ninja -C "$work/mpv-build"
 lib="$(find "$work/mpv-build" -maxdepth 1 -type f -name 'libmpv.so.*.*' | head -n 1)"
 [[ -n "$lib" ]] || { echo "build-libmpv: no libmpv.so in $work/mpv-build"; exit 1; }
 cp "$lib" "$out/libgerdmpv.so"
+# Without the names of its inner functions (a crash report of the app names mpv's log line, not these).
+stage strip strip --strip-unneeded "$out/libgerdmpv.so"
 stage soname patchelf --set-soname libgerdmpv.so "$out/libgerdmpv.so"
 # It must not need the system's FFmpeg or libmpv at run time.
 if ldd "$out/libgerdmpv.so" | grep -E 'libav(codec|format|util|filter)|libsw(scale|resample)|libmpv|libplacebo|libdisplay-info'; then

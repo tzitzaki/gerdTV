@@ -8,7 +8,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Fullscreen: opening subtitles, audio, More or the channel list and zapping keep it; Esc closes the menu first, the next Esc leaves; F toggles it.
 - Pointer: in fullscreen and in a window it goes with the controls after 3 s, also with Apple's player, and a movement brings it back.
 - Skip times: a known series' episode shows Skip intro (some Skip recap); at the credits a card offers the next episode, Space still pauses.
-- Track switch: a movie's subtitles and audio change within a moment, without the picture stopping; also a few minutes into a 4K one.
+- MP4 movie (Apple's player, also iPhone, iPad) and an MKV: resume, seek, float, end; subtitles and audio change within a moment.
 - Player panel: it opens beside the picture; size, font, outline, position, boost, clearer speech, brightness and a second subtitle show at once.
 - Seek bar: over a part already played it shows its picture; "Ends at" fits; Next episode and Episodes work for a series, its speed is remembered.
 - Watch together with the iPhone (needs 2 connections): same place within 2 s, pause on either pauses both, stopping one ends it on the other.
@@ -80,6 +80,7 @@ Things for the owner to look at on a real device; one line each, deleted once se
 - Updates: Install opens the installer; a new logo changes the banner; Export to Downloads, Import reads it; an http:// provider still works everywhere.
 - Recordings: one keeps running with the screen off; a planned one notifies at its start; Record every episode plans the next; the folder can be USB.
 - Cast: Cast to a device lists Chromecast devices (multicast); a channel plays there via the provider or gerdTV's own stream.
+- Picture on its own surface: smooth, right size in the player, small picture, panes, Multiview, fades; wrong: Settings → Playback → its switch, tell me.
 - Refresh rate on: a 50 fps channel switches the TV to 50 Hz (black for a moment), a 24 fps movie to 24 Hz, Stop goes back.
 - Home screen: Play Next shows a movie left part-way and goes when you remove it there; the gerdTV row shows channels; OK plays.
 - Menu: widening lies over the dimmed section, which stays put; TV lands on its group picker (Favourites); Back to the menu, then "Press Back again".

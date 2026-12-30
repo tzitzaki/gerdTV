@@ -30,9 +30,8 @@ void main() {
     writeSwitch(dir, tvPictureOffMarker, true); // no marker to delete
     expect(readPlayers(dir).tvPicture, isTrue);
     expect(
-      File(
-        'android/app/src/main/kotlin/world/zakis/gerdtv/MainActivity.kt',
-      ).readAsStringSync(),
+      File('android/app/src/main/kotlin/world/zakis/gerdtv/MainActivity.kt')
+          .readAsStringSync(),
       contains('"$tvPictureOffMarker"'),
       reason: 'the activity looks for this name before Flutter starts',
     );

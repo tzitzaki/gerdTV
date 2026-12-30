@@ -499,75 +499,78 @@ void main() {
     },
   );
 
-  test('Apple: MP4 movies play in AVPlayer, the rest and its failures in mpv', () async {
-    useFakeCore();
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final opened = <Object?>[];
-    messenger.setMockMethodCallHandler(const MethodChannel(avPlayerChannel), (
-      c,
-    ) async {
-      if (c.method == 'open') opened.add(c.arguments);
-      return null;
-    });
-    final lib = _PlayLibrary()..resumeAt = 600;
-    final session = _PlaySession(lib);
-    addTearDown(session.dispose);
-    session.playerOpen.value = true;
-    final adapter = session.fakeAdapter;
-    Future<void> play(String key) => session.play(
-      ItemInfo(
-        key: key,
-        kind: ItemKind.movie,
-        name: key,
-        category: 'g',
-        logo: '',
-        archiveDays: 0,
-        group: '',
-      ),
-    );
+  test(
+    'Apple: MP4 movies play in AVPlayer, the rest and its failures in mpv',
+    () async {
+      useFakeCore();
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final opened = <Object?>[];
+      messenger.setMockMethodCallHandler(const MethodChannel(avPlayerChannel), (
+        c,
+      ) async {
+        if (c.method == 'open') opened.add(c.arguments);
+        return null;
+      });
+      final lib = _PlayLibrary()..resumeAt = 600;
+      final session = _PlaySession(lib);
+      addTearDown(session.dispose);
+      session.playerOpen.value = true;
+      final adapter = session.fakeAdapter;
+      Future<void> play(String key) => session.play(
+        ItemInfo(
+          key: key,
+          kind: ItemKind.movie,
+          name: key,
+          category: 'g',
+          logo: '',
+          archiveDays: 0,
+          group: '',
+        ),
+      );
 
-    lib.settings.addAll({'audio_language': 'de', 'subtitle_language': 'off'});
-    await play('a.mp4');
-    expect(opened.single, {
-      'url': 'http://127.0.0.1:1/film',
-      'bufferSecs': 5.0,
-      'userAgent': '',
-      'film': true,
-      'start': 600.0,
-      'audio': ['de', 'deu', 'ger'],
-      'subtitles': <String>[],
-    });
-    expect(session.onAvPlayer.value, isTrue);
-    expect(adapter.played, isEmpty);
+      lib.settings.addAll({'audio_language': 'de', 'subtitle_language': 'off'});
+      await play('a.mp4');
+      expect(opened.single, {
+        'url': 'http://127.0.0.1:1/film',
+        'bufferSecs': 5.0,
+        'userAgent': '',
+        'film': true,
+        'start': 600.0,
+        'audio': ['de', 'deu', 'ger'],
+        'subtitles': <String>[],
+      });
+      expect(session.onAvPlayer.value, isTrue);
+      expect(adapter.played, isEmpty);
 
-    // A file it can't play goes on in mpv where it is, and stays there.
-    await messenger.handlePlatformMessage(
-      avPlayerChannel,
-      const StandardMethodCodec().encodeMethodCall(
-        const MethodCall('state', {'error': 'Cannot decode'}),
-      ),
-      (_) {},
-    );
-    await pumpEventQueue();
-    expect(session.onAvPlayer.value, isFalse);
-    expect(adapter.played, ['http://example.invalid/a.mp4']);
-    expect(adapter.starts, [const Duration(seconds: 600)]);
-    await play('b.mkv');
-    await play('a.mp4');
-    expect(adapter.played, hasLength(3));
+      // A file it can't play goes on in mpv where it is (also where no place is saved: 0:30), and stays there.
+      await messenger.handlePlatformMessage(
+        avPlayerChannel,
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('state', {'position': 30.0, 'error': 'No codec'}),
+        ),
+        (_) {},
+      );
+      await pumpEventQueue();
+      expect(session.onAvPlayer.value, isFalse);
+      expect(adapter.played, ['http://example.invalid/a.mp4']);
+      expect(adapter.starts, [const Duration(seconds: 30)]);
+      await play('b.mkv');
+      await play('a.mp4');
+      expect(adapter.played, hasLength(3));
 
-    // What only mpv does, and a server that can't be read in pieces.
-    lib.settings['volume_boost'] = '6';
-    await play('c.mp4');
-    lib.settings.remove('volume_boost');
-    adapter.film = null;
-    await play('d.mp4');
-    expect(adapter.played, hasLength(5));
-    expect(opened, hasLength(1));
-  });
+      // What only mpv does, and a server that can't be read in pieces.
+      lib.settings['volume_boost'] = '6';
+      await play('c.mp4');
+      lib.settings.remove('volume_boost');
+      adapter.film = null;
+      await play('d.mp4');
+      expect(adapter.played, hasLength(5));
+      expect(opened, hasLength(1));
+    },
+  );
 
   testWidgets('a picture behind Flutter follows its hole on the screen', (
     tester,

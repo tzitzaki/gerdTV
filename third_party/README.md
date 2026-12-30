@@ -37,5 +37,13 @@ commits of their own, so `git log -p third_party/` shows every change. Its licen
 - `media_kit_video` 2.0.1: a `Video` that stays while its controls go (`NoVideoControls`) drops them; upstream kept the
   old ones.
 - `media_kit_video` 2.0.1: `SubtitleView` takes a changed `padding` (the subtitles' position is a setting).
+- `media_kit_video` 2.0.1, Android: a picture on a surface of its own (`VideoOutput.directView`, set by the app on a TV; the
+  channel call `VideoOutputManager.SetBounds`), shown through a hole in Flutter (`lib/src/video/video_hole.dart`, given as
+  `surface`); and the first surface no longer makes a stream that hasn't started seek to 0.
+- `media_kit_video` 2.0.1, both controls: the position labels redraw once a second, not at every position mpv reports.
+- `media_kit_video` 2.0.1, Linux: the picture's size is asked for once per frame, and a software picture wider than 1080p
+  keeps its height (an integer division made it 0).
+- `media_kit_video` 2.0.1, macOS: no depth and stencil buffer beside the picture (mpv uses none); iOS: the software picture's
+  alpha is filled by vImage.
 
 Updating it: copy the new release over the folder in one commit, then re-apply the patches (see git log).

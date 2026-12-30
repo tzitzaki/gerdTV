@@ -47,6 +47,14 @@ android {
         }
     }
 
+    // The tray's and window's library (tray_manager, window_manager): loaded at its first call, which only the
+    // desktops make. 1.4 MB nobody loads here.
+    packaging {
+        jniLibs {
+            excludes += "**/libcnativeapi.so"
+        }
+    }
+
     signingConfigs {
         if (keyProperties.containsKey("storeFile")) {
             create("release") {
