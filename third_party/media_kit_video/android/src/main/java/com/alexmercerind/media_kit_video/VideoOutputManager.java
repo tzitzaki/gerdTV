@@ -7,6 +7,7 @@
  */
 package com.alexmercerind.media_kit_video;
 
+import android.graphics.Rect;
 import android.util.Log;
 
 import java.util.HashMap;
@@ -26,13 +27,23 @@ public class VideoOutputManager {
         this.textureRegistryReference = textureRegistryReference;
     }
 
-    public void create(long handle, TextureUpdateCallback textureUpdateCallback) {
+    // gerdTV patch: returns whether the output is direct (VideoOutput.directView).
+    public boolean create(long handle, TextureUpdateCallback textureUpdateCallback) {
         synchronized (lock) {
             Log.i(TAG, String.format(Locale.ENGLISH, "com.alexmercerind.media_kit_video.VideoOutputManager.create: %d", handle));
             if (!videoOutputs.containsKey(handle)) {
                 final VideoOutput videoOutput = new VideoOutput(textureRegistryReference, textureUpdateCallback);
                 videoOutputs.put(handle, videoOutput);
             }
+            return Objects.requireNonNull(videoOutputs.get(handle)).isDirect();
+        }
+    }
+
+    // gerdTV patch: where a direct output's picture lies.
+    public void setBounds(long handle, Rect bounds) {
+        synchronized (lock) {
+            final VideoOutput output = videoOutputs.get(handle);
+            if (output != null) output.setBounds(bounds);
         }
     }
 

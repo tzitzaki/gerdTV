@@ -7,6 +7,8 @@
  */
 package com.alexmercerind.media_kit_video;
 
+import android.graphics.Rect;
+
 import androidx.annotation.NonNull;
 
 import java.util.HashMap;
@@ -38,7 +40,7 @@ public class MediaKitVideoPlugin implements FlutterPlugin, MethodCallHandler {
         switch (call.method) {
             case "VideoOutputManager.Create": {
                 final long handle = Long.parseLong(call.argument("handle"));
-                videoOutputManager.create(handle, (id, wid, width, height) -> channel.invokeMethod("VideoOutput.Resize", new HashMap<String, Object>() {{
+                final boolean direct = videoOutputManager.create(handle, (id, wid, width, height) -> channel.invokeMethod("VideoOutput.Resize", new HashMap<String, Object>() {{
                     put("handle", handle);
                     put("id", id);
                     put("wid", wid);
@@ -49,6 +51,13 @@ public class MediaKitVideoPlugin implements FlutterPlugin, MethodCallHandler {
                         put("height", height);
                     }});
                 }}));
+                result.success(direct);
+                break;
+            }
+            case "VideoOutputManager.SetBounds": {
+                final long handle = Long.parseLong(call.argument("handle"));
+                final int[] ltrb = call.argument("bounds");
+                videoOutputManager.setBounds(handle, ltrb == null ? null : new Rect(ltrb[0], ltrb[1], ltrb[2], ltrb[3]));
                 result.success(null);
                 break;
             }

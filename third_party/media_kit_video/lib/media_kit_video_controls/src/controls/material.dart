@@ -2051,6 +2051,8 @@ class MaterialPositionIndicatorState extends State<MaterialPositionIndicator> {
       subscriptions.addAll(
         [
           controller(context).player.stream.position.listen((event) {
+            // gerdTV patch: the label shows whole seconds, and mpv's position moves with every frame.
+            if (event.inSeconds == position.inSeconds) return;
             setState(() {
               position = event;
             });

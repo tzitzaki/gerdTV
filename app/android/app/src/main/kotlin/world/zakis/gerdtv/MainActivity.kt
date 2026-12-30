@@ -35,8 +35,14 @@ import android.provider.MediaStore
 import android.os.Build
 import android.speech.RecognizerIntent
 import android.util.Rational
+import android.view.SurfaceView
+import android.view.View
+import android.widget.FrameLayout
 import androidx.core.content.FileProvider
+import com.alexmercerind.media_kit_video.VideoOutput
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.RenderMode
+import io.flutter.embedding.android.TransparencyMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.renderer.FlutterRenderer
 import io.flutter.plugin.common.MethodChannel
@@ -87,6 +93,37 @@ class MainActivity : FlutterActivity() {
     /// The Dart call waiting for the speech recognizer's answer (one at a time).
     private var listening: MethodChannel.Result? = null
 
+    /// Android TV: the picture on a surface of its own behind the interface (owner decision). mpv draws straight onto it
+    /// and the display hardware puts the two together, so a video frame costs Flutter nothing; as a texture every frame
+    /// went through Flutter's GPU thread, which is what stuttered on a TV box. For that Flutter's own view is see-through
+    /// and lies on top; where the picture belongs it clears its pixels (third_party/media_kit_video, video_hole.dart).
+    /// Settings → Playback → Picture goes back (the marker file: app/lib/platform/engine.dart), at the next start.
+    private val directVideo by lazy { isTv() && !java.io.File(filesDir, "tv-picture-flutter").exists() }
+
+    override fun getRenderMode() = if (directVideo) RenderMode.surface else super.getRenderMode()
+    override fun getTransparencyMode() =
+        if (directVideo) TransparencyMode.transparent else super.getTransparencyMode()
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (!directVideo) return
+        // First in the layout: below Flutter's view. No size and hidden until a stream has a picture. Set after
+        // super.onCreate made the layout, and before Dart can ask for a video output (that waits for this thread).
+        val view = SurfaceView(this).apply {
+            visibility = View.GONE
+            // Opaque: the display hardware needn't blend the picture with what is behind it.
+            holder.setFormat(android.graphics.PixelFormat.RGBX_8888)
+        }
+        findViewById<FrameLayout>(android.R.id.content).addView(view, 0, FrameLayout.LayoutParams(1, 1))
+        VideoOutput.directView = view
+    }
+
+    override fun onDestroy() {
+        // Before the engine goes with this activity: a next one brings its own view.
+        VideoOutput.directView = null
+        super.onDestroy()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         // Android TV: the video surface is a SurfaceTexture, not Flutter's default ImageReader (HardwareBuffer) from
         // Android 10 on. gerdTV renders with Skia over OpenGL ES (Impeller off, the manifest), and on the Shield live
@@ -111,6 +148,7 @@ class MainActivity : FlutterActivity() {
                     // while the app is in front, which Android allows; a recording must not freeze in the background).
                     "setRecording" -> {
                         recording = call.argument<String>("title")
+                        PlaybackService.recording = recording != null
                         updateService()
                         result.success(null)
                     }
@@ -207,21 +245,20 @@ class MainActivity : FlutterActivity() {
                     "setHomeWidget" -> {
                         val profile = call.argument<String>("profile") ?: ""
                         val rows = call.argument<List<Map<String, Any?>>>("rows") ?: emptyList()
-                        HomeWidget.update(this, profile, rows)
+                        onLauncherThread { HomeWidget.update(applicationContext, profile, rows) }
                         result.success(null)
                     }
                     "setQuickActions" -> {
                         val profile = call.argument<String>("profile") ?: ""
                         val items = call.argument<List<Map<String, String>>>("items") ?: emptyList()
-                        setQuickActions(profile, items)
+                        onLauncherThread { setQuickActions(profile, items) }
                         result.success(null)
                     }
                     "tvHome" -> {
                         val profile = call.argument<String>("profile") ?: ""
                         val resume = call.argument<List<Map<String, Any?>>>("resume") ?: emptyList()
                         val channels = call.argument<List<Map<String, Any?>>>("channels") ?: emptyList()
-                        // The launcher's database, off the UI thread and one update at a time.
-                        tvHomeThread.execute { TvHome.update(applicationContext, profile, resume, channels) }
+                        onLauncherThread { TvHome.update(applicationContext, profile, resume, channels) }
                         result.success(null)
                     }
                     // TV only: the display's modes, the current one first (app/lib/player/frame_rate.dart).
@@ -377,7 +414,17 @@ class MainActivity : FlutterActivity() {
         listening = null
     }
 
-    private val tvHomeThread = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val launcherThread = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /// What the launcher shows of gerdTV (widget, quick actions, TV home), off the UI thread, whose frames the system's
+    /// answers held up, and one update at a time. An update a launcher refuses is left out: the next one comes soon.
+    private fun onLauncherThread(update: () -> Unit) = launcherThread.execute {
+        try {
+            update()
+        } catch (e: Exception) {
+            android.util.Log.w("gerdTV", "launcher not updated", e)
+        }
+    }
 
     /// The launcher icon's shortcuts (a long press; Android 7.1+): each opens an item like a TV home screen entry
     /// (EXTRA_PROFILE, EXTRA_ITEM → openItem), so a cold start and a running app are handled alike.
