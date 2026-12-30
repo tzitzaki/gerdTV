@@ -45,8 +45,10 @@ gboolean texture_sw_copy_pixels(FlPixelBufferTexture* texture,
                                 GError** error) {
   TextureSW* self = TEXTURE_SW(texture);
   VideoOutput* video_output = self->video_output;
-  gint32 required_width = (guint32)video_output_get_width(video_output);
-  gint32 required_height = (guint32)video_output_get_height(video_output);
+  gint64 video_width = 0, video_height = 0;
+  video_output_get_size(video_output, &video_width, &video_height);
+  gint32 required_width = (gint32)video_width;
+  gint32 required_height = (gint32)video_height;
   if (required_width > 0 && required_height > 0) {
     guint8* pixel_buffer = video_output_get_pixel_buffer(video_output);
     if (self->current_width != required_width ||

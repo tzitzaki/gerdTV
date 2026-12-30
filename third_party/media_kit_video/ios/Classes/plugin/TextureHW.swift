@@ -1,3 +1,4 @@
+import Accelerate
 import Flutter
 import OpenGLES
 
@@ -272,13 +273,8 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
       }
     }
     // "bgr0" leaves the alpha byte at 0, which a video layer would show as transparent.
-    let bytes = base.assumingMemoryBound(to: UInt8.self)
-    for y in 0..<h {
-      let row = bytes + y * stride
-      for x in 0..<w {
-        row[x * 4 + 3] = 255
-      }
-    }
+    var picture = vImage_Buffer(data: base, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: stride)
+    vImageOverwriteChannelsWithScalar_ARGB8888(255, &picture, &picture, 0x1, vImage_Flags(kvImageNoFlags))
     CVPixelBufferUnlockBaseAddress(buffer, [])
     sink(buffer)
     return false  // Flutter's texture is not shown in the background
